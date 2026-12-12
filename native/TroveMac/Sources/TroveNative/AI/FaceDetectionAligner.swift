@@ -353,7 +353,8 @@ enum FaceDetectionAligner {
         c: Double,
         s: Double,
         tx: Double,
-        ty: Double
+        ty: Double,
+        edgeExtend: Bool = true
     ) -> [UInt8] {
         var out = [UInt8](repeating: 255, count: outSize * outSize * 4)
         var transform = vImage_AffineTransform_Double(
@@ -365,6 +366,7 @@ enum FaceDetectionAligner {
             ty: Double(outSize) - c * Double(height) - ty
         )
         let backColor: [UInt8] = [30, 30, 30, 255]
+        let borderFlag = edgeExtend ? kvImageEdgeExtend : kvImageBackgroundColorFill
         rgba.withUnsafeBytes { srcRaw in
             out.withUnsafeMutableBytes { dstRaw in
                 guard let sBase = srcRaw.baseAddress, let dBase = dstRaw.baseAddress else { return }
@@ -386,7 +388,7 @@ enum FaceDetectionAligner {
                     nil,
                     &transform,
                     backColor,
-                    vImage_Flags(kvImageEdgeExtend | kvImageHighQualityResampling)
+                    vImage_Flags(borderFlag | kvImageHighQualityResampling)
                 )
             }
         }
@@ -428,6 +430,43 @@ enum FaceDetectionAligner {
         return warpAffineRGBA(rgba: rgba, width: width, height: height, outSize: 112, c: c, s: s, tx: tx, ty: ty)
     }
 
+    /// Computes an aspect-preserving 1:1 square crop window centered on the detected face
+    /// and strictly clamped inside `[0, imageWidth] x [0, imageHeight]` so boundary faces or
+    /// narrow/close-up images never stretch or smear edge pixels.
+    static func computePortraitCropRect(
+        imageWidth: Int,
+        imageHeight: Int,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        padFactor: Double = 1.65
+    ) -> (sx0: Double, sy0: Double, side: Double) {
+        let imgW = max(1.0, Double(imageWidth))
+        let imgH = max(1.0, Double(imageHeight))
+        let minDim = min(imgW, imgH)
+
+        let bx1 = max(0.0, min(imgW, Double(min(x1, x2))))
+        let bx2 = max(0.0, min(imgW, Double(max(x1, x2))))
+        let by1 = max(0.0, min(imgH, Double(min(y1, y2))))
+        let by2 = max(0.0, min(imgH, Double(max(y1, y2))))
+
+        let bw = max(1.0, bx2 - bx1)
+        let bh = max(1.0, by2 - by1)
+        let cx = (bx1 + bx2) * 0.5
+        let cy = (by1 + by2) * 0.5 - bh * 0.04
+
+        let idealSide = max(4.0, max(bw, bh) * padFactor)
+        let side = min(idealSide, minDim)
+        let half = side * 0.5
+
+        let maxX0 = max(0.0, imgW - side)
+        let maxY0 = max(0.0, imgH - side)
+        let sx0 = min(max(0.0, cx - half), maxX0)
+        let sy0 = min(max(0.0, cy - half), maxY0)
+        return (sx0: sx0, sy0: sy0, side: side)
+    }
+
     private static func cropPortrait160JPEG(
         rgba: [UInt8],
         width: Int,
@@ -437,15 +476,17 @@ enum FaceDetectionAligner {
         x2: Float,
         y2: Float
     ) -> Data? {
-        let cx = Double(x1 + x2) * 0.5
-        let cy = Double(y1 + y2) * 0.5 - Double(y2 - y1) * 0.04
-        let side = max(4.0, max(Double(x2 - x1), Double(y2 - y1)) * 1.65)
-        let half = side * 0.5
-        let sx0 = cx - half
-        let sy0 = cy - half
+        let crop = computePortraitCropRect(
+            imageWidth: width,
+            imageHeight: height,
+            x1: x1,
+            y1: y1,
+            x2: x2,
+            y2: y2
+        )
 
         let outSz = 160
-        let invScale = Double(outSz) / side
+        let invScale = Double(outSz) / max(1.0, crop.side)
         let outRGBA = warpAffineRGBA(
             rgba: rgba,
             width: width,
@@ -453,8 +494,9 @@ enum FaceDetectionAligner {
             outSize: outSz,
             c: invScale,
             s: 0.0,
-            tx: -sx0 * invScale,
-            ty: -sy0 * invScale
+            tx: -crop.sx0 * invScale,
+            ty: -crop.sy0 * invScale,
+            edgeExtend: false
         )
 
         let cs = CGColorSpaceCreateDeviceRGB()

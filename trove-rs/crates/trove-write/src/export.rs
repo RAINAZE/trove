@@ -2455,6 +2455,33 @@ mod macos_imageio_export {
     }
 
     #[cfg(test)]
+    pub(super) fn test_supports_destination_uti(uti_nul: &str) -> bool {
+        let Some(cf_data) = CfOwned::new(unsafe {
+            CFDataCreateMutable(std::ptr::null(), 0) as CFTypeRef
+        }) else {
+            return false;
+        };
+        let Some(cf_uti) = CfOwned::new(unsafe {
+            CFStringCreateWithCString(
+                std::ptr::null(),
+                uti_nul.as_ptr() as *const i8,
+                K_CF_STRING_ENCODING_UTF8,
+            )
+        }) else {
+            return false;
+        };
+        CfOwned::new(unsafe {
+            CGImageDestinationCreateWithData(
+                cf_data.as_ptr() as CFMutableDataRef,
+                cf_uti.as_ptr(),
+                1,
+                std::ptr::null(),
+            ) as CFTypeRef
+        })
+        .is_some()
+    }
+
+    #[cfg(test)]
     pub(super) fn test_inspect_image(path: &Path) -> Option<(usize, usize, usize, usize)> {
         let pbytes = path.as_os_str().as_bytes();
         let url = CfOwned::new(unsafe {
@@ -4020,12 +4047,24 @@ mod tests {
                 false,
             )
             .unwrap();
-            assert_eq!(r_avif["exported"], json!(1), "{r_avif}");
-            let avif_path = PathBuf::from(r_avif["files"][0].as_str().unwrap());
-            assert_eq!(avif_path.extension().and_then(|s| s.to_str()), Some("avif"));
-            let (afc, aw, ah, _) = macos_imageio_export::test_inspect_image(&avif_path)
-                .expect("avif must decode cleanly via ImageIO");
-            assert_eq!((afc, aw, ah), (1, 32, 16));
+            if macos_imageio_export::test_supports_destination_uti("public.avif\0") {
+                assert_eq!(r_avif["exported"], json!(1), "{r_avif}");
+                let avif_path = PathBuf::from(r_avif["files"][0].as_str().unwrap());
+                assert_eq!(avif_path.extension().and_then(|s| s.to_str()), Some("avif"));
+                let (afc, aw, ah, _) = macos_imageio_export::test_inspect_image(&avif_path)
+                    .expect("avif must decode cleanly via ImageIO");
+                assert_eq!((afc, aw, ah), (1, 32, 16));
+            } else {
+                // Virtualized macOS 15 CI runners / older macOS hosts lack a public.avif
+                // ImageIO destination encoder; verify structured per-item failure reporting.
+                assert_eq!(r_avif["exported"], json!(0), "{r_avif}");
+                assert_eq!(r_avif["failed"], json!(1), "{r_avif}");
+                let err_msg = r_avif["errors"][0]["error"].as_str().unwrap_or_default();
+                assert!(
+                    err_msg.contains("public.avif"),
+                    "expected unsupported public.avif error, got: {r_avif}"
+                );
+            }
 
             // 5. Multi-frame animated GIF resize (original + APNG) preserves ALL 3 frames!
             let f1 = inbox.join("f1.bmp");

@@ -32,6 +32,7 @@ struct ICloudSettingsTab: View {
     var body: some View {
         TroveSettingsPaneShell(tab: .sync) {
             accountAndCapabilitiesSection
+            RemoteStorageMountSettingsSection()
             currentLibrarySyncSection
             storageOptimizationSection
             syncHealthAndActivitySection

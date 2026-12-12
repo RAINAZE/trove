@@ -89,6 +89,7 @@ private struct AIStudioOverviewTab: View {
     @ObservedObject private var transcription: MediaTranscriptionManager
 
     @ViewState private var activeCopilotWorkflow: VLMWorkflowKind? = nil
+    @ViewState private var showRemoteTaxonomyWorkbench: Bool = false
     @ViewState private var isReconcilingAIGC: Bool = false
 
     init(appState: AppState, onDismiss: @escaping () -> Void) {
@@ -195,6 +196,10 @@ private struct AIStudioOverviewTab: View {
                             localVLMOverviewRow
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 12)
+                            AISurfaceDivider()
+                            remoteWorkerTaxonomyRow
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
                         }
                     }
                 }
@@ -215,6 +220,9 @@ private struct AIStudioOverviewTab: View {
         .troveSoftTopScrollEdge()
         .sheet(item: $activeCopilotWorkflow) { wf in
             VLMWorkflowSheet(appState: appState, initialWorkflow: wf)
+        }
+        .sheet(isPresented: $showRemoteTaxonomyWorkbench) {
+            RemoteTaxonomyWorkbenchSheet(appState: appState)
         }
     }
 
@@ -1059,6 +1067,70 @@ private struct AIStudioOverviewTab: View {
                 }
             }
             .padding(.leading, 34)
+        }
+    }
+
+    // MARK: - Remote GPU Worker (Colab L4 / LAN Worker) Taxonomy & Tagging Workbench
+
+    private var remoteWorkerTaxonomyRow: some View {
+        let hasLib = appState.libHandle != nil
+        let cfg = RemoteWorkerSettings.load()
+        let isEnabled = cfg.mode != .disabled
+        let selectedCount = appState.orderedSelectedIndices().count
+
+        return HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "server.rack")
+                .font(.system(size: 15, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(isEnabled ? Color.accentColor : Color.secondary)
+                .frame(width: 22)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(TroveL10n.t("aistudio.remote_worker.title", fallback: "外置算力分类与打标（Colab L4 / 独显 Worker）"))
+                        .font(.callout.weight(.medium))
+                    Text(
+                        isEnabled
+                            ? TroveL10n.t("aistudio.remote_worker.badge_on", fallback: "已配置")
+                            : TroveL10n.t("aistudio.remote_worker.badge_off", fallback: "未启用")
+                    )
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(isEnabled ? Color.green : Color.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background((isEnabled ? Color.green : Color.secondary).opacity(0.14), in: Capsule())
+                }
+
+                Text(
+                    TroveL10n.t(
+                        "aistudio.remote_worker.desc",
+                        fallback: "受控词表商品归类（19 类珠宝 / 穿搭属性 / 影音评分）、置信度待复核筛选与一键人工纠偏回传"
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 10)
+
+            HStack(spacing: 6) {
+                Button(
+                    selectedCount > 0
+                        ? TroveL10n.f("aistudio.remote_worker.open_sel", fallback: "远程分类已选 (%d)…", selectedCount)
+                        : TroveL10n.t("aistudio.remote_worker.open_btn", fallback: "打开工作台…")
+                ) {
+                    showRemoteTaxonomyWorkbench = true
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(!hasLib)
+
+                Button(TroveL10n.t("aistudio.remote_worker.cfg_btn", fallback: "配置算力机…")) {
+                    appState.openSettings(tab: .intelligence)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
         }
     }
 

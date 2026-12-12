@@ -684,17 +684,7 @@ struct LibraryManagerView: View {
             }
         }
 
-        #if TROVE_SDK_27
-        if #available(macOS 27.0, *) {
-            button.onMenuItemHighlight { isHighlighted in
-                previewSortOrder = isHighlighted ? option : nil
-            }
-        } else {
-            button
-        }
-        #else
         button
-        #endif
     }
 
     private var addLibraryToolbarMenu: some View {

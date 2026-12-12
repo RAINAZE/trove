@@ -1153,7 +1153,7 @@ extension AppState {
         self.libraryWatcher?.stop()
         self.libraryWatcher = nil
         if resolvedKind == .eagleLegacy {
-            weak let weakSelf = self
+            weak var weakSelf = self
             let watcher = LibraryWatcher(
                 libraryURL: libURL,
                 selfWriteTimestampMsProvider: { [weak handle] in

@@ -460,8 +460,9 @@ enum AtlasTileRasterizer {
         guard let out = CFDataCreateMutable(nil, 0),
               let dest = CGImageDestinationCreateWithData(out, astcUTType, 1, nil)
         else { return nil }
+        let astcBlockSizeKey = "kCGImagePropertyASTCBlockSize" as CFString
         let encOpts: [CFString: Any]? = effBlock == 8
-            ? [kCGImagePropertyASTCBlockSize: NSNumber(value: 0x88)]
+            ? [astcBlockSizeKey: NSNumber(value: 0x88)]
             : nil
         CGImageDestinationAddImage(dest, cgImg, encOpts as CFDictionary?)
         guard CGImageDestinationFinalize(dest) else { return nil }
@@ -711,72 +712,67 @@ enum AtlasTileRasterizer {
         let rLenSq = rDir.x * rDir.x + rDir.y * rDir.y + rDir.z * rDir.z + rDir.w * rDir.w
         let invRLenSq = rLenSq > 1e-4 ? (1.0 / rLenSq) : 0.0
 
-        var indices = (
-            UInt64(0), UInt64(0), UInt64(0), UInt64(0),
-            UInt64(0), UInt64(0), UInt64(0), UInt64(0),
-            UInt64(0), UInt64(0), UInt64(0), UInt64(0),
-            UInt64(0), UInt64(0), UInt64(0), UInt64(0)
-        )
-
-        withUnsafeMutablePointer(to: &indices) { tupPtr in
-            tupPtr.withMemoryRebound(to: UInt64.self, capacity: 16) { idxPtr in
-                for i in 0..<16 {
-                    let p = rgba16[i]
-                    let approx: Int
-                    if invRLenSq > 0 {
-                        let d = p - r0f
-                        let t = max(0.0, min(1.0, (d.x * rDir.x + d.y * rDir.y + d.z * rDir.z + d.w * rDir.w) * invRLenSq))
-                        approx = max(0, min(15, Int((t * 15.0).rounded())))
-                    } else {
-                        approx = 0
-                    }
-                    let loCand = max(0, approx - 1)
-                    let hiCand = min(15, approx + 1)
-                    var bestIdx = approx
-                    var bestErr: Float = .greatestFiniteMagnitude
-                    for c in loCand...hiCand {
-                        let w = bc7Weight(at: c)
-                        let omw = 64 - w
-                        let cr = Float((omw * q0.recon.x + w * q1.recon.x + 32) >> 6) - p.x
-                        let cg = Float((omw * q0.recon.y + w * q1.recon.y + 32) >> 6) - p.y
-                        let cb = Float((omw * q0.recon.z + w * q1.recon.z + 32) >> 6) - p.z
-                        let ca = Float((omw * q0.recon.w + w * q1.recon.w + 32) >> 6) - p.w
-                        let err = cr * cr + cg * cg + cb * cb + ca * ca
-                        if err < bestErr {
-                            bestErr = err
-                            bestIdx = c
-                        }
-                    }
-                    idxPtr[i] = UInt64(bestIdx)
+        var idxBuf = SIMD16<UInt8>(repeating: 0)
+        for i in 0..<16 {
+            let p: SIMD4<Float> = rgba16[i]
+            let approx: Int
+            if invRLenSq > 0 {
+                let d: SIMD4<Float> = p - r0f
+                let dot: Float = d.x * rDir.x + d.y * rDir.y + d.z * rDir.z + d.w * rDir.w
+                let t: Float = max(0.0, min(1.0, dot * invRLenSq))
+                approx = max(0, min(15, Int((t * 15.0).rounded())))
+            } else {
+                approx = 0
+            }
+            let loCand = max(0, approx - 1)
+            let hiCand = min(15, approx + 1)
+            var bestIdx = approx
+            var bestErr: Float = .greatestFiniteMagnitude
+            for c in loCand...hiCand {
+                let w = bc7Weight(at: c)
+                let omw = 64 - w
+                let cr = Float((omw * q0.recon.x + w * q1.recon.x + 32) >> 6) - p.x
+                let cg = Float((omw * q0.recon.y + w * q1.recon.y + 32) >> 6) - p.y
+                let cb = Float((omw * q0.recon.z + w * q1.recon.z + 32) >> 6) - p.z
+                let ca = Float((omw * q0.recon.w + w * q1.recon.w + 32) >> 6) - p.w
+                let err: Float = cr * cr + cg * cg + cb * cb + ca * ca
+                if err < bestErr {
+                    bestErr = err
+                    bestIdx = c
                 }
+            }
+            idxBuf[i] = UInt8(bestIdx)
+        }
 
-                // BC7 Mode 6 anchor constraint: MSB of index[0] MUST be 0 (`idx[0] < 8`).
-                if idxPtr[0] >= 8 {
-                    swap(&q0, &q1)
-                    for i in 0..<16 {
-                        idxPtr[i] = 15 - idxPtr[i]
-                    }
-                }
-
-                // Pack 128-bit Mode 6 block:
-                // lo [0..63]: mode(7)=0x40, R0(7), R1(7), G0(7), G1(7), B0(7), B1(7), A0(7), A1(7), P0(1)
-                // hi [0..63]: P1(1), idx0(3), idx1..idx15(4 each)
-                let lo: UInt64 = 0x40
-                    | (UInt64(q0.q.x) << 7)  | (UInt64(q1.q.x) << 14)
-                    | (UInt64(q0.q.y) << 21) | (UInt64(q1.q.y) << 28)
-                    | (UInt64(q0.q.z) << 35) | (UInt64(q1.q.z) << 42)
-                    | (UInt64(q0.q.w) << 49) | (UInt64(q1.q.w) << 56)
-                    | (q0.p << 63)
-
-                var hi: UInt64 = q1.p | ((idxPtr[0] & 0x7) << 1)
-                for i in 1..<16 {
-                    hi |= (idxPtr[i] & 0xF) << UInt64(i * 4)
-                }
-
-                dst.storeBytes(of: lo.littleEndian, toByteOffset: 0, as: UInt64.self)
-                dst.storeBytes(of: hi.littleEndian, toByteOffset: 8, as: UInt64.self)
+        // BC7 Mode 6 anchor constraint: MSB of index[0] MUST be 0 (`idx[0] < 8`).
+        if idxBuf[0] >= 8 {
+            swap(&q0, &q1)
+            for i in 0..<16 {
+                idxBuf[i] = 15 - idxBuf[i]
             }
         }
+
+        // Pack 128-bit Mode 6 block:
+        // lo [0..63]: mode(7)=0x40, R0(7), R1(7), G0(7), G1(7), B0(7), B1(7), A0(7), A1(7), P0(1)
+        // hi [0..63]: P1(1), idx0(3), idx1..idx15(4 each)
+        var lo: UInt64 = 0x40
+        lo |= UInt64(q0.q.x) << 7
+        lo |= UInt64(q1.q.x) << 14
+        lo |= UInt64(q0.q.y) << 21
+        lo |= UInt64(q1.q.y) << 28
+        lo |= UInt64(q0.q.z) << 35
+        lo |= UInt64(q1.q.z) << 42
+        lo |= UInt64(q0.q.w) << 49
+        lo |= UInt64(q1.q.w) << 56
+        lo |= q0.p << 63
+
+        var hi: UInt64 = q1.p | ((UInt64(idxBuf[0]) & 0x7) << 1)
+        for i in 1..<16 {
+            hi |= (UInt64(idxBuf[i]) & 0xF) << UInt64(i * 4)
+        }
+
+        dst.storeBytes(of: lo.littleEndian, toByteOffset: 0, as: UInt64.self)
+        dst.storeBytes(of: hi.littleEndian, toByteOffset: 8, as: UInt64.self)
     }
 
     @inline(__always)

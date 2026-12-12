@@ -1,0 +1,24 @@
+services:
+  trove-worker:
+    build:
+      context: ..
+      dockerfile: worker/Dockerfile
+    container_name: trove-gpu-worker
+    restart: unless-stopped
+    ports:
+      - "8790:8790"
+    environment:
+      TROVE_WORKER_TOKEN: "${TROVE_WORKER_TOKEN:-change-me-lan-token}"
+      TROVE_LOCAL_VLM_URL: "${TROVE_LOCAL_VLM_URL:-http://host.docker.internal:11434/v1}"
+      TROVE_LOCAL_VLM_MODEL: "${TROVE_LOCAL_VLM_MODEL:-qwen2.5vl:7b}"
+      TROVE_LOCAL_EMBED_URL: "${TROVE_LOCAL_EMBED_URL:-http://host.docker.internal:11434/v1}"
+      TROVE_LOCAL_EMBED_MODEL: "${TROVE_LOCAL_EMBED_MODEL:-bge-m3}"
+      TROVE_LOCAL_RERANK_URL: "${TROVE_LOCAL_RERANK_URL:-}"
+      TROVE_CLOUD_API_URL: "${TROVE_CLOUD_API_URL:-}"
+      TROVE_CLOUD_API_KEY: "${TROVE_CLOUD_API_KEY:-}"
+      TROVE_MAX_VIDEO_KEYFRAMES: "8"
+      TROVE_TAXONOMY_THRESHOLD: "0.80"
+    volumes:
+      - ./worker_data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

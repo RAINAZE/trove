@@ -1,21 +1,86 @@
+import Darwin
 import Foundation
 
 /// Single source of truth for all out-of-library derived state directories.
-/// Honors `TROVE_STATE_DIR` when set and non-empty; otherwise uses
-/// `~/Library/Application Support/Trove`.
+/// Honors `TROVE_STATE_DIR` when set and non-empty — unless it resolves to a network volume
+/// (SMB/NFS/WebDAV/AFP) or cloud-synced directory, in which case Trove refuses and falls back
+/// to local high-speed `~/Library/Application Support/Trove` to prevent SQLite lock corruption.
 enum TrovePaths {
+    private static let networkFsTypes: Set<String> = [
+        "smbfs", "nfs", "afpfs", "webdav", "cifs", "ftp", "sshfs", "acfs",
+    ]
+    private static let stateGuardLock = NSLock()
+    private static var loggedRejectedStateDirs: Set<String> = []
+    private(set) static var lastRejectedStateDirReason: String? = nil
+
+    static func defaultLocalStateRoot() -> URL {
+        let appSup = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
+        return appSup.appendingPathComponent("Trove", isDirectory: true)
+    }
+
+    /// Detects whether `url` resides on a remote network mount (SMB/NFS/WebDAV/etc.) or a
+    /// cloud-synced directory that is unsafe for SQLite WAL catalogs, mmap vector indexes,
+    /// and thumbnail caches.
+    static func unsafeStateDirReason(for url: URL) -> String? {
+        let standardized = url.standardizedFileURL
+        let lowerPath = standardized.path.lowercased()
+        if lowerPath.contains("/library/mobile documents/")
+            || lowerPath.contains("/library/cloudstorage/")
+            || lowerPath.contains("/dropbox/")
+            || lowerPath.contains("/onedrive/")
+            || lowerPath.contains("/google drive/")
+        {
+            return "cloud-synced directory"
+        }
+
+        // Walk up to the nearest existing ancestor so non-existent leaf paths under `/Volumes/NAS/...`
+        // are still caught via `statfs`.
+        var probe = standardized
+        let fm = FileManager.default
+        while !fm.fileExists(atPath: probe.path) {
+            let parent = probe.deletingLastPathComponent()
+            if parent.path == probe.path { break }
+            probe = parent
+        }
+        var st = statfs()
+        if statfs(probe.path, &st) == 0 {
+            let fsType: String = withUnsafePointer(to: &st.f_fstypename) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) { cstr in
+                    String(cString: cstr).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                }
+            }
+            if networkFsTypes.contains(fsType) {
+                return "network volume (\(fsType))"
+            }
+            if (st.f_flags & UInt32(MNT_LOCAL)) == 0 {
+                return "non-local volume (\(fsType.isEmpty ? "remote" : fsType))"
+            }
+        }
+        return nil
+    }
+
     static func stateRoot() -> URL {
         if let raw = ProcessInfo.processInfo.environment["TROVE_STATE_DIR"]?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !raw.isEmpty
         {
             let expanded = (raw as NSString).expandingTildeInPath
-            return URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
+            let candidate = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
+            if let reason = unsafeStateDirReason(for: candidate) {
+                let shouldLog: Bool = stateGuardLock.withLock {
+                    lastRejectedStateDirReason = "\(reason): \(candidate.path)"
+                    return loggedRejectedStateDirs.insert(candidate.path).inserted
+                }
+                if shouldLog {
+                    fputs("[TrovePaths] Refusing unsafe TROVE_STATE_DIR on \(reason) (\(candidate.path)); falling back to local Application Support.\n", stderr)
+                }
+                return defaultLocalStateRoot()
+            }
+            return candidate
         }
-        let appSup = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-                .appendingPathComponent("Library/Application Support", isDirectory: true)
-        return appSup.appendingPathComponent("Trove", isDirectory: true)
+        return defaultLocalStateRoot()
     }
 
     static func appSupportDir() -> URL {

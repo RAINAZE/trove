@@ -73,7 +73,9 @@ struct PersonAvatarView: View {
             if let img = displayImage {
                 Image(nsImage: img)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
+                    .frame(width: size, height: size, alignment: .center)
+                    .clipped()
             } else {
                 ZStack {
                     Color.primary.opacity(0.07)
@@ -81,9 +83,11 @@ struct PersonAvatarView: View {
                         .font(.system(size: max(10, size * 0.36)))
                         .foregroundStyle(.secondary.opacity(0.75))
                 }
+                .frame(width: size, height: size)
             }
         }
         .frame(width: size, height: size)
+        .clipped()
 
         Group {
             if let cr = cornerRadius {

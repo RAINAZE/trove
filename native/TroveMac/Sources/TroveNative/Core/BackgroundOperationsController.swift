@@ -2206,7 +2206,7 @@ final class BackgroundExportController: ObservableObject {
         let rect = CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height)
         if cgImage.bitsPerComponent > 8 {
             let info16 = CGBitmapInfo(
-                rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGImageByteOrderInfo.order16Host.rawValue
+                rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
             )
             if let ctx16 = CGContext(
                 data: nil,
