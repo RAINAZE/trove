@@ -23,7 +23,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::compound::{split_rel_dir_and_stem, CompoundHint};
 use crate::compound_reconcile::{
@@ -1671,6 +1671,7 @@ fn collect_xmp_sibling_assets(
     ignore_globs: &CompiledIgnoreGlobs,
     disk_entries: &mut HashMap<String, DiskEntry>,
     rels_to_load: &mut Vec<String>,
+    explicit_xmp_rels: &mut HashSet<String>,
 ) {
     let parent_rel = rel_parent_dir(xmp_rel).unwrap_or("");
     let xmp_fname = xmp_rel.rsplit('/').next().unwrap_or(xmp_rel);
@@ -1716,6 +1717,7 @@ fn collect_xmp_sibling_assets(
         if ft.is_file() || (ft.is_symlink() && cp.is_file()) {
             if let Some(de) = stat_disk_entry(&cp, child_rel.clone(), false) {
                 rels_to_load.push(child_rel.clone());
+                explicit_xmp_rels.insert(child_rel.clone());
                 disk_entries.insert(child_rel, de);
             }
         }
@@ -1884,12 +1886,28 @@ impl Store {
     }
 }
 
+/// Minimum age (2 seconds) before trusting `prev_mtime_ns == mtime_ns` to skip
+/// reparsing a sidecar. Guards against same-tick / coarse-clock filesystem writes
+/// (e.g. Linux coarse timer, FAT/HFS 1s granularity, or rapid back-to-back edits)
+/// silently bypassing XMP reconciliation.
+const XMP_MTIME_RACY_WINDOW_NS: u64 = 2_000_000_000;
+
 fn read_sidecar_with_mtime(asset_path: &Path, prev_mtime_ns: Option<i64>) -> Option<(XmpSidecarData, i64)> {
     let (sp_opt, mtime_ns) = sidecar_mtime_ns_for_asset(asset_path);
     let sp = sp_opt?;
     if let Some(prev) = prev_mtime_ns {
         if prev > 0 && prev == mtime_ns {
-            return None;
+            let now_ns = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
+                .unwrap_or(0);
+            let is_racy = now_ns > 0
+                && mtime_ns > 0
+                && now_ns.abs_diff(mtime_ns) < XMP_MTIME_RACY_WINDOW_NS;
+            if !is_racy {
+                return None;
+            }
         }
     }
     let data = read_xmp_file(&sp).ok().flatten()?;
@@ -2027,6 +2045,7 @@ where
     let mut db_id_by_rel: HashMap<String, String> = HashMap::new();
     let mut db_member_by_rel: HashMap<String, (String, i64, i64, bool)> = HashMap::new();
     let mut missing_rel_hints: HashSet<String> = HashSet::new();
+    let mut explicit_xmp_rels: HashSet<String> = HashSet::new();
     let mut removed_dir_hints: Vec<String> = Vec::new();
     let mut existing_fs_dirs_db: HashSet<String> = HashSet::new();
 
@@ -2301,6 +2320,7 @@ where
                                 &ignore_globs,
                                 &mut disk_entries,
                                 &mut rels_to_load,
+                                &mut explicit_xmp_rels,
                             );
                         }
                     }
@@ -2869,7 +2889,8 @@ where
             .collect()
     };
 
-    // Incremental `xmp_mtime_ns` skip: only parse sidecar XML when sidecar mtime changed!
+    // Incremental `xmp_mtime_ns` skip: only parse sidecar XML when sidecar mtime changed,
+    // bypassing the skip for explicitly dirty `.xmp` paths and within the racy-mtime window.
     let unchanged_xmp_hits: Vec<(AssetRow, XmpSidecarData, i64)> =
         if !read_xmp || unchanged_for_xmp.is_empty() {
             Vec::new()
@@ -2877,7 +2898,11 @@ where
             unchanged_for_xmp
                 .into_par_iter()
                 .filter_map(|(old, abs)| {
-                    let prev_mt = xmp_mtimes.get(&old.id).copied();
+                    let prev_mt = if explicit_xmp_rels.contains(&old.rel_path) {
+                        None
+                    } else {
+                        xmp_mtimes.get(&old.id).copied()
+                    };
                     read_sidecar_with_mtime(&abs, prev_mt).map(|(d, mt)| (old, d, mt))
                 })
                 .collect()
@@ -2885,7 +2910,11 @@ where
             unchanged_for_xmp
                 .into_iter()
                 .filter_map(|(old, abs)| {
-                    let prev_mt = xmp_mtimes.get(&old.id).copied();
+                    let prev_mt = if explicit_xmp_rels.contains(&old.rel_path) {
+                        None
+                    } else {
+                        xmp_mtimes.get(&old.id).copied()
+                    };
                     read_sidecar_with_mtime(&abs, prev_mt).map(|(d, mt)| (old, d, mt))
                 })
                 .collect()

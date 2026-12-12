@@ -161,11 +161,14 @@ final class IngestManager: ObservableObject {
             self.preserveSubdirs = (try? c.decode(Bool.self, forKey: .preserveSubdirs)) ?? true
             self.autoTags = (try? c.decode([String].self, forKey: .autoTags)) ?? []
             self.importExisting = (try? c.decode(Bool.self, forKey: .importExisting)) ?? false
-            let rawLib = (try? c.decodeIfPresent(String.self, forKey: .libraryId))
+            let libPrimary: String? =
+                (try? c.decodeIfPresent(String.self, forKey: .libraryId))
                 ?? (try? c.decodeIfPresent(String.self, forKey: .library_id))
+            let rawLib: String? =
+                libPrimary
                 ?? (try? c.decodeIfPresent(String.self, forKey: .libraryKey))
                 ?? (try? c.decodeIfPresent(String.self, forKey: .library_key))
-            let trimmed = rawLib?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed: String? = rawLib?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
             self.libraryId = (trimmed?.isEmpty == false) ? trimmed : nil
         }
 

@@ -686,7 +686,7 @@ jobs:
           fi
 
       - name: Sync stamped dual-arch Homebrew Cask to tap repository (optional)
-        if: needs.release-macos-arm64.outputs.release_mode == 'release' && startsWith(github.ref, 'refs/tags/v') && vars.HOMEBREW_TAP_REPO != '' && secrets.HOMEBREW_TAP_TOKEN != ''
+        if: needs.release-macos-arm64.outputs.release_mode == 'release' && startsWith(github.ref, 'refs/tags/v') && vars.HOMEBREW_TAP_REPO != ''
         env:
           TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO }}
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -694,6 +694,10 @@ jobs:
           VERSION: ${{ needs.release-macos-arm64.outputs.version }}
         run: |
           set -euo pipefail
+          if [ -z "${TAP_TOKEN:-}" ]; then
+            echo "Skipping Homebrew tap sync: HOMEBREW_TAP_TOKEN is not configured."
+            exit 0
+          fi
           TAP_DIR="${RUNNER_TEMP}/homebrew-tap"
           rm -rf "$TAP_DIR"
           git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" "$TAP_DIR"
