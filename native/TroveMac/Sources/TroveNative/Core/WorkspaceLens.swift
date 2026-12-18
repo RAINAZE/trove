@@ -113,7 +113,7 @@ final class WorkspaceLensState: ObservableObject {
     /// Mirrors `AppState.shouldPersistUserPreferences` (disabled in Live UI verification mode).
     var shouldPersistPreferences: Bool = true
 
-    private static let scopeMemoryKey = "trove.v09.workspaceLensByScope"
+    private static let scopeMemoryKey = "trove.workspace.lensByScope"
     private var scopeOverrides: [String: String] = [:]
 
     init() {

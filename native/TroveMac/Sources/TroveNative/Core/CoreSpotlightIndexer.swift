@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
 final class CoreSpotlightIndexer: ObservableObject {
     static let shared = CoreSpotlightIndexer()
 
-    private static let enabledDefaultsKey = "trove.v095.spotlightIndexingEnabled"
+    private static let enabledDefaultsKey = "trove.spotlight.indexingEnabled"
     private nonisolated static let domainPrefix = "com.trove.native.library."
     private nonisolated static let itemSchemePrefix = "trove://item/"
     private nonisolated static let batchSize = 200

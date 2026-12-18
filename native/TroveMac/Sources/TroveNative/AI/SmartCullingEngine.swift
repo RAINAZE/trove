@@ -65,10 +65,10 @@ enum SmartCullingFilterBucket: String, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .bestShots: return "AI 最佳帧 (Best Shot)"
-        case .blurry: return "模糊预警"
-        case .closedEyes: return "闭眼预警"
-        case .utility: return "截图 / 实用图"
+        case .bestShots: return TroveL10n.t("aistudio.cull.best_shots", fallback: "连拍最佳帧")
+        case .blurry: return TroveL10n.t("aistudio.cull.blur", fallback: "模糊预警")
+        case .closedEyes: return TroveL10n.t("aistudio.cull.eyes_closed", fallback: "闭眼预警")
+        case .utility: return TroveL10n.t("aistudio.cull.utility", fallback: "截图 / 实用图")
         }
     }
 }
@@ -323,25 +323,44 @@ final class SmartCullingEngine: ObservableObject {
         let blurTh = blurThreshold
         let earTh = closedEyeEARThreshold
         let targetFile = cacheFileURL
+        let isSQLiteLib = (appState.libraryKind != .eagleLegacy)
+        let isVault = VaultCacheGate.shared.isVaultAsset(
+            itemIdx: itemIdx,
+            itemId: brief.id,
+            lib: lib,
+            libraryPath: appState.libraryPath
+        )
 
-        let result = await Task.detached(priority: .userInitiated) {
-            await Self.evaluateImage(
+        let outcome = await Task.detached(priority: .userInitiated) { () -> (metrics: SmartCullingMetrics, focal: VisualFocalPoint?)? in
+            await Self.evaluateImageWithFocal(
                 itemId: brief.id,
                 stamp: stamp,
                 imagePath: path,
                 blurThreshold: blurTh,
-                earThreshold: earTh
+                earThreshold: earTh,
+                computeFocal: isSQLiteLib && lib.isWritable && !isVault
             )
         }.value
 
-        guard let result, appState.libHandle === lib, generation == capturedGen else { return nil }
+        guard let result = outcome?.metrics, appState.libHandle === lib, generation == capturedGen else { return nil }
         metricsByItemId[brief.id] = result
         lastAnalyzedAt = Date().timeIntervalSince1970
-        let isSQLiteLib = (appState.libraryKind != .eagleLegacy)
         if isSQLiteLib && lib.isWritable {
             let metricToSync = result
-            Task.detached(priority: .utility) {
-                _ = Self.persistQualityBatchToSQLite([metricToSync], lib: lib, isSQLiteLibrary: true)
+            let computedFocal = outcome?.focal
+            let itemId = brief.id
+            Task { @MainActor [weak appState] in
+                let updatedFocal = await Task.detached(priority: .utility) { () -> Bool in
+                    _ = Self.persistQualityBatchToSQLite([metricToSync], lib: lib, isSQLiteLibrary: true)
+                    guard let focal = computedFocal,
+                          !isVault,
+                          !VisionIntelligence.existingFocalItemIds(lib: lib).contains(itemId)
+                    else { return false }
+                    return VisionIntelligence.persistFocalPoint(itemId: itemId, focal: focal, lib: lib)
+                }.value
+                if updatedFocal, appState?.libHandle === lib {
+                    appState?.recomputeLayoutOnly(animateTransition: false)
+                }
             }
         }
         if let targetFile, isCacheLoadedForCurrentLibrary {
@@ -393,6 +412,24 @@ final class SmartCullingEngine: ObservableObject {
         blurThreshold: Float = 0.23,
         earThreshold: Float = 0.165
     ) async -> SmartCullingMetrics? {
+        await evaluateImageWithFocal(
+            itemId: itemId,
+            stamp: stamp,
+            imagePath: imagePath,
+            blurThreshold: blurThreshold,
+            earThreshold: earThreshold,
+            computeFocal: false
+        )?.metrics
+    }
+
+    nonisolated static func evaluateImageWithFocal(
+        itemId: String,
+        stamp: String,
+        imagePath: String,
+        blurThreshold: Float = 0.23,
+        earThreshold: Float = 0.165,
+        computeFocal: Bool = true
+    ) async -> (metrics: SmartCullingMetrics, focal: VisualFocalPoint?)? {
         guard let cg = AICoreMLSupport.loadCGImage(path: imagePath, maxSide: 1024) else { return nil }
 
         // 1. Native macOS 15+ Apple Vision Aesthetics & Utility Classifier (0 MB weights).
@@ -418,6 +455,11 @@ final class SmartCullingEngine: ObservableObject {
         let sharpness = computeSharpnessScoreSync(cgImage: cg, focusRects: eyeEval.faceNormRects)
         let isBlurry = sharpness < blurThreshold
 
+        // 3b. P0-09 Attention-Based Saliency focal point (reuses already-decoded CGImage & face rects)
+        let focal: VisualFocalPoint? = computeFocal
+            ? VisionIntelligence.computeAttentionFocalPointSync(cgImage: cg, faceNormRects: eyeEval.faceNormRects)
+            : nil
+
         // 4. Composite Culling Score
         let eyeFactor: Float = {
             if !eyeEval.hasFace { return 0.75 }
@@ -441,7 +483,7 @@ final class SmartCullingEngine: ObservableObject {
         if isUtility { composite -= 0.20 }
         composite = max(0.0, min(1.0, composite))
 
-        return SmartCullingMetrics(
+        let metrics = SmartCullingMetrics(
             itemId: itemId,
             stamp: stamp,
             aestheticOverallScore: (overallScore * 1000).rounded() / 1000,
@@ -455,6 +497,7 @@ final class SmartCullingEngine: ObservableObject {
             compositeScore: (composite * 1000).rounded() / 1000,
             updatedAt: Date().timeIntervalSince1970
         )
+        return (metrics, focal)
     }
 
     private struct FaceEyeEvaluation: Sendable {
@@ -655,11 +698,12 @@ final class SmartCullingEngine: ObservableObject {
         let existingMetrics = metricsByItemId
         let restrictedAIFolders = appState.restrictedAIFolderIds()
         let isSQLiteLib = (appState.libraryKind != .eagleLegacy)
+        let libPathSnap = appState.libraryPath
         let blurTh = blurThreshold
         let earTh = closedEyeEARThreshold
         let burstWin = burstWindowSeconds
         let semReader = appState.semanticEngine.vectorReadSnapshot()
-        let fpSnap = appState.vision.featurePrintMatrixSnapshot()
+        let fpStore = appState.vision.featurePrintStoreHandle()
 
         isAnalyzing = true
         progress = 0
@@ -672,8 +716,8 @@ final class SmartCullingEngine: ObservableObject {
         scheduler.registerTask(
             id: taskId,
             kind: .smartCulling,
-            title: "零下载 AI 辅助审片",
-            detail: "正在评估美学、清晰度与闭眼状态…",
+            title: TroveL10n.t("aistudio.sched.opt_cull", fallback: "AI 辅助审片"),
+            detail: TroveL10n.t("ai.task.cull_detail", fallback: "正在评估美学、清晰度与闭眼状态…"),
             total: 0
         ) { [weak self] in
             self?.cancelAnalysis()
@@ -692,7 +736,9 @@ final class SmartCullingEngine: ObservableObject {
                 TroveBackgroundScheduler.shared.finishTask(id: taskId)
             }
 
-            let worker = Task.detached(priority: .utility) { () -> ([String: SmartCullingMetrics], [SmartBurstGroup], Int, Int, Int, Bool) in
+            let worker = Task.detached(priority: .utility) { () -> ([String: SmartCullingMetrics], [SmartBurstGroup], Int, Int, Int, Int, Bool) in
+                let canPersistFocals = isSQLiteLib && lib.isWritable
+                let existingFocals = canPersistFocals ? VisionIntelligence.existingFocalItemIds(lib: lib) : []
                 var candidates: [CandidateItem] = []
                 var eligibleTotal = 0
                 var skippedPrivacy = 0
@@ -700,7 +746,9 @@ final class SmartCullingEngine: ObservableObject {
                 func collectItem(idx: UInt32, cap: Int) {
                     guard let brief = lib.itemBrief(itemIdx: idx), brief.isDeleted != true else { return }
                     guard Self.supportedImageExts.contains(brief.ext.lowercased()) else { return }
-                    guard AppState.isAIIndexingAllowed(brief: brief, restrictedAIFolderIds: restrictedAIFolders) else {
+                    guard AppState.isAIIndexingAllowed(brief: brief, restrictedAIFolderIds: restrictedAIFolders),
+                          !VaultCacheGate.shared.isVaultAsset(itemIdx: idx, itemId: brief.id, lib: lib, libraryPath: libPathSnap)
+                    else {
                         skippedPrivacy += 1
                         return
                     }
@@ -772,6 +820,7 @@ final class SmartCullingEngine: ObservableObject {
                 var done = total - todo.count
                 let initialDone = done
                 var newlyEvaluated = 0
+                var focalsUpdated = 0
                 var pendingSQLiteBatch: [SmartCullingMetrics] = []
                 pendingSQLiteBatch.reserveCapacity(64)
 
@@ -782,7 +831,7 @@ final class SmartCullingEngine: ObservableObject {
                     self.progress = total > 0 ? Double(initialDone) / Double(total) : 1.0
                     TroveBackgroundScheduler.shared.updateTask(
                         id: taskId,
-                        detail: "\(initialDone) / \(total) 项",
+                        detail: TroveL10n.f("ai.task.item_progress", fallback: "%d / %d 项", initialDone, total),
                         processed: initialDone,
                         total: total,
                         progress: self.progress
@@ -793,17 +842,20 @@ final class SmartCullingEngine: ObservableObject {
                     items: todo,
                     baseConcurrency: 3,
                     kind: .smartCulling,
-                    work: { item -> SmartCullingMetrics? in
-                        await Self.evaluateImage(
+                    work: { item -> (metrics: SmartCullingMetrics, focal: VisualFocalPoint?)? in
+                        let needFocal = canPersistFocals && !existingFocals.contains(item.id)
+                        return await Self.evaluateImageWithFocal(
                             itemId: item.id,
                             stamp: item.stamp,
                             imagePath: item.path,
                             blurThreshold: blurTh,
-                            earThreshold: earTh
+                            earThreshold: earTh,
+                            computeFocal: needFocal
                         )
                     },
-                    onResult: { _, maybeMetric in
-                        if let m = maybeMetric {
+                    onResult: { _, outcome in
+                        if let outcome {
+                            let m = outcome.metrics
                             merged[m.itemId] = m
                             newlyEvaluated += 1
                             if isSQLiteLib && lib.isWritable {
@@ -811,6 +863,11 @@ final class SmartCullingEngine: ObservableObject {
                                 if pendingSQLiteBatch.count >= 64 {
                                     _ = Self.persistQualityBatchToSQLite(pendingSQLiteBatch, lib: lib, isSQLiteLibrary: true)
                                     pendingSQLiteBatch.removeAll(keepingCapacity: true)
+                                }
+                                if let focal = outcome.focal,
+                                   VisionIntelligence.persistFocalPoint(itemId: m.itemId, focal: focal, lib: lib)
+                                {
+                                    focalsUpdated += 1
                                 }
                             }
                         }
@@ -825,7 +882,7 @@ final class SmartCullingEngine: ObservableObject {
                                 self.progress = prog
                                 TroveBackgroundScheduler.shared.updateTask(
                                     id: taskId,
-                                    detail: "\(dSnap) / \(total) 项",
+                                    detail: TroveL10n.f("ai.task.item_progress", fallback: "%d / %d 项", dSnap, total),
                                     processed: dSnap,
                                     total: total,
                                     progress: prog
@@ -847,9 +904,11 @@ final class SmartCullingEngine: ObservableObject {
                 }
 
                 // Detect Burst Groups & Best Shots across analyzed candidates.
-                // Fetch SigLIP 2 vectors directly from Rust mmap/WAL `VecIndex` (or in-memory/legacy fallback)
-                // scoped strictly to `candidates` so burst clustering stays active without full-library RAM bloat.
-                let semSnap = semReader.vectorMatrix(for: candidates.map(\.id))
+                // Fetch SigLIP 2 & FeaturePrint vectors strictly for `candidates` from Rust mmap `VecIndex`
+                // so burst clustering stays O(|candidates| * dim) with zero multi-GB RAM bloat.
+                let candidateIds = candidates.map(\.id)
+                let semSnap = semReader.vectorMatrix(for: candidateIds)
+                let fpSnap = fpStore.vectorMatrix(for: candidateIds)
                 let bursts = Self.detectBurstGroups(
                     candidates: candidates.map { ($0.id, $0.timestampSec, $0.aspectRatio) },
                     metrics: merged,
@@ -868,10 +927,10 @@ final class SmartCullingEngine: ObservableObject {
                     try? AICoreMLSupport.writeAtomicJSON(doc, to: saveURL)
                 }
 
-                return (merged, bursts, newlyEvaluated, skippedPrivacy, truncatedCount, Task.isCancelled)
+                return (merged, bursts, newlyEvaluated, focalsUpdated, skippedPrivacy, truncatedCount, Task.isCancelled)
             }
 
-            let (merged, bursts, newlyEvaluated, skippedPrivacy, truncatedCount, cancelled) = await withTaskCancellationHandler {
+            let (merged, bursts, newlyEvaluated, focalsUpdated, skippedPrivacy, truncatedCount, cancelled) = await withTaskCancellationHandler {
                 await worker.value
             } onCancel: {
                 worker.cancel()
@@ -885,6 +944,10 @@ final class SmartCullingEngine: ObservableObject {
             self.truncatedCandidateCount = truncatedCount
             self.lastAnalyzedAt = Date().timeIntervalSince1970
             self.progress = cancelled ? self.progress : 1.0
+
+            if focalsUpdated > 0, let appState, appState.libHandle === lib {
+                appState.recomputeLayoutOnly(animateTransition: false)
+            }
 
             if let appState, appState.libHandle === lib {
                 let privNote = skippedPrivacy > 0 ? "（已跳过隐私保护 \(skippedPrivacy) 项）" : ""
@@ -1032,36 +1095,31 @@ final class SmartCullingEngine: ObservableObject {
 
     func filterWall(bucket: SmartCullingFilterBucket, appState: AppState) {
         let rawIds: [String]
-        let labelPrefix: String
         switch bucket {
         case .bestShots:
             rawIds = burstGroups.map(\.bestItemId)
-            labelPrefix = "AI 审片 · 连拍最佳帧 Best Shot"
         case .blurry:
             rawIds = metricsByItemId.values
                 .filter(\.isBlurry)
                 .sorted { $0.sharpnessScore < $1.sharpnessScore }
                 .map(\.itemId)
-            labelPrefix = "AI 审片 · 模糊预警"
         case .closedEyes:
             rawIds = metricsByItemId.values
                 .filter(\.isEyesClosed)
                 .sorted { ($0.minEyeAspectRatio ?? 1) < ($1.minEyeAspectRatio ?? 1) }
                 .map(\.itemId)
-            labelPrefix = "AI 审片 · 闭眼预警"
         case .utility:
             rawIds = metricsByItemId.values
                 .filter(\.isUtility)
                 .sorted { $0.aestheticNormalized < $1.aestheticNormalized }
                 .map(\.itemId)
-            labelPrefix = "AI 审片 · 截图与实用图"
         }
         let ids = rawIds.filter { isItemVisibleAndAIAllowed($0, appState: appState) }
         guard !ids.isEmpty else {
             appState.showToast("当前没有命中「\(bucket.label)」的素材")
             return
         }
-        let banner = "\(labelPrefix)（共 \(ids.count) 项）"
+        let banner = TroveL10n.f("aistudio.cull.banner", fallback: "AI 审片 · %@（共 %d 项）", bucket.label, ids.count)
         appState.activeWhitelistIds = ids
         appState.activeSimilarityBanner = banner
         appState.activateRelevanceSort()

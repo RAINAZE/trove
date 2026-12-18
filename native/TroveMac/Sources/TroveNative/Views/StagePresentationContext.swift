@@ -30,17 +30,8 @@ struct StageHostWindowAccessor: NSViewRepresentable {
     let ref: StageHostWindowRef
     var onWindowAttached: ((NSWindow) -> Void)? = nil
 
-    private final class ProbeView: NSView {
-        var onWindowChanged: ((NSWindow?) -> Void)?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            onWindowChanged?(window)
-        }
-    }
-
-    func makeNSView(context: Context) -> NSView {
-        let view = ProbeView(frame: .zero)
+    func makeNSView(context: Context) -> TroveSafeWindowObserverView {
+        let view = TroveSafeWindowObserverView(frame: .zero)
         view.onWindowChanged = { [weak ref, onWindowAttached] win in
             ref?.window = win
             if let win {
@@ -50,13 +41,25 @@ struct StageHostWindowAccessor: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if let win = nsView.window {
+    func updateNSView(_ nsView: TroveSafeWindowObserverView, context: Context) {
+        nsView.onWindowChanged = { [weak ref, onWindowAttached] win in
+            ref?.window = win
+            if let win {
+                onWindowAttached?(win)
+            }
+        }
+        if let win = nsView.liveWindow {
             if ref.window !== win {
                 ref.window = win
             }
             onWindowAttached?(win)
+        } else if ref.window != nil {
+            ref.window = nil
         }
+    }
+
+    static func dismantleNSView(_ nsView: TroveSafeWindowObserverView, coordinator: ()) {
+        nsView.teardownObserver()
     }
 }
 
@@ -121,6 +124,10 @@ struct StagePresentationContext {
                 return
             }
             windowManager.detachedLightboxItemIdx = nextIdx
+            if appState.review.lightboxIDs != nil {
+                if appState.review.lightboxFromStage { appState.focusReviewItem(nextIdx) }
+                return
+            }
             appState.handleItemClick(itemIdx: nextIdx, command: false, shift: false)
             if !appState.scope.isNonWallScope {
                 appState.wallView?.ensureItemVisible(nextIdx, smooth: true)
@@ -144,6 +151,10 @@ struct StagePresentationContext {
                 appState.lightboxHighlightPersonId = nil
             }
             windowManager.detachedLightboxItemIdx = targetIdx
+            if appState.review.lightboxIDs != nil {
+                if appState.review.lightboxFromStage { appState.focusReviewItem(targetIdx) }
+                return
+            }
             appState.handleItemClick(itemIdx: targetIdx, command: false, shift: false)
             if !appState.scope.isNonWallScope {
                 appState.wallView?.ensureItemVisible(targetIdx, smooth: true)
@@ -155,11 +166,32 @@ struct StagePresentationContext {
         appState.lightboxPositionText(for: currentIdx)
     }
 
+    func nextUnreviewedLightboxItemIndex(from currentIdx: UInt32) -> UInt32? {
+        if let ids = appState.review.lightboxIDs {
+            guard let start = appState.reviewLightboxPosition(currentIdx),
+                  let target = appState.review.nextUnmarked(from: start, in: ids, meta: appState.extendedMeta)
+            else { return nil }
+            return appState.review.resolve(ids[target], in: appState)
+        }
+        guard let qh = appState.queryHandle, let lib = appState.libHandle, qh.total > 0 else { return nil }
+        let start = qh.pos(for: currentIdx) ?? -1
+        let allFlags = appState.extendedMeta.allTriageFlagsRaw
+        for offset in 1...qh.total {
+            guard let idx = qh.itemIdx(at: (start + offset) % qh.total),
+                  let id = lib.itemId(itemIdx: idx), allFlags[id] == nil,
+                  !appState.isItemHiddenInLockedVault(itemIdx: idx)
+            else { continue }
+            return idx
+        }
+        return nil
+    }
+
     func closeLightbox() {
         switch mode {
         case .inline:
             appState.closeLightbox()
         case .detached(let windowId):
+            appState.finishReviewLightbox()
             windowManager.closeDetachedStageWindow(id: windowId, fallbackWindow: hostWindow)
         }
     }
@@ -167,51 +199,46 @@ struct StagePresentationContext {
     func closeCompare() {
         switch mode {
         case .inline:
-            appState.compareItemIndices = nil
+            appState.dismissReviewStage(.compare)
         case .detached(let windowId):
+            appState.review.detached = false
+            if appState.surveyItemIndices != nil { appState.switchReviewStage(.survey) }
             windowManager.closeDetachedStageWindow(id: windowId, fallbackWindow: hostWindow)
         }
     }
 
-    func switchFromLightboxToCompare(indices: [UInt32]) {
-        guard !indices.isEmpty else { return }
-        switch mode {
-        case .inline:
+    func switchFromLightbox(to stage: ReviewSession.Stage, itemIdx: UInt32) {
+        let scoped = appState.review.lightboxFromStage && appState.review.lightboxIDs != nil
+        let detachedCompare = isDetached && stage == .compare
+        if isDetached {
+            appState.finishReviewLightbox()
+        } else {
             appState.closeLightbox()
-            appState.compareItemIndices = indices
-        case .detached(let windowId):
-            windowManager.detachedCompareIndices = indices
+        }
+        if scoped {
+            appState.switchReviewStage(stage, detached: detachedCompare)
+        } else if appState.selectedItemIndices.count > 1 && appState.selectedItemIndices.contains(itemIdx) {
+            appState.startReview(stage, detached: detachedCompare)
+        } else {
+            appState.startReview(stage, indices: [itemIdx] + appState.neighborItemIndices(around: itemIdx), detached: detachedCompare)
+        }
+        guard case .detached(let windowId) = mode else { return }
+        if detachedCompare {
             if !windowManager.focusDetachedStageWindow(kind: .compare) {
                 if let openDetachedStage {
                     openDetachedStage(DetachedStageRequest(kind: .compare))
                 } else {
-                    appState.compareItemIndices = indices
-                    if let mainWin = windowManager.window(for: appState.windowSessionId) {
-                        mainWin.makeKeyAndOrderFront(nil)
-                    }
+                    appState.switchReviewStage(.compare)
                 }
             }
-            windowManager.closeDetachedStageWindow(id: windowId, fallbackWindow: hostWindow)
+        } else if let main = windowManager.window(for: appState.windowSessionId) {
+            if main.isMiniaturized { main.deminiaturize(nil) }
+            main.makeKeyAndOrderFront(nil)
         }
+        windowManager.closeDetachedStageWindow(id: windowId, fallbackWindow: hostWindow)
     }
 
-    func switchFromLightboxToSurvey(indices: [UInt32]) {
-        guard !indices.isEmpty else { return }
-        switch mode {
-        case .inline:
-            appState.closeLightbox()
-            appState.surveyItemIndices = indices
-        case .detached(let windowId):
-            appState.surveyItemIndices = indices
-            if let mainWin = windowManager.window(for: appState.windowSessionId) {
-                if mainWin.isMiniaturized { mainWin.deminiaturize(nil) }
-                mainWin.makeKeyAndOrderFront(nil)
-            }
-            windowManager.closeDetachedStageWindow(id: windowId, fallbackWindow: hostWindow)
-        }
-    }
-
-    func openLightboxFromCompare(itemIdx: UInt32) {
+    func openLightboxFromCompare(itemIdx: UInt32, group: [UInt32]) {
         if appState.isItemHiddenInLockedVault(itemIdx: itemIdx) {
             appState.showToast(
                 TroveL10n.t("vault.locked_toast", fallback: "该素材位于已锁定的隐私空间"),
@@ -219,6 +246,7 @@ struct StagePresentationContext {
             )
             return
         }
+        appState.prepareReviewLightbox(itemIdx, group: group)
         switch mode {
         case .inline:
             appState.openLightbox(itemIdx: itemIdx)

@@ -104,6 +104,7 @@ struct ArchiveBrowserStageView: View {
     @ViewState private var isExtracting: Bool = false
     @ViewState private var loadTask: Task<Void, Never>? = nil
     @ViewState private var previewTask: Task<Void, Never>? = nil
+    @FocusState private var isSearchFocused: Bool
 
     private var isDark: Bool { colorScheme == .dark }
 
@@ -223,13 +224,24 @@ struct ArchiveBrowserStageView: View {
                             .textFieldStyle(.plain)
                             .font(.caption)
                             .foregroundStyle(.primary)
+                            .focused($isSearchFocused)
+                            .onExitCommand {
+                                if !searchQuery.isEmpty {
+                                    searchQuery = ""
+                                } else {
+                                    isSearchFocused = false
+                                }
+                            }
                         if !searchQuery.isEmpty {
                             Button { searchQuery = "" } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
+                                    .frame(minWidth: 24, minHeight: 24)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .help(TroveL10n.t("common.clear", fallback: "清除"))
                             .accessibilityLabel(TroveL10n.t("common.clear", fallback: "清除"))
                         }
                     }
@@ -333,11 +345,51 @@ struct ArchiveBrowserStageView: View {
         .troveOnChange(of: selectedEntryPath) { _, next in
             loadPreviewForEntry(next)
         }
+        .background(
+            Button("") { isSearchFocused = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .accessibilityHidden(true)
+        )
+        .troveOnKeyPress(.upArrow) {
+            stepArchiveSelection(delta: -1)
+        }
+        .troveOnKeyPress(.downArrow) {
+            stepArchiveSelection(delta: 1)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .troveLightboxEscapePressed)) { note in
+            guard let box = note.object as? LightboxEscapeConsumeBox, !box.consumed else { return }
+            if !searchQuery.isEmpty {
+                searchQuery = ""
+                isSearchFocused = false
+                box.consumed = true
+            } else if selectedExtFilter != nil {
+                selectedExtFilter = nil
+                box.consumed = true
+            } else if isSearchFocused {
+                isSearchFocused = false
+                box.consumed = true
+            }
+        }
         .onDisappear {
             loadTask?.cancel()
             previewTask?.cancel()
             cachedReader = nil
         }
+    }
+
+    private func stepArchiveSelection(delta: Int) -> TroveKeyPressResult {
+        guard !isSearchFocused else { return .ignored }
+        let items = filteredEntries.filter { !$0.isDir }
+        guard !items.isEmpty else { return .ignored }
+        if let cur = selectedEntryPath, let idx = items.firstIndex(where: { $0.path == cur }) {
+            let nextIdx = max(0, min(items.count - 1, idx + delta))
+            selectedEntryPath = items[nextIdx].path
+        } else {
+            selectedEntryPath = items.first?.path
+        }
+        return .handled
     }
 
     private var canExtractSelected: Bool {
@@ -406,7 +458,7 @@ struct ArchiveBrowserStageView: View {
             Text(
                 TroveL10n.f(
                     "archive.unsupported.detail",
-                    fallback: "Trove 零第三方依赖只读归档浏览器原生支持 ZIP / ZIP64（.zip / .cbz / .epub / .eaglepack / .trovepack）。对于专有 .%@ 压缩包，请使用系统归档实用工具或第三方解压软件打开。",
+                    fallback: "内置归档浏览器支持 ZIP / ZIP64（.zip / .cbz / .epub / .eaglepack / .trovepack）。对于 .%@ 压缩包，请使用默认归档应用打开。",
                     upper
                 )
             )
@@ -716,16 +768,45 @@ struct ArchiveBrowserStageView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             if let sel = selectedEntry {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(sel.path)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.primary.opacity(0.8))
-                        .lineLimit(2)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(sel.path)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.primary.opacity(0.8))
+                            .lineLimit(2)
+                        Spacer(minLength: 4)
+                        Button {
+                            TrovePasteboard.copy(sel.path)
+                            onToast?(TroveL10n.t("archive.copied_path_toast", fallback: "已复制归档内路径"), .info)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(TroveL10n.t("archive.copy_path_help", fallback: "复制归档内路径"))
+                        .accessibilityLabel(TroveL10n.t("archive.copy_path_help", fallback: "复制归档内路径"))
+
+                        if case .textCode(let lines, _, _) = innerPreview, !lines.isEmpty {
+                            Button {
+                                let plain = lines.map { String($0.characters) }.joined(separator: "\n")
+                                TrovePasteboard.copy(plain)
+                                onToast?(TroveL10n.t("archive.copied_preview_toast", fallback: "已复制文本预览"), .info)
+                            } label: {
+                                Image(systemName: "doc.on.clipboard")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help(TroveL10n.t("archive.copy_preview_help", fallback: "复制文本预览内容"))
+                            .accessibilityLabel(TroveL10n.t("archive.copy_preview_help", fallback: "复制文本预览内容"))
+                        }
+                    }
                     if sel.sizeBytes > 0 {
                         let ratioStr: String = {
                             guard sel.compressedBytes > 0 && sel.compressedBytes < sel.sizeBytes else { return "" }
                             let saved = Int((1.0 - Double(sel.compressedBytes) / Double(sel.sizeBytes)) * 100.0)
-                            return " · 压缩后 \(TroveFormat.bytes(sel.compressedBytes)) (-\(saved)%)"
+                            return TroveL10n.f("archive.compressed_ratio", fallback: " · 压缩后 %1$@ (-%2$lld%%)", TroveFormat.bytes(sel.compressedBytes), saved)
                         }()
                         Text("\(TroveFormat.bytes(sel.sizeBytes))\(ratioStr)")
                             .font(.caption2.monospacedDigit())

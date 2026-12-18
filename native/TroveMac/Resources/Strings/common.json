@@ -1,0 +1,1762 @@
+{
+  "a11y.section.collapse": {
+    "en": "Collapse %@",
+    "zh-Hans": "折叠%@"
+  },
+  "a11y.section.expand": {
+    "en": "Expand %@",
+    "zh-Hans": "展开%@"
+  },
+  "a11y.section.collapsed": {
+    "en": "Collapsed",
+    "zh-Hans": "已折叠"
+  },
+  "a11y.section.expanded": {
+    "en": "Expanded",
+    "zh-Hans": "已展开"
+  },
+  "a11y.tag.choose": {
+    "en": "Choose suggested tag %@",
+    "zh-Hans": "选择建议标签%@"
+  },
+  "pdf.search.previous": {
+    "en": "Previous match",
+    "zh-Hans": "上一个匹配项"
+  },
+  "pdf.search.next": {
+    "en": "Next match",
+    "zh-Hans": "下一个匹配项"
+  },
+  "pdf.search.placeholder": {
+    "en": "Find in document…",
+    "zh-Hans": "页内搜索…"
+  },
+  "settings.status.running": {
+    "en": "Capture service running",
+    "zh-Hans": "采集服务正在运行"
+  },
+  "settings.status.fallback": {
+    "en": "Capture service using alternate port",
+    "zh-Hans": "采集服务正在使用备用端口"
+  },
+  "settings.status.failed": {
+    "en": "Capture service failed to start",
+    "zh-Hans": "采集服务启动失败"
+  },
+  "settings.status.configured": {
+    "en": "MCP client configured",
+    "zh-Hans": "已配置 MCP 客户端"
+  },
+  "settings.status.conflict": {
+    "en": "Sync conflict",
+    "zh-Hans": "存在同步冲突"
+  },
+  "settings.status.cloud": {
+    "en": "Cloud library",
+    "zh-Hans": "云端资源库"
+  },
+  "a11y.wall.action.clear_rating": {
+    "en": "Clear Rating",
+    "zh-Hans": "清除星级"
+  },
+  "a11y.wall.action.deselect": {
+    "en": "Deselect",
+    "zh-Hans": "取消选中"
+  },
+  "a11y.wall.action.mark_pick": {
+    "en": "Mark as Pick",
+    "zh-Hans": "标记为精选"
+  },
+  "a11y.wall.action.open_preview": {
+    "en": "Open Preview",
+    "zh-Hans": "打开预览"
+  },
+  "a11y.wall.action.rate_5": {
+    "en": "Rate 5 Stars",
+    "zh-Hans": "评为 5 星"
+  },
+  "a11y.wall.action.select": {
+    "en": "Select Asset",
+    "zh-Hans": "选中素材"
+  },
+  "a11y.wall.card.role_desc": {
+    "en": "Asset Card",
+    "zh-Hans": "素材卡片"
+  },
+  "a11y.wall.card.stars": {
+    "en": "%d Stars",
+    "zh-Hans": "%d 星"
+  },
+  "a11y.wall.card.tag_count": {
+    "en": "%d Tags",
+    "zh-Hans": "%d 个标签"
+  },
+  "a11y.wall.card.untitled": {
+    "en": "Untitled Asset #%u",
+    "zh-Hans": "未命名素材 #%u"
+  },
+  "a11y.wall.grid.label": {
+    "en": "Asset Canvas",
+    "zh-Hans": "素材画布"
+  },
+  "a11y.wall.grid.role_desc": {
+    "en": "Asset Grid",
+    "zh-Hans": "素材网格"
+  },
+  "a11y.wall.grid.summary": {
+    "en": "%@, %@ assets",
+    "zh-Hans": "%@，共 %@ 项素材"
+  },
+  "action.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "action.clear": {
+    "en": "Clear",
+    "zh-Hans": "清除"
+  },
+  "action.delete": {
+    "en": "Delete",
+    "zh-Hans": "删除"
+  },
+  "action.export": {
+    "en": "Export",
+    "zh-Hans": "导出"
+  },
+  "action.open_now": {
+    "en": "Open Now",
+    "zh-Hans": "立即打开"
+  },
+  "action.recheck": {
+    "en": "Recheck",
+    "zh-Hans": "重新检测"
+  },
+  "action.reset": {
+    "en": "Reset",
+    "zh-Hans": "重置"
+  },
+  "action.reveal_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "action.run_in_background": {
+    "en": "Run in Background",
+    "zh-Hans": "后台继续"
+  },
+  "action.undo_shortcut": {
+    "en": "Undo (⌘Z)",
+    "zh-Hans": "撤销 (⌘Z)"
+  },
+  "app.safe_mode.banner": {
+    "en": "Safe Mode Active — Auto-open skipped & background indexing paused",
+    "zh-Hans": "安全模式已启用 — 已跳过自动打开异常库并暂停后台索引"
+  },
+  "app.safe_mode.exit": {
+    "en": "Open Library Normally",
+    "zh-Hans": "正常打开资源库"
+  },
+  "cli.action.copied": {
+    "en": "Command Copied",
+    "zh-Hans": "已复制命令"
+  },
+  "cli.action.copy_cmd": {
+    "en": "Copy Install Command",
+    "zh-Hans": "复制安装命令"
+  },
+  "cli.action.install": {
+    "en": "Install CLI",
+    "zh-Hans": "一键安装 CLI"
+  },
+  "cli.action.reinstall": {
+    "en": "Reinstall CLI",
+    "zh-Hans": "重新安装 CLI"
+  },
+  "cli.action.uninstall": {
+    "en": "Uninstall CLI",
+    "zh-Hans": "卸载 CLI"
+  },
+  "cli.badge.conflict": {
+    "en": "Path Conflict",
+    "zh-Hans": "路径冲突"
+  },
+  "cli.badge.installed": {
+    "en": "Installed",
+    "zh-Hans": "已安装"
+  },
+  "cli.badge.not_installed": {
+    "en": "Not Installed",
+    "zh-Hans": "未安装"
+  },
+  "cli.badge.other_trove": {
+    "en": "Points to Another Trove",
+    "zh-Hans": "指向其他 Trove"
+  },
+  "cli.err.conflict": {
+    "en": "A non-Trove file already exists at %@; refused to overwrite",
+    "zh-Hans": "目标位置已存在非 Trove 文件（%@），已拒绝覆盖"
+  },
+  "cli.err.install_failed": {
+    "en": "Failed to install trove CLI: %@",
+    "zh-Hans": "安装 trove CLI 失败：%@"
+  },
+  "cli.err.need_sudo": {
+    "en": "Writing to /usr/local/bin requires administrator privileges: copy the install command below and run it in Terminal, or switch to ~/.local/bin",
+    "zh-Hans": "写入 /usr/local/bin 需要管理员权限：请复制下方安装命令在终端执行，或切换至免权限的 ~/.local/bin"
+  },
+  "cli.err.not_bundled": {
+    "en": "This build does not bundle a sibling trove CLI binary; copy the command below or install a release build",
+    "zh-Hans": "当前应用包未内置同级 trove CLI 可执行文件，可使用下方命令或安装正式发行包"
+  },
+  "cli.err.not_installed": {
+    "en": "No Trove-managed CLI symlink found at the selected location",
+    "zh-Hans": "当前位置未检测到 Trove 安装的 CLI 符号链接"
+  },
+  "cli.err.uninstall_failed": {
+    "en": "Failed to uninstall trove CLI: %@",
+    "zh-Hans": "卸载 trove CLI 失败：%@"
+  },
+  "cli.notice.path_hint": {
+    "en": "Tip: If Terminal cannot find trove, add export PATH=\"$HOME/.local/bin:$PATH\" to ~/.zshrc.",
+    "zh-Hans": "提示：若终端提示找不到 trove，请将 export PATH=\"$HOME/.local/bin:$PATH\" 加入 ~/.zshrc。"
+  },
+  "cli.toast.copied_cmd": {
+    "en": "Copied trove CLI install command",
+    "zh-Hans": "已复制 trove CLI 安装命令"
+  },
+  "cli.toast.installed": {
+    "en": "Installed trove CLI to %@",
+    "zh-Hans": "已安装 trove 命令行工具至 %@"
+  },
+  "cli.toast.uninstalled": {
+    "en": "Uninstalled %@",
+    "zh-Hans": "已卸载 %@"
+  },
+  "clipboard.paste.code_name": {
+    "en": "Code Snippet",
+    "zh-Hans": "代码片段"
+  },
+  "clipboard.paste.empty": {
+    "en": "No importable image, file, link, or text found on the clipboard",
+    "zh-Hans": "剪贴板中没有可导入的图片、文件、链接或文本"
+  },
+  "clipboard.paste.gradient_name": {
+    "en": "CSS Gradient",
+    "zh-Hans": "CSS 渐变"
+  },
+  "clipboard.paste.note_name": {
+    "en": "Clipboard Text",
+    "zh-Hans": "剪贴板文本"
+  },
+  "clipboard.paste.palette_name_fmt": {
+    "en": "Color Palette (%lld Colors)",
+    "zh-Hans": "色板 (%lld 色)"
+  },
+  "clipboard.paste.prompt_name": {
+    "en": "AI Prompt",
+    "zh-Hans": "AI 提示词"
+  },
+  "clipboard.paste.text_requires_v3": {
+    "en": "Pasting lightweight text, prompts, and color swatches requires a Trove (.trovelib) or In-Place Folder library",
+    "zh-Hans": "轻量文本、Prompt 与色卡粘贴仅支持 Trove (.trovelib) 或原位文件夹库"
+  },
+  "clipboard.paste.virtual_created_fmt": {
+    "en": "Saved clipboard %@ \"%@\"",
+    "zh-Hans": "已保存剪贴板%@「%@」"
+  },
+  "common.apply": {
+    "en": "Apply",
+    "zh-Hans": "应用"
+  },
+  "common.back": {
+    "en": "Back",
+    "zh-Hans": "返回"
+  },
+  "common.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "common.clear": {
+    "en": "Clear",
+    "zh-Hans": "清除"
+  },
+  "common.close": {
+    "en": "Close",
+    "zh-Hans": "关闭"
+  },
+  "common.copied": {
+    "en": "Copied",
+    "zh-Hans": "已复制"
+  },
+  "common.copied_value": {
+    "en": "Copied %@",
+    "zh-Hans": "已复制 %@"
+  },
+  "common.copy": {
+    "en": "Copy",
+    "zh-Hans": "复制"
+  },
+  "common.create": {
+    "en": "Create",
+    "zh-Hans": "创建"
+  },
+  "common.delete": {
+    "en": "Delete",
+    "zh-Hans": "删除"
+  },
+  "common.done": {
+    "en": "Done",
+    "zh-Hans": "完成"
+  },
+  "common.edit": {
+    "en": "Edit",
+    "zh-Hans": "编辑"
+  },
+  "common.list_separator": {
+    "en": ", ",
+    "zh-Hans": "、"
+  },
+  "common.loading": {
+    "en": "Loading…",
+    "zh-Hans": "加载中…"
+  },
+  "common.open_default_app": {
+    "en": "Open in Default App",
+    "zh-Hans": "默认应用打开"
+  },
+  "common.pause": {
+    "en": "Pause",
+    "zh-Hans": "暂停"
+  },
+  "common.retry": {
+    "en": "Retry",
+    "zh-Hans": "重试"
+  },
+  "common.reveal_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "common.save": {
+    "en": "Save",
+    "zh-Hans": "保存"
+  },
+  "common.selected_asset": {
+    "en": "Selected asset",
+    "zh-Hans": "所选素材"
+  },
+  "common.show_in_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在访达中显示"
+  },
+  "common.unknown_error": {
+    "en": "Unknown error",
+    "zh-Hans": "未知错误"
+  },
+  "common.zoom_in": {
+    "en": "Zoom In",
+    "zh-Hans": "放大"
+  },
+  "common.zoom_out": {
+    "en": "Zoom Out",
+    "zh-Hans": "缩小"
+  },
+  "deeplink.canonical.healed_cas": {
+    "en": "Located asset automatically via SHA-256 fingerprint self-healing",
+    "zh-Hans": "已通过 SHA-256 指纹自动自愈定位目标素材"
+  },
+  "deeplink.error.invalid_canonical": {
+    "en": "Invalid Canonical URI: missing library or asset identifier",
+    "zh-Hans": "永久链接格式无效，缺少资源库或素材标识"
+  },
+  "deeplink.error.invalid_library": {
+    "en": "Not a valid Trove library: %@",
+    "zh-Hans": "路径不是有效的 Trove 资源库：%@"
+  },
+  "deeplink.error.item_not_found": {
+    "en": "Asset %@ was not found in the current library",
+    "zh-Hans": "未在当前资源库中找到素材 %@"
+  },
+  "deeplink.error.missing_clip_text": {
+    "en": "Clip link is missing the text parameter",
+    "zh-Hans": "剪藏链接缺少 text 参数"
+  },
+  "deeplink.error.missing_collect_url": {
+    "en": "Collect link is missing the url parameter",
+    "zh-Hans": "采集链接缺少 url 参数"
+  },
+  "deeplink.error.missing_item": {
+    "en": "Link is missing an asset ID",
+    "zh-Hans": "链接缺少素材 ID"
+  },
+  "deeplink.error.missing_path": {
+    "en": "Link is missing a library path parameter",
+    "zh-Hans": "链接缺少资源库路径参数"
+  },
+  "deeplink.error.missing_scope": {
+    "en": "Link is missing a scope parameter",
+    "zh-Hans": "链接缺少视图范围参数"
+  },
+  "deeplink.error.no_library": {
+    "en": "Open a library first",
+    "zh-Hans": "请先打开一个资源库"
+  },
+  "deeplink.error.unknown_scope": {
+    "en": "Unsupported view scope: %@",
+    "zh-Hans": "不支持的视图范围：%@"
+  },
+  "deeplink.error.unsupported_route": {
+    "en": "Unsupported Trove link route: %@",
+    "zh-Hans": "不支持的 Trove 链接路径：%@"
+  },
+  "demo.err.create": {
+    "en": "Could not create the temporary demo library.",
+    "zh-Hans": "无法在临时目录创建演示素材库。"
+  },
+  "demo.err.import": {
+    "en": "Demo assets could not be fully imported. Try again.",
+    "zh-Hans": "演示素材写入不完整，请重试。"
+  },
+  "demo.err.open": {
+    "en": "The demo library was created but could not be opened.",
+    "zh-Hans": "演示素材库已创建但未能打开。"
+  },
+  "demo.toast.ready_short": {
+    "en": "Demo ready (%d items) · Space to inspect · C to compare",
+    "zh-Hans": "演示库已就绪（%d 项）· 空格检视 · C 比稿"
+  },
+  "detached.v095.follow_menu": {
+    "en": "Follow Main Selection on Secondary Display",
+    "zh-Hans": "副屏跟随主墙选区"
+  },
+  "detached.v095.pill.following": {
+    "en": "Follow Selection",
+    "zh-Hans": "跟随主墙选区"
+  },
+  "detached.v095.pill.following_help": {
+    "en": "Director dual-screen sync is active: selecting an item on the main wall pushes it here live (click to lock this view)",
+    "zh-Hans": "导演双屏同步中：主墙切换选区会实时推送至本副屏（点按锁定当前画面）"
+  },
+  "detached.v095.pill.locked": {
+    "en": "View Locked",
+    "zh-Hans": "已锁定画面"
+  },
+  "detached.v095.pill.locked_help": {
+    "en": "Secondary screen view is locked (click to resume following main wall selection)",
+    "zh-Hans": "当前副屏画面已锁定（点按恢复跟随主墙选区）"
+  },
+  "detached.v095.toast.follow_off": {
+    "en": "Secondary display locked to current item (paused selection follow)",
+    "zh-Hans": "副屏已锁定当前画面（暂停跟随主墙选区）"
+  },
+  "detached.v095.toast.follow_on": {
+    "en": "Secondary display is now following main wall selection",
+    "zh-Hans": "副屏已开启「跟随主墙选区」"
+  },
+  "diag.action.reveal": {
+    "en": "Reveal File",
+    "zh-Hans": "定位文件"
+  },
+  "diag.panel.message": {
+    "en": "Includes redacted environment info, recent crash reports, SQLite/WAL health checks, and Ingest/MCP status. User paths, library paths, private folder names, and tokens are stripped automatically.",
+    "zh-Hans": "包含脱敏环境配置、近期崩溃日志、SQLite/WAL 体检及采集/MCP 状态。已自动剔除用户目录、资源库路径、私密文件夹名与访问令牌。"
+  },
+  "diag.toast.export_failed": {
+    "en": "Failed to export diagnostics bundle: %@",
+    "zh-Hans": "导出诊断包失败：%@"
+  },
+  "diag.toast.exported_zip": {
+    "en": "Exported redacted diagnostics bundle: %@ (%@)",
+    "zh-Hans": "已导出脱敏诊断包：%@（%@）"
+  },
+  "diag.toast.exporting": {
+    "en": "Building redacted diagnostics bundle (.zip)…",
+    "zh-Hans": "正在生成脱敏诊断包 (.zip)…"
+  },
+  "drag.promise.icloud_timeout": {
+    "en": "Cloud asset download timed out. Connect to the network and drag again.",
+    "zh-Hans": "云端素材下载超时，请在联网后重试拖出"
+  },
+  "intents.blocked.privacy_shield": {
+    "en": "Privacy Shield is active; automation is paused",
+    "zh-Hans": "隐私护盾已开启，自动化操作已暂停"
+  },
+  "intents.capture.cancelled": {
+    "en": "Quick capture cancelled or produced no asset",
+    "zh-Hans": "快捷采集已取消或未产生素材"
+  },
+  "intents.capture.done": {
+    "en": "Quick capture completed",
+    "zh-Hans": "已完成快捷采集"
+  },
+  "intents.clip.done": {
+    "en": "Saved text clip to Trove",
+    "zh-Hans": "已保存文本剪藏至 Trove"
+  },
+  "intents.clip.failed": {
+    "en": "Failed to save text clip",
+    "zh-Hans": "保存文本剪藏失败"
+  },
+  "intents.clip.invalid_text": {
+    "en": "Clip text cannot be empty or exceed 256 KB",
+    "zh-Hans": "剪藏文本不能为空且不可超过 256 KB"
+  },
+  "intents.collect.done": {
+    "en": "Submitted URL collection to Trove",
+    "zh-Hans": "已提交网址采集至 Trove"
+  },
+  "intents.collect.failed": {
+    "en": "URL collection did not complete; check network or library status",
+    "zh-Hans": "采集网址未完成，请检查网络或资源库状态"
+  },
+  "intents.collect.invalid_url": {
+    "en": "Only valid http:// or https:// URLs can be collected",
+    "zh-Hans": "仅支持采集有效的 http:// 或 https:// 网址"
+  },
+  "intents.collect.vault_blocked": {
+    "en": "Automation cannot collect into Private Vault folders",
+    "zh-Hans": "无法通过自动化向私密空间文件夹采集素材"
+  },
+  "intents.open.done": {
+    "en": "Opened asset in Trove",
+    "zh-Hans": "已在 Trove 中打开目标素材"
+  },
+  "intents.open.invalid_link": {
+    "en": "Invalid link format; unable to open in Trove",
+    "zh-Hans": "链接格式无效，无法在 Trove 中打开"
+  },
+  "intents.open.missing_link": {
+    "en": "Provide a valid Trove Canonical URI or asset ID",
+    "zh-Hans": "请提供有效的 Trove 永久链接或素材 ID"
+  },
+  "intents.open.not_found": {
+    "en": "No matching non-private asset found",
+    "zh-Hans": "未找到对应的公开素材"
+  },
+  "intents.search.result_dialog": {
+    "en": "Found %lld non-private assets",
+    "zh-Hans": "已找到 %lld 项公开素材"
+  },
+  "lifecycle.s2.pack.btn.unpack_merge": {
+    "en": "Unpack & Merge into Current Library",
+    "zh-Hans": "解包并合并到当前资源库"
+  },
+  "lifecycle.s2.pack.btn.unpack_standalone": {
+    "en": "Unpack as Standalone Library…",
+    "zh-Hans": "解包为独立资源库…"
+  },
+  "lifecycle.s2.pack.err.create_dest_failed": {
+    "en": "Unable to create destination library",
+    "zh-Hans": "无法创建目标资源库"
+  },
+  "lifecycle.s2.pack.err.open_dest_failed": {
+    "en": "Unable to open newly created library",
+    "zh-Hans": "无法打开新建目标资源库"
+  },
+  "lifecycle.s2.pack.err.unpack_failed": {
+    "en": "Failed to unpack asset pack",
+    "zh-Hans": "解包素材包失败"
+  },
+  "lifecycle.s2.pack.err.unpack_failed_short": {
+    "en": "Unpack failed",
+    "zh-Hans": "解包失败"
+  },
+  "lifecycle.s2.pack.info.no_library": {
+    "en": "You can unpack this asset pack directly into a standalone .trovelib library and open it in Trove.",
+    "zh-Hans": "可将此素材包直接解包为独立的 .trovelib 资源库并在 Trove 中打开。"
+  },
+  "lifecycle.s2.pack.info.non_managed": {
+    "en": "The active library is “%@”. You can unpack this asset pack as a standalone .trovelib library or import it as an archive.",
+    "zh-Hans": "当前打开的是「%@」，可将素材包解包为独立的 .trovelib 资源库，或作为归档文件导入。"
+  },
+  "lifecycle.s2.pack.info.read_only": {
+    "en": "The current library is read-only (%@). You can unpack this asset pack as a standalone .trovelib library.",
+    "zh-Hans": "当前资源库暂不可写入（%@）。可将此素材包解包为独立的 .trovelib 资源库。"
+  },
+  "lifecycle.s2.pack.merge_or_new_info": {
+    "en": "Unpack and merge items, tags, and folders directly into “%@”, or unpack as a standalone .trovelib library.",
+    "zh-Hans": "可将素材包内的条目、标签与文件夹直接解包合并到当前资源库「%@」，或解包为独立的 .trovelib 资源库。"
+  },
+  "lifecycle.s2.pack.panel.prompt": {
+    "en": "Unpack & Open",
+    "zh-Hans": "解包并打开"
+  },
+  "lifecycle.s2.pack.panel.title": {
+    "en": "Choose Location for New .trovelib Library",
+    "zh-Hans": "选择新 .trovelib 资源库保存位置"
+  },
+  "lifecycle.s2.pack.toast.merge_partial_fail": {
+    "en": "Asset pack partially unpacked (%lld imported): %@",
+    "zh-Hans": "素材包解包部分失败（成功 %lld 项）：%@"
+  },
+  "lifecycle.s2.pack.toast.merged_done": {
+    "en": "Unpacked & merged: %lld items, %lld folders (%lld duplicates skipped)",
+    "zh-Hans": "已解包合并：新增 %lld 项素材、%lld 个文件夹（跳过重复 %lld 项）"
+  },
+  "lifecycle.s2.pack.toast.merging": {
+    "en": "Unpacking and merging %lld asset packs…",
+    "zh-Hans": "正在解包合并 %lld 个素材包…"
+  },
+  "lifecycle.s2.pack.toast.non_native_library": {
+    "en": "Active library is not a native .trovelib; unpack as a standalone library instead",
+    "zh-Hans": "当前资源库不是原生 .trovelib，请解包为独立资源库"
+  },
+  "lifecycle.s2.pack.toast.unpack_failed": {
+    "en": "Failed to unpack asset pack: %@",
+    "zh-Hans": "解包素材包失败：%@"
+  },
+  "lifecycle.s2.pack.toast.unpacked_new_done": {
+    "en": "Unpacked %lld items and %lld folders into “%@”",
+    "zh-Hans": "已解包 %lld 项素材、%lld 个文件夹至「%@」"
+  },
+  "lifecycle.s2.pack.toast.unpacking_new": {
+    "en": "Unpacking into standalone library “%@”…",
+    "zh-Hans": "正在解包为独立资源库「%@」…"
+  },
+  "lifecycle.s2.update.err.dry_run": {
+    "en": "Ignored dry-run update manifest (not an official release)",
+    "zh-Hans": "忽略 dryRun 演练清单，未作为正式更新发布"
+  },
+  "lifecycle.s2.update.err.incompatible_arch": {
+    "en": "Incompatible update architecture (target: %@)",
+    "zh-Hans": "更新包架构不兼容（目标架构：%@）"
+  },
+  "lifecycle.s2.update.err.invalid_pubkey_encoding": {
+    "en": "Embedded update public key has invalid encoding",
+    "zh-Hans": "内置更新公钥编码无效"
+  },
+  "lifecycle.s2.update.err.invalid_sha256": {
+    "en": "Update manifest contains an invalid SHA-256 digest",
+    "zh-Hans": "更新清单包含无效的 SHA-256 摘要格式"
+  },
+  "lifecycle.s2.update.err.invalid_sig_base64": {
+    "en": "Update manifest signature is not valid Base64",
+    "zh-Hans": "更新清单签名 Base64 格式无效"
+  },
+  "lifecycle.s2.update.err.legacy_v1_sig": {
+    "en": "Update manifest uses a deprecated v1 signature format (does not cover version or download URL) and was rejected",
+    "zh-Hans": "更新清单使用已弃用的 v1 签名格式（未覆盖版本与下载地址），已拒绝降级校验"
+  },
+  "lifecycle.s2.update.err.min_os": {
+    "en": "This update requires macOS %@ or later (current: %@)",
+    "zh-Hans": "该更新要求 macOS %@ 或更高版本（当前 %@）"
+  },
+  "lifecycle.s2.update.err.missing_sig": {
+    "en": "Update manifest is missing a required digital signature; verification rejected",
+    "zh-Hans": "更新清单缺少必需的数字签名，已拒绝安装校验"
+  },
+  "lifecycle.s2.update.err.parse_pubkey_failed": {
+    "en": "Unable to parse embedded update public key (SecItemImport: %lld)",
+    "zh-Hans": "无法解析内置更新公钥（SecItemImport: %lld）"
+  },
+  "lifecycle.s2.update.err.sig_mismatch": {
+    "en": "Signature mismatch",
+    "zh-Hans": "签名不匹配"
+  },
+  "lifecycle.s2.update.err.sig_verify_failed": {
+    "en": "Update manifest signature verification failed (%@)",
+    "zh-Hans": "更新清单数字签名校验失败（%@）"
+  },
+  "lifecycle.s2.update.err.signed_invalid_download_url": {
+    "en": "Signed update manifest is missing a valid HTTPS download URL and was rejected",
+    "zh-Hans": "已签名更新清单缺少有效的 HTTPS 下载地址，已拒绝校验"
+  },
+  "lifecycle.s2.update.err.signed_missing_fields": {
+    "en": "Signed update manifest is missing required canonical payload fields (version, download URL, SHA-256, or minimum macOS version)",
+    "zh-Hans": "已签名更新清单缺少必需的载荷字段（版本号、下载地址、SHA-256 或最低系统版本）"
+  },
+  "lifecycle.s2.update.err.signed_missing_sha256": {
+    "en": "Update manifest is signed but missing a valid SHA-256 digest",
+    "zh-Hans": "更新清单已签名但缺少有效的 SHA-256 摘要"
+  },
+  "lifecycle.s2.update.err.unsupported_pubkey_alg": {
+    "en": "Update public key does not support SHA-256 signature verification",
+    "zh-Hans": "更新公钥不支持 SHA-256 验签算法"
+  },
+  "lifecycle.s2.update.err.unsupported_sig_alg": {
+    "en": "Unsupported update manifest signature algorithm: %@",
+    "zh-Hans": "不支持的更新清单签名算法：%@"
+  },
+  "login.action.open_settings": {
+    "en": "Open Login Items",
+    "zh-Hans": "打开系统登录项"
+  },
+  "login.error.disable_failed": {
+    "en": "Failed to disable Launch at Login: %@",
+    "zh-Hans": "关闭登录启动失败：%@"
+  },
+  "login.error.enable_failed": {
+    "en": "Failed to enable Launch at Login: %@ (move Trove to Applications or allow it in Login Items)",
+    "zh-Hans": "开启登录启动失败：%@（请将 Trove 移入「应用程序」目录，或在系统登录项中手动允许）"
+  },
+  "login.error.unbundled": {
+    "en": "Login items cannot be changed outside an app bundle",
+    "zh-Hans": "当前为非应用包运行环境，无法修改系统登录项"
+  },
+  "login.status.disabled": {
+    "en": "Do not launch automatically at login",
+    "zh-Hans": "登录 macOS 时不自动启动"
+  },
+  "login.status.enabled": {
+    "en": "Trove will open automatically when you log in to macOS",
+    "zh-Hans": "已开启，登录 macOS 时将自动启动 Trove"
+  },
+  "login.status.not_found": {
+    "en": "App bundle not registered; move Trove to Applications and try again",
+    "zh-Hans": "未找到应用登录项，建议将 Trove 移入「应用程序」文件夹后重试"
+  },
+  "login.status.requires_approval": {
+    "en": "Allow Trove in System Settings → General → Login Items & Extensions",
+    "zh-Hans": "需要在「系统设置 → 通用 → 登录项与扩展」中允许 Trove"
+  },
+  "login.status.unbundled": {
+    "en": "Available only when running from a macOS .app bundle",
+    "zh-Hans": "仅在作为 macOS 应用程序包（.app）运行时支持系统登录项管理"
+  },
+  "menu.ai_studio": {
+    "en": "AI Studio…",
+    "zh-Hans": "智能中心…"
+  },
+  "menu.assets_title": {
+    "en": "Assets",
+    "zh-Hans": "素材"
+  },
+  "menu.batch_rename": {
+    "en": "Batch Rename…",
+    "zh-Hans": "批量重命名…"
+  },
+  "menu.build_semantic_index": {
+    "en": "Build Semantic Index",
+    "zh-Hans": "建立语义索引"
+  },
+  "menu.check_updates": {
+    "en": "Check for Updates…",
+    "zh-Hans": "检查更新…"
+  },
+  "menu.copy_file_paths": {
+    "en": "Copy File Paths",
+    "zh-Hans": "复制文件路径"
+  },
+  "menu.create_stack": {
+    "en": "Create Stack",
+    "zh-Hans": "创建叠放组"
+  },
+  "menu.detach_compare": {
+    "en": "Detached Compare",
+    "zh-Hans": "副屏对比审片"
+  },
+  "menu.detach_lightbox": {
+    "en": "Detached Lightbox",
+    "zh-Hans": "副屏灯箱"
+  },
+  "menu.detach_moodboard": {
+    "en": "Detached Moodboard",
+    "zh-Hans": "副屏情绪板"
+  },
+  "menu.detach_stage": {
+    "en": "Detach Lightbox / Compare / Moodboard Window",
+    "zh-Hans": "在独立副窗打开灯箱 / 对比 / 情绪板"
+  },
+  "menu.detached_compare_empty_desc": {
+    "en": "Press C in the main window to start comparing assets in this secondary window.",
+    "zh-Hans": "在主窗口按 C 启动对比审片后可在此副屏查看。"
+  },
+  "menu.detached_compare_empty_title": {
+    "en": "Compare View Not Active",
+    "zh-Hans": "未打开对比视图"
+  },
+  "menu.detached_lightbox_empty_desc": {
+    "en": "Select an asset in the main window to preview it here.",
+    "zh-Hans": "在主窗口选择素材后将同步显示于此副屏灯箱。"
+  },
+  "menu.detached_lightbox_empty_title": {
+    "en": "No Asset Selected",
+    "zh-Hans": "未选中素材"
+  },
+  "menu.detached_window_title": {
+    "en": "Trove Stage",
+    "zh-Hans": "Trove 副屏"
+  },
+  "menu.dissolve_stack": {
+    "en": "Dissolve Stack",
+    "zh-Hans": "拆散叠放组"
+  },
+  "menu.export_assets": {
+    "en": "Export Selected Assets…",
+    "zh-Hans": "导出所选素材…"
+  },
+  "menu.export_diagnostics": {
+    "en": "Export Redacted Diagnostics…",
+    "zh-Hans": "导出脱敏诊断包…"
+  },
+  "menu.find_duplicates": {
+    "en": "Find Duplicates…",
+    "zh-Hans": "查找重复素材…"
+  },
+  "menu.floating_moodboard": {
+    "en": "Floating Reference Board",
+    "zh-Hans": "悬浮置顶参考板"
+  },
+  "menu.floating_moodboard_unlock": {
+    "en": "Unlock Floating Reference Board",
+    "zh-Hans": "解锁悬浮置顶参考板"
+  },
+  "menu.focus_search": {
+    "en": "Search Assets…",
+    "zh-Hans": "搜索素材…"
+  },
+  "menu.import_apple_photos": {
+    "en": "Import Albums from Apple Photos…",
+    "zh-Hans": "从 Apple 照片导入相簿…"
+  },
+  "menu.import_files": {
+    "en": "Import Files or Folders…",
+    "zh-Hans": "导入文件或目录…"
+  },
+  "menu.ingest_and_mcp": {
+    "en": "Capture & Watch Settings…",
+    "zh-Hans": "采集与监控设置…"
+  },
+  "menu.layout_grid": {
+    "en": "Grid Layout",
+    "zh-Hans": "网格布局"
+  },
+  "menu.layout_justified": {
+    "en": "Justified Layout",
+    "zh-Hans": "等高对齐布局"
+  },
+  "menu.layout_list": {
+    "en": "List Layout",
+    "zh-Hans": "列表布局"
+  },
+  "menu.layout_masonry": {
+    "en": "Masonry Layout",
+    "zh-Hans": "瀑布流布局"
+  },
+  "menu.lock_privacy_vault": {
+    "en": "Lock Privacy Vault",
+    "zh-Hans": "锁定私密空间"
+  },
+  "menu.maintenance": {
+    "en": "Snapshots & Missing Files…",
+    "zh-Hans": "库快照与缺失文件修复…"
+  },
+  "menu.manage_libraries": {
+    "en": "Manage Libraries…",
+    "zh-Hans": "管理资源库…"
+  },
+  "menu.manual_rules": {
+    "en": "Manual Rule Sets…",
+    "zh-Hans": "手动规则集…"
+  },
+  "menu.mcp_settings": {
+    "en": "MCP & AI Agent Settings…",
+    "zh-Hans": "MCP 与 AI 接入设置…"
+  },
+  "menu.menubar_bg_tasks": {
+    "en": "Running in Background (%d)",
+    "zh-Hans": "后台运行中（%d 项）"
+  },
+  "menu.menubar_keep_running": {
+    "en": "Keep Capture Assistant in Menu Bar",
+    "zh-Hans": "菜单栏常驻采集助手"
+  },
+  "menu.menubar_more_tasks": {
+    "en": "%d more background tasks running…",
+    "zh-Hans": "还有 %d 项后台任务运行中…"
+  },
+  "menu.menubar_open_main": {
+    "en": "Open Trove Window",
+    "zh-Hans": "打开 Trove 主窗口"
+  },
+  "menu.menubar_open_short": {
+    "en": "Open Window",
+    "zh-Hans": "打开主窗"
+  },
+  "menu.menubar_paste_a11y": {
+    "en": "Quick paste clipboard contents into the current library",
+    "zh-Hans": "快捷粘贴剪贴板内容到当前资源库"
+  },
+  "menu.menubar_paste_import": {
+    "en": "Quick Paste into Library",
+    "zh-Hans": "快捷粘贴入库"
+  },
+  "menu.menubar_quit": {
+    "en": "Quit Trove",
+    "zh-Hans": "退出 Trove"
+  },
+  "menu.menubar_recent_captures": {
+    "en": "Recent Captures",
+    "zh-Hans": "最近采集"
+  },
+  "menu.menubar_reveal_a11y": {
+    "en": "Reveal recently captured asset %@",
+    "zh-Hans": "定位最近采集素材 %@"
+  },
+  "menu.menubar_server_running": {
+    "en": "Capture server running",
+    "zh-Hans": "采集服务运行中"
+  },
+  "menu.menubar_server_stopped": {
+    "en": "Capture server stopped",
+    "zh-Hans": "采集服务未启动"
+  },
+  "menu.menubar_settings": {
+    "en": "Settings…",
+    "zh-Hans": "设置…"
+  },
+  "menu.menubar_standby_hint": {
+    "en": "Browser extension and Watch Folders stay active in the background even after closing the main window.",
+    "zh-Hans": "浏览器扩展与 Watch 目录实时待命中，关闭主窗后仍保持后台采集在线。"
+  },
+  "menu.menubar_status_running": {
+    "en": "127.0.0.1:%@ · %d Watch Folder(s)",
+    "zh-Hans": "127.0.0.1:%@ · %d 个监视目录"
+  },
+  "menu.menubar_status_stopped": {
+    "en": "Embedded capture server stopped",
+    "zh-Hans": "内嵌采集服务未启动"
+  },
+  "menu.menubar_title": {
+    "en": "Trove Capture Assistant",
+    "zh-Hans": "Trove 采集助手"
+  },
+  "menu.migrate_eagle": {
+    "en": "Migrate Eagle Library…",
+    "zh-Hans": "迁移 Eagle 资源库…"
+  },
+  "menu.mount_apple_photos": {
+    "en": "Mount Apple Photos…",
+    "zh-Hans": "挂载 Apple 照片…"
+  },
+  "menu.mount_inplace": {
+    "en": "Mount In-Place Folder…",
+    "zh-Hans": "挂载原位目录…"
+  },
+  "menu.nav_back": {
+    "en": "Back",
+    "zh-Hans": "后退"
+  },
+  "menu.nav_forward": {
+    "en": "Forward",
+    "zh-Hans": "前进"
+  },
+  "menu.new_folder": {
+    "en": "New Folder…",
+    "zh-Hans": "新建文件夹…"
+  },
+  "menu.new_library": {
+    "en": "New / Create Library…",
+    "zh-Hans": "新建 / 创建资源库…"
+  },
+  "menu.new_virtual_collection": {
+    "en": "New Virtual Collection…",
+    "zh-Hans": "新建虚拟合集…"
+  },
+  "menu.new_window": {
+    "en": "New Window",
+    "zh-Hans": "新建窗口"
+  },
+  "menu.open_default_app": {
+    "en": "Open with Default App",
+    "zh-Hans": "用默认应用打开"
+  },
+  "menu.open_library": {
+    "en": "Open Library…",
+    "zh-Hans": "打开资源库…"
+  },
+  "menu.open_library_new_window": {
+    "en": "Open Library in New Window…",
+    "zh-Hans": "在新窗口打开资源库…"
+  },
+  "menu.paste_as_copy": {
+    "en": "Paste as Duplicate",
+    "zh-Hans": "粘贴为副本"
+  },
+  "menu.privacy_shield": {
+    "en": "Toggle Privacy Shield",
+    "zh-Hans": "一键隐身遮罩"
+  },
+  "menu.quick_jump": {
+    "en": "Quick Jump…",
+    "zh-Hans": "快速跳转…"
+  },
+  "menu.recent_empty": {
+    "en": "No Recent Libraries",
+    "zh-Hans": "无最近记录"
+  },
+  "menu.recent_libraries": {
+    "en": "Open Recent",
+    "zh-Hans": "最近打开"
+  },
+  "menu.redo": {
+    "en": "Redo",
+    "zh-Hans": "重做"
+  },
+  "menu.reload_library": {
+    "en": "Reload Library",
+    "zh-Hans": "刷新资源库"
+  },
+  "menu.rescan_inplace": {
+    "en": "Rescan Folder Now",
+    "zh-Hans": "立即扫描对账"
+  },
+  "menu.reset_card_size": {
+    "en": "Reset Card Size",
+    "zh-Hans": "重置卡片大小"
+  },
+  "menu.reshuffle_random": {
+    "en": "Reshuffle Random Order",
+    "zh-Hans": "重新随机排序"
+  },
+  "menu.reveal_in_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在访达中显示"
+  },
+  "menu.scan_faces": {
+    "en": "Scan People & Faces",
+    "zh-Hans": "扫描人物与人脸"
+  },
+  "menu.select_all": {
+    "en": "Select All",
+    "zh-Hans": "全选"
+  },
+  "menu.semantic_search": {
+    "en": "Semantic Search",
+    "zh-Hans": "语义搜图"
+  },
+  "menu.tag_workbench": {
+    "en": "Tag Manager…",
+    "zh-Hans": "标签管理…"
+  },
+  "menu.toggle_filter": {
+    "en": "Show/Hide Filter Bar",
+    "zh-Hans": "显示/隐藏筛选栏"
+  },
+  "menu.toggle_inspector": {
+    "en": "Show/Hide Inspector",
+    "zh-Hans": "显示/隐藏检查器"
+  },
+  "menu.undo": {
+    "en": "Undo",
+    "zh-Hans": "撤销"
+  },
+  "menu.view_lightbox": {
+    "en": "Open in Lightbox",
+    "zh-Hans": "查看大图"
+  },
+  "menu.view_options": {
+    "en": "Show View Options…",
+    "zh-Hans": "显示视图选项…"
+  },
+  "menu.welcome_onboarding": {
+    "en": "Welcome & Quick Start Guide…",
+    "zh-Hans": "欢迎与快速上手引导…"
+  },
+  "menu.zoom_in_cards": {
+    "en": "Zoom In Cards",
+    "zh-Hans": "放大卡片"
+  },
+  "menu.zoom_out_cards": {
+    "en": "Zoom Out Cards",
+    "zh-Hans": "缩小卡片"
+  },
+  "readonly.another_mac": {
+    "en": "Another Mac",
+    "zh-Hans": "另一台 Mac"
+  },
+  "readonly.eagle": {
+    "en": "Library is Read-Only (Eagle is using this .library): Library edits are paused; triage, stacks, people, and moodboards remain available.",
+    "zh-Hans": "资源库当前为只读模式（Eagle 正在占用）：仅图库写入暂停，审片、叠放、人物与情绪板仍可用"
+  },
+  "readonly.generic": {
+    "en": "Library is currently in Read-Only mode.",
+    "zh-Hans": "资源库当前为只读模式，写入操作已暂停"
+  },
+  "readonly.icloud_hydrating": {
+    "en": "Downloading library index from iCloud Drive — preview-only until download completes.",
+    "zh-Hans": "正在从 iCloud Drive 下载资源库索引，下载完成前暂为只读预览态"
+  },
+  "readonly.icloud_soft_lease": {
+    "en": "\"%@\" is currently editing this iCloud library (Read-Only Protection): Wait for the other Mac to close or click \"Take Over Editing\" to continue.",
+    "zh-Hans": "「%@」当前正在编辑此 iCloud 资源库（已自动进入只读保护）：待对方关闭或点按「接管写入」后再修改"
+  },
+  "readonly.inplace_offline": {
+    "en": "In-Place Folder Offline (Read-Only Preview): Source disk or directory is unavailable. Reconnect the volume and recheck to resume edits.",
+    "zh-Hans": "原位根目录当前离线（只读预览态）：外置磁盘或目录不可达，重新挂载并点按重检即可恢复写入"
+  },
+  "readonly.permission": {
+    "en": "Library is Read-Only (Insufficient Permissions): Disk or catalog lacks write access. Check macOS permissions and recheck.",
+    "zh-Hans": "资源库当前为只读模式（磁盘或目录权限不足）：请检查 macOS 文件夹读写权限后重试"
+  },
+  "readonly.sync_conflict": {
+    "en": "Sync Conflict Detected (Read-Only Protection): Conflicting database copies found. Open Conflict Recovery to merge or archive before editing.",
+    "zh-Hans": "检测到云同步冲突副本（已进入只读保护态）：请先在冲突恢复窗口合并或归档冲突文件后再写入，以防覆盖数据"
+  },
+  "redo.with_label": {
+    "en": "Redo %@",
+    "zh-Hans": "重做 %@"
+  },
+  "spotlight.status.cleared": {
+    "en": "Cleared Spotlight index for the active library",
+    "zh-Hans": "已清除当前资源库的 Spotlight 索引"
+  },
+  "spotlight.status.cleared_all": {
+    "en": "Cleared all Trove Spotlight indexes",
+    "zh-Hans": "已清除全部 Trove Spotlight 索引"
+  },
+  "spotlight.status.indexing": {
+    "en": "Incrementally syncing Spotlight index…",
+    "zh-Hans": "正在增量同步 Spotlight 索引…"
+  },
+  "spotlight.status.no_library": {
+    "en": "Open a library before rebuilding the Spotlight index",
+    "zh-Hans": "请先打开资源库再重建 Spotlight 索引"
+  },
+  "spotlight.status.synced_fmt": {
+    "en": "Indexed %d non-private assets (%d private vault assets excluded)",
+    "zh-Hans": "已索引 %d 项非私密素材（已隔离 %d 项私密素材）"
+  },
+  "spotlight.status.unavailable": {
+    "en": "Spotlight indexing is unavailable in this environment",
+    "zh-Hans": "当前系统环境不支持 Spotlight 索引"
+  },
+  "status.readonly_short": {
+    "en": "Read-Only",
+    "zh-Hans": "只读"
+  },
+  "sysops.clip.empty": {
+    "en": "Clipped text is empty",
+    "zh-Hans": "剪藏文本为空"
+  },
+  "sysops.clip.note_default": {
+    "en": "Text Clip",
+    "zh-Hans": "文本剪藏"
+  },
+  "sysops.clip.saved_fmt": {
+    "en": "Saved clipped %@ “%@”",
+    "zh-Hans": "已剪藏%@「%@」"
+  },
+  "sysops.clip.too_large": {
+    "en": "Clipped text exceeds the 256 KB limit",
+    "zh-Hans": "文本内容超过 256 KB 剪藏上限"
+  },
+  "sysops.collect.cancelled": {
+    "en": "URL collection cancelled",
+    "zh-Hans": "已取消链接采集"
+  },
+  "sysops.collect.done_fmt": {
+    "en": "Collected %lld assets from URL",
+    "zh-Hans": "已从链接采集 %lld 项素材"
+  },
+  "sysops.collect.failed": {
+    "en": "URL collection failed",
+    "zh-Hans": "链接采集失败"
+  },
+  "sysops.collect.in_progress": {
+    "en": "Collecting asset from URL…",
+    "zh-Hans": "正在从链接采集素材…"
+  },
+  "sysops.collect.invalid_url": {
+    "en": "Only valid http:// or https:// URLs are supported",
+    "zh-Hans": "仅支持采集有效的 http:// 或 https:// 链接"
+  },
+  "sysops.collect.reason": {
+    "en": "URL Collection",
+    "zh-Hans": "链接采集"
+  },
+  "sysops.collect.skipped": {
+    "en": "Asset from URL already exists or was skipped",
+    "zh-Hans": "链接素材已存在或已跳过"
+  },
+  "sysops.ext_edit.pre_edit_label": {
+    "en": "Pre-Edit Original Snapshot",
+    "zh-Hans": "外部编辑前原版快照"
+  },
+  "sysops.ext_edit.pre_edit_label_app": {
+    "en": "Pre-Edit Original Snapshot · %@",
+    "zh-Hans": "外部编辑前原版快照 · %@"
+  },
+  "sysops.ext_edit.rev_label_app": {
+    "en": "External Edit · %@",
+    "zh-Hans": "外部编辑 · %@"
+  },
+  "sysops.ext_edit.rev_label_default": {
+    "en": "Auto External Edit Revision",
+    "zh-Hans": "外部编辑自动留痕"
+  },
+  "sysops.ext_edit.toast_saved": {
+    "en": "Saved external-edit revision v%lld (%@)",
+    "zh-Hans": "已自动留存外部编辑版本 v%lld（%@）"
+  },
+  "sysops.ext_edit.view_asset": {
+    "en": "Reveal Asset",
+    "zh-Hans": "定位素材"
+  },
+  "sysops.service.no_files": {
+    "en": "No valid local files or folders found",
+    "zh-Hans": "未检测到有效的本地文件或文件夹"
+  },
+  "sysops.service.privacy_shield_active": {
+    "en": "Trove Privacy Shield is active; deactivate it before collecting",
+    "zh-Hans": "Trove 隐私保护遮罩已开启，请先解除遮罩后再执行采集"
+  },
+  "sysops.service.unsupported_payload": {
+    "en": "Selection does not contain files, URLs, images, or text supported by Trove",
+    "zh-Hans": "所选内容不包含可采集到 Trove 的文件、链接、图像或文本"
+  },
+  "task.apple_photos_import": {
+    "en": "Importing Apple Photos Albums",
+    "zh-Hans": "从 Apple 照片导入相簿"
+  },
+  "task.apple_photos_mount": {
+    "en": "Mounting Apple Photos Library",
+    "zh-Hans": "挂载 Apple 照片资源库"
+  },
+  "task.apple_photos_palette": {
+    "en": "Extract Apple Photos Colors",
+    "zh-Hans": "提取 Apple 照片主色调"
+  },
+  "task.apple_photos_sync": {
+    "en": "Syncing Apple Photos Index",
+    "zh-Hans": "同步 Apple 照片索引"
+  },
+  "task.apply_rule": {
+    "en": "Applying Manual Rule",
+    "zh-Hans": "应用手动规则"
+  },
+  "task.audio_transcribe": {
+    "en": "On-Device Transcription",
+    "zh-Hans": "端侧语音转写"
+  },
+  "task.audio_transcribe.batch": {
+    "en": "Batch On-Device Transcription",
+    "zh-Hans": "批量端侧语音转写"
+  },
+  "task.audio_transcribe.done": {
+    "en": "Transcription finished: %@ (%d segments)",
+    "zh-Hans": "端侧语音转写完成：%@（%d 段）"
+  },
+  "task.audio_transcribe.tags_done": {
+    "en": "Sound analysis finished: %@ (%d tags)",
+    "zh-Hans": "声学特征识别完成：%@（%d 个标签）"
+  },
+  "task.auto_relink": {
+    "en": "Auto-Relinking Missing Files",
+    "zh-Hans": "批量自动重定位缺失文件"
+  },
+  "task.batch_rename": {
+    "en": "Batch Renaming",
+    "zh-Hans": "批量重命名"
+  },
+  "task.cloud_conflict": {
+    "en": "Resolving Cloud Sync Conflict",
+    "zh-Hans": "恢复云同步冲突"
+  },
+  "task.cloud_conflict.done_toast": {
+    "en": "Cloud sync conflict resolved (%@)",
+    "zh-Hans": "云同步冲突已恢复（%@）"
+  },
+  "task.cloud_hydrate": {
+    "en": "Downloading from iCloud",
+    "zh-Hans": "从 iCloud 下载素材"
+  },
+  "task.cloud_migrate": {
+    "en": "Migrating iCloud Library",
+    "zh-Hans": "iCloud 资源库迁移"
+  },
+  "task.cloud_sync_index": {
+    "en": "Fetching iCloud Library Index",
+    "zh-Hans": "获取 iCloud 资源库索引"
+  },
+  "task.cloud_sync_reload": {
+    "en": "Syncing Remote Mac Changes",
+    "zh-Hans": "同步远端 Mac 更新"
+  },
+  "task.cloud_sync_reload.detail": {
+    "en": "Reloading library index",
+    "zh-Hans": "正在重新加载库索引"
+  },
+  "task.create_snapshot": {
+    "en": "Creating Library Snapshot",
+    "zh-Hans": "创建一致性库快照"
+  },
+  "task.dup_merge": {
+    "en": "Merging Duplicate Group",
+    "zh-Hans": "合并重复素材组"
+  },
+  "task.dup_merge_all": {
+    "en": "Merging Duplicate Groups",
+    "zh-Hans": "一键合并重复素材"
+  },
+  "task.dup_scan": {
+    "en": "Scanning for Duplicates",
+    "zh-Hans": "扫描重复与相似素材"
+  },
+  "task.dup_scan.done_empty": {
+    "en": "Duplicate scan complete (%@): no duplicates found",
+    "zh-Hans": "查重扫描完成（%@）：未发现重复素材"
+  },
+  "task.dup_scan.done_found": {
+    "en": "Duplicate scan complete: found %d groups",
+    "zh-Hans": "查重扫描完成：发现 %d 组重复素材"
+  },
+  "task.dup_scan.view_results": {
+    "en": "View Results",
+    "zh-Hans": "查看结果"
+  },
+  "task.eagle_migrate": {
+    "en": "Migrating Eagle Library",
+    "zh-Hans": "迁移 Eagle 资源库"
+  },
+  "task.eagle_migrate.done_toast": {
+    "en": "Eagle library migration finished (%@ items)",
+    "zh-Hans": "Eagle 资源库迁移完成（%@ 项）"
+  },
+  "task.empty_trash": {
+    "en": "Emptying Trash",
+    "zh-Hans": "清空废纸篓"
+  },
+  "task.export_files": {
+    "en": "Exporting Assets",
+    "zh-Hans": "导出素材文件"
+  },
+  "task.export_pdf": {
+    "en": "Generating Contact Sheet PDF",
+    "zh-Hans": "生成联系表 PDF"
+  },
+  "task.face": {
+    "en": "People Detection & Clustering",
+    "zh-Hans": "人物检测与聚类"
+  },
+  "task.import_scanning": {
+    "en": "Scanning Import Files",
+    "zh-Hans": "扫描导入文件"
+  },
+  "task.import_streaming": {
+    "en": "Importing Assets",
+    "zh-Hans": "流式导入素材"
+  },
+  "task.inplace_trash": {
+    "en": "Moving to System Trash",
+    "zh-Hans": "移到系统废纸篓"
+  },
+  "task.inplace_trash.detail": {
+    "en": "Moving selected files to System Trash",
+    "zh-Hans": "正在将选中文件移入废纸篓"
+  },
+  "task.library_create": {
+    "en": "Creating Library",
+    "zh-Hans": "新建资源库"
+  },
+  "task.library_create.done_toast": {
+    "en": "Created and opened library \"%@\"",
+    "zh-Hans": "已创建并打开资源库「%@」"
+  },
+  "task.library_mount": {
+    "en": "Mounting & Scanning Local Folder",
+    "zh-Hans": "挂载并扫描本地文件夹"
+  },
+  "task.library_mount.done_toast": {
+    "en": "Mounted \"%@\" · indexed %@ items",
+    "zh-Hans": "已挂载「%@」· 首扫 %@ 项素材"
+  },
+  "task.library_mount.ready_bg_toast": {
+    "en": "Local folder \"%@\" finished scanning in background (%d items)",
+    "zh-Hans": "本地文件夹「%@」已在后台扫描完成（%d 项）"
+  },
+  "task.library_open": {
+    "en": "Opening & Indexing Library",
+    "zh-Hans": "正在打开与索引资源库"
+  },
+  "task.library_reload": {
+    "en": "Refreshing Library Index",
+    "zh-Hans": "刷新资源库索引"
+  },
+  "task.model_download": {
+    "en": "Downloading Local AI Model",
+    "zh-Hans": "下载本地 AI 模型"
+  },
+  "task.model_import": {
+    "en": "Importing & Compiling Local AI Model",
+    "zh-Hans": "导入并编译本地 AI 模型"
+  },
+  "task.ocr": {
+    "en": "OCR Text Indexing",
+    "zh-Hans": "OCR 文字索引"
+  },
+  "task.reconcile": {
+    "en": "Reconciling In-Place Folder",
+    "zh-Hans": "原位目录对账"
+  },
+  "task.reconcile.detail": {
+    "en": "Syncing disk changes & sidecar metadata",
+    "zh-Hans": "同步磁盘变更与侧车元数据"
+  },
+  "task.relink_missing": {
+    "en": "Relinking Missing File",
+    "zh-Hans": "重定位缺失文件"
+  },
+  "task.scan_missing": {
+    "en": "Scanning Missing Files",
+    "zh-Hans": "扫描缺失文件"
+  },
+  "task.semantic": {
+    "en": "Semantic Indexing",
+    "zh-Hans": "语义索引"
+  },
+  "task.video_contact_sheet": {
+    "en": "Exporting Video Contact Sheet",
+    "zh-Hans": "导出视频接触表"
+  },
+  "task.video_distill": {
+    "en": "Distilling Highlight Subclip",
+    "zh-Hans": "提纯高光片段入库"
+  },
+  "task.video_gif": {
+    "en": "Exporting Animated GIF",
+    "zh-Hans": "导出动态 GIF"
+  },
+  "task.video_subclip": {
+    "en": "Exporting Video Subclip",
+    "zh-Hans": "导出视频片段"
+  },
+  "task.vision": {
+    "en": "Visual Feature Indexing",
+    "zh-Hans": "视觉特征指纹"
+  },
+  "task.watch_scan": {
+    "en": "Scanning Watch Folders",
+    "zh-Hans": "扫描监听文件夹"
+  },
+  "task.watch_scan.detail": {
+    "en": "Importing newly discovered assets",
+    "zh-Hans": "自动导入新增素材"
+  },
+  "term.compare": {
+    "en": "Compare",
+    "zh-Hans": "双图对比"
+  },
+  "term.empty_trash": {
+    "en": "Empty Trash…",
+    "zh-Hans": "清空废纸篓…"
+  },
+  "term.hidden_assets": {
+    "en": "Hidden Assets",
+    "zh-Hans": "已隐藏素材"
+  },
+  "term.hide_from_trove": {
+    "en": "Hide from Trove…",
+    "zh-Hans": "从 Trove 隐藏…"
+  },
+  "term.hide_from_trove_immediate": {
+    "en": "Hide from Trove",
+    "zh-Hans": "从 Trove 隐藏"
+  },
+  "term.hide_or_trash": {
+    "en": "Hide or Move to Trash…",
+    "zh-Hans": "隐藏或移到废纸篓…"
+  },
+  "term.inspector": {
+    "en": "Inspector",
+    "zh-Hans": "检查器"
+  },
+  "term.manual_rules": {
+    "en": "Manual Rule Sets",
+    "zh-Hans": "手动规则集"
+  },
+  "term.moodboard": {
+    "en": "Moodboard",
+    "zh-Hans": "情绪板"
+  },
+  "term.move_to_system_trash_ellipsis": {
+    "en": "Move to macOS Trash…",
+    "zh-Hans": "移至 macOS 系统废纸篓…"
+  },
+  "term.move_to_trash": {
+    "en": "Move to Trash",
+    "zh-Hans": "移到废纸篓"
+  },
+  "term.quick_look": {
+    "en": "Quick Look",
+    "zh-Hans": "快速查看"
+  },
+  "term.restore_hidden": {
+    "en": "Restore Hidden Assets",
+    "zh-Hans": "还原已隐藏素材"
+  },
+  "term.restore_trash": {
+    "en": "Restore from Trash",
+    "zh-Hans": "从废纸篓还原"
+  },
+  "term.shelf": {
+    "en": "Shelf",
+    "zh-Hans": "暂存架"
+  },
+  "term.survey": {
+    "en": "Focused Survey",
+    "zh-Hans": "集中审视"
+  },
+  "term.tag_manager": {
+    "en": "Tag Manager",
+    "zh-Hans": "标签管理"
+  },
+  "term.trash": {
+    "en": "Trash",
+    "zh-Hans": "废纸篓"
+  },
+  "toast.banner_a11y": {
+    "en": "Notification: %@",
+    "zh-Hans": "通知：%@"
+  },
+  "toast.dismiss_a11y": {
+    "en": "Dismiss notification",
+    "zh-Hans": "关闭提示"
+  },
+  "toast.item_not_found": {
+    "en": "Asset not found in current library",
+    "zh-Hans": "未在当前资源库中找到该素材"
+  },
+  "toast.no_local_file_for_action": {
+    "en": "This asset has no local file on disk",
+    "zh-Hans": "当前素材没有对应的本地文件"
+  },
+  "toast.queue_more_a11y": {
+    "en": "%d more notification(s) queued",
+    "zh-Hans": "队列中还有 %d 条通知"
+  },
+  "toast.undo_a11y": {
+    "en": "Undo last action",
+    "zh-Hans": "撤销刚刚的操作"
+  },
+  "undo.with_label": {
+    "en": "Undo %@",
+    "zh-Hans": "撤销 %@"
+  },
+  "update.action.check_now": {
+    "en": "Check Now",
+    "zh-Hans": "立即检查更新"
+  },
+  "update.action.checking": {
+    "en": "Checking…",
+    "zh-Hans": "检查中…"
+  },
+  "update.action.download": {
+    "en": "Open Download Page",
+    "zh-Hans": "打开下载页"
+  },
+  "update.action.download_and_verify": {
+    "en": "Download & Verify In-App",
+    "zh-Hans": "应用内下载并校验"
+  },
+  "update.action.install_relaunch": {
+    "en": "Install & Relaunch",
+    "zh-Hans": "立即安装并重启"
+  },
+  "update.action.later": {
+    "en": "Later",
+    "zh-Hans": "稍后"
+  },
+  "update.action.ok": {
+    "en": "OK",
+    "zh-Hans": "好"
+  },
+  "update.action.release_notes": {
+    "en": "Release Notes",
+    "zh-Hans": "查看更新日志"
+  },
+  "update.alert.available_body": {
+    "en": "You currently have v%@ installed. Download the latest release for new features and stability improvements.",
+    "zh-Hans": "当前已安装 v%@，建议下载最新版本以获取功能更新与稳定性修复。"
+  },
+  "update.alert.available_title": {
+    "en": "Trove v%@ Is Available",
+    "zh-Hans": "发现 Trove 新版本 v%@"
+  },
+  "update.alert.failed_body": {
+    "en": "Could not retrieve the update feed: %@",
+    "zh-Hans": "无法从更新服务器获取版本清单：%@"
+  },
+  "update.alert.failed_title": {
+    "en": "Update Check Failed",
+    "zh-Hans": "检查更新失败"
+  },
+  "update.alert.min_os": {
+    "en": "Requires macOS %@ or later",
+    "zh-Hans": "系统要求：macOS %@ 或更高版本"
+  },
+  "update.alert.pub_date": {
+    "en": "Released: %@",
+    "zh-Hans": "发布时间：%@"
+  },
+  "update.alert.up_to_date_body": {
+    "en": "Trove v%@ is the latest version available.",
+    "zh-Hans": "Trove v%@ 已是当前可用的最新版本。"
+  },
+  "update.alert.up_to_date_title": {
+    "en": "You're Up to Date",
+    "zh-Hans": "当前已是最新版本"
+  },
+  "update.error.app_not_found": {
+    "en": "No valid .app bundle found inside the update archive",
+    "zh-Hans": "更新包中未找到有效的 .app 应用程序包"
+  },
+  "update.error.bundle_id_mismatch": {
+    "en": "Update bundle identifier does not match the running app; installation aborted",
+    "zh-Hans": "更新包 Bundle Identifier 与当前应用不匹配，已拒绝安装"
+  },
+  "update.error.codesign_failed": {
+    "en": "Updated app code signature verification failed (%@)",
+    "zh-Hans": "新版应用代码签名校验未通过（%@）"
+  },
+  "update.error.dmg_copy_failed": {
+    "en": "Failed to copy updated app from mounted DMG",
+    "zh-Hans": "从 DMG 复制新版本应用失败"
+  },
+  "update.error.dmg_mount_failed": {
+    "en": "Failed to mount update DMG (%@)",
+    "zh-Hans": "挂载 DMG 磁盘映像失败（%@）"
+  },
+  "update.error.dmg_no_mount": {
+    "en": "Could not locate mount point for update DMG",
+    "zh-Hans": "无法定位已挂载 DMG 的卷路径"
+  },
+  "update.error.fragile_location": {
+    "en": "Move Trove to /Applications before using in-app atomic replacement",
+    "zh-Hans": "请先将 Trove 移入「应用程序」目录后再使用应用内自动替换"
+  },
+  "update.error.install_launch_failed": {
+    "en": "Failed to launch atomic replacement helper: %@",
+    "zh-Hans": "启动安全替换进程失败：%@"
+  },
+  "update.error.invalid_url": {
+    "en": "Invalid update feed URL",
+    "zh-Hans": "无效的更新清单地址"
+  },
+  "update.error.missing_sha256_for_install": {
+    "en": "Update manifest is missing a valid SHA-256 digest; in-app install refused",
+    "zh-Hans": "更新清单缺少有效 SHA-256 摘要，已拒绝应用内自动安装"
+  },
+  "update.error.no_write_permission": {
+    "en": "No write permission to the current app directory; revealed the verified update in Finder",
+    "zh-Hans": "当前账号对应用所在目录无写入权限，已在 Finder 中显示已校验的新版应用"
+  },
+  "update.error.not_app_bundle": {
+    "en": "Cannot perform in-place replacement outside a .app bundle; install manually from Finder",
+    "zh-Hans": "当前为非 .app 应用包环境，无法原地替换，请在 Finder 中手动安装"
+  },
+  "update.error.sha256_mismatch": {
+    "en": "Downloaded update SHA-256 mismatch; installation aborted and staging files removed",
+    "zh-Hans": "下载文件 SHA-256 校验不匹配，已中止安装并清理临时文件"
+  },
+  "update.error.team_mismatch": {
+    "en": "Updated app signing Team ID does not match the current installation; replacement refused",
+    "zh-Hans": "新版应用签名开发者 Team ID 与当前安装包不一致，已拒绝替换"
+  },
+  "update.error.unpack_failed": {
+    "en": "Failed to unpack ZIP update archive (%@)",
+    "zh-Hans": "解包 ZIP 更新包失败（%@）"
+  },
+  "update.error.unsupported_format": {
+    "en": "Unsupported update package format: .%@",
+    "zh-Hans": "不支持的更新包格式：.%@"
+  },
+  "update.error.version_downgrade": {
+    "en": "Extracted app version (v%@) is older than advertised version (v%@); installation aborted",
+    "zh-Hans": "更新包内部版本号（v%@）低于清单声明版本（v%@），已中止安装"
+  },
+  "update.interval.6h": {
+    "en": "Every 6 Hours",
+    "zh-Hans": "每 6 小时"
+  },
+  "update.interval.daily": {
+    "en": "Daily",
+    "zh-Hans": "每天"
+  },
+  "update.interval.weekly": {
+    "en": "Weekly",
+    "zh-Hans": "每周"
+  },
+  "update.notice.available": {
+    "en": "Trove v%@ is now available (current: v%@)",
+    "zh-Hans": "Trove v%@ 现已发布（当前 v%@）"
+  },
+  "update.notice.ready_install": {
+    "en": "Trove v%@ passed SHA-256 and code signature verification and is ready to install",
+    "zh-Hans": "Trove v%@ 已通过 SHA-256 与代码签名双重校验，可安全替换并重启"
+  },
+  "update.notice.verifying": {
+    "en": "Running security verification: %@…",
+    "zh-Hans": "正在执行安全校验：%@…"
+  },
+  "update.stage.codesign": {
+    "en": "Verifying Code Signature",
+    "zh-Hans": "验证代码签名"
+  },
+  "update.stage.sha256": {
+    "en": "Verifying SHA-256",
+    "zh-Hans": "核验 SHA-256"
+  },
+  "update.stage.unpack": {
+    "en": "Mounting & Unpacking",
+    "zh-Hans": "挂载解包"
+  },
+  "update.status.available": {
+    "en": "Update available: v%@ (current: v%@)",
+    "zh-Hans": "发现新版本 v%@（当前 v%@）"
+  },
+  "update.status.checking": {
+    "en": "Checking for updates…",
+    "zh-Hans": "正在检查更新…"
+  },
+  "update.status.current_version": {
+    "en": "Current version v%@",
+    "zh-Hans": "当前版本 v%@"
+  },
+  "update.status.downloading_bytes": {
+    "en": "Downloading v%@… %d%% (%@ / %@)",
+    "zh-Hans": "正在下载 v%@… %d%%（%@ / %@）"
+  },
+  "update.status.downloading_pct": {
+    "en": "Downloading v%@… %d%%",
+    "zh-Hans": "正在下载 v%@… %d%%"
+  },
+  "update.status.failed": {
+    "en": "Check failed: %@",
+    "zh-Hans": "检查失败：%@"
+  },
+  "update.status.installing": {
+    "en": "Replacing app and relaunching v%@…",
+    "zh-Hans": "正在安全替换并重启至 v%@…"
+  },
+  "update.status.last_checked": {
+    "en": "Current version v%@ · Last checked %@",
+    "zh-Hans": "当前版本 v%@ · 上次检查：%@"
+  },
+  "update.status.ready_install": {
+    "en": "v%@ passed SHA-256 and code signature checks; ready to install & relaunch",
+    "zh-Hans": "v%@ 已通过 SHA-256 与代码签名校验，可立即安装重启"
+  },
+  "update.status.up_to_date": {
+    "en": "Up to date (v%@)",
+    "zh-Hans": "已是最新版本（v%@）"
+  },
+  "update.status.up_to_date_time": {
+    "en": "Up to date (v%@ · Checked %@)",
+    "zh-Hans": "已是最新版本（v%@ · 检查于 %@）"
+  },
+  "update.status.verifying_fmt": {
+    "en": "Verifying v%@ (%@)…",
+    "zh-Hans": "正在校验 v%@（%@）…"
+  },
+  "window.open_library_panel.invalid": {
+    "en": "Selected folder is not a Trove or Eagle library",
+    "zh-Hans": "所选目录不是 Trove 或 Eagle 资源库"
+  },
+  "window.open_library_panel.message": {
+    "en": "Choose a Trove (.trovelib), Eagle (.library), or mounted folder to open in a new window",
+    "zh-Hans": "选择要在新窗口中打开的 Trove (.trovelib)、Eagle (.library) 资源库或已挂载文件夹"
+  },
+  "window.open_library_panel.prompt": {
+    "en": "Open in New Window",
+    "zh-Hans": "在新窗口打开"
+  }
+}

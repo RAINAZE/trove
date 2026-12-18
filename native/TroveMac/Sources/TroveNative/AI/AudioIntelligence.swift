@@ -55,12 +55,12 @@ enum AudioTranscriptionStatus: Equatable, Sendable {
     var settingsActionTitle: String? {
         switch self {
         case .permissionDenied:
-            return "打开语音识别权限设置…"
+            return TroveL10n.t("audio.ai.speech_privacy_settings", fallback: "打开语音识别权限设置…")
         case .offlineModelUnavailable:
             #if arch(x86_64)
             return nil
             #else
-            return "打开系统听写设置…"
+            return TroveL10n.t("audio.ai.dictation_settings", fallback: "打开系统听写设置…")
             #endif
         default:
             return nil

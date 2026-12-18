@@ -1,0 +1,1758 @@
+{
+  "animated.copy_frame": {
+    "en": "Copy Current Frame",
+    "zh-Hans": "复制当前帧"
+  },
+  "animated.copy_frame_help": {
+    "en": "Copy the current frame image to the clipboard",
+    "zh-Hans": "将当前帧图像复制到剪贴板"
+  },
+  "animated.decode_failed": {
+    "en": "Couldn’t decode this animation.",
+    "zh-Hans": "无法解码该动图序列"
+  },
+  "animated.pause": {
+    "en": "Pause Animation",
+    "zh-Hans": "暂停动图"
+  },
+  "animated.play": {
+    "en": "Play Animation",
+    "zh-Hans": "播放动图"
+  },
+  "animated.preview_failed": {
+    "en": "Can’t preview this animation.",
+    "zh-Hans": "无法预览动图"
+  },
+  "animated.speed_help": {
+    "en": "Change animation playback speed",
+    "zh-Hans": "切换动图播放倍速"
+  },
+  "animated.subsampled": {
+    "en": "Reduced Resolution",
+    "zh-Hans": "内存保护缩放"
+  },
+  "artboard.sketch.doc_preview": {
+    "en": "Document Preview",
+    "zh-Hans": "文档预览"
+  },
+  "artboard.sketch.doc_preview_count": {
+    "en": "Document Preview (%d Artboards)",
+    "zh-Hans": "文档预览（含 %d 画板）"
+  },
+  "compare.3d.pause_anim": {
+    "en": "Pause Model Animation",
+    "zh-Hans": "暂停模型动画"
+  },
+  "compare.3d.play_anim": {
+    "en": "Play Model Animation",
+    "zh-Hans": "播放模型动画"
+  },
+  "compare.3d.swap_help": {
+    "en": "Swap A / B Models",
+    "zh-Hans": "交换 A / B 模型"
+  },
+  "compare.3d.sync_camera": {
+    "en": "Sync Camera",
+    "zh-Hans": "同步相机"
+  },
+  "compare.audio.err_a": {
+    "en": "Unable to open Audio A for synchronized compare",
+    "zh-Hans": "无法打开音频 A 进行同步对比"
+  },
+  "compare.audio.err_b": {
+    "en": "Unable to open Audio B for synchronized compare",
+    "zh-Hans": "无法打开音频 B 进行同步对比"
+  },
+  "compare.audio.load_to_b": {
+    "en": "Load to Deck B",
+    "zh-Hans": "载入 B 轨"
+  },
+  "compare.audio.loop_help": {
+    "en": "Loop Playback",
+    "zh-Hans": "循环播放"
+  },
+  "compare.audio.lufs_match": {
+    "en": "Equal Loudness (LUFS)",
+    "zh-Hans": "等响度自动补偿 (LUFS)"
+  },
+  "compare.audio.swap_help": {
+    "en": "Swap Deck A and Deck B tracks",
+    "zh-Hans": "交换 A / B 音轨"
+  },
+  "compare.cull.pick_winner_btn": {
+    "en": "Pick Winner",
+    "zh-Hans": "独选当前"
+  },
+  "compare.cull.pick_winner_help": {
+    "en": "Pick the focused item and reject all other compared items (⇧P)",
+    "zh-Hans": "将当前焦点素材标记为精选，其余对比项标记为淘汰 (⇧P)"
+  },
+  "compare.cull.picked_winner_toast": {
+    "en": "Picked \"%@\" and rejected %lld others",
+    "zh-Hans": "已精选「%@」并淘汰其余 %lld 项"
+  },
+  "compare.diff.abs_rgb": {
+    "en": "RGB Abs ×3",
+    "zh-Hans": "RGB 绝对差 ×3"
+  },
+  "compare.diff.ai_model": {
+    "en": "AI Model",
+    "zh-Hans": "AI 模型"
+  },
+  "compare.diff.audio": {
+    "en": "Audio",
+    "zh-Hans": "音频"
+  },
+  "compare.diff.bitrate": {
+    "en": "Bitrate",
+    "zh-Hans": "码率"
+  },
+  "compare.diff.ciede2000": {
+    "en": "CIEDE2000 ΔE00",
+    "zh-Hans": "CIEDE2000 ΔE00"
+  },
+  "compare.diff.duration": {
+    "en": "Duration",
+    "zh-Hans": "时长"
+  },
+  "compare.diff.metric_help": {
+    "en": "Switch pixel difference metric: CIEDE2000 ΔE00 perceptual heatmap or RGB absolute difference ×3 (⇧D)",
+    "zh-Hans": "切换像素差异计算模型：CIEDE2000 ΔE00 感知色差热图或 RGB 绝对差 ×3 (⇧D)"
+  },
+  "compare.diff.prompt_delta": {
+    "en": "Prompt Diff",
+    "zh-Hans": "Prompt 差异"
+  },
+  "compare.diff.prompt_same": {
+    "en": "Identical",
+    "zh-Hans": "完全一致"
+  },
+  "compare.diff.resolution": {
+    "en": "Resolution",
+    "zh-Hans": "分辨率"
+  },
+  "compare.diff.size": {
+    "en": "Size",
+    "zh-Hans": "体积"
+  },
+  "compare.dual.focus_pill_help": {
+    "en": "Click to set keyboard culling target to %@ (Tab to toggle)",
+    "zh-Hans": "点按切换键盘评片目标至 %@（Tab 快速切换）"
+  },
+  "compare.lock_select": {
+    "en": "Lock Primary (Left)",
+    "zh-Hans": "锁定左主选"
+  },
+  "compare.lut.library_plate_empty": {
+    "en": "No standard 2D images available in the current library",
+    "zh-Hans": "当前库暂无可用的常规 2D 图片"
+  },
+  "compare.lut.library_plate_title": {
+    "en": "Pick Library Plate (Enables One-Click lut_reference Link)",
+    "zh-Hans": "选择库内底图（可一键记录 lut_reference）"
+  },
+  "compare.lut.link_ref": {
+    "en": "Link LUT Reference",
+    "zh-Hans": "记录 LUT 参考关联"
+  },
+  "compare.lut.link_ref_pair_tip": {
+    "en": "Record a lut_reference link between LUT A and LUT B via asset.link",
+    "zh-Hans": "通过 asset.link 记录 LUT A 与 LUT B 的调色参考关联 (lut_reference)"
+  },
+  "compare.lut.link_ref_plate_tip": {
+    "en": "Record lut_reference links from LUT A/B to the selected plate via asset.link",
+    "zh-Hans": "通过 asset.link 为当前底图记录 LUT A/B 参考关联 (lut_reference)"
+  },
+  "compare.lut.linked_ref": {
+    "en": "LUT Reference Linked",
+    "zh-Hans": "已记录 LUT 参考"
+  },
+  "compare.lut.loading": {
+    "en": "Loading Dual 3D LUT Metal Pipeline…",
+    "zh-Hans": "正在加载双 3D LUT 着色管线…"
+  },
+  "compare.lut.pick_library_plate": {
+    "en": "Library Plate",
+    "zh-Hans": "库内底图"
+  },
+  "compare.lut.toast.link_failed": {
+    "en": "Failed to record lut_reference link; check library write permission",
+    "zh-Hans": "记录 lut_reference 关联失败，请检查库写权限"
+  },
+  "compare.lut.toast.link_success": {
+    "en": "Recorded lut_reference color grading link",
+    "zh-Hans": "已记录 lut_reference 调色参考关联"
+  },
+  "compare.modality.audio": {
+    "en": "Equal-Loudness Audio A/B",
+    "zh-Hans": "等响度音频 A/B"
+  },
+  "compare.modality.font": {
+    "en": "Dual-Font Pairing",
+    "zh-Hans": "双字体配对试排"
+  },
+  "compare.modality.lut": {
+    "en": "Dual-LUT Split Grade",
+    "zh-Hans": "双 LUT 分屏调色"
+  },
+  "compare.modality.model3d": {
+    "en": "Synced 3D Look-Dev",
+    "zh-Hans": "双 3D 同步比稿"
+  },
+  "compare.modality.visual_fallback": {
+    "en": "Standard Visual Compare",
+    "zh-Hans": "常规视觉对比"
+  },
+  "compare.mode.difference": {
+    "en": "Diff Map",
+    "zh-Hans": "差异热图"
+  },
+  "compare.mode.onion_skin": {
+    "en": "Onion Skin",
+    "zh-Hans": "洋葱皮叠透"
+  },
+  "compare.mode.quad": {
+    "en": "4-Up Quad",
+    "zh-Hans": "四图同步"
+  },
+  "compare.mode.side_by_side": {
+    "en": "Side by Side",
+    "zh-Hans": "左右双图"
+  },
+  "compare.mode.split_wipe": {
+    "en": "Split Wipe",
+    "zh-Hans": "分屏卷帘"
+  },
+  "compare.s2.btn.lightbox": {
+    "en": "Lightbox",
+    "zh-Hans": "大图"
+  },
+  "compare.s2.diff.aperture": {
+    "en": "Aperture",
+    "zh-Hans": "光圈"
+  },
+  "compare.s2.diff.bar_a11y": {
+    "en": "EXIF and AI Metadata Diff Bar",
+    "zh-Hans": "EXIF 与 AI 参数对比条"
+  },
+  "compare.s2.diff.camera": {
+    "en": "Camera",
+    "zh-Hans": "相机"
+  },
+  "compare.s2.diff.focal_length": {
+    "en": "Focal Length",
+    "zh-Hans": "焦段"
+  },
+  "compare.s2.exit.a11y": {
+    "en": "Exit Compare View",
+    "zh-Hans": "退出对比视图"
+  },
+  "compare.s2.exit.help": {
+    "en": "Exit Compare (Esc)",
+    "zh-Hans": "退出对比 (Esc)"
+  },
+  "compare.s2.fit.a11y": {
+    "en": "Reset Zoom to Fit Window",
+    "zh-Hans": "恢复适应窗口缩放"
+  },
+  "compare.s2.fit.help": {
+    "en": "Reset to Fit Window (F)",
+    "zh-Hans": "恢复适应窗口缩放 (F)"
+  },
+  "compare.s2.fit.title": {
+    "en": "Fit",
+    "zh-Hans": "适应"
+  },
+  "compare.s2.lock_select.a11y": {
+    "en": "Lock Left Select",
+    "zh-Hans": "锁定左侧主选"
+  },
+  "compare.s2.lock_select.help": {
+    "en": "Lock left select A and cycle right candidate B with [ / ] or buttons",
+    "zh-Hans": "锁定左侧主选图 A，用 [ / ] 或按钮切换右侧候选图 B"
+  },
+  "compare.s2.mode.a11y": {
+    "en": "Compare Display Mode",
+    "zh-Hans": "对比显示模式"
+  },
+  "compare.s2.next_candidate.a11y": {
+    "en": "Next Candidate",
+    "zh-Hans": "下一张候选图"
+  },
+  "compare.s2.next_candidate.help": {
+    "en": "Next Candidate (])",
+    "zh-Hans": "下一张候选图 (])"
+  },
+  "compare.s2.one_to_one.a11y": {
+    "en": "Toggle True 1:1 Pixel View",
+    "zh-Hans": "切换真 1 比 1 原像素"
+  },
+  "compare.s2.one_to_one.active": {
+    "en": "1:1 Pixels",
+    "zh-Hans": "1:1 原像素"
+  },
+  "compare.s2.one_to_one.help": {
+    "en": "Toggle True 1:1 Pixel Zoom (Z)",
+    "zh-Hans": "切换真原图 1:1 像素缩放 (Z)"
+  },
+  "compare.s2.onion_opacity.a11y": {
+    "en": "Onion Skin Opacity",
+    "zh-Hans": "洋葱皮叠透透明度"
+  },
+  "compare.s2.pane.a_left": {
+    "en": "A · Left",
+    "zh-Hans": "A · 左侧"
+  },
+  "compare.s2.pane.a_locked": {
+    "en": "A · Locked Select",
+    "zh-Hans": "A · 主选已锁定"
+  },
+  "compare.s2.pane.b_candidate": {
+    "en": "B · Candidate",
+    "zh-Hans": "B · 候选"
+  },
+  "compare.s2.pane.b_right": {
+    "en": "B · Right",
+    "zh-Hans": "B · 右侧"
+  },
+  "compare.s2.pane.focus_badge": {
+    "en": "Focus",
+    "zh-Hans": "焦点"
+  },
+  "compare.s2.pane.untitled": {
+    "en": "Untitled",
+    "zh-Hans": "未命名"
+  },
+  "compare.s2.prev_candidate.a11y": {
+    "en": "Previous Candidate",
+    "zh-Hans": "上一张候选图"
+  },
+  "compare.s2.prev_candidate.help": {
+    "en": "Previous Candidate ([)",
+    "zh-Hans": "上一张候选图 ([)"
+  },
+  "compare.s2.preview_unavailable": {
+    "en": "No Preview",
+    "zh-Hans": "无法预览"
+  },
+  "compare.s2.shortcuts.candidate_cycle": {
+    "en": "· [ / ] Cycle Candidate",
+    "zh-Hans": "· [ / ] 切换右侧候选"
+  },
+  "compare.s2.shortcuts.image": {
+    "en": "⌘1–⌘5 Mode · Z 1:1 Pixels · F Fit · S Sync · Tab Switch Pane · P Pick · ⇧P Pick Winner · X Reject · 0–5 Rate",
+    "zh-Hans": "⌘1–⌘5 切换模式 · Z 真 1:1 像素 · F 适应 · S 同步 · Tab 切图 · P 精选 · ⇧P 独选 · X 淘汰 · 0–5 评分"
+  },
+  "compare.s2.split_slider.a11y": {
+    "en": "Split Wipe Divider",
+    "zh-Hans": "分屏卷帘滑块"
+  },
+  "compare.s2.star.set_help": {
+    "en": "Rate %lld Stars (%lld)",
+    "zh-Hans": "设为 %lld 星 (%lld)"
+  },
+  "compare.s2.star.set_label": {
+    "en": "Rate %lld Stars",
+    "zh-Hans": "设为 %lld 星"
+  },
+  "compare.s2.survey.close_a11y": {
+    "en": "Close Survey",
+    "zh-Hans": "关闭集中审视"
+  },
+  "compare.s2.survey.close_help": {
+    "en": "Close %@ (Esc)",
+    "zh-Hans": "关闭%@ (Esc)"
+  },
+  "compare.s2.survey.empty_filtered": {
+    "en": "No candidates match the current filter",
+    "zh-Hans": "当前筛选条件下暂无候选素材"
+  },
+  "compare.s2.survey.filter_a11y": {
+    "en": "Filter Candidates by Triage Status",
+    "zh-Hans": "按审片状态筛选候选集"
+  },
+  "compare.s2.survey.filter_all": {
+    "en": "All",
+    "zh-Hans": "全部"
+  },
+  "compare.s2.survey.filter_pick": {
+    "en": "Picks",
+    "zh-Hans": "仅精选"
+  },
+  "compare.s2.survey.filter_reject": {
+    "en": "Rejected",
+    "zh-Hans": "仅淘汰"
+  },
+  "compare.s2.survey.filter_unflagged": {
+    "en": "Unflagged",
+    "zh-Hans": "未标记"
+  },
+  "compare.s2.survey.header_count": {
+    "en": "%@ (%lld)",
+    "zh-Hans": "%@（%lld 项）"
+  },
+  "compare.s2.survey.shortcuts": {
+    "en": "Double-Click / Return / Space Lightbox (keeps queue) · Arrows Navigate · P Pick · X Reject · U Clear · 0–5 Rate · Delete Remove",
+    "zh-Hans": "双击 / Return / Space 看大图（返回保留队列）· 方向键切换 · P 精选 · X 淘汰 · U 清除 · 0–5 评分 · Del 移出审视"
+  },
+  "compare.s2.survey.show_all_btn": {
+    "en": "Show All Candidates",
+    "zh-Hans": "显示全部候选"
+  },
+  "compare.s2.survey.stack_btn": {
+    "en": "Create Stack",
+    "zh-Hans": "转为叠放组"
+  },
+  "compare.s2.survey.stack_created": {
+    "en": "Created stack \"%2$@\" from %1$lld items",
+    "zh-Hans": "已将当前 %1$lld 项转为叠放组「%2$@」"
+  },
+  "compare.s2.survey.stack_help": {
+    "en": "Group current survey items into a stack",
+    "zh-Hans": "将当前审视项一键转为叠放组"
+  },
+  "compare.s2.survey.stack_min2": {
+    "en": "Select at least 2 items to create a stack",
+    "zh-Hans": "至少需要 2 项才可创建叠放组"
+  },
+  "compare.s2.swap.a11y": {
+    "en": "Swap Left and Right",
+    "zh-Hans": "左右互换"
+  },
+  "compare.s2.swap.help": {
+    "en": "Swap A / B",
+    "zh-Hans": "左右互换 A / B"
+  },
+  "compare.s2.sync.a11y": {
+    "en": "Sync Zoom and Pan",
+    "zh-Hans": "同步缩放与平移"
+  },
+  "compare.s2.sync.help": {
+    "en": "Sync Zoom & Pan (S)",
+    "zh-Hans": "同步缩放与平移 (S)"
+  },
+  "compare.s2.sync.title": {
+    "en": "Sync",
+    "zh-Hans": "同步"
+  },
+  "compare.s2.triage.clear_btn": {
+    "en": "Clear U",
+    "zh-Hans": "清除 U"
+  },
+  "compare.s2.triage.clear_help": {
+    "en": "Clear Triage Flag (U)",
+    "zh-Hans": "清除审片标记 (U)"
+  },
+  "compare.s2.triage.pick_btn": {
+    "en": "Pick P",
+    "zh-Hans": "精选 P"
+  },
+  "compare.s2.triage.pick_help": {
+    "en": "Flag as Pick (P)",
+    "zh-Hans": "标记为精选 (P)"
+  },
+  "compare.s2.triage.reject_btn": {
+    "en": "Reject X",
+    "zh-Hans": "淘汰 X"
+  },
+  "compare.s2.triage.reject_help": {
+    "en": "Flag as Reject (X)",
+    "zh-Hans": "标记为淘汰 (X)"
+  },
+  "compare.s2.video.loop_a11y": {
+    "en": "Toggle Loop Playback",
+    "zh-Hans": "切换循环播放"
+  },
+  "compare.s2.video.mute_a11y": {
+    "en": "Mute This Video",
+    "zh-Hans": "静音此视频"
+  },
+  "compare.s2.video.pause_a11y": {
+    "en": "Pause Synced Playback",
+    "zh-Hans": "暂停同步播放"
+  },
+  "compare.s2.video.play_a11y": {
+    "en": "Play Synced",
+    "zh-Hans": "同步播放"
+  },
+  "compare.s2.video.solo_a11y": {
+    "en": "Solo This Video Audio",
+    "zh-Hans": "独奏此视频声音"
+  },
+  "compare.s2.video.step_back_a11y": {
+    "en": "Step Back 1 Frame",
+    "zh-Hans": "后退 1 帧"
+  },
+  "compare.s2.video.step_forward_a11y": {
+    "en": "Step Forward 1 Frame",
+    "zh-Hans": "前进 1 帧"
+  },
+  "compare.survey.trash_rejected_btn": {
+    "en": "Trash Rejected (%lld)",
+    "zh-Hans": "清理淘汰 (%lld)"
+  },
+  "compare.survey.trash_rejected_help": {
+    "en": "Move rejected items in this Survey queue to Trash or hide them",
+    "zh-Hans": "将当前审视队列中已标记淘汰的素材移至废纸篓或隐藏"
+  },
+  "compare.upgrade.confirm_action": {
+    "en": "Upgrade & Merge",
+    "zh-Hans": "确认洗版合并"
+  },
+  "compare.upgrade.confirm_message": {
+    "en": "Keep \"%@\" and inherit tags, folders, highest rating, Pick flag, notes, and video markers from \"%@\". The replaced video will be moved to %@ (⌘Z to undo).",
+    "zh-Hans": "将保留「%@」并自动继承「%@」的标签、文件夹、最高评分、精选状态、笔记与视频镜头标记；被替换视频将移至%@（支持 ⌘Z 撤销）。"
+  },
+  "compare.upgrade.confirm_title": {
+    "en": "Upgrade & Merge Video Pair?",
+    "zh-Hans": "确认视频洗版升级？"
+  },
+  "compare.upgrade.help": {
+    "en": "Upgrade version: keep the higher-quality copy and inherit tags, rating, notes, and video markers from the other.",
+    "zh-Hans": "洗版升级：保留画质更佳的一侧，并无损继承另一侧的标签、评分、笔记与镜头标记"
+  },
+  "compare.upgrade.keep_left": {
+    "en": "Keep Left & Inherit Right Metadata",
+    "zh-Hans": "保留左侧并继承右侧标签/评分/标记"
+  },
+  "compare.upgrade.keep_right": {
+    "en": "Keep Right & Inherit Left Metadata",
+    "zh-Hans": "保留右侧并继承左侧标签/评分/标记"
+  },
+  "compare.upgrade.menu": {
+    "en": "Upgrade",
+    "zh-Hans": "洗版升级"
+  },
+  "compare.video.dataless": {
+    "en": "Video is stored in iCloud and not yet downloaded locally",
+    "zh-Hans": "视频位于 iCloud 云端，尚未下载到本地"
+  },
+  "compare.video.decode_failed": {
+    "en": "AVFoundation cannot decode this video container",
+    "zh-Hans": "系统 AVFoundation 无法解码该视频容器"
+  },
+  "compare.video.has_audio": {
+    "en": "Audio",
+    "zh-Hans": "有声"
+  },
+  "compare.video.loop_toggle": {
+    "en": "Loop Playback (L)",
+    "zh-Hans": "循环播放 (L)"
+  },
+  "compare.video.missing_file": {
+    "en": "Video file path unavailable",
+    "zh-Hans": "视频文件路径不可用"
+  },
+  "compare.video.offset_btn": {
+    "en": "Offset",
+    "zh-Hans": "偏移"
+  },
+  "compare.video.offset_help": {
+    "en": "Nudge this pane's time offset to align recordings with different start points",
+    "zh-Hans": "微调此画面的时间偏移以对齐不同起点视频"
+  },
+  "compare.video.offset_title": {
+    "en": "Per-Pane Sync Offset",
+    "zh-Hans": "单画面同步偏移"
+  },
+  "compare.video.play_pause": {
+    "en": "Synchronized Play / Pause All Videos (Space)",
+    "zh-Hans": "全部视频同步播放 / 暂停 (Space)"
+  },
+  "compare.video.reset_offset": {
+    "en": "Reset",
+    "zh-Hans": "归零"
+  },
+  "compare.video.set_sync_point": {
+    "en": "Set Sync Point Here",
+    "zh-Hans": "设为当前同步点"
+  },
+  "compare.video.shortcuts": {
+    "en": "Space Sync Play/Pause · , / . Frame Step · L Loop · ⌘1–⌘5 Mode · Z 1:1 · F Fit · S Sync · P Pick · ⇧P Pick Winner · X Reject · 0–5 Rate",
+    "zh-Hans": "Space 同步播放/暂停 · , / . 逐帧 · L 循环 · ⌘1–⌘5 模式 · Z 1:1 · F 适应 · S 同步 · P 精选 · ⇧P 独选 · X 淘汰 · 0–5 评分"
+  },
+  "compare.video.silent": {
+    "en": "Silent",
+    "zh-Hans": "静音"
+  },
+  "compare.video.solo_enable": {
+    "en": "Solo Audio on This Pane (Mutes Others)",
+    "zh-Hans": "独奏此视频声音（自动静音其余画面）"
+  },
+  "compare.video.solo_mute": {
+    "en": "Audio Solo Active (Click to Mute)",
+    "zh-Hans": "当前独奏出声（点按静音）"
+  },
+  "compare.video.step_back": {
+    "en": "Step Back 1 Frame Across All Panes (,)",
+    "zh-Hans": "全部同步后退 1 帧 (,)"
+  },
+  "compare.video.step_forward": {
+    "en": "Step Forward 1 Frame Across All Panes (.)",
+    "zh-Hans": "全部同步前进 1 帧 (.)"
+  },
+  "compare.video.sync_abs": {
+    "en": "Absolute Time",
+    "zh-Hans": "绝对时间"
+  },
+  "compare.video.sync_mode_help": {
+    "en": "Absolute time alignment vs Normalized progress % (ideal for AI takes with slightly different durations)",
+    "zh-Hans": "绝对时间对齐 vs 归一化进度 % 对齐（适合不同长度 AI 视频 Take 对比）"
+  },
+  "compare.video.sync_pct": {
+    "en": "Progress %",
+    "zh-Hans": "同步进度 %"
+  },
+  "dock.drop.open_library_first": {
+    "en": "Open or create a library before dropping files to import",
+    "zh-Hans": "请先打开或创建资源库，再拖入文件导入"
+  },
+  "lightbox.action.clean_a11y": {
+    "en": "Toggle Clean Fullscreen",
+    "zh-Hans": "纯净全屏隐藏控制栏"
+  },
+  "lightbox.action.close": {
+    "en": "Close Lightbox",
+    "zh-Hans": "关闭大图"
+  },
+  "lightbox.action.close_help": {
+    "en": "Close Lightbox (Esc)",
+    "zh-Hans": "关闭大图 (Esc)"
+  },
+  "lightbox.action.copy": {
+    "en": "Copy Asset",
+    "zh-Hans": "复制素材"
+  },
+  "lightbox.action.copy_help": {
+    "en": "Copy Asset (⌘C)",
+    "zh-Hans": "复制素材 (⌘C)"
+  },
+  "lightbox.action.filmstrip": {
+    "en": "Toggle Filmstrip",
+    "zh-Hans": "显示或隐藏胶片带"
+  },
+  "lightbox.action.filmstrip_help": {
+    "en": "Show or Hide Bottom Filmstrip",
+    "zh-Hans": "显示或隐藏底部胶片带"
+  },
+  "lightbox.action.inspector": {
+    "en": "Toggle Inspector",
+    "zh-Hans": "显示或隐藏检查器"
+  },
+  "lightbox.action.inspector_help": {
+    "en": "Show or Hide Inspector (I)",
+    "zh-Hans": "显示或隐藏检查器 (I)"
+  },
+  "lightbox.action.more": {
+    "en": "More File Actions",
+    "zh-Hans": "更多文件操作"
+  },
+  "lightbox.action.open_default": {
+    "en": "Open in Default App",
+    "zh-Hans": "用默认应用打开"
+  },
+  "lightbox.action.quicklook": {
+    "en": "System Quick Look (⌥Space)",
+    "zh-Hans": "系统快速查看 (⌥Space)"
+  },
+  "lightbox.action.reveal": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "lightbox.action.rotate": {
+    "en": "Rotate 90° Clockwise",
+    "zh-Hans": "顺时针旋转 90 度"
+  },
+  "lightbox.action.rotate_help": {
+    "en": "Rotate 90° Clockwise and Remember Orientation (R)",
+    "zh-Hans": "顺时针旋转 90° 并记住方向 (R)"
+  },
+  "lightbox.clean.restore": {
+    "en": "Show Controls (Tab)",
+    "zh-Hans": "显示控制栏 (Tab)"
+  },
+  "lightbox.clean.restore_a11y": {
+    "en": "Exit clean fullscreen and show controls",
+    "zh-Hans": "退出纯净全屏并显示控制栏"
+  },
+  "lightbox.clean_mode": {
+    "en": "Clean Mode (Tab / H)",
+    "zh-Hans": "纯净全屏 (Tab / H)"
+  },
+  "lightbox.ctx.clean_mode": {
+    "en": "Clean Fullscreen",
+    "zh-Hans": "纯净全屏"
+  },
+  "lightbox.ctx.fit_window": {
+    "en": "Fit to Window",
+    "zh-Hans": "适应窗口"
+  },
+  "lightbox.ctx.inspector": {
+    "en": "Inspector",
+    "zh-Hans": "检查器"
+  },
+  "lightbox.ctx.stage_backdrop": {
+    "en": "Stage Backdrop",
+    "zh-Hans": "舞台背景"
+  },
+  "lightbox.cull.all_reviewed_toast": {
+    "en": "All items in the current queue have been reviewed",
+    "zh-Hans": "当前队列素材已全部审片完成"
+  },
+  "lightbox.cull.progress_a11y": {
+    "en": "%lld picked, %lld rejected. Activate to jump to next unreviewed item",
+    "zh-Hans": "精选 %lld 项，淘汰 %lld 项，点按跳至下一张未审素材"
+  },
+  "lightbox.cull.progress_help": {
+    "en": "Culling progress (Picked / Rejected) · Click to jump to next unreviewed item",
+    "zh-Hans": "审片进度（精选 / 淘汰）· 点按跳转至下一张未审素材"
+  },
+  "lightbox.delete.cmd_hint": {
+    "en": "Press ⌘⌫ to move this item to Trash",
+    "zh-Hans": "按 ⌘⌫ 将当前素材移至废纸篓"
+  },
+  "lightbox.delete.cmd_hint_inplace": {
+    "en": "Press ⌘⌫ to hide or remove this item",
+    "zh-Hans": "按 ⌘⌫ 隐藏或移除当前素材"
+  },
+  "lightbox.face.assign_action": {
+    "en": "Assign",
+    "zh-Hans": "指派"
+  },
+  "lightbox.face.assign_only_into_fmt": {
+    "en": "Assign Only This Face to “%@”",
+    "zh-Hans": "仅将此人脸移入「%@」"
+  },
+  "lightbox.face.collision_merge_desc_fmt": {
+    "en": "Merge all %d faces into “%@”, or move only this face.",
+    "zh-Hans": "可将全部 %d 张人脸合并到「%@」，或仅移入当前这一张人脸。"
+  },
+  "lightbox.face.edit_a11y_fmt": {
+    "en": "Edit face tag: %@",
+    "zh-Hans": "编辑人脸标注：%@"
+  },
+  "lightbox.face.input_placeholder": {
+    "en": "Enter name or filter existing…",
+    "zh-Hans": "输入姓名或筛选已有…"
+  },
+  "lightbox.face.scope_all_fmt": {
+    "en": "Whole Person (%d)",
+    "zh-Hans": "整个人物 (%d 张)"
+  },
+  "lightbox.face.scope_label": {
+    "en": "Apply to",
+    "zh-Hans": "应用范围"
+  },
+  "lightbox.face.scope_single": {
+    "en": "This Face Only",
+    "zh-Hans": "仅指派此人脸"
+  },
+  "lightbox.face.subtitle_only_this": {
+    "en": "Assigns only this face without affecting others",
+    "zh-Hans": "仅指派当前照片中的此人脸，不影响其他照片"
+  },
+  "lightbox.face.subtitle_rename_all_fmt": {
+    "en": "Renames all %d faces of this person",
+    "zh-Hans": "将重命名此人物的全部 %d 张人脸"
+  },
+  "lightbox.face.subtitle_single": {
+    "en": "Enter a name or pick an existing person",
+    "zh-Hans": "输入姓名或选择已有人物"
+  },
+  "lightbox.face.tag_title": {
+    "en": "Tag Person",
+    "zh-Hans": "标注人物"
+  },
+  "lightbox.face.toggle_a11y": {
+    "en": "Show or hide face tags",
+    "zh-Hans": "显示或隐藏人脸标注"
+  },
+  "lightbox.face.toggle_a11y_count_fmt": {
+    "en": "Face tags (%d faces)",
+    "zh-Hans": "人脸标注（%d 人）"
+  },
+  "lightbox.face.toggle_help": {
+    "en": "Show or Hide Face Tags (F)",
+    "zh-Hans": "显示或隐藏人脸标注 (F)"
+  },
+  "lightbox.face.view_all_assets": {
+    "en": "View All Assets of This Person",
+    "zh-Hans": "查看此人物全部素材"
+  },
+  "lightbox.fallback.unavailable": {
+    "en": "Preview Unavailable",
+    "zh-Hans": "无法预览"
+  },
+  "lightbox.filmstrip.current_a11y": {
+    "en": "Current filmstrip item",
+    "zh-Hans": "当前胶片项"
+  },
+  "lightbox.filmstrip.jump_a11y": {
+    "en": "Jump to asset",
+    "zh-Hans": "跳转至该素材"
+  },
+  "lightbox.folder.file_a11y": {
+    "en": "File Current Asset",
+    "zh-Hans": "归档当前素材"
+  },
+  "lightbox.folder.file_help": {
+    "en": "Add to Folder",
+    "zh-Hans": "归档到文件夹"
+  },
+  "lightbox.folder.file_virtual_help": {
+    "en": "Add to Virtual Collection",
+    "zh-Hans": "归档到虚拟合集"
+  },
+  "lightbox.icloud.asset_title": {
+    "en": "iCloud Asset",
+    "zh-Hans": "iCloud 云端素材"
+  },
+  "lightbox.icloud.dataless_desc": {
+    "en": "This original file is stored in iCloud and not downloaded locally yet. Download the original to preview it.",
+    "zh-Hans": "该原文件位于 iCloud 云端（尚未下载到本地）。为避免静默下载风暴，请先下载原文件后再预览。"
+  },
+  "lightbox.icloud.downloading_pct": {
+    "en": "Downloading original from iCloud · %lld%%",
+    "zh-Hans": "正在从 iCloud 下载原文件 · %lld%%"
+  },
+  "lightbox.inspect.close_help": {
+    "en": "Hide Pro Image Inspection Strip",
+    "zh-Hans": "收起专业图像检视栏"
+  },
+  "lightbox.inspect.gamut_warn": {
+    "en": "Out-of-Gamut Warning",
+    "zh-Hans": "超色域溢出警告"
+  },
+  "lightbox.inspect.histogram_a11y": {
+    "en": "RGB Histogram",
+    "zh-Hans": "RGB 直方图"
+  },
+  "lightbox.inspect.histogram_help": {
+    "en": "Toggle Real-Time GPU RGB Histogram",
+    "zh-Hans": "切换实时 GPU RGB 直方图"
+  },
+  "lightbox.inspect.instruments_submenu": {
+    "en": "Optical Scopes & Soft-Proof",
+    "zh-Hans": "光学示波器与软打样"
+  },
+  "lightbox.inspect.paper_white": {
+    "en": "Simulate Paper White",
+    "zh-Hans": "模拟纸白"
+  },
+  "lightbox.inspect.peaking_a11y": {
+    "en": "Focus Peaking",
+    "zh-Hans": "对焦峰值高亮"
+  },
+  "lightbox.inspect.peaking_help": {
+    "en": "Toggle Sobel Focus Peaking Overlay",
+    "zh-Hans": "切换 Sobel 对焦峰值高亮"
+  },
+  "lightbox.inspect.probe_a11y": {
+    "en": "Optical Cursor Probe",
+    "zh-Hans": "光学取色探针"
+  },
+  "lightbox.inspect.probe_help": {
+    "en": "Toggle live cursor optical probe: Display P3 / sRGB / OKLab / EV (⇧O)",
+    "zh-Hans": "切换光标实时光学取色探针：Display P3 / sRGB / OKLab / EV (⇧O)"
+  },
+  "lightbox.inspect.probe_menu": {
+    "en": "Live Optical Cursor Probe (⇧O)",
+    "zh-Hans": "实时光学取色探针 (⇧O)"
+  },
+  "lightbox.inspect.scopes_a11y": {
+    "en": "Optical Scopes & False Color",
+    "zh-Hans": "光学示波器与曝光假色"
+  },
+  "lightbox.inspect.scopes_off": {
+    "en": "Turn Off All Scopes",
+    "zh-Hans": "关闭全部示波器"
+  },
+  "lightbox.inspect.softproof_a11y": {
+    "en": "ColorSync Soft-Proof",
+    "zh-Hans": "ColorSync 软打样"
+  },
+  "lightbox.inspect.softproof_disable": {
+    "en": "Disable Soft-Proof (⇧S)",
+    "zh-Hans": "关闭软打样 (⇧S)"
+  },
+  "lightbox.inspect.softproof_enable": {
+    "en": "Enable ColorSync Soft-Proof (⇧S)",
+    "zh-Hans": "开启 ColorSync 软打样 (⇧S)"
+  },
+  "lightbox.inspect.softproof_help": {
+    "en": "ColorSync 33³ ICC Soft-Proofing & Out-of-Gamut Warning (⇧S)",
+    "zh-Hans": "ColorSync 33³ ICC 软打样与色域预警 (⇧S)"
+  },
+  "lightbox.inspect.softproof_menu": {
+    "en": "ColorSync Soft-Proof (⇧S)",
+    "zh-Hans": "ColorSync 软打样 (⇧S)"
+  },
+  "lightbox.inspect.toggle_a11y": {
+    "en": "Toggle Pro Image Inspection Strip",
+    "zh-Hans": "显示或隐藏专业图像检视栏"
+  },
+  "lightbox.inspect.toggle_help": {
+    "en": "Pro Image Inspection (Channels / Histogram / Zebras / Focus Peaking / Pixel / Tile)",
+    "zh-Hans": "专业图像检视栏（通道 / 直方图 / 斑马纹 / 对焦峰值 / 像素 / 平铺）"
+  },
+  "lightbox.inspect.zebras_a11y": {
+    "en": "Clipping Zebras",
+    "zh-Hans": "曝光溢出斑马纹"
+  },
+  "lightbox.inspect.zebras_help": {
+    "en": "Toggle Highlight / Shadow Clipping Zebras",
+    "zh-Hans": "切换高光 / 暗部溢出斑马纹"
+  },
+  "lightbox.knn.a11y": {
+    "en": "Smart Suggestions (%d)",
+    "zh-Hans": "智能推荐分类（%d 项）"
+  },
+  "lightbox.knn.apply_all": {
+    "en": "Apply All",
+    "zh-Hans": "全部应用"
+  },
+  "lightbox.knn.apply_help": {
+    "en": "Click to apply suggestion",
+    "zh-Hans": "点按应用推荐分类"
+  },
+  "lightbox.knn.button": {
+    "en": "Suggest",
+    "zh-Hans": "推荐"
+  },
+  "lightbox.knn.help": {
+    "en": "View Smart Folder & Tag Suggestions",
+    "zh-Hans": "查看智能推荐分类与标签"
+  },
+  "lightbox.knn.popover_title": {
+    "en": "Smart Suggestions",
+    "zh-Hans": "智能推荐分类"
+  },
+  "lightbox.nav.next": {
+    "en": "Next Asset",
+    "zh-Hans": "下一张素材"
+  },
+  "lightbox.nav.next_help": {
+    "en": "Next Asset (→)",
+    "zh-Hans": "下一张素材 (→)"
+  },
+  "lightbox.nav.prev": {
+    "en": "Previous Asset",
+    "zh-Hans": "上一张素材"
+  },
+  "lightbox.nav.prev_help": {
+    "en": "Previous Asset (←)",
+    "zh-Hans": "上一张素材 (←)"
+  },
+  "lightbox.pin_ref.a11y": {
+    "en": "Pin Comparison Reference",
+    "zh-Hans": "固定对比参考"
+  },
+  "lightbox.pin_ref.banner_comparing": {
+    "en": "Split Compare · Left \"%1$@\" / Right Ref \"%2$@\"",
+    "zh-Hans": "卷帘对比 · 左候选「%1$@」 / 右参考「%2$@」"
+  },
+  "lightbox.pin_ref.banner_self": {
+    "en": "Pinned as Reference \"%@\" · Press ← / → to compare candidates",
+    "zh-Hans": "已固定为参考「%@」· 按 ← / → 切换候选进入卷帘对比"
+  },
+  "lightbox.pin_ref.clear_help": {
+    "en": "Exit Reference Compare (Esc)",
+    "zh-Hans": "退出参考对比 (Esc)"
+  },
+  "lightbox.pin_ref.pin_help": {
+    "en": "Pin current image as split-wipe reference and step candidates with ←/→ (⇧R)",
+    "zh-Hans": "固定当前图为卷帘对比参考，按 ←/→ 切换候选 (⇧R)"
+  },
+  "lightbox.pin_ref.pin_menu": {
+    "en": "Pin as Split-Wipe Reference (⇧R)",
+    "zh-Hans": "固定为卷帘对比参考 (⇧R)"
+  },
+  "lightbox.pin_ref.pinned_toast": {
+    "en": "Pinned as reference — step with ← / → to compare candidates",
+    "zh-Hans": "已固定为对比参考，按 ← / → 切换候选图进行卷帘对比"
+  },
+  "lightbox.pin_ref.swap_btn": {
+    "en": "Set as Ref",
+    "zh-Hans": "设为新参考"
+  },
+  "lightbox.pin_ref.unpin_help": {
+    "en": "Unpin comparison reference (⇧R)",
+    "zh-Hans": "取消固定对比参考 (⇧R)"
+  },
+  "lightbox.pin_ref.unpin_menu": {
+    "en": "Unpin Comparison Reference (⇧R)",
+    "zh-Hans": "取消固定对比参考 (⇧R)"
+  },
+  "lightbox.raw.linear_short": {
+    "en": "RAW Linear",
+    "zh-Hans": "RAW 线性"
+  },
+  "lightbox.raw.preview_short": {
+    "en": "RAW Preview",
+    "zh-Hans": "RAW 预览"
+  },
+  "lightbox.roi.a11y": {
+    "en": "Region Semantic Search",
+    "zh-Hans": "局部区域语义搜图"
+  },
+  "lightbox.roi.help": {
+    "en": "Region-of-Interest Semantic Search (RoI)",
+    "zh-Hans": "框选局部区域语义搜图 (RoI)"
+  },
+  "lightbox.roi.hint": {
+    "en": "Drag to select a region for semantic visual search (Esc to cancel)",
+    "zh-Hans": "拖动画框选择局部区域进行语义搜图（Esc 取消）"
+  },
+  "lightbox.roi.outside_image": {
+    "en": "Drag inside the image area to search a region",
+    "zh-Hans": "请在图像区域内框选搜索目标"
+  },
+  "lightbox.roi.too_small": {
+    "en": "Selection area is too small — drag a larger region",
+    "zh-Hans": "框选区域过小，请拖动更大区域"
+  },
+  "lightbox.shelf.add_a11y": {
+    "en": "Add to Shelf",
+    "zh-Hans": "加入暂存架"
+  },
+  "lightbox.shelf.add_help": {
+    "en": "Add to Shelf (B)",
+    "zh-Hans": "加入暂存架 (B)"
+  },
+  "lightbox.shelf.remove_a11y": {
+    "en": "Remove from Shelf",
+    "zh-Hans": "移出暂存架"
+  },
+  "lightbox.shelf.remove_help": {
+    "en": "Remove from Shelf (B)",
+    "zh-Hans": "移出暂存架 (B)"
+  },
+  "lightbox.stage.backdrop": {
+    "en": "Stage Backdrop & Transparency Grid",
+    "zh-Hans": "切换舞台背景与透明网格"
+  },
+  "lightbox.stage.backdrop_help": {
+    "en": "Stage Backdrop & Checkerboard (Auto / Black / 50% Gray / Light Gray)",
+    "zh-Hans": "舞台背景与透明棋盘格（跟随外观 / 纯黑 / 中灰 / 浅灰）"
+  },
+  "lightbox.stage.checkerboard": {
+    "en": "Transparency Checkerboard",
+    "zh-Hans": "透明背景棋盘格"
+  },
+  "lightbox.stage_auto": {
+    "en": "Match Appearance",
+    "zh-Hans": "跟随外观"
+  },
+  "lightbox.stage_black": {
+    "en": "Black",
+    "zh-Hans": "纯黑"
+  },
+  "lightbox.stage_lightgray": {
+    "en": "Light Gray",
+    "zh-Hans": "浅灰"
+  },
+  "lightbox.stage_midgray": {
+    "en": "50% Gray",
+    "zh-Hans": "50% 中灰"
+  },
+  "lightbox.star.a11y": {
+    "en": "%lld-Star Rating",
+    "zh-Hans": "%lld 星评分"
+  },
+  "lightbox.star.help": {
+    "en": "%lld-Star Rating (%lld)",
+    "zh-Hans": "%lld 星评分 (%lld)"
+  },
+  "lightbox.svg.hex_a11y": {
+    "en": "HEX Color",
+    "zh-Hans": "HEX 色值"
+  },
+  "lightbox.tag.kb_hint": {
+    "en": "↑↓ Select · Tab Complete · ↩ Apply",
+    "zh-Hans": "↑↓ 选择 · Tab 补全 · ↩ 应用"
+  },
+  "lightbox.tag.manage_title": {
+    "en": "Manage Tags",
+    "zh-Hans": "快速管理标签"
+  },
+  "lightbox.tag.placeholder": {
+    "en": "Enter tags (comma separated)",
+    "zh-Hans": "输入标签（逗号分隔）"
+  },
+  "lightbox.tag.quick_a11y": {
+    "en": "Quick Tag",
+    "zh-Hans": "快速打标签"
+  },
+  "lightbox.tag.quick_help": {
+    "en": "Quick Tag (T)",
+    "zh-Hans": "快速打标签 (T)"
+  },
+  "lightbox.tag.remove_help": {
+    "en": "Remove tag #%@",
+    "zh-Hans": "移除标签 #%@"
+  },
+  "lightbox.tag.title": {
+    "en": "Add Tags",
+    "zh-Hans": "添加标签"
+  },
+  "lightbox.triage.auto_advance": {
+    "en": "Auto-Advance",
+    "zh-Hans": "自动下一张"
+  },
+  "lightbox.triage.pick_a11y": {
+    "en": "Mark as Pick",
+    "zh-Hans": "标记为精选"
+  },
+  "lightbox.triage.pick_help": {
+    "en": "Mark as Pick (P)",
+    "zh-Hans": "标记为精选 (P)"
+  },
+  "lightbox.triage.reject_a11y": {
+    "en": "Mark as Reject",
+    "zh-Hans": "标记为淘汰"
+  },
+  "lightbox.triage.reject_help": {
+    "en": "Mark as Reject (X)",
+    "zh-Hans": "标记为淘汰 (X)"
+  },
+  "lightbox.triage.unpick_a11y": {
+    "en": "Remove Pick",
+    "zh-Hans": "取消精选"
+  },
+  "lightbox.triage.unpick_help": {
+    "en": "Remove Pick flag (P)",
+    "zh-Hans": "取消精选 (P)"
+  },
+  "lightbox.triage.unreject_a11y": {
+    "en": "Remove Reject",
+    "zh-Hans": "取消淘汰"
+  },
+  "lightbox.triage.unreject_help": {
+    "en": "Remove Reject flag (X)",
+    "zh-Hans": "取消淘汰 (X)"
+  },
+  "lightbox.zoom.fit_fmt": {
+    "en": "Fit %d%%",
+    "zh-Hans": "适应 %d%%"
+  },
+  "lightbox.zoom.fit_help": {
+    "en": "Fit to Window (Z / ⌘0)",
+    "zh-Hans": "恢复适应窗口 (Z / ⌘0)"
+  },
+  "lightbox.zoom.in": {
+    "en": "Zoom In",
+    "zh-Hans": "放大"
+  },
+  "lightbox.zoom.one_to_one": {
+    "en": "1:1 Pixels",
+    "zh-Hans": "1:1 原像素"
+  },
+  "lightbox.zoom.one_to_one_help": {
+    "en": "Toggle 1:1 Original Pixels (Z / ⌘1)",
+    "zh-Hans": "切换 1:1 原像素查看细节 (Z / ⌘1)"
+  },
+  "lightbox.zoom.out": {
+    "en": "Zoom Out",
+    "zh-Hans": "缩小"
+  },
+  "media.badge.animated": {
+    "en": "Animated",
+    "zh-Hans": "动图"
+  },
+  "media.badge.audio": {
+    "en": "Audio",
+    "zh-Hans": "音频"
+  },
+  "media.badge.font": {
+    "en": "Font",
+    "zh-Hans": "字体"
+  },
+  "media.badge.video": {
+    "en": "Video",
+    "zh-Hans": "视频"
+  },
+  "pdf.copy.help": {
+    "en": "Copy selected text (⌘C)",
+    "zh-Hans": "复制 PDF 选中文本 (⌘C)"
+  },
+  "pdf.jump.go": {
+    "en": "Go",
+    "zh-Hans": "跳转"
+  },
+  "pdf.jump.help": {
+    "en": "Go to a specific page",
+    "zh-Hans": "点按跳转到指定页码"
+  },
+  "pdf.jump.page": {
+    "en": "Page",
+    "zh-Hans": "页码"
+  },
+  "pdf.jump.prompt": {
+    "en": "Go to Page",
+    "zh-Hans": "跳转至第"
+  },
+  "pdf.jump.total": {
+    "en": "of %d",
+    "zh-Hans": "/ %d 页"
+  },
+  "pdf.layout.continuous": {
+    "en": "Single Page Continuous",
+    "zh-Hans": "单页连续"
+  },
+  "pdf.layout.help": {
+    "en": "Current layout is %@. Click to change the layout.",
+    "zh-Hans": "当前布局为%@，点按切换页面布局"
+  },
+  "pdf.layout.toggle": {
+    "en": "Change PDF Layout",
+    "zh-Hans": "切换 PDF 页面布局"
+  },
+  "pdf.loading": {
+    "en": "Loading PDF…",
+    "zh-Hans": "正在加载 PDF…"
+  },
+  "pdf.outline.empty": {
+    "en": "This PDF has no outline.",
+    "zh-Hans": "该 PDF 无目录大纲"
+  },
+  "pdf.outline.title": {
+    "en": "Outline",
+    "zh-Hans": "目录大纲"
+  },
+  "pdf.outline.toggle": {
+    "en": "Show or hide the document outline",
+    "zh-Hans": "显示/隐藏目录大纲侧栏"
+  },
+  "pdf.search.title": {
+    "en": "Find in Document",
+    "zh-Hans": "页内搜索"
+  },
+  "pdf.thumbnails.title": {
+    "en": "Page Thumbnails",
+    "zh-Hans": "缩略图页栏"
+  },
+  "pdf.thumbnails.toggle": {
+    "en": "Show or hide page thumbnails",
+    "zh-Hans": "显示/隐藏左侧缩略图页栏"
+  },
+  "probe.action.close": {
+    "en": "Close Live Optical Cursor Probe (⇧O)",
+    "zh-Hans": "关闭实时光学光标探针 (⇧O)"
+  },
+  "probe.hud.hover_hint": {
+    "en": "Move pointer over canvas to sample linear nits / EV / OKLCH",
+    "zh-Hans": "将指针移至画布上实时采样线性 nits / EV / OKLCH"
+  },
+  "probe.hud.title": {
+    "en": "Optical Probe",
+    "zh-Hans": "光学探针"
+  },
+  "scope.mode.cie": {
+    "en": "CIE Chromaticity",
+    "zh-Hans": "CIE 色度图"
+  },
+  "softproof.action.close": {
+    "en": "Close Soft Proof and Release 3D LUT VRAM (⇧S)",
+    "zh-Hans": "关闭软打样并释放 3D LUT 显存 (⇧S)"
+  },
+  "softproof.action.load_custom": {
+    "en": "Load Custom ICC Profile…",
+    "zh-Hans": "载入自定义 ICC 文件…"
+  },
+  "softproof.err.bake_failed": {
+    "en": "Unable to bake this ICC profile",
+    "zh-Hans": "无法解析该 ICC 配置文件"
+  },
+  "softproof.err.invalid_icc": {
+    "en": "Selected file is not a valid RGB / CMYK / Grayscale ICC profile",
+    "zh-Hans": "所选文件不是有效的 RGB / CMYK / Grayscale ICC 配置"
+  },
+  "softproof.hud.title": {
+    "en": "ColorSync Soft Proof",
+    "zh-Hans": "ColorSync 软打样"
+  },
+  "softproof.intent.absolute": {
+    "en": "Absolute",
+    "zh-Hans": "绝对色度"
+  },
+  "softproof.intent.perceptual": {
+    "en": "Perceptual",
+    "zh-Hans": "感知"
+  },
+  "softproof.intent.relative": {
+    "en": "Relative",
+    "zh-Hans": "相对色度"
+  },
+  "softproof.intent.saturation": {
+    "en": "Saturation",
+    "zh-Hans": "饱和度"
+  },
+  "softproof.panel.title": {
+    "en": "Choose Custom ColorSync ICC Profile",
+    "zh-Hans": "选择自定义 ColorSync ICC 配置文件"
+  },
+  "softproof.profile.pick": {
+    "en": "Choose Target ICC",
+    "zh-Hans": "选择目标 ICC"
+  },
+  "softproof.toggle.oog": {
+    "en": "Out-of-Gamut (ΔE>2.3)",
+    "zh-Hans": "超色域热图 (ΔE>2.3)"
+  },
+  "softproof.toggle.paper_white": {
+    "en": "Paper White",
+    "zh-Hans": "模拟纸白"
+  },
+  "stage.2d.artboard_copy_image": {
+    "en": "Copy Artboard Image",
+    "zh-Hans": "复制画板图像"
+  },
+  "stage.2d.artboard_export_png": {
+    "en": "Export Artboard PNG…",
+    "zh-Hans": "导出画板 PNG…"
+  },
+  "stage.2d.artboard_master": {
+    "en": "Master Preview",
+    "zh-Hans": "主封面"
+  },
+  "stage.2d.artboards_count": {
+    "en": "Artboards (%d)",
+    "zh-Hans": "画板 (%d)"
+  },
+  "stage.2d.channel_alpha": {
+    "en": "Alpha",
+    "zh-Hans": "透明通道"
+  },
+  "stage.2d.channel_alpha_short": {
+    "en": "Alpha",
+    "zh-Hans": "透明"
+  },
+  "stage.2d.channel_luma": {
+    "en": "Luma",
+    "zh-Hans": "亮度通道"
+  },
+  "stage.2d.channel_luma_short": {
+    "en": "Luma",
+    "zh-Hans": "亮度"
+  },
+  "stage.2d.channel_rgb": {
+    "en": "RGB",
+    "zh-Hans": "RGB"
+  },
+  "stage.2d.pixel_nearest": {
+    "en": "Pixel Nearest",
+    "zh-Hans": "像素最近邻"
+  },
+  "stage.2d.pixel_nearest_help": {
+    "en": "Toggle nearest-neighbor crisp pixels and snap to integer zoom",
+    "zh-Hans": "切换最近邻无插值采样并吸附整数倍缩放"
+  },
+  "stage.2d.pixel_zoom_in": {
+    "en": "Integer Zoom In",
+    "zh-Hans": "整数倍放大"
+  },
+  "stage.2d.pixel_zoom_out": {
+    "en": "Integer Zoom Out",
+    "zh-Hans": "整数倍缩小"
+  },
+  "stage.2d.raw_companion_jpg": {
+    "en": "Companion JPG",
+    "zh-Hans": "伴生 JPG"
+  },
+  "stage.2d.raw_ev_help": {
+    "en": "Adjust RAW exposure compensation (-3.0 to +3.0 EV; double-click value to reset)",
+    "zh-Hans": "调整 RAW 曝光补偿 (-3.0 至 +3.0 EV，双击数值归零)"
+  },
+  "stage.2d.raw_mode_help": {
+    "en": "Switch between embedded RAW preview and 16-bit linear CIRAWFilter full decode",
+    "zh-Hans": "在 RAW 内嵌快速预览与 CIRAWFilter 16-bit 线性全解之间切换"
+  },
+  "stage.2d.raw_split_compare": {
+    "en": "Split Wipe",
+    "zh-Hans": "卷帘对照"
+  },
+  "stage.2d.seam_guides": {
+    "en": "Seam Guides",
+    "zh-Hans": "接缝线"
+  },
+  "stage.2d.svg_bg_checker": {
+    "en": "Transparency checkerboard backdrop",
+    "zh-Hans": "透明棋盘格背景"
+  },
+  "stage.2d.svg_bg_dark": {
+    "en": "Dark canvas backdrop",
+    "zh-Hans": "深色画布背景"
+  },
+  "stage.2d.svg_bg_light": {
+    "en": "Light canvas backdrop",
+    "zh-Hans": "浅色画布背景"
+  },
+  "stage.2d.svg_color_copied": {
+    "en": "Applied and copied color %@",
+    "zh-Hans": "已应用并复制色值 %@"
+  },
+  "stage.2d.svg_copied_fmt": {
+    "en": "Copied %@ to Clipboard",
+    "zh-Hans": "已复制 %@ 到剪贴板"
+  },
+  "stage.2d.svg_copy_code": {
+    "en": "Copy SVG",
+    "zh-Hans": "复制 SVG"
+  },
+  "stage.2d.svg_copy_failed": {
+    "en": "SVG export failed (file may be malformed or unsafe)",
+    "zh-Hans": "SVG 导出失败（文件可能已损坏或含不安全节点）"
+  },
+  "stage.2d.svg_copy_hex_help": {
+    "en": "Click to copy %@",
+    "zh-Hans": "点按复制 %@"
+  },
+  "stage.2d.svg_copy_jsx": {
+    "en": "Copy React JSX",
+    "zh-Hans": "复制 React JSX"
+  },
+  "stage.2d.svg_copy_png": {
+    "en": "Copy PNG",
+    "zh-Hans": "复制 PNG"
+  },
+  "stage.2d.svg_copy_swiftui": {
+    "en": "Copy SwiftUI Shape",
+    "zh-Hans": "复制 SwiftUI Shape"
+  },
+  "stage.2d.svg_hex_copied": {
+    "en": "Copied color %@",
+    "zh-Hans": "已复制色值 %@"
+  },
+  "stage.2d.svg_palette_title": {
+    "en": "Document Palette (Click to Apply & Copy)",
+    "zh-Hans": "原文件色板（点按应用 / 复制）"
+  },
+  "stage.2d.svg_recolor_black": {
+    "en": "Black",
+    "zh-Hans": "纯黑"
+  },
+  "stage.2d.svg_recolor_hex": {
+    "en": "Tint",
+    "zh-Hans": "改色"
+  },
+  "stage.2d.svg_recolor_orig": {
+    "en": "Original",
+    "zh-Hans": "原色"
+  },
+  "stage.2d.svg_recolor_title": {
+    "en": "Non-Destructive Export Recolor (HEX)",
+    "zh-Hans": "非破坏性导出改色 (HEX)"
+  },
+  "stage.2d.svg_recolor_white": {
+    "en": "White",
+    "zh-Hans": "反白"
+  },
+  "stage.2d.tile_3x3": {
+    "en": "3×3 Seamless Tile",
+    "zh-Hans": "3×3 无缝平铺"
+  },
+  "stage.2d.tile_3x3_help": {
+    "en": "3×3 seamless tile preview — drag canvas to shift tile seams",
+    "zh-Hans": "3×3 无缝纹理平铺预览，拖动画布可实时平移接缝"
+  },
+  "stage.2d.tile_3x3_short": {
+    "en": "3×3 Tile",
+    "zh-Hans": "3×3 平铺"
+  },
+  "stage.action.copy_code": {
+    "en": "Copy Code",
+    "zh-Hans": "复制代码"
+  },
+  "stage.action.copy_css": {
+    "en": "Copy CSS",
+    "zh-Hans": "复制 CSS"
+  },
+  "stage.action.copy_output": {
+    "en": "Copy",
+    "zh-Hans": "一键复制"
+  },
+  "stage.action.copy_text": {
+    "en": "Copy Text",
+    "zh-Hans": "复制文本"
+  },
+  "stage.action.open_default": {
+    "en": "Open in Default App",
+    "zh-Hans": "外部应用打开"
+  },
+  "stage.action.open_link": {
+    "en": "Open in Browser",
+    "zh-Hans": "在浏览器打开"
+  },
+  "stage.action.save": {
+    "en": "Save",
+    "zh-Hans": "保存"
+  },
+  "stage.atom.aimodel.copy_triggers": {
+    "en": "Copy All Triggers",
+    "zh-Hans": "复制全部触发词"
+  },
+  "stage.atom.aimodel.links": {
+    "en": "Linked Samples / asset_links (%d)",
+    "zh-Hans": "关联样例图 / asset_links (%d)"
+  },
+  "stage.atom.aimodel.loading": {
+    "en": "Reading model header metadata (zero weights loaded)…",
+    "zh-Hans": "正在读取模型头元数据（零权重加载）…"
+  },
+  "stage.atom.aimodel.triggers": {
+    "en": "Trigger Words",
+    "zh-Hans": "触发词 / Trigger Words"
+  },
+  "stage.atom.aimodel.unreadable": {
+    "en": "Unable to parse this model header.",
+    "zh-Hans": "无法解析该模型文件头信息。"
+  },
+  "stage.atom.brush.count": {
+    "en": "%d Brushes",
+    "zh-Hans": "%d 笔刷"
+  },
+  "stage.atom.brush.empty": {
+    "en": "No embedded brush tip images found in this file (may be parametric-only or encrypted).",
+    "zh-Hans": "未能从此笔刷文件中提取内置笔尖图像（可能为纯参数笔刷或受加密保护）。"
+  },
+  "stage.atom.brush.loading": {
+    "en": "Parsing brush tips and thumbnails…",
+    "zh-Hans": "正在解析笔刷采样与缩略图…"
+  },
+  "stage.atom.ckpt_pickle_notice": {
+    "en": "This checkpoint contains Python Pickle data. Trove performs static container-header inspection only and never deserializes or executes Pickle code.",
+    "zh-Hans": "此检查点包含 Python Pickle 序列化数据。Trove 仅执行静态容器头扫描，绝不反序列化或执行其中代码。"
+  },
+  "stage.atom.comfy.copy_json": {
+    "en": "Copy Workflow JSON",
+    "zh-Hans": "复制工作流 JSON"
+  },
+  "stage.atom.comfy.links": {
+    "en": "%d Links",
+    "zh-Hans": "%d 连线"
+  },
+  "stage.atom.comfy.loading": {
+    "en": "Parsing ComfyUI workflow node graph…",
+    "zh-Hans": "正在解析 ComfyUI 工作流 JSON 节点拓扑…"
+  },
+  "stage.atom.comfy.negative_prompt": {
+    "en": "Negative Prompt",
+    "zh-Hans": "反向提示词"
+  },
+  "stage.atom.comfy.nodes": {
+    "en": "%d Nodes",
+    "zh-Hans": "%d 节点"
+  },
+  "stage.atom.comfy.parse_failed": {
+    "en": "Unrecognized ComfyUI workflow graph structure",
+    "zh-Hans": "未能识别标准 ComfyUI 节点图结构"
+  },
+  "stage.atom.comfy.parse_failed_hint": {
+    "en": "This JSON does not contain a standard ComfyUI `nodes` array or API `class_type` node map.",
+    "zh-Hans": "该 JSON 未包含 ComfyUI `nodes` 数组或 API `class_type` 节点映射。"
+  },
+  "stage.atom.comfy.positive_prompt": {
+    "en": "Positive Prompt",
+    "zh-Hans": "正向提示词"
+  },
+  "stage.atom.comfy.topology": {
+    "en": "Node Topology Breakdown",
+    "zh-Hans": "节点拓扑分布"
+  },
+  "stage.atom.easing.copy_css": {
+    "en": "Copy CSS",
+    "zh-Hans": "复制 CSS"
+  },
+  "stage.atom.easing.duration": {
+    "en": "Duration",
+    "zh-Hans": "周期"
+  },
+  "stage.atom.easing.pause": {
+    "en": "Pause",
+    "zh-Hans": "暂停"
+  },
+  "stage.atom.easing.play": {
+    "en": "Play",
+    "zh-Hans": "播放"
+  },
+  "stage.atom.easing.save": {
+    "en": "Save Curve",
+    "zh-Hans": "保存曲线"
+  },
+  "stage.atom.easing.save_help": {
+    "en": "Save the current easing curve parameters back to the inline asset",
+    "zh-Hans": "将当前缓动曲线参数写回内联资产"
+  },
+  "stage.atom.easing.saved": {
+    "en": "Easing curve saved to asset",
+    "zh-Hans": "缓动曲线已保存到资产"
+  },
+  "stage.atom.easing.spring": {
+    "en": "Spring",
+    "zh-Hans": "Spring 弹簧"
+  },
+  "stage.atom.gradient.copy_css": {
+    "en": "Copy CSS Gradient",
+    "zh-Hans": "复制 CSS 渐变"
+  },
+  "stage.atom.gradient.stops": {
+    "en": "%d stops",
+    "zh-Hans": "%d 色标"
+  },
+  "stage.atom.palette.alt_format": {
+    "en": "⌥-Click Format",
+    "zh-Hans": "⌥ 点按格式"
+  },
+  "stage.atom.palette.copy_css": {
+    "en": "Copy CSS Vars",
+    "zh-Hans": "复制 CSS 变量"
+  },
+  "stage.atom.palette.copy_swiftui": {
+    "en": "Copy SwiftUI",
+    "zh-Hans": "复制 SwiftUI"
+  },
+  "stage.atom.palette.count": {
+    "en": "%d Colors",
+    "zh-Hans": "%d 色"
+  },
+  "stage.atom.palette.empty_hint": {
+    "en": "Supports Adobe .ase/.aco, macOS .clr, Procreate .swatches, GIMP .gpl, and Design Tokens JSON/CSS.",
+    "zh-Hans": "支持 Adobe .ase / .aco、macOS .clr、Procreate .swatches、GIMP .gpl 及 Design Tokens JSON / CSS。"
+  },
+  "stage.atom.palette.empty_title": {
+    "en": "No palette swatches extracted from this file",
+    "zh-Hans": "未从该文件提取到色板条目"
+  },
+  "stage.atom.palette.loading": {
+    "en": "Parsing palette file…",
+    "zh-Hans": "正在解析色板文件…"
+  },
+  "stage.atom.palette.swatch_help": {
+    "en": "Click to copy %@ · Option-click to copy %@",
+    "zh-Hans": "点按复制 %@ · 按住 ⌥ 点按复制 %@"
+  },
+  "stage.atom.subtitle.aimodel": {
+    "en": "AI Model Metadata Card (Zero-Weight Load)",
+    "zh-Hans": "AI 模型权重元数据卡（零权重加载）"
+  },
+  "stage.atom.subtitle.brush": {
+    "en": "Brush Pack Preview Grid",
+    "zh-Hans": "笔刷库预览网"
+  },
+  "stage.atom.subtitle.comfy": {
+    "en": "ComfyUI Workflow Node Topology Summary",
+    "zh-Hans": "ComfyUI 工作流节点拓扑摘要"
+  },
+  "stage.atom.subtitle.easing": {
+    "en": "120 Hz Easing Playground · Cubic-Bezier & Spring",
+    "zh-Hans": "缓动曲线 120 Hz 动效试玩台 · Cubic-Bezier & Spring"
+  },
+  "stage.atom.subtitle.palette": {
+    "en": "Palette / Gradient / Design Tokens · Click HEX · ⌥-Click %@",
+    "zh-Hans": "色板 / 渐变 / Design Tokens · 点按复制 HEX · ⌥ 点按复制 %@"
+  },
+  "stage.atom.tokens.copy_help": {
+    "en": "Click to copy %@",
+    "zh-Hans": "点按复制 %@"
+  },
+  "stage.atom.tokens.scale_title": {
+    "en": "Size / Type / Radius Tokens (%d)",
+    "zh-Hans": "尺寸 / 字号 / 圆角令牌 (%d)"
+  },
+  "stage.atom.wcag.collapse": {
+    "en": "Collapse",
+    "zh-Hans": "收起"
+  },
+  "stage.atom.wcag.expand": {
+    "en": "Expand",
+    "zh-Hans": "展开"
+  },
+  "stage.atom.wcag.title": {
+    "en": "WCAG 2.1 Contrast Matrix (AA ≥ 4.5 · AAA ≥ 7.0)",
+    "zh-Hans": "WCAG 2.1 对比度矩阵（AA ≥ 4.5 · AAA ≥ 7.0）"
+  },
+  "stage.atom.wcag.vs_black": {
+    "en": "vs Black",
+    "zh-Hans": "vs 黑"
+  },
+  "stage.atom.wcag.vs_white": {
+    "en": "vs White",
+    "zh-Hans": "vs 白"
+  },
+  "stage.badge.animated": {
+    "en": "Animated",
+    "zh-Hans": "动图"
+  },
+  "stage.badge.archive": {
+    "en": "Web / Archive",
+    "zh-Hans": "书签 / 归档"
+  },
+  "stage.badge.audio": {
+    "en": "Audio",
+    "zh-Hans": "音频"
+  },
+  "stage.badge.book": {
+    "en": "Book / Doc",
+    "zh-Hans": "画册 / 文档"
+  },
+  "stage.badge.code": {
+    "en": "Code",
+    "zh-Hans": "代码"
+  },
+  "stage.badge.font": {
+    "en": "Font",
+    "zh-Hans": "字体"
+  },
+  "stage.badge.interactive_motion": {
+    "en": "Motion / Sandbox",
+    "zh-Hans": "动效 / 沙箱"
+  },
+  "stage.badge.lut": {
+    "en": "3D LUT",
+    "zh-Hans": "3D LUT"
+  },
+  "stage.badge.prompt": {
+    "en": "Prompt",
+    "zh-Hans": "Prompt"
+  },
+  "stage.badge.shader": {
+    "en": "Shader",
+    "zh-Hans": "着色器"
+  },
+  "stage.badge.spatial3d": {
+    "en": "3D",
+    "zh-Hans": "3D"
+  },
+  "stage.badge.swatch": {
+    "en": "Design Atom",
+    "zh-Hans": "设计原子"
+  },
+  "stage.badge.video": {
+    "en": "Video",
+    "zh-Hans": "视频"
+  },
+  "stage.book.switch_pdf": {
+    "en": "Back to Continuous PDF",
+    "zh-Hans": "返回连续 PDF 视图"
+  },
+  "stage.book.switch_spread": {
+    "en": "2-Up Spread & Excerpt",
+    "zh-Hans": "双页画册 / 摘页情绪板"
+  },
+  "stage.bookmark.copy_url": {
+    "en": "Copy Link",
+    "zh-Hans": "复制链接"
+  },
+  "stage.bookmark.unreadable": {
+    "en": "No valid HTTP/HTTPS URL could be parsed from this bookmark file.",
+    "zh-Hans": "未能从书签文件中解析出有效的 HTTP/HTTPS 链接。"
+  },
+  "stage.toast.copied": {
+    "en": "Copied to Clipboard",
+    "zh-Hans": "已复制到剪贴板"
+  },
+  "stage.virtual.empty": {
+    "en": "No inline preview payload available",
+    "zh-Hans": "暂无可预览的内联数据"
+  }
+}

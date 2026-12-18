@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Out-of-library non-duplicate whitelist persistence (`STATE_DIR/dup_ignore/<library_key>.json`).
-private enum DuplicateIgnoreWhitelistStore {
+enum DuplicateIgnoreWhitelistStore {
     static func fileURL(for libraryPath: String) -> URL? {
         let trimmed = libraryPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -23,9 +23,12 @@ private enum DuplicateIgnoreWhitelistStore {
         return Set(list)
     }
 
-    static func save(_ set: Set<String>, for libraryPath: String) {
-        guard let url = fileURL(for: libraryPath) else { return }
-        try? AICoreMLSupport.writeAtomicJSON(Array(set).sorted(), to: url)
+    static func save(_ set: Set<String>, for libraryPath: String) -> Bool {
+        guard let url = fileURL(for: libraryPath) else { return false }
+        do {
+            try AICoreMLSupport.writeAtomicJSON(Array(set).sorted(), to: url)
+            return true
+        } catch { return false }
     }
 }
 
@@ -40,10 +43,20 @@ struct DuplicatesSheet: View {
     }
 
     @ViewState private var ignoredSignatures: Set<String> = []
+    @ViewState private var showIgnored = false
+    @ViewState private var lastIgnored: String?
     @ViewState private var mergeTagsAndFolders: Bool = true
     @ViewState private var pendingMergeGroup: DuplicateGroupInfo? = nil
     @ViewState private var showMergeAllConfirm: Bool = false
     @ViewState private var previewItem: DuplicateItemEntry? = nil
+    @ViewState private var previewCompareGroup: DuplicateGroupInfo? = nil
+    @ViewState private var rebindRequest: DuplicateRebindSheet?
+    @ViewState private var pendingPair: DuplicateGroupInfo?
+    @ViewState private var deselectedGroupIds: Set<String> = []
+
+    private var selectedGroupsForBatchMerge: [DuplicateGroupInfo] {
+        activeGroups.filter { !deselectedGroupIds.contains($0.id) && controller.advice[$0.id]?.canMerge == true }
+    }
 
     private var mode: DuplicateScanModeOption { controller.mode }
     private var keepPolicy: DuplicateKeepPolicy { controller.keepPolicy }
@@ -81,11 +94,11 @@ struct DuplicatesSheet: View {
     }
 
     private var totalDropCount: Int {
-        activeGroups.reduce(0) { $0 + max(0, $1.items.count - 1) }
+        selectedGroupsForBatchMerge.reduce(0) { $0 + max(0, $1.items.count - 1) }
     }
 
     private var totalReclaimableBytes: UInt64 {
-        activeGroups.reduce(UInt64(0)) { acc, grp in
+        selectedGroupsForBatchMerge.reduce(UInt64(0)) { acc, grp in
             let keepId = resolvedKeepId(for: grp)
             let dropBytes = grp.items
                 .filter { $0.id != keepId }
@@ -95,61 +108,81 @@ struct DuplicatesSheet: View {
     }
 
     private func resolvedKeepId(for group: DuplicateGroupInfo) -> String {
-        if let overrideId = keepIdOverrides[group.id],
+        if group.mode != "companions", let overrideId = keepIdOverrides[group.id],
            group.items.contains(where: { $0.id == overrideId })
         {
             return overrideId
         }
-        if group.mode == "video_quality" && keepPolicy == .highestResolution {
-            return group.recommendedKeepId
-        }
-        return keepPolicy.chooseKeepId(from: group.items, fallback: group.recommendedKeepId)
+        return recommendedKeepIdForPolicy(in: group)
     }
 
     private func recommendedKeepIdForPolicy(in group: DuplicateGroupInfo) -> String {
-        if group.mode == "video_quality" && keepPolicy == .highestResolution {
-            return group.recommendedKeepId
-        }
-        return keepPolicy.chooseKeepId(from: group.items, fallback: group.recommendedKeepId)
+        if group.mode == "companions" { return group.recommendedKeepId }
+        return controller.advice[group.id]?.keep[keepPolicy.rawValue] ?? group.recommendedKeepId
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerBar
-            Divider()
-            controlsStrip
-            Divider()
+        Group {
+            if let cmpGroup = previewCompareGroup {
+                duplicateInlineABComparePane(group: cmpGroup)
+            } else if let item = previewItem {
+                duplicateLargePreviewPane(item: item)
+            } else {
+                VStack(spacing: 0) {
+                    headerBar
+                    Divider()
+                    controlsStrip
+                    Divider()
 
-            if !appState.isWritable {
-                AIWarningBanner(appState.readOnlyReasonMessage)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 10)
+                    if !appState.isWritable {
+                        AIWarningBanner(appState.readOnlyReasonMessage)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                    }
+
+                    if let msg = feedbackText {
+                        feedbackBanner(msg, isWarning: feedbackIsWarning)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                    }
+
+                    contentArea
+
+                    Divider()
+                    if mode != .companions { footerBar }
+                }
             }
-
-            if let msg = feedbackText {
-                feedbackBanner(msg, isWarning: feedbackIsWarning)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 10)
-            }
-
-            contentArea
-
-            Divider()
-            footerBar
         }
         .frame(width: 960, height: 700)
+        .sheet(item: $rebindRequest) { request in
+            DuplicateRebindView(state: appState, request: request) {
+                controller.startScan(appState: appState)
+            }
+        }
+        .sheet(isPresented: $showIgnored) {
+            IgnoredDuplicateGroups(appState: appState, signatures: ignoredSignatures,
+                restore: { restoreIgnored($0) }, restoreAll: { restoreIgnored(nil) })
+        }
         .onAppear {
             ignoredSignatures = DuplicateIgnoreWhitelistStore.load(for: appState.libraryPath)
             // Reconnect seamlessly to live background scan or cached results without restarting.
-            if !controller.isScanning && (controller.scanResult == nil || controller.scannedLibraryPath != appState.libraryPath) {
+            if !controller.isScanning && (controller.scanResult == nil || controller.scannedLibraryPath != appState.libraryPath || controller.revision != appState.libHandle?.rev || controller.vaultRevision != appState.privacyVault.stateRevision) {
                 startScan()
             }
         }
         .troveOnChange(of: appState.privacyVault.stateRevision) { _, _ in
+            previewCompareGroup = nil
+            pendingMergeGroup = nil
+            pendingPair = nil
             startScan()
         }
-        .sheet(item: $previewItem) { item in
-            duplicateLargePreviewSheet(item: item)
+        .alert(ReferenceText.t("pair"), isPresented: Binding(
+            get: { pendingPair != nil }, set: { if !$0 { pendingPair = nil } }
+        ), presenting: pendingPair) { group in
+            Button(ReferenceText.t("pair")) { controller.pair(group, state: appState) }
+            Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {}
+        } message: { _ in
+            Text(ReferenceText.t("pairConfirm"))
         }
         .alert(
             mode == .videoQuality
@@ -185,8 +218,8 @@ struct DuplicatesSheet: View {
                 : TroveL10n.t("dup.confirm.no_inherit_meta", fallback: "不继承被删项的元数据")
             Text(TroveL10n.f("dup.ui.confirm_msg", fallback: "将保留「%@」，把其余 %d 个副本移至%@，%@。", keepName, dropCount, destLabel, mergeNote))
         }
-        .alert(TroveL10n.t("dup.confirm_all.title", fallback: "确认一键合并全部重复组？"), isPresented: $showMergeAllConfirm) {
-            Button(TroveL10n.f("dup.ui.merge_all_confirm_btn", fallback: "全部合并 (%d 组)", activeGroups.count), role: .destructive) {
+        .alert(TroveL10n.t("dup.confirm_all.title", fallback: "确认合并已选重复组？"), isPresented: $showMergeAllConfirm) {
+            Button(TroveL10n.f("dup.ui.merge_all_confirm_btn", fallback: "合并已选 (%d 组)", selectedGroupsForBatchMerge.count), role: .destructive) {
                 executeMergeAll()
             }
             Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {}
@@ -195,9 +228,9 @@ struct DuplicatesSheet: View {
                 ? TroveL10n.t("dup.confirm_all.inherit_meta", fallback: "被删项的标签、文件夹、评分、筛选、笔记与视频标记将自动继承到各组保留项中。")
                 : TroveL10n.t("dup.confirm_all.no_inherit_meta", fallback: "不会继承被删项的元数据。")
             if appState.isInPlaceLibrary {
-                Text(TroveL10n.f("dup.ui.merge_all_msg_inplace", fallback: "将处理共 %d 组重复素材，在索引中隐藏 %d 个冗余副本（不删除本地磁盘原文件，释放 0 B 磁盘空间）。%@", activeGroups.count, totalDropCount, mergeNote))
+                Text(TroveL10n.f("dup.ui.merge_all_msg_inplace", fallback: "将处理共 %d 组重复素材，在索引中隐藏 %d 个冗余副本（不删除本地磁盘原文件，释放 0 B 磁盘空间）。%@", selectedGroupsForBatchMerge.count, totalDropCount, mergeNote))
             } else {
-                Text(TroveL10n.f("dup.ui.merge_all_msg_trash", fallback: "将处理共 %d 组重复素材，把 %d 个冗余副本移至废纸篓（预计释放 %@）。%@", activeGroups.count, totalDropCount, TroveFormat.bytesU64(totalReclaimableBytes), mergeNote))
+                Text(TroveL10n.f("dup.ui.merge_all_msg_trash", fallback: "将处理共 %d 组重复素材，把 %d 个冗余副本移至废纸篓（预计释放 %@）。%@", selectedGroupsForBatchMerge.count, totalDropCount, TroveFormat.bytesU64(totalReclaimableBytes), mergeNote))
             }
         }
     }
@@ -222,16 +255,17 @@ struct DuplicatesSheet: View {
 
             Spacer(minLength: 8)
 
+            if let recent = lastIgnored, ignoredSignatures.contains(recent) {
+                Button(TroveL10n.t("delivery.maint.undo", fallback: "撤销忽略")) { restoreIgnored(recent) }.controlSize(.small)
+            }
+            if appState.workbench.db != nil {
+                Button(ReferenceText.t("restore")) {
+                    rebindRequest = DuplicateRebindSheet(plan: nil, revision: appState.libHandle?.rev ?? 0)
+                }.controlSize(.small).disabled(isMerging || isScanning)
+            }
             if !ignoredSignatures.isEmpty {
-                Button(TroveL10n.f("dup.ui.reset_ignore", fallback: "重置忽略列表 (%d)", ignoredSignatures.count)) {
-                    ignoredSignatures.removeAll()
-                    DuplicateIgnoreWhitelistStore.save([], for: appState.libraryPath)
-                    feedbackText = TroveL10n.t("dup.ui.ignore_reset_msg", fallback: "已恢复所有被忽略的非重复组")
-                    feedbackIsWarning = false
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .accessibilityLabel(TroveL10n.t("dup.ui.reset_ignore_a11y", fallback: "重置非重复忽略列表"))
+                Button(TroveL10n.f("delivery.maint.ignored", fallback: "已忽略的组 (%d)", ignoredSignatures.count)) { showIgnored = true }
+                    .buttonStyle(.bordered).controlSize(.small)
             }
 
             Button(
@@ -258,13 +292,15 @@ struct DuplicatesSheet: View {
                     }
                 }
                 .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 470)
+                .pickerStyle(.menu)
+                .disabled(isMerging)
+                .frame(width: 225)
                 .accessibilityLabel(TroveL10n.t("dup.ui.mode_a11y", fallback: "选择查重算法模式"))
                 .troveOnChange(of: controller.mode) { _, _ in
                     startScan()
                 }
 
+                if mode != .companions {
                 Picker(TroveL10n.t("dup.ui.keep_policy", fallback: "自动保留策略"), selection: $controller.keepPolicy) {
                     ForEach(DuplicateKeepPolicy.allCases) { p in
                         Text(p.label).tag(p)
@@ -284,6 +320,7 @@ struct DuplicatesSheet: View {
                     .troveOnChange(of: controller.ignoreTinyFiles) { _, _ in
                         startScan()
                     }
+                }
 
                 Spacer(minLength: 6)
 
@@ -311,7 +348,7 @@ struct DuplicatesSheet: View {
                             : TroveL10n.t("dup.ui.rescan_btn", fallback: "重新扫描"))
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(isScanning || isMerging || appState.libHandle == nil)
                 .accessibilityLabel(TroveL10n.t("dup.ui.rescan_a11y", fallback: "重新扫描重复素材"))
@@ -511,15 +548,17 @@ struct DuplicatesSheet: View {
 
     private var scanningMessage: String {
         switch mode {
+        case .companions: return ReferenceText.t("pairScan")
         case .exact: return TroveL10n.t("dup.ui.scan_exact", fallback: "正在计算文件哈希并比对精确重复…")
         case .similar: return TroveL10n.t("dup.ui.scan_similar", fallback: "正在计算感知哈希 (dHash) 并聚类视觉相似图片…")
-        case .visual: return TroveL10n.t("dup.ui.scan_visual", fallback: "正在执行 SigLIP 2 / FeaturePrint Rev 2 深度视觉近重复聚类…")
+        case .visual: return TroveL10n.t("dup.ui.scan_visual", fallback: "正在执行语义向量与 FeaturePrint Rev 2 深度视觉近重复聚类…")
         case .videoQuality: return TroveL10n.t("dup.video.scanning", fallback: "正在分析本地视频 4 帧视觉指纹与画质参数…")
         }
     }
 
     private var emptyStateTitle: String {
         switch mode {
+        case .companions: return ReferenceText.t("pairEmpty")
         case .exact: return TroveL10n.t("dup.ui.empty_exact", fallback: "未发现精确重复素材")
         case .similar: return TroveL10n.t("dup.ui.empty_similar", fallback: "未发现 dHash 感知相似素材")
         case .visual: return TroveL10n.t("dup.ui.empty_visual", fallback: "未发现视觉近重复素材")
@@ -529,6 +568,7 @@ struct DuplicatesSheet: View {
 
     private var emptyStateDescription: String {
         switch mode {
+        case .companions: return ReferenceText.t("pairHint")
         case .exact:
             return TroveL10n.t("dup.ui.empty_exact_desc", fallback: "当前资源库中没有内容完全相同的重复文件，可切换至「感知 (dHash)」、「视觉近重复 (AI)」或「视频洗版去重」继续排查。")
         case .similar:
@@ -550,6 +590,7 @@ struct DuplicatesSheet: View {
     private func duplicateGroupCard(_ group: DuplicateGroupInfo, index: Int) -> some View {
         let keepId = resolvedKeepId(for: group)
         let policyRecommendedId = recommendedKeepIdForPolicy(in: group)
+        let canMerge = controller.advice[group.id]?.canMergeKeeping(keepId) == true
         let isBusyGroup = mergingGroupId == group.id
         let isVideoGroup = (mode == .videoQuality)
             || (group.items.filter { TroveFormat.isVideoExt($0.ext) }.count >= 2)
@@ -560,6 +601,24 @@ struct DuplicatesSheet: View {
         return AISurfaceCard(padded: false) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { controller.advice[group.id]?.canMerge == true && !deselectedGroupIds.contains(group.id) },
+                            set: { checked in
+                                if checked {
+                                    deselectedGroupIds.remove(group.id)
+                                } else {
+                                    deselectedGroupIds.insert(group.id)
+                                }
+                            }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .disabled(isMerging || controller.advice[group.id]?.canMerge != true)
+                    .help(TroveL10n.t("dup.ui.group_select_help", fallback: "勾选以纳入批量合并范围"))
+
                     Text(mode == .videoQuality
                         ? TroveL10n.f("dup.video.group_title", fallback: "视频重复组 #%d", index)
                         : TroveL10n.f("dup.ui.group_title", fallback: "重复组 #%d", index))
@@ -579,7 +638,10 @@ struct DuplicatesSheet: View {
                         )
                     }
 
-                    if appState.isInPlaceLibrary {
+                    if !canMerge {
+                        Label(ReferenceText.t("protected"), systemImage: "lock.shield")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if appState.isInPlaceLibrary {
                         let dropCount = max(0, group.items.count - 1)
                         Text(TroveL10n.f("dup.ui.group_inplace", fallback: "仅索引隐藏 %d 项（不释放磁盘空间）", dropCount))
                             .font(.caption.monospacedDigit())
@@ -594,19 +656,31 @@ struct DuplicatesSheet: View {
 
                     if group.items.count >= 2 {
                         Button {
-                            openVideoCompare(for: group, keepId: keepId)
+                            previewCompareGroup = group
                         } label: {
                             Label(
-                                TroveL10n.t("dup.video.compare_quality", fallback: "对比画质"),
+                                TroveL10n.t("dup.ui.inline_ab_btn", fallback: "并排预览"),
                                 systemImage: "rectangle.split.2x1"
                             )
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .disabled(isMerging)
+                        .help(TroveL10n.t("dup.ui.inline_ab_help", fallback: "在当前窗口内并排对照保留项与副本细节（不丢失列表位置）"))
+
+                        Button {
+                            openVideoCompare(for: group, keepId: keepId)
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.caption)
+                                .frame(minWidth: 20, minHeight: 16)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(isMerging)
                         .help(isVideoGroup
                             ? TroveL10n.t("dup.video.compare_quality_hint", fallback: "打开双视频同步卷帘对比画质与码率细节")
-                            : "打开并排视图对比两项素材的画质与细节差异")
+                            : TroveL10n.t("dup.ui.compare_fullscreen_hint", fallback: "在全屏对比舞台中打开此组进行像素级检查"))
                         .accessibilityLabel(TroveL10n.f("dup.video.compare_quality_a11y", fallback: "对比重复组 %d 的画质细节", index))
                     }
 
@@ -632,6 +706,13 @@ struct DuplicatesSheet: View {
                     .help(TroveL10n.t("dup.ui.stack_help", fallback: "不删除任何文件，将此组聚合为叠放组并设保留项为封面"))
                     .accessibilityLabel(TroveL10n.f("dup.ui.stack_a11y", fallback: "将重复组 %d 转为叠放组", index))
 
+                    if mode == .companions, let row = controller.advice[group.id] {
+                        Button(ReferenceText.t("pair")) { pendingPair = group }
+                            .buttonStyle(.bordered).controlSize(.small)
+                            .disabled(!appState.isWritable || isMerging || appState.libraryKind == .eagleLegacy
+                                || !row.canPair(primaryID: keepId)
+                                || group.items.contains { $0.id != keepId && controller.referenceTitles[$0.id] != nil })
+                    } else {
                     Button {
                         pendingMergeGroup = group
                     } label: {
@@ -646,7 +727,7 @@ struct DuplicatesSheet: View {
                                 } else if mergeTagsAndFolders {
                                     Text(TroveL10n.t("dup.video.upgrade_merge", fallback: "洗版合并（继承标签·评分·笔记·标记）"))
                                 } else {
-                                    Text("洗版合并（不继承元数据）")
+                                    Text(TroveL10n.t("dup.video.upgrade_merge_no_meta", fallback: "洗版合并（不继承元数据）"))
                                 }
                             } else {
                                 Text(isBusyGroup
@@ -655,24 +736,29 @@ struct DuplicatesSheet: View {
                             }
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(!appState.isWritable || isMerging || group.items.count < 2)
+                    .disabled(!appState.isWritable || isMerging || group.items.count < 2 || !canMerge)
                     .accessibilityLabel(TroveL10n.f("dup.ui.merge_group_a11y", fallback: "合并并清理重复组 %d", index))
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
 
+                if let row = controller.advice[group.id] {
+                    adviceBar(group, row: row, keepId: keepId)
+                }
                 AISurfaceDivider(inset: 14)
 
                 VStack(spacing: 8) {
                     ForEach(group.items) { item in
                         duplicateItemRow(
                             item: item,
+                            group: group,
                             isKept: item.id == keepId,
                             isRecommended: item.id == policyRecommendedId
                         ) {
-                            keepIdOverrides[group.id] = item.id
+                            if mode != .companions { keepIdOverrides[group.id] = item.id }
                         }
                     }
                 }
@@ -681,8 +767,57 @@ struct DuplicatesSheet: View {
         }
     }
 
+    private func adviceBar(_ group: DuplicateGroupInfo, row: DuplicateAdvice, keepId: String) -> some View {
+        HStack {
+            Text(row.relations.map(ReferenceText.t).joined(separator: " · "))
+                .foregroundStyle(.secondary)
+            Spacer()
+            if group.mode == "exact", !row.protected.isEmpty, appState.workbench.db != nil,
+               let plan = appState.duplicateRebindPlan(group, keep: keepId) {
+                Button(ReferenceText.t("remap")) {
+                    rebindRequest = DuplicateRebindSheet(plan: plan, revision: controller.revision)
+                }.controlSize(.small).disabled(isMerging || appState.workbench.loading)
+            }
+            if appState.libraryKind != .eagleLegacy {
+                Menu(ReferenceText.t("version")) {
+                    ForEach(group.items.filter { $0.id != keepId }) { item in
+                        Button(item.name + "." + item.ext) {
+                            guard appState.libHandle?.rev == controller.revision,
+                                  !appState.isItemHiddenInLockedVault(itemId: item.id),
+                                  !appState.isItemHiddenInLockedVault(itemId: keepId) else { return }
+                            appState.createAssetLink(srcId: item.id, dstId: keepId, linkKind: "derived_from") { ok in
+                                if ok { startScan() }
+                            }
+                        }
+                    }
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .disabled(!appState.isWritable || isMerging)
+                .help(ReferenceText.t("versionHint"))
+            }
+        }
+        .font(.caption)
+        .padding(.horizontal, 14).padding(.bottom, 8)
+    }
+
+    private func reason(_ item: DuplicateItemEntry, group: DuplicateGroupInfo) -> String {
+        guard let row = controller.advice[group.id] else { return "" }
+        var labels = (row.protected[item.id] ?? []).filter { $0 != "project" }.map(ReferenceText.t)
+        if let titles = controller.referenceTitles[item.id] {
+            labels.append(ReferenceText.t("usedBy") + " " + titles.joined(separator: " · "))
+        }
+        if let sharp = row.sharpness[item.id] {
+            labels.append(ReferenceText.t("sharpness") + " " + String(format: "%.2f", sharp))
+        }
+        if !item.tags.isEmpty || !item.folders.isEmpty {
+            labels.append(ReferenceText.t("metadata") + " " + String(item.tags.count + item.folders.count))
+        }
+        return labels.joined(separator: " · ")
+    }
+
     private func duplicateItemRow(
         item: DuplicateItemEntry,
+        group: DuplicateGroupInfo,
         isKept: Bool,
         isRecommended: Bool,
         onSelectKeep: @escaping () -> Void
@@ -744,6 +879,11 @@ struct DuplicatesSheet: View {
                                         : TroveL10n.t("dup.ui.keep", fallback: "保留")
                                 }()
                                 AIStatusBadge(keepText, style: .active)
+                                if isRecommended, mode != .companions {
+                                    AIStatusBadge(keepPolicy.label, style: .accent)
+                                }
+                            } else if controller.advice[group.id]?.canMergeKeeping(resolvedKeepId(for: group)) != true {
+                                AIStatusBadge(ReferenceText.t("retained"), style: .neutral)
                             } else {
                                 AIStatusBadge(
                                     appState.isInPlaceLibrary
@@ -756,6 +896,10 @@ struct DuplicatesSheet: View {
                             Spacer(minLength: 4)
                         }
 
+                        let details = reason(item, group: group)
+                        if !details.isEmpty {
+                            Text(details).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(details)
+                        }
                         HStack(spacing: 10) {
                             if item.width > 0 && item.height > 0 {
                                 Label("\(item.width) × \(item.height)", systemImage: "aspectratio")
@@ -824,15 +968,17 @@ struct DuplicatesSheet: View {
                     : TroveL10n.f("dup.ui.row_a11y_drop", fallback: "%@，将作为副本处理，点按设为保留项", item.name)
             )
 
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 Button {
                     previewItem = item
                 } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.caption)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .help(TroveL10n.t("dup.ui.zoom_help", fallback: "放大预览此素材细节"))
                 .accessibilityLabel(TroveL10n.f("dup.ui.zoom_a11y", fallback: "放大预览 %@", item.name))
 
@@ -845,9 +991,11 @@ struct DuplicatesSheet: View {
                 } label: {
                     Image(systemName: "folder")
                         .font(.caption)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .help(TroveL10n.t("common.reveal_finder", fallback: "在 Finder 中显示"))
                 .accessibilityLabel(TroveL10n.f("dup.ui.reveal_a11y", fallback: "在 Finder 中显示 %@", item.name))
 
@@ -857,9 +1005,11 @@ struct DuplicatesSheet: View {
                 } label: {
                     Image(systemName: "scope")
                         .font(.caption)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .controlSize(.small)
                 .help(TroveL10n.t("dup.ui.locate_help", fallback: "在资源库中定位"))
                 .accessibilityLabel(TroveL10n.f("dup.ui.locate_a11y", fallback: "在资源库中定位 %@", item.name))
             }
@@ -879,15 +1029,119 @@ struct DuplicatesSheet: View {
         .opacity(isKept ? 1.0 : 0.88)
     }
 
-    private func duplicateLargePreviewSheet(item: DuplicateItemEntry) -> some View {
+    private func duplicateInlineABComparePane(group: DuplicateGroupInfo) -> some View {
+        let keepId = resolvedKeepId(for: group)
+        let keepItem = group.items.first(where: { $0.id == keepId }) ?? group.items.first
+        let dupItem = group.items.first(where: { $0.id != keepItem?.id })
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    previewCompareGroup = nil
+                } label: {
+                    Label(
+                        TroveL10n.t("dup.ui.back_to_list", fallback: "返回重复列表"),
+                        systemImage: "chevron.backward"
+                    )
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut(.cancelAction)
+
+                Text(TroveL10n.t("dup.ui.inline_ab_title", fallback: "并排细节对照"))
+                    .font(.headline)
+
+                Spacer()
+
+                if group.items.count >= 2 {
+                    Button {
+                        previewCompareGroup = nil
+                        openVideoCompare(for: group, keepId: keepId)
+                    } label: {
+                        Label(TroveL10n.t("dup.ui.open_fullscreen_compare", fallback: "全屏像素对比"), systemImage: "arrow.up.left.and.arrow.down.right")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            HStack(spacing: 14) {
+                if let a = keepItem {
+                    inlineABCard(item: a, isKeepSlot: true, group: group)
+                }
+                if let b = dupItem {
+                    inlineABCard(item: b, isKeepSlot: false, group: group)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func inlineABCard(item: DuplicateItemEntry, isKeepSlot: Bool, group: DuplicateGroupInfo) -> some View {
         let resolved = resolvedLargePreviewPath(for: item)
-        return VStack(spacing: 14) {
-            HStack {
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                AIStatusBadge(
+                    isKeepSlot
+                        ? TroveL10n.t("dup.ui.keep", fallback: "保留")
+                        : (appState.isInPlaceLibrary
+                            ? TroveL10n.t("dup.ui.will_hide", fallback: "将隐藏")
+                            : TroveL10n.t("dup.ui.will_trash", fallback: "将移至废纸篓")),
+                    style: isKeepSlot ? .active : .warning
+                )
+                Text(item.name)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                if !isKeepSlot {
+                    Button(TroveL10n.t("dup.ui.set_as_keep", fallback: "改选保留此项")) {
+                        keepIdOverrides[group.id] = item.id
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            Text("\(item.ext.uppercased()) · \(item.width)×\(item.height) · \(TroveFormat.bytes(item.size))")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            AsyncItemThumbnailView(itemId: item.id, path: resolved.path, maxPixel: 1200)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(isKeepSlot ? Color.green.opacity(0.55) : Color.primary.opacity(0.12), lineWidth: isKeepSlot ? 1.5 : 0.7)
+                )
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func duplicateLargePreviewPane(item: DuplicateItemEntry) -> some View {
+        let resolved = resolvedLargePreviewPath(for: item)
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    previewItem = nil
+                } label: {
+                    Label(
+                        TroveL10n.t("dup.ui.back_to_list", fallback: "返回重复列表"),
+                        systemImage: "chevron.backward"
+                    )
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut(.cancelAction)
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name)
                         .font(.headline)
                         .lineLimit(1)
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Text("\(item.ext.uppercased()) · \(item.width)×\(item.height) · \(TroveFormat.bytes(item.size))")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
@@ -896,7 +1150,9 @@ struct DuplicatesSheet: View {
                         }
                     }
                 }
-                Spacer()
+
+                Spacer(minLength: 8)
+
                 Button(TroveL10n.t("dup.ui.open_lightbox", fallback: "在灯箱打开")) {
                     previewItem = nil
                     dismiss()
@@ -906,17 +1162,19 @@ struct DuplicatesSheet: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                Button(TroveL10n.t("common.close", fallback: "关闭")) { previewItem = nil }
-                    .keyboardShortcut(.cancelAction)
+                .controlSize(.small)
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+
+            Divider()
 
             AsyncItemThumbnailView(itemId: item.id, path: resolved.path, maxPixel: 1440)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(20)
         }
-        .padding(18)
-        .frame(width: 560, height: 500)
     }
 
     private func resolvedLargePreviewPath(for item: DuplicateItemEntry) -> (path: String?, usedFallbackThumb: Bool) {
@@ -978,13 +1236,17 @@ struct DuplicatesSheet: View {
                         ProgressView()
                             .controlSize(.mini)
                     }
-                    Text(TroveL10n.f("dup.ui.merge_all_btn", fallback: "一键合并全部重复组 (%d)", activeGroups.count))
+                    Text(
+                        selectedGroupsForBatchMerge.count == activeGroups.count
+                            ? TroveL10n.f("dup.ui.merge_all_btn", fallback: "合并已选重复组 (%d)", selectedGroupsForBatchMerge.count)
+                            : TroveL10n.f("dup.ui.merge_selected_btn", fallback: "合并已选 (%d/%d 组)", selectedGroupsForBatchMerge.count, activeGroups.count)
+                    )
                 }
             }
             .buttonStyle(.borderedProminent)
             .tint(.orange)
-            .disabled(!appState.isWritable || isScanning || isMerging || activeGroups.isEmpty)
-            .accessibilityLabel(TroveL10n.t("dup.ui.merge_all_a11y", fallback: "一键合并当前全部重复组"))
+            .disabled(!appState.isWritable || isScanning || isMerging || selectedGroupsForBatchMerge.isEmpty)
+            .accessibilityLabel(TroveL10n.t("dup.ui.merge_all_a11y", fallback: "合并当前已选重复组"))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -1011,7 +1273,6 @@ struct DuplicatesSheet: View {
         }
         for item in group.items where item.id != keepId {
             orderedIds.append(item.id)
-            if orderedIds.count >= 2 { break }
         }
         let indices = orderedIds.compactMap { appState.itemIndex(forItemId: $0) }
         guard indices.count >= 2 else {
@@ -1020,13 +1281,28 @@ struct DuplicatesSheet: View {
             return
         }
         dismiss()
-        appState.openCompare(indices: indices)
+        appState.startReview(.compare, indices: indices, source: .group, slots: 2)
+    }
+
+    private func restoreIgnored(_ signature: String?) {
+        let updated = signature.map { ignoredSignatures.subtracting([$0]) } ?? []
+        guard DuplicateIgnoreWhitelistStore.save(updated, for: appState.libraryPath) else {
+            appState.showToast(TroveL10n.t("delivery.maint.cannotSave", fallback: "无法保存忽略列表，原有设置已保留。"), severity: .error)
+            return
+        }
+        ignoredSignatures = updated
+        feedbackText = signature == nil ? TroveL10n.t("dup.ui.ignore_reset_msg", fallback: "已恢复所有被忽略的非重复组") : TroveL10n.t("delivery.maint.restored", fallback: "此组已恢复，其他忽略设置保持不变。")
+        feedbackIsWarning = false
     }
 
     private func ignoreGroup(_ group: DuplicateGroupInfo) {
         let sig = DuplicateIgnoreWhitelistStore.signature(for: group.items.map(\.id))
+        guard DuplicateIgnoreWhitelistStore.save(ignoredSignatures.union([sig]), for: appState.libraryPath) else {
+            appState.showToast(TroveL10n.t("delivery.maint.cannotSave", fallback: "无法保存忽略列表，原有设置已保留。"), severity: .error)
+            return
+        }
         ignoredSignatures.insert(sig)
-        DuplicateIgnoreWhitelistStore.save(ignoredSignatures, for: appState.libraryPath)
+        lastIgnored = sig
         feedbackText = TroveL10n.t("dup.ui.ignored_msg", fallback: "已将此组加入非重复忽略列表，后续扫描将自动忽略。")
         feedbackIsWarning = false
     }
@@ -1063,7 +1339,7 @@ struct DuplicatesSheet: View {
     }
 
     private func executeMergeAll() {
-        let groups = activeGroups
+        let groups = selectedGroupsForBatchMerge
         guard !groups.isEmpty else { return }
         var effectiveOverrides = keepIdOverrides
         for g in groups where effectiveOverrides[g.id] == nil {

@@ -52,7 +52,7 @@ struct IntelligencePopoverView: View {
 
     private var showColdStartGuide: Bool {
         !hasActivityBanner
-            && models.missingRecommendedPackIds.count >= AIModelManager.recommendedPackIds.count
+            && models.missingRecommendedPackIds.count >= models.recommendedPackIds.count
     }
 
     var body: some View {
@@ -85,7 +85,7 @@ struct IntelligencePopoverView: View {
             TroveGlassDivider(inset: 12)
 
             PopoverFooterActionRow(
-                title: "打开智能中心…",
+                title: TroveL10n.t("intelligence.popover.open_studio", fallback: "打开智能中心…"),
                 shortcut: "⌥⌘A",
                 animationsEnabled: animationsEnabled
             ) {
@@ -113,20 +113,22 @@ struct IntelligencePopoverView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(activeTaskCount > 0 ? Color.accentColor : Color.secondary)
-                Text("本地智能")
+                Text(TroveL10n.t("intelligence.popover.title", fallback: "本地智能"))
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.primary)
             }
 
             Spacer(minLength: 8)
 
-            if scheduler.throttleLevel == .paused {
-                AIStatusBadge("高温暂停", style: .warning)
+            if scheduler.throttleLevel == .memoryPressure {
+                AIStatusBadge(scheduler.throttleLevel.label, style: .warning)
+            } else if scheduler.throttleLevel == .paused {
+                AIStatusBadge(TroveL10n.t("intelligence.popover.thermal_paused", fallback: "高温暂停"), style: .warning)
             } else if activeTaskCount > 0 {
                 HStack(spacing: 5) {
                     ProgressView()
                         .controlSize(.mini)
-                    Text("处理中 · \(activeTaskCount) 项")
+                    Text(TroveL10n.f("intelligence.popover.processing_n", fallback: "处理中 · %d 项", activeTaskCount))
                         .font(.caption2.weight(.medium).monospacedDigit())
                         .foregroundStyle(Color.accentColor)
                 }
@@ -138,7 +140,7 @@ struct IntelligencePopoverView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(.orange)
-                    Text("安装未完成")
+                    Text(TroveL10n.t("intelligence.popover.install_incomplete", fallback: "安装未完成"))
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.orange)
                 }
@@ -146,7 +148,7 @@ struct IntelligencePopoverView: View {
                 .padding(.vertical, 3)
                 .background(Color.orange.opacity(0.12), in: Capsule())
             } else {
-                Text("全本地离线")
+                Text(TroveL10n.t("intelligence.popover.local_offline", fallback: "全本地离线"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -158,7 +160,7 @@ struct IntelligencePopoverView: View {
     private var coldStartCard: some View {
         VStack(alignment: .leading, spacing: 9) {
             VStack(alignment: .leading, spacing: 2.5) {
-                Text("安装本地推荐模型")
+                Text(TroveL10n.t("intelligence.popover.cold_title", fallback: "安装本地推荐模型"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
                 Text(TroveL10n.t("intelligence.popover.cold_desc", fallback: "在本机 Mac 上离线运行，开启语义搜图与人物识别"))
@@ -168,7 +170,7 @@ struct IntelligencePopoverView: View {
             }
 
             TroveGlassPillButton(
-                title: "一键安装推荐模型（约 \(models.missingRecommendedEstimatedMB) MB）",
+                title: TroveL10n.f("intelligence.popover.install_recommended_mb", fallback: "一键安装推荐模型（约 %d MB）", models.missingRecommendedEstimatedMB),
                 systemImage: "arrow.down.circle",
                 style: .accent,
                 fillWidth: true,
@@ -176,7 +178,7 @@ struct IntelligencePopoverView: View {
             ) {
                 models.startInstallQueue(models.missingRecommendedPackIds)
             }
-            .accessibilityLabel("一键安装语义与人脸推荐本地模型")
+            .accessibilityLabel(TroveL10n.t("intelligence.popover.install_recommended_a11y", fallback: "一键安装语义与人脸推荐本地模型"))
         }
         .padding(11)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,21 +192,36 @@ struct IntelligencePopoverView: View {
         let isReady = models.isSemanticReady
         let isActive = appState.isSemanticInputActive
         let isMismatch = semantic.isModelMismatch(activePackId: models.activeSemanticPackId)
+        let unindexedGap = max(0, appState.aliveCount - semantic.indexedCount)
 
         let subtitle: String = {
-            if isActive { return "已开启语义模式 · 再次点击返回" }
-            if !hasLib { return "未打开资源库" }
-            if !isReady { return "未安装模型" }
-            if semantic.isBuilding { return "正在建立索引 · 详见上方进度" }
-            if isMismatch { return "已切换模型 · 待重新分析" }
-            return "已索引 \(TroveFormat.count(semantic.indexedCount)) / \(TroveFormat.count(appState.aliveCount)) 项"
+            if isActive { return TroveL10n.t("intelligence.popover.sem.active", fallback: "已开启语义模式 · 再次点按返回") }
+            if !hasLib { return TroveL10n.t("intelligence.popover.no_library", fallback: "未打开资源库") }
+            if !isReady { return TroveL10n.t("intelligence.popover.model_not_installed", fallback: "未安装模型") }
+            if semantic.isBuilding { return TroveL10n.t("intelligence.popover.sem.building", fallback: "正在建立索引 · 详见上方进度") }
+            if isMismatch { return TroveL10n.t("intelligence.popover.sem.mismatch", fallback: "已切换模型 · 待重新分析") }
+            if unindexedGap > 0 && semantic.indexedCount > 0 {
+                return TroveL10n.f(
+                    "intelligence.popover.sem.indexed_with_gap",
+                    fallback: "已索引 %@ / %@ 项（%d 项跳过或待扫）",
+                    TroveFormat.count(semantic.indexedCount),
+                    TroveFormat.count(appState.aliveCount),
+                    unindexedGap
+                )
+            }
+            return TroveL10n.f(
+                "intelligence.popover.sem.indexed",
+                fallback: "已索引 %@ / %@ 项",
+                TroveFormat.count(semantic.indexedCount),
+                TroveFormat.count(appState.aliveCount)
+            )
         }()
 
         let rowDisabled = !hasLib && isReady
 
         return PopoverCapabilityRow(
             symbol: "sparkle.magnifyingglass",
-            title: "画面语义搜图",
+            title: TroveL10n.t("intelligence.popover.sem.title", fallback: "画面语义搜图"),
             subtitle: subtitle,
             isActive: isActive,
             isDisabled: rowDisabled,
@@ -222,7 +239,7 @@ struct IntelligencePopoverView: View {
             if isActive {
                 PopoverKeycapBadge("⇧⌘S", highlighted: true)
             } else if !isReady && !models.downloadProgress.isActive {
-                TroveGlassPillButton(title: "安装", style: .subtle, compact: true) {
+                TroveGlassPillButton(title: TroveL10n.t("intelligence.popover.btn.install", fallback: "安装"), style: .subtle, compact: true) {
                     onDismiss()
                     appState.openAIStudio(tab: .models)
                 }
@@ -231,7 +248,11 @@ struct IntelligencePopoverView: View {
                 && (semantic.indexedCount < appState.aliveCount || isMismatch)
             {
                 TroveGlassPillButton(
-                    title: isMismatch ? "重扫" : (semantic.indexedCount == 0 ? "索引" : "更新"),
+                    title: isMismatch
+                        ? TroveL10n.t("intelligence.popover.btn.rescan", fallback: "重扫")
+                        : (semantic.indexedCount == 0
+                            ? TroveL10n.t("intelligence.popover.btn.index", fallback: "索引")
+                            : TroveL10n.t("intelligence.popover.btn.update", fallback: "更新")),
                     style: .subtle,
                     compact: true
                 ) {
@@ -246,6 +267,11 @@ struct IntelligencePopoverView: View {
                 PopoverKeycapBadge("⇧⌘S", highlighted: false)
             }
         }
+        .help(
+            unindexedGap > 0 && isReady && !semantic.isBuilding
+                ? TroveL10n.t("intelligence.popover.sem.gap_help", fallback: "非视觉格式（字体/音频/压缩包）、云端未下载文件或隐私保护文件夹会自动跳过。")
+                : ""
+        )
     }
 
     private var ocrRow: some View {
@@ -253,14 +279,14 @@ struct IntelligencePopoverView: View {
         let ocrCount = appState.extendedMeta.ocrCache.count
 
         let subtitle: String = {
-            if !hasLib { return "未打开资源库" }
-            if vision.isIndexingOCR { return "正在识别文字 · 详见上方进度" }
-            return "已识别 \(TroveFormat.count(ocrCount)) 项 · 并发原图高精"
+            if !hasLib { return TroveL10n.t("intelligence.popover.no_library", fallback: "未打开资源库") }
+            if vision.isIndexingOCR { return TroveL10n.t("intelligence.popover.ocr.running", fallback: "正在识别文字 · 详见上方进度") }
+            return TroveL10n.f("intelligence.popover.ocr.done", fallback: "已识别 %@ 项 · 高精度本地识别", TroveFormat.count(ocrCount))
         }()
 
         return PopoverCapabilityRow(
             symbol: "text.viewfinder",
-            title: "图内文字识别 (OCR)",
+            title: TroveL10n.t("intelligence.popover.ocr.title", fallback: "图内文字识别 (OCR)"),
             subtitle: subtitle,
             isActive: false,
             isDisabled: false,
@@ -271,12 +297,12 @@ struct IntelligencePopoverView: View {
             }
         ) {
             if vision.isIndexingOCR {
-                TroveGlassPillButton(title: "暂停", style: .subtle, compact: true) {
+                TroveGlassPillButton(title: TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停"), style: .subtle, compact: true) {
                     vision.cancelOCR()
                 }
                 .fixedSize()
             } else {
-                TroveGlassPillButton(title: "扫描", style: .subtle, isDisabled: !hasLib, compact: true) {
+                TroveGlassPillButton(title: TroveL10n.t("intelligence.popover.btn.scan", fallback: "扫描"), style: .subtle, isDisabled: !hasLib, compact: true) {
                     vision.runOCR(appState: appState, allLibrary: true)
                 }
                 .fixedSize()
@@ -287,17 +313,23 @@ struct IntelligencePopoverView: View {
     private var cullingRow: some View {
         let hasLib = appState.libHandle != nil
         let subtitle: String = {
-            if !hasLib { return "未打开资源库" }
-            if culling.isAnalyzing { return "正在分析美学与清晰度…" }
+            if !hasLib { return TroveL10n.t("intelligence.popover.no_library", fallback: "未打开资源库") }
+            if culling.isAnalyzing { return TroveL10n.t("intelligence.popover.cull.running", fallback: "正在分析美学与清晰度…") }
             if culling.analyzedCount > 0 {
-                return "已评 \(TroveFormat.count(culling.analyzedCount)) 项 · 连拍 \(culling.burstGroups.count) 组 · 闭眼 \(culling.closedEyesCount)"
+                return TroveL10n.f(
+                    "intelligence.popover.cull.summary",
+                    fallback: "已评 %@ 项 · 连拍 %d 组 · 闭眼 %d",
+                    TroveFormat.count(culling.analyzedCount),
+                    culling.burstGroups.count,
+                    culling.closedEyesCount
+                )
             }
-            return "0 MB 系统内置 · 美学 / 闭眼 / 模糊 / 最佳帧"
+            return TroveL10n.t("intelligence.popover.cull.idle", fallback: "系统内置离线分析 · 美学 / 闭眼 / 模糊 / 最佳帧")
         }()
 
         return PopoverCapabilityRow(
             symbol: "wand.and.stars",
-            title: "AI 辅助审片",
+            title: TroveL10n.t("intelligence.popover.cull.title", fallback: "AI 辅助审片"),
             subtitle: subtitle,
             isActive: false,
             isDisabled: !hasLib,
@@ -308,12 +340,12 @@ struct IntelligencePopoverView: View {
             }
         ) {
             if culling.isAnalyzing {
-                TroveGlassPillButton(title: "暂停", style: .subtle, compact: true) {
+                TroveGlassPillButton(title: TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停"), style: .subtle, compact: true) {
                     culling.cancelAnalysis()
                 }
                 .fixedSize()
             } else {
-                TroveGlassPillButton(title: "审片", style: .subtle, isDisabled: !hasLib, compact: true) {
+                TroveGlassPillButton(title: TroveL10n.t("intelligence.popover.btn.cull", fallback: "审片"), style: .subtle, isDisabled: !hasLib, compact: true) {
                     culling.analyzeLibrary(appState: appState, allLibrary: false)
                 }
                 .fixedSize()
@@ -329,21 +361,27 @@ struct IntelligencePopoverView: View {
         let hasData = face.scannedItemsCount > 0 || face.totalFaces > 0
 
         let subtitle: String = {
-            if !hasLib { return "未打开资源库" }
-            if !isReady { return "未安装模型" }
-            if face.isScanning { return "正在识别人物 · 详见上方进度" }
-            if isMismatch { return "已切换模型 · 待重新识别" }
-            if face.visiblePeopleCount > 0 || face.totalFaces > 0 {
-                return "\(TroveFormat.count(face.visiblePeopleCount)) 位人物 · \(TroveFormat.count(face.totalFaces)) 张人脸"
+            if !hasLib { return TroveL10n.t("intelligence.popover.no_library", fallback: "未打开资源库") }
+            if !isReady { return TroveL10n.t("intelligence.popover.model_not_installed", fallback: "未安装模型") }
+            if face.isScanning { return TroveL10n.t("intelligence.popover.people.running", fallback: "正在识别人物 · 详见上方进度") }
+            if isMismatch { return TroveL10n.t("intelligence.popover.people.mismatch", fallback: "已切换模型 · 待重新识别") }
+            let catalog = appState.visiblePeopleCatalog
+            if catalog.count(.all) > 0 || catalog.faceCount > 0 {
+                return TroveL10n.f(
+                    "intelligence.popover.people.summary",
+                    fallback: "%@ 位人物 · %@ 张人脸",
+                    TroveFormat.count(catalog.count(.all)),
+                    TroveFormat.count(catalog.faceCount)
+                )
             }
-            return "按人物整理与浏览照片"
+            return TroveL10n.t("intelligence.popover.people.idle", fallback: "按人物整理与浏览照片")
         }()
 
         let rowDisabled = !hasLib && isReady
 
         return PopoverCapabilityRow(
             symbol: "person.2",
-            title: "人物识别",
+            title: TroveL10n.t("intelligence.popover.people.title", fallback: "人物识别"),
             subtitle: subtitle,
             isActive: isActive,
             isDisabled: rowDisabled,
@@ -359,14 +397,16 @@ struct IntelligencePopoverView: View {
             }
         ) {
             if !isReady && !models.downloadProgress.isActive {
-                TroveGlassPillButton(title: "安装", style: .subtle, compact: true) {
+                TroveGlassPillButton(title: TroveL10n.t("intelligence.popover.btn.install", fallback: "安装"), style: .subtle, compact: true) {
                     onDismiss()
                     appState.openAIStudio(tab: .models)
                 }
                 .fixedSize()
             } else if isReady && hasLib && !face.isScanning && (!hasData || isMismatch) {
                 TroveGlassPillButton(
-                    title: isMismatch ? "重扫" : "扫描",
+                    title: isMismatch
+                        ? TroveL10n.t("intelligence.popover.btn.rescan", fallback: "重扫")
+                        : TroveL10n.t("intelligence.popover.btn.scan", fallback: "扫描"),
                     style: .subtle,
                     compact: true
                 ) {
@@ -465,7 +505,6 @@ private struct PopoverCapabilityRow<Trailing: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-            .troveNoFocusRing()
             .disabled(isDisabled)
             .accessibilityLabel("\(title)，\(subtitle)")
 
@@ -516,7 +555,6 @@ private struct PopoverFooterActionRow: View {
             .contentShape(shape)
         }
         .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-        .troveNoFocusRing()
         .accessibilityLabel(title)
         .onHover { hovering in
             isHovered = hovering

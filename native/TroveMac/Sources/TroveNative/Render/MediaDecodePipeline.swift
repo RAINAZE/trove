@@ -5,6 +5,7 @@ import Foundation
 import ImageIO
 import Metal
 import QuartzCore
+import SceneKit
 
 struct TextureKey: Hashable {
     let itemId: String
@@ -23,9 +24,18 @@ struct TextureKey: Hashable {
     static func bucket(
         forDisplayMaxSide px: Float,
         backingScale: CGFloat,
-        l0CellPx: Int = TextureKey.defaultL0CellPx
+        l0CellPx: Int = TextureKey.defaultL0CellPx,
+        residentBucketPx: Int = 0,
+        isZooming: Bool = false
     ) -> Int {
         let target = Double(px) * Double(max(1.0, backingScale))
+        if isZooming && residentBucketPx > 0 {
+            // ±12% zoom hysteresis band: keep already-resident bucket if within [0.88x, 1.12x] of target pixels.
+            let resD = Double(residentBucketPx)
+            if target >= resD * 0.88 && target <= resD * 1.12 {
+                return residentBucketPx
+            }
+        }
         if l0CellPx < 128 {
             if target <= 60.0 { return 64 }
             if target <= 240.0 { return 256 }
@@ -102,6 +112,10 @@ struct DecodeRequest {
     var packedKey: UInt64 {
         (UInt64(itemIdx) << 16) | UInt64(bucketPx & 0xFFFF)
     }
+
+    func outranks(_ other: DecodeRequest) -> Bool {
+        priority < other.priority || (priority == other.priority && sortScore < other.sortScore)
+    }
 }
 
 struct TextureLookupHit {
@@ -123,7 +137,6 @@ final class MediaDecodePipeline {
     // Resident multi-tier stores
     private(set) var l0Store: L0AstcAtlasStore?
     private(set) var l1Pool: L1PageArrayPool
-    var l2Heap: MTLHeap?
     var l2Heaps: [MTLHeap] = []
     let l2HeapSegmentBytes: Int = 64 * 1024 * 1024 // Lazy 64 MiB segmented growth (up to 4x = 256 MiB)
     let maxL2HeapSegments: Int = 4
@@ -139,25 +152,76 @@ final class MediaDecodePipeline {
     var lastRenderedFrame: UInt64 = 1
 
     // Library index <-> itemId mapping (preserved across lib.rev reloads)
-    private var boundLib: TroveLibraryHandle?
-    private var boundLibPath: String = ""
-    private var boundLibraryId: String = ""
+    // Strict leaf lock for bound library identity (NEVER acquires `self.lock` or invokes external callbacks!)
+    private let boundMetaLock = NSLock()
+    private var _boundLib: TroveLibraryHandle?
+    private var _boundLibPath: String = ""
+    private var _boundLibraryId: String = ""
+    private var boundLib: TroveLibraryHandle? {
+        get { boundMetaLock.withLock { _boundLib } }
+        set { boundMetaLock.withLock { _boundLib = newValue } }
+    }
+    private var boundLibPath: String {
+        get { boundMetaLock.withLock { _boundLibPath } }
+        set { boundMetaLock.withLock { _boundLibPath = newValue } }
+    }
+    private var boundLibraryId: String {
+        get { boundMetaLock.withLock { _boundLibraryId } }
+        set { boundMetaLock.withLock { _boundLibraryId = newValue } }
+    }
     var itemIdByIdx: [String] = []
     var idxForItemId: [String: UInt32] = [:]
 
-    // Main-thread lock-free slot table indexed directly by `UInt32 item_idx`
+    // A cold item needs only an optional pointer and its first reveal time. Keep the
+    // latter across eviction so scrolling back to a card never restarts its fade.
     struct MainSlotEntry {
-        var itemId: String = ""
-        var l0: L0SlotInfo? = nil
-        var l1: L1SlotInfo? = nil
-        var l2Best: TextureRef? = nil
-        var l2BucketPx: Int = 0
-        var firstEverLoadedAt: CFTimeInterval = 0.0
-        var hiLoadedAt: CFTimeInterval = 0.0
+        final class Textures {
+            var l0: L0SlotInfo?
+            var l1: L1SlotInfo?
+            var l2Best: TextureRef?
+            var l2BucketPx = 0
+            var hiLoadedAt: CFTimeInterval = 0
+        }
+
+        var resident: Textures?
+        var firstEverLoadedAt: CFTimeInterval = 0
+
+        mutating func textures(onFirstLoad time: CFTimeInterval = 0) -> Textures {
+            if let resident { return resident }
+            let textures = Textures()
+            resident = textures
+            if firstEverLoadedAt == 0 { firstEverLoadedAt = time }
+            return textures
+        }
+
+        mutating func installL2(_ node: L2Node, onFirstLoad time: CFTimeInterval = 0) {
+            let textures = textures(onFirstLoad: time)
+            textures.l2Best = TextureRef(
+                kind: .l2Bindless, uvRect: SIMD4<Float>(0, 0, 1, 1), texOrSliceIndex: 0,
+                texture: node.texture, pixelWidth: node.pixelWidth, pixelHeight: node.pixelHeight,
+                isSRGBSource: node.isSRGBSource, firstLoadedAt: firstEverLoadedAt, isHDR: node.isHDR
+            )
+            textures.l2BucketPx = node.key.bucketPx
+        }
+
+        mutating func evict(_ tier: TextureSlotKind) {
+            guard let textures = resident else { return }
+            switch tier {
+            case .l0Array: textures.l0 = nil
+            case .l1Array: textures.l1 = nil
+            case .l2Bindless:
+                textures.l2Best = nil
+                textures.l2BucketPx = 0
+            case .none: return
+            }
+            if textures.l0 == nil && textures.l1 == nil && textures.l2Best == nil {
+                resident = nil
+            }
+        }
     }
     var mainSlotArray: [MainSlotEntry] = []
     private var mainPendingL0Touches: [String] = []
-    private var mainPendingL1Touches: [String] = []
+    private var mainPendingL1Touches: [(slot: Int, generation: UInt64)] = []
     private var mainPendingL2Touches: [TextureKey] = []
     var dirtyL2SlotItemIds: Set<String> = []
     private var dirtyL0EvictedItemIds: Set<String> = []
@@ -237,11 +301,13 @@ final class MediaDecodePipeline {
     }
     var pendingByKey: [UInt64: QueueEntry] = [:]
     var slowPendingByKey: [UInt64: (req: DecodeRequest, itemId: String, thumbPath: String?, origPath: String?)] = [:]
+    // Only running workers own keys. Pruning a queued slow request must leave it eligible on return.
     var inFlightKeys: Set<UInt64> = []
     private var activeWorkers = 0
     private var activeSlowWorkers = 0
     private var readyScheduled = false
     private var readyHandler: (() -> Void)?
+    private var readyObservers: [UUID: () -> Void] = [:]
 
     // Scratch sets reused across submitBatch calls
     private var keepPackedScratch: Set<UInt64> = []
@@ -254,17 +320,19 @@ final class MediaDecodePipeline {
     let colorSpaceSRGB: CGColorSpace
     let colorSpaceExtendedLinearP3: CGColorSpace
     private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private var vaultPurgeToken: UUID?
 
     private static let imageIOOnlyRasterExts: Set<String> = [
-        "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "tif", "tiff", "avif", "ico", "jxl"
+        "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "heics", "hif",
+        "tif", "tiff", "avif", "ico", "icns", "jxl", "apng", "jp2", "j2k", "tga", "qoi"
     ]
 
-    /// Extensions directly decodable by `CGImageSource` in background L0 ASTC baking.
+    /// Extensions directly decodable by `CGImageSource` (or native QOI decoder) in background L0 ASTC baking.
     /// Non-ImageIO assets (audio, video, SVG, PDF, fonts, 3D, code, archives) skip direct L0 baking
     /// and feed L0 cleanly via `l0Store.ingestExternalCGImage` once `decodeSlowFallback` completes.
     private static let directL0ImageIOExts: Set<String> = imageIOOnlyRasterExts
         .union(MediaImageDecoder.rawExts)
-        .union(["psd", "psb", "exr", "hdr", "heics", "apng", "jp2", "tga"])
+        .union(["psd", "psb", "exr", "hdr"])
 
     private static func isDirectL0ImageIOPath(_ path: String) -> Bool {
         guard !path.isEmpty else { return false }
@@ -312,6 +380,12 @@ final class MediaDecodePipeline {
         "pdf", "epub", "cbz", "cbr", "doc", "docx", "ppt", "pptx", "xls", "xlsx",
         "key", "pages", "numbers", "rtf"
     ]
+
+    /// 3D model extensions rendered via offscreen SceneKit/ModelIO studio pass (never QuickLook white Finder doc icon).
+    static let model3DThumbnailExts: Set<String> = [
+        "glb", "gltf", "usdz", "usdc", "usda", "obj", "fbx", "stl", "ply", "dae", "scn", "abc", "3ds", "blend"
+    ]
+    private static let model3DOffscreenRenderLock = NSLock()
 
     // Locked `AssetTraits` bit positions matching `trove-types/src/taxonomy.rs` (bits 0..=63).
     private static let traitInteractiveMotion: UInt64 = 1 << 14
@@ -377,11 +451,10 @@ final class MediaDecodePipeline {
             }
         }
 
-        // Lazy L1 startup: 4 slices (88 MiB) instead of 16 slices (352 MiB); cap 32 on <=16GB Macs, 48 on >16GB,
-        // further bounded by `device.recommendedMaxWorkingSetSize` so 1.5 GB Intel iGPUs & 2-4 GB AMD dGPUs never OOM.
+        // Budget L1 pages now. The first upload creates the texture and the first L2 heap on demand.
         let physGB = Int(ProcessInfo.processInfo.physicalMemory / (1024 * 1024 * 1024))
         let baseL1Slices = physGB <= 18 ? 32 : 48
-        let l1SliceBytes = 22 * 1024 * 1024
+        let l1SliceBytes = L1PageArrayPool.bytesPerSlice
         let l1VramBudget = TroveMetalCapabilities.vramBudgetBytes(
             for: device,
             physicalFraction: 0.12,
@@ -392,18 +465,6 @@ final class MediaDecodePipeline {
         let l1MaxSlices = min(baseL1Slices, max(4, l1VramBudget / l1SliceBytes))
         self.l1Pool = L1PageArrayPool(device: device, initialSlices: 4, maxSlices: l1MaxSlices)
         self.l0Store = L0AstcAtlasStore(device: device, expectedItemCount: 2048)
-
-        // Start L2 MTLHeap lazily at 64 MiB (1st segment) instead of eagerly consuming 256 MiB at launch
-        let heapDesc = MTLHeapDescriptor()
-        heapDesc.storageMode = .private
-        heapDesc.cpuCacheMode = .defaultCache
-        heapDesc.size = self.l2HeapSegmentBytes
-        heapDesc.hazardTrackingMode = .tracked
-        if let heap = device.makeHeap(descriptor: heapDesc) {
-            heap.label = "L2_Private_Texture_Heap_0"
-            self.l2Heap = heap
-            self.l2Heaps = [heap]
-        }
 
         let cores = ProcessInfo.processInfo.activeProcessorCount
         self.maxConcurrent = min(10, max(4, cores - 2))
@@ -430,9 +491,23 @@ final class MediaDecodePipeline {
         src.resume()
         self.memoryPressureSource = src
         wireL0Callbacks()
+        VaultCacheGate.shared.installObserversIfNeeded()
+        self.vaultPurgeToken = VaultCacheGate.shared.registerPurgeHandler { [weak self] libPath, itemIds, purgeDisk in
+            guard let self else { return }
+            let bound = self.boundLibPath
+            let normBound = bound.isEmpty ? "" : URL(fileURLWithPath: bound).standardizedFileURL.path
+            if normBound.isEmpty || normBound == libPath {
+                self.purgeVaultAssets(itemIds: itemIds, purgeDiskResidue: purgeDisk)
+            }
+        }
     }
 
     private func wireL0Callbacks() {
+        // Strictly queries leaf `boundMetaLock` + `VaultCacheGate` — NEVER touches `MediaDecodePipeline.lock`!
+        l0Store?.isVaultAsset = { [weak self] itemId in
+            let lp = self?.boundLibPath
+            return VaultCacheGate.shared.isVaultAsset(itemId: itemId, libraryPath: lp)
+        }
         l0Store?.onTilesReady = { [weak self] in
             guard let self else { return }
             self.lock.lock()
@@ -443,6 +518,9 @@ final class MediaDecodePipeline {
     }
 
     deinit {
+        if let token = vaultPurgeToken {
+            VaultCacheGate.shared.unregisterPurgeHandler(token)
+        }
         l0Store?.onTilesReady = nil
         memoryPressureSource?.cancel()
     }
@@ -452,8 +530,15 @@ final class MediaDecodePipeline {
     var l0CellPx: Int { l0Store?.cellPx ?? 128 }
     var l0LodMaxClamp: Float { l0Store?.lodMaxClamp ?? 3.0 }
 
+    /// Active texture storage, excluding transient staging and resources awaiting GPU retirement.
     var currentBytes: Int {
-        let l2B = lock.withLock { l2Cache.totalBytes }
+        let l2B = lock.withLock {
+            var bytes = l2Heaps.reduce(0) { $0 + $1.size }
+            l2Cache.forEachValue { _, node in
+                if node.texture.heap == nil { bytes += node.byteCost }
+            }
+            return bytes
+        }
         return l2B + (l0Store?.gpuBytes ?? 0) + l1Pool.gpuBytes
     }
 
@@ -505,14 +590,12 @@ final class MediaDecodePipeline {
             // O(L2) mainSlotArray clear (<= maxL2Entries, avoids O(500k) full scan)
             for iid in l2ByItemId.keys {
                 if let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count {
-                    mainSlotArray[Int(idx)].l2Best = nil
-                    mainSlotArray[Int(idx)].l2BucketPx = 0
+                    mainSlotArray[Int(idx)].evict(.l2Bindless)
                 }
             }
             for iid in dirtyL2SlotItemIds {
                 if let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count {
-                    mainSlotArray[Int(idx)].l2Best = nil
-                    mainSlotArray[Int(idx)].l2BucketPx = 0
+                    mainSlotArray[Int(idx)].evict(.l2Bindless)
                 }
             }
             l2Cache.removeAll(keepingCapacity: true) { _, node, _ in
@@ -538,29 +621,7 @@ final class MediaDecodePipeline {
             }
             pendingL2Uploads.removeAll { $0.isHDR || $0.pixelFormat == .rgba16Float }
             rebuildPendingL2IndexLocked()
-            if !dirtyL2SlotItemIds.isEmpty {
-                for iid in dirtyL2SlotItemIds {
-                    guard let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count else { continue }
-                    if let map = l2ByItemId[iid], let best = pickBestL2NodeLocked(map, desiredBucket: 2048) {
-                        mainSlotArray[Int(idx)].l2Best = TextureRef(
-                            kind: .l2Bindless,
-                            uvRect: SIMD4<Float>(0, 0, 1, 1),
-                            texOrSliceIndex: 0,
-                            texture: best.texture,
-                            pixelWidth: best.pixelWidth,
-                            pixelHeight: best.pixelHeight,
-                            isSRGBSource: best.isSRGBSource,
-                            firstLoadedAt: mainSlotArray[Int(idx)].firstEverLoadedAt,
-                            isHDR: best.isHDR
-                        )
-                        mainSlotArray[Int(idx)].l2BucketPx = best.key.bucketPx
-                    } else {
-                        mainSlotArray[Int(idx)].l2Best = nil
-                        mainSlotArray[Int(idx)].l2BucketPx = 0
-                    }
-                }
-                dirtyL2SlotItemIds.removeAll(keepingCapacity: true)
-            }
+            refreshDirtyL2SlotsLocked()
         }
         pendingByKey.removeAll(keepingCapacity: true)
         slowPendingByKey.removeAll(keepingCapacity: true)
@@ -573,6 +634,22 @@ final class MediaDecodePipeline {
     func setOnReady(_ handler: (() -> Void)?) {
         lock.lock()
         readyHandler = handler
+        lock.unlock()
+    }
+
+    /// Registers a multicast ready observer (e.g. MetalWallHostView + MetalAtlasHostView concurrently)
+    /// without overwriting the primary `setOnReady` callback.
+    @discardableResult
+    func addReadyObserver(token: UUID = UUID(), handler: @escaping () -> Void) -> UUID {
+        lock.lock()
+        readyObservers[token] = handler
+        lock.unlock()
+        return token
+    }
+
+    func removeReadyObserver(token: UUID) {
+        lock.lock()
+        readyObservers.removeValue(forKey: token)
         lock.unlock()
     }
 
@@ -605,7 +682,13 @@ final class MediaDecodePipeline {
 
     /// Binds a library for the first time or when switching libraries: opens persistent windowed L0 `mmap` atlas
     /// and populates lock-free `mainSlotArray`.
-    func bindLibrary(_ lib: TroveLibraryHandle, libPath: String = "", clearDiskCache: Bool = false) {
+    func bindLibrary(
+        _ lib: TroveLibraryHandle,
+        libPath: String = "",
+        clearDiskCache: Bool = false,
+        summary providedSummary: [String: Any]? = nil
+    ) {
+        let revision = lib.rev
         let ids = lib.allItemIds()
         let count = max(ids.count, lib.itemCount)
 
@@ -629,44 +712,43 @@ final class MediaDecodePipeline {
             }
         }
 
-        var newSlots: [MainSlotEntry] = []
-        newSlots.reserveCapacity(ids.count)
+        var newSlots = [MainSlotEntry](repeating: MainSlotEntry(), count: ids.count)
         var newIdxMap: [String: UInt32] = [:]
         newIdxMap.reserveCapacity(ids.count)
+        for (i, iid) in ids.enumerated() {
+            newIdxMap[iid] = UInt32(i)
+        }
 
         let effectiveLibPath = libPath.isEmpty ? lib.path : libPath
-        let resolvedLibId = Self.resolveLibraryId(lib: lib, libPath: effectiveLibPath)
+        let summary = providedSummary ?? lib.summaryDict()
+        let resolvedLibId = Self.resolveLibraryId(summary: summary, libPath: effectiveLibPath)
+        VaultCacheGate.shared.syncFromLibraryHandle(lib, libraryPath: effectiveLibPath, summary: summary)
+        let vaultItemIdsSnap = VaultCacheGate.shared.vaultItemIds(forLibraryPath: effectiveLibPath)
+        if !vaultItemIdsSnap.isEmpty {
+            l0Store?.purgeVaultItems(vaultItemIdsSnap)
+            for vid in vaultItemIdsSnap {
+                committedRestored.removeValue(forKey: vid)
+            }
+        }
 
         lock.lock()
         boundLib = lib
         boundLibPath = libPath
         boundLibraryId = resolvedLibId
-        lastBoundRev = lib.rev
+        lastBoundRev = revision
         itemIdByIdx = ids
         dirtyL2SlotItemIds.removeAll(keepingCapacity: true)
         dirtyL0EvictedItemIds.removeAll(keepingCapacity: true)
         dirtyL1EvictedItemIds.removeAll(keepingCapacity: true)
-        for (i, iid) in ids.enumerated() {
-            newIdxMap[iid] = UInt32(i)
-            var entry = MainSlotEntry(itemId: iid)
-            if let l0 = committedRestored[iid] {
-                entry.l0 = l0
+        for (iid, info) in committedRestored {
+            if let idx = newIdxMap[iid] {
+                newSlots[Int(idx)].textures().l0 = info
             }
-            if let itemMap = l2ByItemId[iid], let best = pickBestL2NodeLocked(itemMap, desiredBucket: 256) {
-                entry.l2Best = TextureRef(
-                    kind: .l2Bindless,
-                    uvRect: SIMD4<Float>(0, 0, 1, 1),
-                    texOrSliceIndex: 0,
-                    texture: best.texture,
-                    pixelWidth: best.pixelWidth,
-                    pixelHeight: best.pixelHeight,
-                    isSRGBSource: best.isSRGBSource,
-                    firstLoadedAt: 0.0,
-                    isHDR: best.isHDR
-                )
-                entry.l2BucketPx = best.key.bucketPx
+        }
+        for (iid, nodes) in l2ByItemId {
+            if let idx = newIdxMap[iid], let best = pickBestL2NodeLocked(nodes, desiredBucket: 256) {
+                newSlots[Int(idx)].installL2(best)
             }
-            newSlots.append(entry)
         }
         idxForItemId = newIdxMap
         mainSlotArray = newSlots
@@ -709,24 +791,7 @@ final class MediaDecodePipeline {
                         }
                         itemIdByIdx[i] = iid
                         idxForItemId[iid] = UInt32(i)
-                        var entry = MainSlotEntry(itemId: iid)
-                        if let itemMap = l2ByItemId[iid], let best = pickBestL2NodeLocked(itemMap, desiredBucket: 512) {
-                            entry.l2Best = TextureRef(
-                                kind: .l2Bindless,
-                                uvRect: SIMD4<Float>(0, 0, 1, 1),
-                                texOrSliceIndex: 0,
-                                texture: best.texture,
-                                pixelWidth: best.pixelWidth,
-                                pixelHeight: best.pixelHeight,
-                                isSRGBSource: best.isSRGBSource,
-                                firstLoadedAt: 0.0,
-                                isHDR: best.isHDR
-                            )
-                            entry.l2BucketPx = best.key.bucketPx
-                        }
-                        if i < mainSlotArray.count {
-                            mainSlotArray[i] = entry
-                        }
+                        mainSlotArray[i] = newSlotLocked(itemId: iid)
                     }
                 }
                 if idChanged {
@@ -761,22 +826,7 @@ final class MediaDecodePipeline {
                         if !iid.isEmpty {
                             idxForItemId[iid] = idx
                         }
-                        var entry = MainSlotEntry(itemId: iid)
-                        if let itemMap = l2ByItemId[iid], let best = pickBestL2NodeLocked(itemMap, desiredBucket: 512) {
-                            entry.l2Best = TextureRef(
-                                kind: .l2Bindless,
-                                uvRect: SIMD4<Float>(0, 0, 1, 1),
-                                texOrSliceIndex: 0,
-                                texture: best.texture,
-                                pixelWidth: best.pixelWidth,
-                                pixelHeight: best.pixelHeight,
-                                isSRGBSource: best.isSRGBSource,
-                                firstLoadedAt: 0.0,
-                                isHDR: best.isHDR
-                            )
-                            entry.l2BucketPx = best.key.bucketPx
-                        }
-                        mainSlotArray.append(entry)
+                        mainSlotArray.append(newSlotLocked(itemId: iid))
                     }
                     lock.unlock()
                     return
@@ -794,17 +844,23 @@ final class MediaDecodePipeline {
         rebindDelta(lib: lib)
     }
 
+    private func newSlotLocked(itemId: String) -> MainSlotEntry {
+        var slot = MainSlotEntry()
+        if let nodes = l2ByItemId[itemId], let best = pickBestL2NodeLocked(nodes, desiredBucket: 512) {
+            slot.installL2(best)
+        }
+        return slot
+    }
+
     private func rebindAllFull(lib: TroveLibraryHandle) {
         let ids = lib.allItemIds()
         let curRev = lib.rev
 
         lock.lock()
-        boundLib = lib
-        lastBoundRev = curRev
         if ids.count == itemIdByIdx.count && ids == itemIdByIdx {
+            boundLib = lib
+            lastBoundRev = curRev
             // Fast path: pure metadata edit (star/tag/triage) where index ordering did not change!
-            pendingByKey.removeAll(keepingCapacity: true)
-            slowPendingByKey.removeAll(keepingCapacity: true)
             lock.unlock()
             return
         }
@@ -820,34 +876,19 @@ final class MediaDecodePipeline {
         lock.lock()
         boundLib = lib
         lastBoundRev = curRev
-        var oldSlotById: [String: MainSlotEntry] = [:]
-        oldSlotById.reserveCapacity(mainSlotArray.count)
-        for s in mainSlotArray where !s.itemId.isEmpty {
-            oldSlotById[s.itemId] = s
-        }
-
+        // The old reverse index remains valid until the swap. Only resident
+        // textures are shared with the new order, without a second full ID map.
         for (i, iid) in ids.enumerated() {
             newIdxMap[iid] = UInt32(i)
-            if var prev = oldSlotById[iid] {
-                if prev.l0 == nil { prev.l0 = l0Snap[iid] }
-                newSlots.append(prev)
+            if let oldIndex = idxForItemId[iid] {
+                newSlots.append(mainSlotArray[Int(oldIndex)])
             } else {
-                var entry = MainSlotEntry(itemId: iid, l0: l0Snap[iid])
-                if let itemMap = l2ByItemId[iid], let best = pickBestL2NodeLocked(itemMap, desiredBucket: 512) {
-                    entry.l2Best = TextureRef(
-                        kind: .l2Bindless,
-                        uvRect: SIMD4<Float>(0, 0, 1, 1),
-                        texOrSliceIndex: 0,
-                        texture: best.texture,
-                        pixelWidth: best.pixelWidth,
-                        pixelHeight: best.pixelHeight,
-                        isSRGBSource: best.isSRGBSource,
-                        firstLoadedAt: 0.0,
-                        isHDR: best.isHDR
-                    )
-                    entry.l2BucketPx = best.key.bucketPx
-                }
-                newSlots.append(entry)
+                newSlots.append(newSlotLocked(itemId: iid))
+            }
+        }
+        for (iid, info) in l0Snap {
+            if let idx = newIdxMap[iid], newSlots[Int(idx)].resident?.l0 == nil {
+                newSlots[Int(idx)].textures().l0 = info
             }
         }
         itemIdByIdx = ids
@@ -871,6 +912,17 @@ final class MediaDecodePipeline {
         pendingL2Uploads.removeAll(keepingCapacity: true)
         pendingL2IndexByKey.removeAll(keepingCapacity: true)
         retiredL2Textures.removeAll(keepingCapacity: true)
+        l2Heaps.removeAll()
+        retiredL2Heaps.removeAll()
+        dirtyL2SlotItemIds.removeAll(keepingCapacity: true)
+        // Explicit clear runs on the render thread. A closed window may never draw another frame.
+        l2StagingBuffers = [nil, nil, nil]
+        l2StagingCapacities = [0, 0, 0]
+        retiredStagingBuffers.removeAll()
+        pendingStagingTrim = false
+        mainPendingL0Touches.removeAll()
+        mainPendingL1Touches.removeAll()
+        mainPendingL2Touches.removeAll()
         pendingByKey.removeAll(keepingCapacity: true)
         slowPendingByKey.removeAll(keepingCapacity: true)
         inFlightKeys.removeAll(keepingCapacity: true)
@@ -878,12 +930,12 @@ final class MediaDecodePipeline {
         failureBackoffUntil.removeAll(keepingCapacity: true)
         dirtyL0EvictedItemIds.removeAll(keepingCapacity: true)
         dirtyL1EvictedItemIds.removeAll(keepingCapacity: true)
-        for i in 0..<mainSlotArray.count {
-            mainSlotArray[i].l1 = nil
-            mainSlotArray[i].l2Best = nil
-            mainSlotArray[i].l2BucketPx = 0
+        for i in mainSlotArray.indices where mainSlotArray[i].resident != nil {
             if includeL0 {
-                mainSlotArray[i].l0 = nil
+                mainSlotArray[i].resident = nil
+            } else {
+                mainSlotArray[i].evict(.l1Array)
+                mainSlotArray[i].evict(.l2Bindless)
             }
         }
         lock.unlock()
@@ -895,6 +947,30 @@ final class MediaDecodePipeline {
                 l0Store?.openLibraryCache(libraryPath: capturedPath, clearExisting: true)
             }
         }
+    }
+
+    /// The primary session can outlive its window. Release its library and L0
+    /// mapping on shutdown, leaving the on-disk atlas intact for the next open.
+    func unbindLibrary() {
+        clear()
+        lock.lock()
+        let previousStore = l0Store
+        l0Store = nil
+        let previousLibrary = boundMetaLock.withLock {
+            let lib = _boundLib
+            _boundLib = nil
+            _boundLibPath = ""
+            _boundLibraryId = ""
+            return lib
+        }
+        lastBoundRev = 0
+        itemIdByIdx = []
+        idxForItemId = [:]
+        mainSlotArray = []
+        lock.unlock()
+        // Both destructors can wait for outstanding disk operations.
+        previousStore?.onTilesReady = nil
+        withExtendedLifetime(previousLibrary) {}
     }
 
     /// Clears L0/L1/L2 decode failure backoffs so previously blocked items (e.g. awaiting Photos authorization) retry immediately.
@@ -915,24 +991,161 @@ final class MediaDecodePipeline {
         }
         nativeMaxReachedByItemId.removeValue(forKey: itemId)
         if let idx = idxForItemId[itemId], Int(idx) < mainSlotArray.count {
-            mainSlotArray[Int(idx)].l1 = nil
-            mainSlotArray[Int(idx)].l2Best = nil
-            mainSlotArray[Int(idx)].l2BucketPx = 0
+            mainSlotArray[Int(idx)].evict(.l1Array)
+            mainSlotArray[Int(idx)].evict(.l2Bindless)
         }
         lock.unlock()
+    }
+
+    // MARK: - P0-03 Private Vault Cache Gate & Instant RAM/GPU Purge
+
+    func isVaultItem(itemId: String, itemIdx: UInt32? = nil, lib: TroveLibraryHandle? = nil) -> Bool {
+        let (lp, activeLib): (String, TroveLibraryHandle?) = boundMetaLock.withLock {
+            (_boundLibPath, lib ?? _boundLib)
+        }
+        if let itemIdx {
+            return VaultCacheGate.shared.shouldBlockDiskWrite(
+                itemId: itemId,
+                itemIdx: itemIdx,
+                lib: activeLib,
+                libraryPath: lp
+            )
+        }
+        return VaultCacheGate.shared.isVaultAsset(itemId: itemId, libraryPath: lp)
+    }
+
+    func isLockedVaultItem(itemId: String, itemIdx: UInt32? = nil, lib: TroveLibraryHandle? = nil) -> Bool {
+        let (lp, activeLib): (String, TroveLibraryHandle?) = boundMetaLock.withLock {
+            (_boundLibPath, lib ?? _boundLib)
+        }
+        return VaultCacheGate.shared.isLockedVaultAsset(
+            itemId: itemId,
+            itemIdx: itemIdx,
+            lib: activeLib,
+            libraryPath: lp
+        )
+    }
+
+    /// Immediately purges all Private Vault items from RAM, GPU (L0/L1/L2 + AsyncThumbnailCache),
+    /// pending decode queues, and optionally strips any residual slow-cache / lightweight preview files on disk.
+    func purgeVaultAssets(itemIds: Set<String>, purgeDiskResidue: Bool = true) {
+        guard !itemIds.isEmpty else { return }
+        AsyncThumbnailCache.shared.clear()
+
+        let (curFrame, libPathSnap): (UInt64, String) = lock.withLock {
+            generation &+= 1
+            inFlightKeys.removeAll(keepingCapacity: true)
+            for iid in itemIds {
+                if let dict = l2ByItemId.removeValue(forKey: iid) {
+                    for (_, node) in dict {
+                        retiredL2Textures.append((node.texture, lastRenderedFrame + 2))
+                        removeL2NodeLocked(node)
+                    }
+                }
+                nativeMaxReachedByItemId.removeValue(forKey: iid)
+                dirtyL2SlotItemIds.insert(iid)
+                if let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count {
+                    mainSlotArray[Int(idx)].resident = nil
+                }
+            }
+            if !pendingL2Uploads.isEmpty {
+                let prevCount = pendingL2Uploads.count
+                pendingL2Uploads.removeAll { itemIds.contains($0.itemId) }
+                if pendingL2Uploads.count != prevCount {
+                    pendingL2IndexByKey.removeAll(keepingCapacity: true)
+                    for (idx, u) in pendingL2Uploads.enumerated() {
+                        pendingL2IndexByKey[u.key] = idx
+                    }
+                }
+            }
+            if !pendingByKey.isEmpty {
+                for (k, entry) in pendingByKey where itemIds.contains(entry.itemId) {
+                    pendingByKey.removeValue(forKey: k)
+                }
+            }
+            if !slowPendingByKey.isEmpty {
+                for (k, entry) in slowPendingByKey where itemIds.contains(entry.itemId) {
+                    slowPendingByKey.removeValue(forKey: k)
+                }
+            }
+            return (lastRenderedFrame, boundLibPath)
+        }
+
+        let l1Evicted = l1Pool.evictItems(itemIds, currentFrame: curFrame)
+        l0Store?.purgeVaultItems(itemIds)
+
+        if !l1Evicted.isEmpty {
+            lock.lock()
+            for iid in l1Evicted {
+                dirtyL1EvictedItemIds.insert(iid)
+                if let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count {
+                    mainSlotArray[Int(idx)].evict(.l1Array)
+                }
+            }
+            lock.unlock()
+        }
+
+        if purgeDiskResidue {
+            let buckets = [64, 128, 256, 512, 1024, 2048]
+            let idsSnapshot = Array(itemIds)
+            slowCacheMaintenanceQueue.async { [weak self] in
+                guard let self else { return }
+                let fm = FileManager.default
+                for iid in idsSnapshot {
+                    for b in buckets {
+                        if let sdrURL = self.diskCachedThumbURL(itemId: iid, maxPixel: b, isHDR: false, bypassVaultGate: true),
+                           fm.fileExists(atPath: sdrURL.path)
+                        {
+                            try? fm.removeItem(at: sdrURL)
+                        }
+                        if let hdrURL = self.diskCachedThumbURL(itemId: iid, maxPixel: b, isHDR: true, bypassVaultGate: true),
+                           fm.fileExists(atPath: hdrURL.path)
+                        {
+                            try? fm.removeItem(at: hdrURL)
+                        }
+                    }
+                    if !libPathSnap.isEmpty,
+                       let previewPath = ICloudPlatformService.existingLightweightPreviewPath(libraryPath: libPathSnap, itemId: iid)
+                    {
+                        try? fm.removeItem(atPath: previewPath)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Borrow for synchronous reads only. Keeping a copy across edits would force a full copy on delta rebind.
+    func itemMapping(
+        for lib: TroveLibraryHandle, revision: UInt64
+    ) -> (ids: [String], indices: [String: UInt32])? {
+        lock.withLock {
+            guard boundLib === lib, lastBoundRev == revision else { return nil }
+            return (itemIdByIdx, idxForItemId)
+        }
     }
 
     func itemId(for itemIdx: UInt32, lib: TroveLibraryHandle) -> String? {
         let i = Int(itemIdx)
         lock.lock()
-        boundLib = lib
-        if i < itemIdByIdx.count {
+        if boundLib === lib && i < itemIdByIdx.count {
             let v = itemIdByIdx[i]
             lock.unlock()
             return v
         }
         lock.unlock()
         return lib.itemId(itemIdx: itemIdx)
+    }
+
+    private func refreshDirtyL2SlotsLocked() {
+        for iid in dirtyL2SlotItemIds {
+            guard let idx = idxForItemId[iid] else { continue }
+            if let nodes = l2ByItemId[iid], let best = pickBestL2NodeLocked(nodes, desiredBucket: 2048) {
+                mainSlotArray[Int(idx)].installL2(best)
+            } else {
+                mainSlotArray[Int(idx)].evict(.l2Bindless)
+            }
+        }
+        dirtyL2SlotItemIds.removeAll(keepingCapacity: true)
     }
 
     // MARK: - Main-Thread Frame Blit Upload & Slot Table Sync
@@ -946,33 +1159,24 @@ final class MediaDecodePipeline {
         completedFrame: UInt64,
         skipHeavyUploads: Bool = false
     ) {
-        if skipHeavyUploads {
-            if !mainPendingL0Touches.isEmpty || !mainPendingL1Touches.isEmpty || !mainPendingL2Touches.isEmpty {
-                if !mainPendingL0Touches.isEmpty {
-                    l0Store?.touchGpuSlots(mainPendingL0Touches, currentFrame: currentFrame)
-                    mainPendingL0Touches.removeAll(keepingCapacity: true)
-                }
-                if lock.try() {
-                    lastRenderedFrame = currentFrame
-                    for iid in mainPendingL1Touches {
-                        l1Pool.touch(itemId: iid, currentFrame: currentFrame)
-                    }
-                    for key in mainPendingL2Touches {
-                        if let node = l2Cache.get(key) {
-                            node.lastUsedFrame = currentFrame
-                        }
-                    }
-                    lock.unlock()
-                }
-                mainPendingL1Touches.removeAll(keepingCapacity: true)
-                mainPendingL2Touches.removeAll(keepingCapacity: true)
-            }
-            return
-        }
-
         if !mainPendingL0Touches.isEmpty {
             l0Store?.touchGpuSlots(mainPendingL0Touches, currentFrame: currentFrame)
             mainPendingL0Touches.removeAll(keepingCapacity: true)
+        }
+        if !mainPendingL1Touches.isEmpty {
+            l1Pool.touch(mainPendingL1Touches, currentFrame: currentFrame)
+            mainPendingL1Touches.removeAll(keepingCapacity: true)
+        }
+        if skipHeavyUploads {
+            if !mainPendingL2Touches.isEmpty && lock.try() {
+                lastRenderedFrame = currentFrame
+                for key in mainPendingL2Touches {
+                    l2Cache.get(key)?.lastUsedFrame = currentFrame
+                }
+                lock.unlock()
+            }
+            mainPendingL2Touches.removeAll(keepingCapacity: true)
+            return
         }
 
         let l0Committed = l0Store?.encodePendingUploads(
@@ -1000,14 +1204,13 @@ final class MediaDecodePipeline {
             maxUploadsPerFrame: 32
         )
 
+        // Ready notifications coalesce. If a single frame could not drain a completed burst,
+        // the remaining uploads still need another frame even when scrolling has stopped.
+        let atlasBacklog = (!l1Result.committed.isEmpty && l1Pool.hasPendingUploads)
+            || (!l0Committed.isEmpty && l0Store?.hasPendingUploads == true)
         let now = CACurrentMediaTime()
         lock.lock()
         lastRenderedFrame = currentFrame
-        for iid in mainPendingL1Touches {
-            l1Pool.touch(itemId: iid, currentFrame: currentFrame)
-        }
-        mainPendingL1Touches.removeAll(keepingCapacity: true)
-
         for key in mainPendingL2Touches {
             if let node = l2Cache.get(key) {
                 node.lastUsedFrame = currentFrame
@@ -1019,7 +1222,7 @@ final class MediaDecodePipeline {
         if !dirtyL0EvictedItemIds.isEmpty {
             for iid in dirtyL0EvictedItemIds {
                 if let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count {
-                    mainSlotArray[Int(idx)].l0 = nil
+                    mainSlotArray[Int(idx)].evict(.l0Array)
                 }
             }
             dirtyL0EvictedItemIds.removeAll(keepingCapacity: true)
@@ -1027,109 +1230,85 @@ final class MediaDecodePipeline {
         if !dirtyL1EvictedItemIds.isEmpty {
             for iid in dirtyL1EvictedItemIds {
                 if let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count {
-                    mainSlotArray[Int(idx)].l1 = nil
+                    mainSlotArray[Int(idx)].evict(.l1Array)
                 }
             }
             dirtyL1EvictedItemIds.removeAll(keepingCapacity: true)
         }
 
-        if !dirtyL2SlotItemIds.isEmpty {
-            for iid in dirtyL2SlotItemIds {
-                guard let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count else { continue }
-                if let map = l2ByItemId[iid], let best = pickBestL2NodeLocked(map, desiredBucket: 2048) {
-                    mainSlotArray[Int(idx)].l2Best = TextureRef(
-                        kind: .l2Bindless,
-                        uvRect: SIMD4<Float>(0, 0, 1, 1),
-                        texOrSliceIndex: 0,
-                        texture: best.texture,
-                        pixelWidth: best.pixelWidth,
-                        pixelHeight: best.pixelHeight,
-                        isSRGBSource: best.isSRGBSource,
-                        firstLoadedAt: mainSlotArray[Int(idx)].firstEverLoadedAt,
-                        isHDR: best.isHDR
-                    )
-                    mainSlotArray[Int(idx)].l2BucketPx = best.key.bucketPx
-                } else {
-                    mainSlotArray[Int(idx)].l2Best = nil
-                    mainSlotArray[Int(idx)].l2BucketPx = 0
-                }
-            }
-            dirtyL2SlotItemIds.removeAll(keepingCapacity: true)
-        }
+        refreshDirtyL2SlotsLocked()
 
         for evictedId in l0Evicted {
             if let idx = idxForItemId[evictedId], Int(idx) < mainSlotArray.count {
-                mainSlotArray[Int(idx)].l0 = nil
+                mainSlotArray[Int(idx)].evict(.l0Array)
             }
         }
         for (iid, info) in l0Committed {
             if let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count {
-                mainSlotArray[Int(idx)].l0 = info
+                mainSlotArray[Int(idx)].textures().l0 = info
             }
         }
         for (iid, info) in l1Result.committed {
             if let idx = idxForItemId[iid], Int(idx) < mainSlotArray.count {
-                let i = Int(idx)
-                let wasEmpty = (mainSlotArray[i].l0 == nil && mainSlotArray[i].l1 == nil && mainSlotArray[i].l2Best == nil)
-                let hadHi = mainSlotArray[i].l2Best != nil || mainSlotArray[i].l1 != nil
-                if wasEmpty && mainSlotArray[i].firstEverLoadedAt == 0.0 {
-                    mainSlotArray[i].firstEverLoadedAt = now
+                let textures = mainSlotArray[Int(idx)].textures(onFirstLoad: now)
+                if textures.l2Best == nil && textures.l1 == nil {
+                    textures.hiLoadedAt = now
                 }
-                mainSlotArray[i].l1 = info
-                if !hadHi {
-                    mainSlotArray[i].hiLoadedAt = now
-                }
+                textures.l1 = info
             }
         }
         for evictedId in l1Result.evicted {
             if let idx = idxForItemId[evictedId], Int(idx) < mainSlotArray.count {
-                mainSlotArray[Int(idx)].l1 = nil
+                mainSlotArray[Int(idx)].evict(.l1Array)
             }
         }
         for node in l2Result {
             if let idx = idxForItemId[node.key.itemId], Int(idx) < mainSlotArray.count {
                 let i = Int(idx)
-                if node.key.bucketPx >= mainSlotArray[i].l2BucketPx || node.isHDR {
-                    let wasEmpty = (mainSlotArray[i].l0 == nil && mainSlotArray[i].l1 == nil && mainSlotArray[i].l2Best == nil)
-                    if wasEmpty && mainSlotArray[i].firstEverLoadedAt == 0.0 {
-                        mainSlotArray[i].firstEverLoadedAt = now
-                    }
-                    let ref = TextureRef(
-                        kind: .l2Bindless,
-                        uvRect: SIMD4<Float>(0, 0, 1, 1),
-                        texOrSliceIndex: 0,
-                        texture: node.texture,
-                        pixelWidth: node.pixelWidth,
-                        pixelHeight: node.pixelHeight,
-                        isSRGBSource: node.isSRGBSource,
-                        firstLoadedAt: mainSlotArray[i].firstEverLoadedAt,
-                        isHDR: node.isHDR
-                    )
-                    mainSlotArray[i].l2Best = ref
-                    mainSlotArray[i].l2BucketPx = node.key.bucketPx
-                    mainSlotArray[i].hiLoadedAt = node.uploadedAt
+                if node.key.bucketPx >= (mainSlotArray[i].resident?.l2BucketPx ?? 0) || node.isHDR {
+                    mainSlotArray[i].installL2(node, onFirstLoad: now)
+                    mainSlotArray[i].resident?.hiLoadedAt = node.uploadedAt
                 }
             }
         }
+        let moreUploads = atlasBacklog || (!l2Result.isEmpty && !pendingL2Uploads.isEmpty)
+        let cb = moreUploads ? scheduleReadyNotifyLocked() : nil
         lock.unlock()
+        dispatchReadyCallback(cb)
     }
 
     // MARK: - Lock-Free Render Lookups
 
     func beginFrameIndexLookup<R>(_ body: (_ lookup: (UInt32, Int) -> TextureLookupHit?) -> R) -> R {
         body { itemIdx, desiredBucket in
-            self.lookupSlotFast(itemIdx: itemIdx, desiredBucket: desiredBucket)
+            self.lookupSlotFast(itemIdx: itemIdx, desiredBucket: desiredBucket, desiredPhysPx: desiredBucket, isZooming: false)
+        }
+    }
+
+    func beginFrameIndexLookupWithPhysPx<R>(
+        isZooming: Bool,
+        _ body: (_ lookup: (UInt32, Int, Int) -> TextureLookupHit?) -> R
+    ) -> R {
+        body { itemIdx, desiredBucket, desiredPhysPx in
+            self.lookupSlotFast(itemIdx: itemIdx, desiredBucket: desiredBucket, desiredPhysPx: desiredPhysPx, isZooming: isZooming)
         }
     }
 
     /// Lock-free O(1) main-thread slot resolver returning dual-texture `(base, hi)` binding.
-    private func lookupSlotFast(itemIdx: UInt32, desiredBucket: Int) -> TextureLookupHit? {
+    /// - Strictly preserves L1 -> L2 promotion (`base = l1 ?? l0`, NEVER `l0 ?? l1`!) to eliminate blur flash.
+    /// - Keeps resident mipmapped L2 (all sizes) and L1 (`> 64 phys px`) when zooming out past `<= l0Cell`
+    ///   instead of forcefully downgrading to lossy ASTC 8×8 L0; drops to L0 only below 64 phys px (anti-moiré).
+    private func lookupSlotFast(
+        itemIdx: UInt32,
+        desiredBucket: Int,
+        desiredPhysPx: Int,
+        isZooming: Bool
+    ) -> TextureLookupHit? {
         let i = Int(itemIdx)
-        guard i >= 0 && i < mainSlotArray.count else { return nil }
-        let entry = mainSlotArray[i]
+        guard i < mainSlotArray.count, let entry = mainSlotArray[i].resident else { return nil }
 
         let l0Ref: TextureRef? = entry.l0.map { info in
-            mainPendingL0Touches.append(entry.itemId)
+            mainPendingL0Touches.append(itemIdByIdx[i])
             return TextureRef(
                 kind: .l0Array,
                 uvRect: info.uvRect,
@@ -1143,7 +1322,7 @@ final class MediaDecodePipeline {
         }
 
         let l1Ref: TextureRef? = entry.l1.map { info in
-            mainPendingL1Touches.append(entry.itemId)
+            mainPendingL1Touches.append((info.slotIndex, info.generation))
             return TextureRef(
                 kind: .l1Array,
                 uvRect: info.uvRect,
@@ -1152,57 +1331,89 @@ final class MediaDecodePipeline {
                 pixelWidth: Int(info.contentW),
                 pixelHeight: Int(info.contentH),
                 isSRGBSource: !l1Pool.isDisplayP3, // Display P3 L1 => no sRGB->P3 shift on promotion!
-                firstLoadedAt: entry.l0 == nil ? entry.firstEverLoadedAt : 0.0
+                firstLoadedAt: entry.l0 == nil ? mainSlotArray[i].firstEverLoadedAt : 0.0
             )
         }
 
         let l2Ref = entry.l2Best
         if l2Ref != nil {
-            mainPendingL2Touches.append(TextureKey(itemId: entry.itemId, bucketPx: entry.l2BucketPx))
+            mainPendingL2Touches.append(TextureKey(itemId: itemIdByIdx[i], bucketPx: entry.l2BucketPx))
         }
 
         let empty = TextureRef(kind: .none, uvRect: .zero, texOrSliceIndex: -1, texture: nil, pixelWidth: 0, pixelHeight: 0, isSRGBSource: false, firstLoadedAt: 0)
 
         let l0Cell = l0Store?.cellPx ?? 128
-        var baseRef = l0Ref ?? l1Ref ?? empty
+        let effPhysPx = max(1, desiredPhysPx)
+        var baseRef = empty
         var hiRef = empty
-        var topBucket = l0Ref != nil ? l0Cell : 0
+        var topBucket = 0
 
-        if desiredBucket <= l0Cell, let l0 = l0Ref {
-            baseRef = l0
-            topBucket = l0Cell
-        } else if desiredBucket <= 256 {
-            if let l2 = l2Ref {
+        @inline(__always)
+        func bindL2(_ l2: TextureRef) {
+            if let l1 = l1Ref {
+                // W-4 fix: strictly promote L1 -> L2 (`base.kind == .l1Array`), NEVER back to 116px L0!
+                baseRef = TextureRef(
+                    kind: l1.kind, uvRect: l1.uvRect, texOrSliceIndex: l1.texOrSliceIndex,
+                    texture: l1.texture, pixelWidth: l1.pixelWidth, pixelHeight: l1.pixelHeight,
+                    isSRGBSource: l1.isSRGBSource, firstLoadedAt: 0.0,
+                    isHDR: l1.isHDR, rotationQuarterTurns: l1.rotationQuarterTurns
+                )
                 hiRef = l2
-                if let l1 = l1Ref {
-                    baseRef = l0Ref ?? l1
-                } else if baseRef.kind == .none {
-                    baseRef = l2
-                }
-                topBucket = entry.l2BucketPx
-            } else if let l1 = l1Ref {
+            } else if let l0 = l0Ref {
+                baseRef = l0
+                hiRef = l2
+            } else {
+                baseRef = l2
+                hiRef = empty
+            }
+            topBucket = entry.l2BucketPx
+        }
+
+        @inline(__always)
+        func bindL1(_ l1: TextureRef) {
+            if let l0 = l0Ref {
+                baseRef = l0
                 hiRef = l1
-                if baseRef.kind == .none { baseRef = l1 }
-                topBucket = 256
+            } else {
+                baseRef = l1
+                hiRef = empty
+            }
+            topBucket = 256
+        }
+
+        if desiredBucket <= l0Cell {
+            if let l2 = l2Ref {
+                // L2 has a full hardware mipmap chain down to 1x1 px with 4x anisotropy — never downgrade to lossy L0!
+                bindL2(l2)
+            } else if let l1 = l1Ref, (effPhysPx > 64 || l0Ref == nil) {
+                // L1 carries 3 mip levels (256/128/64) — keep resident L1 above 64 phys px to avoid ASTC pop!
+                bindL1(l1)
+            } else if let l0 = l0Ref {
+                // <= 64 phys px micro zoom: L0 carries 4 mip levels down to 16 px (prevents L1 min-mip aliasing/moiré).
+                baseRef = l0
+                hiRef = empty
+                topBucket = l0Cell
             }
         } else {
             if let l2 = l2Ref {
-                hiRef = l2
-                if let l1 = l1Ref, entry.l2BucketPx > 256 {
-                    baseRef = l0Ref ?? l1
-                } else if baseRef.kind == .none {
-                    baseRef = l2
-                }
-                topBucket = entry.l2BucketPx
+                bindL2(l2)
             } else if let l1 = l1Ref {
-                hiRef = l1
-                if baseRef.kind == .none { baseRef = l1 }
-                topBucket = 256
+                bindL1(l1)
+            } else if let l0 = l0Ref {
+                baseRef = l0
+                hiRef = empty
+                topBucket = l0Cell
             }
         }
 
         guard baseRef.kind != .none || hiRef.kind != .none else { return nil }
-        let isExact = topBucket >= desiredBucket
+        var isExact = topBucket >= desiredBucket
+        if !isExact && isZooming && topBucket > 0 {
+            // ±12% zoom hysteresis: avoid decode churn when resident bucket already covers >= 88% of target phys px.
+            if Double(topBucket) >= Double(effPhysPx) * 0.88 {
+                isExact = true
+            }
+        }
         return TextureLookupHit(
             binding: CardTextureBinding(
                 base: baseRef,
@@ -1216,7 +1427,8 @@ final class MediaDecodePipeline {
 
     // MARK: - Scheduling & Async Decode Workers
 
-    /// Schedules visible, landing-zone, and directional prefetch requests without holding `self.lock` across FFI.
+    /// Schedules visible, landing-zone, and directional prefetch requests without holding `self.lock` across FFI
+    /// or `l0Store` calls (eliminates `[V-P0-01]` re-entrant lock deadlock & AB-BA lock inversion).
     func submitBatch(
         visible: [DecodeRequest],
         prefetch: [DecodeRequest],
@@ -1224,34 +1436,83 @@ final class MediaDecodePipeline {
         preservePendingVisibleL2: Bool = false
     ) {
         let now = CACurrentMediaTime()
-        var missingL0Items: [(itemIdx: UInt32, itemId: String, priority: Float)] = []
-        missingL0Items.reserveCapacity(64)
-        var anyMmapPagedIn = false
+
+        struct L0PageInCandidate {
+            let itemIdx: UInt32
+            let itemId: String
+            let priority: Float
+            let isVirtualOrProcedural: Bool
+        }
+        var l0Candidates: [L0PageInCandidate] = []
+        l0Candidates.reserveCapacity(min(256, visible.count + prefetch.count))
+        var seenL0ItemIds = Set<String>()
+        seenL0ItemIds.reserveCapacity(min(256, visible.count + prefetch.count))
 
         lock.lock()
-        boundLib = lib
+        guard boundLib === lib else {
+            lock.unlock()
+            return
+        }
+        let libPathSnap = boundLibPath
         keepPackedScratch.removeAll(keepingCapacity: true)
         let l0Cell = l0Store?.cellPx ?? 128
         let curFrame = lastRenderedFrame
+        let pendingL1 = l1Pool.pendingItemIndices
 
-        func acceptRequest(_ req: DecodeRequest) {
-            guard Int(req.itemIdx) < itemIdByIdx.count else { return }
-            let iid = itemIdByIdx[Int(req.itemIdx)]
+        func acceptRequest(_ rawReq: DecodeRequest) {
+            guard Int(rawReq.itemIdx) < itemIdByIdx.count else { return }
+            let iid = itemIdByIdx[Int(rawReq.itemIdx)]
+
+            // P0-03 Private Vault gate:
+            // - Locked vault items are never decoded or paged in.
+            // - Unlocked vault items strictly bypass L0 disk atlas and promote <=L0 requests to volatile L1 GPU pool (0 disk writes).
+            if VaultCacheGate.shared.isLockedVaultAsset(itemId: iid, libraryPath: libPathSnap) {
+                return
+            }
+            let itemIsVault = VaultCacheGate.shared.isVaultAsset(itemId: iid, libraryPath: libPathSnap)
+            let req: DecodeRequest
+            if itemIsVault && rawReq.bucketPx <= l0Cell {
+                req = DecodeRequest(
+                    itemIdx: rawReq.itemIdx,
+                    bucketPx: 256,
+                    mediaKind: rawReq.mediaKind,
+                    priority: rawReq.priority,
+                    thumbMaxDim: rawReq.thumbMaxDim,
+                    sortScore: rawReq.sortScore,
+                    assetDomain: rawReq.assetDomain,
+                    representation: rawReq.representation,
+                    cardGrammar: rawReq.cardGrammar,
+                    compoundKind: rawReq.compoundKind,
+                    traits: rawReq.traits
+                )
+            } else {
+                req = rawReq
+            }
             keepPackedScratch.insert(req.packedKey)
 
-            if Int(req.itemIdx) < mainSlotArray.count, mainSlotArray[Int(req.itemIdx)].l0 == nil {
-                let prio = Float(req.priority) + req.sortScore * 0.001
-                if let store = l0Store, store.requestMmapPageIn(itemId: iid, priority: prio, currentFrame: curFrame) {
-                    // Already exists on disk mmap — queued zero-allocation GPU Blit page-in!
-                    anyMmapPagedIn = true
-                } else {
-                    // P0-4 fix: skip direct L0 ImageIO baking for virtual payloads and non-visual procedural cards.
+            // A finished decode may still be waiting for a blit after a busy or skipped frame.
+            if req.bucketPx == 256, pendingL1[iid] != nil { return }
+            if req.bucketPx > 256,
+               let index = pendingL2IndexByKey[TextureKey(itemId: iid, bucketPx: req.bucketPx)],
+               pendingL2Uploads[index].gen == generation { return }
+
+            // Defer ALL `l0Store` page-in / bake calls until AFTER `self.lock` is released!
+            let resident = mainSlotArray[Int(req.itemIdx)].resident
+            if !itemIsVault && resident?.l0 == nil {
+                if seenL0ItemIds.insert(iid).inserted {
+                    // Distance is in points. Even a far corner of a large display is still visible.
+                    let prio = Float(req.priority) + min(req.sortScore * 0.001, 0.999)
                     let isVirtualOrProcedural = (req.representation == .virtual)
                         || ((req.traits.rawValue & Self.traitIsVirtual) != 0)
                         || (req.cardGrammar.map { [2, 3, 4, 6, 7].contains($0.rawValue) } ?? false)
-                    if !isVirtualOrProcedural {
-                        missingL0Items.append((req.itemIdx, iid, prio))
-                    }
+                    l0Candidates.append(
+                        L0PageInCandidate(
+                            itemIdx: req.itemIdx,
+                            itemId: iid,
+                            priority: prio,
+                            isVirtualOrProcedural: isVirtualOrProcedural
+                        )
+                    )
                 }
             }
 
@@ -1259,17 +1520,13 @@ final class MediaDecodePipeline {
                 return
             }
 
-            if let nativeCap = nativeMaxReachedByItemId[iid], nativeCap > 0, req.bucketPx > nativeCap {
-                if Int(req.itemIdx) < mainSlotArray.count,
-                   mainSlotArray[Int(req.itemIdx)].l2BucketPx >= nativeCap || (nativeCap <= 256 && mainSlotArray[Int(req.itemIdx)].l1 != nil) {
+            if let resident {
+                if req.bucketPx <= 256, resident.l1 != nil { return }
+                if resident.l2BucketPx >= req.bucketPx { return }
+                if let cap = nativeMaxReachedByItemId[iid], cap > 0, req.bucketPx > cap,
+                   resident.l2BucketPx >= cap || (cap <= 256 && resident.l1 != nil) {
                     return
                 }
-            }
-
-            if Int(req.itemIdx) < mainSlotArray.count {
-                let s = mainSlotArray[Int(req.itemIdx)]
-                if req.bucketPx <= 256, s.l1 != nil { return }
-                if s.l2BucketPx >= req.bucketPx { return }
             }
             if req.bucketPx > 256, let map = l2ByItemId[iid], map[req.bucketPx] != nil {
                 return
@@ -1317,42 +1574,49 @@ final class MediaDecodePipeline {
 
         pumpLocked()
         pumpSlowLocked()
-        let pageInNotify = anyMmapPagedIn ? scheduleReadyNotifyLocked() : nil
         lock.unlock()
 
-        if let cb = pageInNotify {
+        // Execute batched L0 mmap page-in and FFI path resolution strictly OUTSIDE `self.lock`!
+        guard !l0Candidates.isEmpty, let store = l0Store else { return }
+
+        let batchReqs = l0Candidates.map { ($0.itemId, $0.priority) }
+        let pageInResult = store.requestMmapPageInBatch(batchReqs, currentFrame: curFrame, knownNonVault: true)
+        if pageInResult.pagedInAny {
+            lock.lock()
+            let cb = scheduleReadyNotifyLocked()
+            lock.unlock()
             dispatchReadyCallback(cb)
         }
 
-        // Resolve L0 FFI paths/mtime OUTSIDE `self.lock` so background decode workers never stall!
-        if !missingL0Items.isEmpty, let store = l0Store {
-            let libIdSnap = currentBoundLibraryId()
-            var l0Backfill: [L0AstcAtlasStore.BakeCandidate] = []
-            l0Backfill.reserveCapacity(missingL0Items.count)
-            for m in missingL0Items {
-                if let info = lib.itemMediaInfo(itemIdx: m.itemIdx) {
-                    let rawTp = lib.thumbPath(itemIdx: m.itemIdx)
-                    let rawOp = lib.originalPath(itemIdx: m.itemIdx)
-                    let tp = Self.resolveStateAttachmentPath(rawTp, libraryId: libIdSnap) ?? ""
-                    let opResolved = Self.resolveStateAttachmentPath(rawOp, libraryId: libIdSnap) ?? ""
-                    let op = opResolved.hasPrefix("virtual/") ? "" : opResolved
-                    if tp.isEmpty && !Self.isDirectL0ImageIOPath(op) {
-                        continue
-                    }
-                    l0Backfill.append(
-                        L0AstcAtlasStore.BakeCandidate(
-                            itemId: m.itemId,
-                            thumbPath: tp,
-                            origPath: op,
-                            mtimeNs: info.mtimeNs,
-                            priority: m.priority
-                        )
-                    )
+        guard !pageInResult.missingIndices.isEmpty else { return }
+        let libIdSnap = currentBoundLibraryId()
+        var l0Backfill: [L0AstcAtlasStore.BakeCandidate] = []
+        l0Backfill.reserveCapacity(pageInResult.missingIndices.count)
+        for idxInBatch in pageInResult.missingIndices {
+            let m = l0Candidates[idxInBatch]
+            guard !m.isVirtualOrProcedural else { continue }
+            if let info = lib.itemMediaInfo(itemIdx: m.itemIdx) {
+                let rawTp = lib.thumbPath(itemIdx: m.itemIdx)
+                let rawOp = lib.originalPath(itemIdx: m.itemIdx)
+                let tp = Self.resolveStateAttachmentPath(rawTp, libraryId: libIdSnap) ?? ""
+                let opResolved = Self.resolveStateAttachmentPath(rawOp, libraryId: libIdSnap) ?? ""
+                let op = opResolved.hasPrefix("virtual/") ? "" : opResolved
+                if tp.isEmpty && !Self.isDirectL0ImageIOPath(op) {
+                    continue
                 }
+                l0Backfill.append(
+                    L0AstcAtlasStore.BakeCandidate(
+                        itemId: m.itemId,
+                        thumbPath: tp,
+                        origPath: op,
+                        mtimeNs: info.mtimeNs,
+                        priority: m.priority
+                    )
+                )
             }
-            if !l0Backfill.isEmpty {
-                store.scheduleStreamingBake(candidates: l0Backfill)
-            }
+        }
+        if !l0Backfill.isEmpty {
+            store.scheduleStreamingBake(candidates: l0Backfill)
         }
     }
 
@@ -1374,26 +1638,20 @@ final class MediaDecodePipeline {
         // Defer staging buffer retirement to the render thread so we never race `encodePendingL2Uploads`
         // or purge a buffer mid-memcpy / in-flight on GPU.
         pendingStagingTrim = true
-        // Defer retirement of completely empty secondary L2 heap segments until in-flight frames complete.
-        if l2Heaps.count > 1 {
-            var kept: [MTLHeap] = [l2Heaps[0]]
-            for idx in 1..<l2Heaps.count {
-                let h = l2Heaps[idx]
-                if h.usedSize == 0 {
-                    retiredL2Heaps.append((h, expireFrame))
-                } else {
-                    kept.append(h)
-                }
-            }
-            l2Heaps = kept
+        // Any empty heap can be recreated on demand, including the first one.
+        l2Heaps.removeAll { heap in
+            guard heap.usedSize == 0 else { return false }
+            retiredL2Heaps.append((heap, expireFrame))
+            return true
         }
+        let store = l0Store
         lock.unlock()
 
         // Tier 2: Trim idle L1 slices
         let l1Evicted = l1Pool.trimMemory(targetFraction: clampedFrac, currentFrame: curFrame)
 
         // Tier 3: Trim non-viewport L0 GPU slices (disk mmap stays intact)
-        let l0Evicted = l0Store?.trimGpuMemory(targetFraction: clampedFrac, currentFrame: curFrame) ?? []
+        let l0Evicted = store?.trimGpuMemory(targetFraction: clampedFrac, currentFrame: curFrame) ?? []
 
         if !l1Evicted.isEmpty || !l0Evicted.isEmpty {
             lock.lock()
@@ -1406,8 +1664,12 @@ final class MediaDecodePipeline {
     private func enqueueLocked(_ req: DecodeRequest, itemId: String) {
         let pKey = req.packedKey
         if inFlightKeys.contains(pKey) { return }
+        if let slow = slowPendingByKey[pKey] {
+            if req.outranks(slow.req) { slowPendingByKey[pKey]?.req = req }
+            return
+        }
         if let existing = pendingByKey[pKey] {
-            if req.priority < existing.req.priority || (req.priority == existing.req.priority && req.sortScore < existing.req.sortScore) {
+            if req.outranks(existing.req) {
                 pendingByKey[pKey] = QueueEntry(req: req, itemId: itemId)
             }
             return
@@ -1421,9 +1683,7 @@ final class MediaDecodePipeline {
         var bestEntry: QueueEntry? = nil
         for (k, v) in pendingByKey {
             if let cur = bestEntry {
-                if v.req.priority < cur.req.priority ||
-                    (v.req.priority == cur.req.priority && v.req.sortScore < cur.req.sortScore)
-                {
+                if v.req.outranks(cur.req) {
                     bestKey = k
                     bestEntry = v
                 }
@@ -1458,15 +1718,14 @@ final class MediaDecodePipeline {
             var bestKey: UInt64 = 0
             var bestTask: (req: DecodeRequest, itemId: String, thumbPath: String?, origPath: String?)?
             for (k, v) in slowPendingByKey {
-                if bestTask == nil || v.req.priority < bestTask!.req.priority ||
-                    (v.req.priority == bestTask!.req.priority && v.req.sortScore < bestTask!.req.sortScore)
-                {
+                if bestTask == nil || v.req.outranks(bestTask!.req) {
                     bestKey = k
                     bestTask = v
                 }
             }
             guard let t = bestTask else { break }
             slowPendingByKey.removeValue(forKey: bestKey)
+            inFlightKeys.insert(bestKey)
             activeSlowWorkers += 1
             let gen = generation
             decodeQueue.async { [weak self] in
@@ -1476,9 +1735,20 @@ final class MediaDecodePipeline {
     }
 
     func scheduleReadyNotifyLocked() -> (() -> Void)? {
-        guard !readyScheduled, let handler = readyHandler else { return nil }
+        guard !readyScheduled else { return nil }
+        let primary = readyHandler
+        let extras = readyObservers.isEmpty ? [] : Array(readyObservers.values)
+        guard primary != nil || !extras.isEmpty else { return nil }
         readyScheduled = true
-        return handler
+        if extras.isEmpty {
+            return primary
+        }
+        return {
+            primary?()
+            for obs in extras {
+                obs()
+            }
+        }
     }
 
     func dispatchReadyCallback(_ handler: (() -> Void)?) {
@@ -1541,17 +1811,33 @@ final class MediaDecodePipeline {
 
         lock.lock()
         if gen != generation {
-            activeWorkers = max(0, activeWorkers - 1)
-            inFlightKeys.remove(pKey)
-            pumpLocked()
+            finishWorkerLocked(pKey: pKey, gen: gen, isSlowWorker: false)
             lock.unlock()
             return
         }
         let libPathSnap = boundLibPath
-        let shouldWriteLightweightPreview = _syncLightweightPreviews
+        let rawShouldWriteLightweightPreview = _syncLightweightPreviews
             && !libPathSnap.isEmpty
             && libPathSnap.lowercased().hasSuffix(".trovelib")
         lock.unlock()
+
+        // P0-03: Block locked vault items fail-closed and prohibit disk previews/slow-cache for all vault items.
+        if VaultCacheGate.shared.isLockedVaultAsset(
+            itemId: itemId,
+            itemIdx: req.itemIdx,
+            lib: lib,
+            libraryPath: libPathSnap
+        ) {
+            finishDecodeFailure(pKey: pKey, gen: gen, isSlowWorker: false)
+            return
+        }
+        let itemIsVault = VaultCacheGate.shared.shouldBlockDiskWrite(
+            itemId: itemId,
+            itemIdx: req.itemIdx,
+            lib: lib,
+            libraryPath: libPathSnap
+        )
+        let shouldWriteLightweightPreview = rawShouldWriteLightweightPreview && !itemIsVault
 
         let origIsDataless = ICloudPlatformService.isDataless(path: origPath)
         let thumbIsDataless = ICloudPlatformService.isDataless(path: thumbPath)
@@ -1571,29 +1857,12 @@ final class MediaDecodePipeline {
             if let cg = decoded.image {
                 if req.bucketPx == 256 {
                     if let tile = l1Pool.preparePendingTile(cgImage: cg, itemId: itemId) {
-                        lock.lock()
-                        let stillValid = (gen == generation)
-                        activeWorkers = max(0, activeWorkers - 1)
-                        inFlightKeys.remove(pKey)
-                        var cb: (() -> Void)?
-                        if stillValid {
-                            l1Pool.enqueue(tile)
-                            cb = scheduleReadyNotifyLocked()
-                        }
-                        pumpLocked()
-                        lock.unlock()
-                        dispatchReadyCallback(cb)
+                        finishL1Decode(tile, pKey: pKey, gen: gen, isSlowWorker: false)
                         return
                     }
                 } else {
                     let isHDR = self.enableHDRDecode && Self.isHDRCGImage(cg)
-                    let maxSrcSide = max(cg.width, cg.height)
-                    if maxSrcSide < (req.bucketPx * 85) / 100 && !decoded.isDegraded {
-                        lock.lock()
-                        nativeMaxReachedByItemId[itemId] = maxSrcSide
-                        lock.unlock()
-                    }
-                    stageL2Upload(req: req, pKey: pKey, itemId: itemId, image: cg, isHDR: isHDR, gen: gen, isSlowWorker: false)
+                    stageL2Upload(req: req, pKey: pKey, itemId: itemId, image: cg, isHDR: isHDR, gen: gen, isSlowWorker: false, isDegraded: decoded.isDegraded)
                     return
                 }
             }
@@ -1671,18 +1940,7 @@ final class MediaDecodePipeline {
                 prepared = l1Pool.preparePendingTile(url: cachedURL, itemId: itemId)
             }
             if let tile = prepared {
-                lock.lock()
-                let stillValid = (gen == generation)
-                activeWorkers = max(0, activeWorkers - 1)
-                inFlightKeys.remove(pKey)
-                var cb: (() -> Void)?
-                if stillValid {
-                    l1Pool.enqueue(tile)
-                    cb = scheduleReadyNotifyLocked()
-                }
-                pumpLocked()
-                lock.unlock()
-                dispatchReadyCallback(cb)
+                finishL1Decode(tile, pKey: pKey, gen: gen, isSlowWorker: false)
                 return
             }
             if canUseSlowFallback(
@@ -1773,12 +2031,6 @@ final class MediaDecodePipeline {
             {
                 _ = ICloudPlatformService.writeLightweightPreview(cgImage: image, libraryPath: libPathSnap, itemId: itemId)
             }
-            let maxSrcSide = max(image.width, image.height)
-            if maxSrcSide < (req.bucketPx * 85) / 100 {
-                lock.lock()
-                nativeMaxReachedByItemId[itemId] = maxSrcSide
-                lock.unlock()
-            }
             stageL2Upload(req: req, pKey: pKey, itemId: itemId, image: image, isHDR: decodedHDR, gen: gen, isSlowWorker: false)
             return
         }
@@ -1809,14 +2061,11 @@ final class MediaDecodePipeline {
         gen: UInt64
     ) {
         lock.lock()
-        activeWorkers = max(0, activeWorkers - 1)
+        finishWorkerLocked(pKey: pKey, gen: gen, isSlowWorker: false)
         if gen == generation, slowPendingByKey.count < 160 {
             slowPendingByKey[pKey] = (req, itemId, thumbPath, origPath)
             pumpSlowLocked()
-        } else {
-            inFlightKeys.remove(pKey)
         }
-        pumpLocked()
         lock.unlock()
     }
 
@@ -1828,6 +2077,11 @@ final class MediaDecodePipeline {
         gen: UInt64
     ) {
         let pKey = req.packedKey
+        if isLockedVaultItem(itemId: itemId, itemIdx: req.itemIdx) {
+            finishDecodeFailure(pKey: pKey, gen: gen, isSlowWorker: true)
+            return
+        }
+        let itemIsVault = isVaultItem(itemId: itemId, itemIdx: req.itemIdx)
         if let img = decodeSlowFallback(
             itemId: itemId,
             thumbPath: thumbPath,
@@ -1841,24 +2095,15 @@ final class MediaDecodePipeline {
             traits: req.traits,
             itemIdx: req.itemIdx
         ) {
-            // Also feed slow-channel thumbnails (video poster, PDF, SVG, 3D, font specimen) directly into L0 ASTC!
-            if let store = l0Store, store.lookup(itemId: itemId) == nil {
+            // Also feed slow-channel thumbnails (video poster, PDF, SVG, 3D, font specimen) directly into L0 ASTC
+            // — strictly skipped for Private Vault assets so zero vault pixels touch L0 disk cache.
+            let store = lock.withLock { gen == generation ? l0Store : nil }
+            if !itemIsVault, let store, store.lookup(itemId: itemId) == nil {
                 let mtime = Self.fileMtimeNs(atPath: originalPath ?? thumbPath)
                 store.ingestExternalCGImage(itemId: itemId, cgImage: img, mtimeNs: mtime)
             }
             if req.bucketPx == 256, let tile = l1Pool.preparePendingTile(cgImage: img, itemId: itemId) {
-                lock.lock()
-                let stillValid = (gen == generation)
-                activeSlowWorkers = max(0, activeSlowWorkers - 1)
-                inFlightKeys.remove(pKey)
-                var cb: (() -> Void)?
-                if stillValid {
-                    l1Pool.enqueue(tile)
-                    cb = scheduleReadyNotifyLocked()
-                }
-                pumpSlowLocked()
-                lock.unlock()
-                dispatchReadyCallback(cb)
+                finishL1Decode(tile, pKey: pKey, gen: gen, isSlowWorker: true)
                 return
             }
             let isHDR = self.enableHDRDecode && Self.isHDRCGImage(img)
@@ -1868,19 +2113,35 @@ final class MediaDecodePipeline {
         finishDecodeFailure(pKey: pKey, gen: gen, isSlowWorker: true)
     }
 
-    func finishDecodeFailure(pKey: UInt64, gen: UInt64, isSlowWorker: Bool) {
-        let retryAt = CACurrentMediaTime() + 3.0
-        lock.lock()
+    private func finishWorkerLocked(pKey: UInt64, gen: UInt64, isSlowWorker: Bool) {
+        // A previous library or HDR mode can finish after the same key was dispatched again.
+        if gen == generation { inFlightKeys.remove(pKey) }
         if isSlowWorker {
-            activeSlowWorkers = max(0, activeSlowWorkers - 1)
+            activeSlowWorkers -= 1
             pumpSlowLocked()
         } else {
-            activeWorkers = max(0, activeWorkers - 1)
+            activeWorkers -= 1
             pumpLocked()
         }
-        inFlightKeys.remove(pKey)
-        failureBackoffUntil[pKey] = retryAt
+    }
+
+    private func finishDecodeFailure(pKey: UInt64, gen: UInt64, isSlowWorker: Bool) {
+        lock.withLock {
+            if gen == generation { failureBackoffUntil[pKey] = CACurrentMediaTime() + 3 }
+            finishWorkerLocked(pKey: pKey, gen: gen, isSlowWorker: isSlowWorker)
+        }
+    }
+
+    private func finishL1Decode(_ tile: L1PageArrayPool.PendingL1Tile, pKey: UInt64, gen: UInt64, isSlowWorker: Bool) {
+        lock.lock()
+        var cb: (() -> Void)?
+        if gen == generation {
+            l1Pool.enqueue(tile)
+            cb = scheduleReadyNotifyLocked()
+        }
+        finishWorkerLocked(pKey: pKey, gen: gen, isSlowWorker: isSlowWorker)
         lock.unlock()
+        dispatchReadyCallback(cb)
     }
 
     private func stageL2Upload(
@@ -1890,7 +2151,8 @@ final class MediaDecodePipeline {
         image: CGImage,
         isHDR: Bool,
         gen: UInt64,
-        isSlowWorker: Bool
+        isSlowWorker: Bool,
+        isDegraded: Bool = false
     ) {
         let upload: PendingL2Upload
         let key = TextureKey(itemId: itemId, bucketPx: req.bucketPx)
@@ -1926,23 +2188,21 @@ final class MediaDecodePipeline {
         }
 
         lock.lock()
+        var cb: (() -> Void)?
         if gen == generation {
+            let maxSide = max(image.width, image.height)
+            if !isSlowWorker, !isDegraded, maxSide < (req.bucketPx * 85) / 100 {
+                nativeMaxReachedByItemId[itemId] = maxSide
+            }
             if let idx = pendingL2IndexByKey[key], idx < pendingL2Uploads.count {
                 pendingL2Uploads[idx] = upload
             } else {
                 pendingL2IndexByKey[key] = pendingL2Uploads.count
                 pendingL2Uploads.append(upload)
             }
+            cb = scheduleReadyNotifyLocked()
         }
-        if isSlowWorker {
-            activeSlowWorkers = max(0, activeSlowWorkers - 1)
-            pumpSlowLocked()
-        } else {
-            activeWorkers = max(0, activeWorkers - 1)
-            pumpLocked()
-        }
-        inFlightKeys.remove(pKey)
-        let cb = scheduleReadyNotifyLocked()
+        finishWorkerLocked(pKey: pKey, gen: gen, isSlowWorker: isSlowWorker)
         lock.unlock()
         dispatchReadyCallback(cb)
     }
@@ -1959,7 +2219,7 @@ final class MediaDecodePipeline {
     }
 
     private func resolvedSlowCacheLibraryFolder() -> String {
-        let (libId, libPath): (String, String) = lock.withLock { (boundLibraryId, boundLibPath) }
+        let (libId, libPath): (String, String) = boundMetaLock.withLock { (_boundLibraryId, _boundLibPath) }
         let trimmed = libId.trimmingCharacters(in: .whitespacesAndNewlines)
         if Self.isSafeLibraryId(trimmed) {
             return trimmed
@@ -1980,11 +2240,20 @@ final class MediaDecodePipeline {
         return Int64(st.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_mtimespec.tv_nsec)
     }
 
-    func diskCachedThumbURL(itemId: String, maxPixel: Int, isHDR: Bool = false) -> URL? {
+    func diskCachedThumbURL(
+        itemId: String,
+        maxPixel: Int,
+        isHDR: Bool = false,
+        bypassVaultGate: Bool = false,
+        cacheTag: String = ""
+    ) -> URL? {
+        if !bypassVaultGate && isVaultItem(itemId: itemId) {
+            return nil
+        }
         guard let root = slowCacheRootDir ?? diskCacheDir else { return nil }
         let libFolder = resolvedSlowCacheLibraryFolder()
         let shard = Self.shardHex(for: itemId)
-        let fileName = isHDR ? "\(itemId)_\(maxPixel)_hdr.tiff" : "\(itemId)_\(maxPixel).png"
+        let fileName = isHDR ? "\(itemId)_\(maxPixel)\(cacheTag)_hdr.tiff" : "\(itemId)_\(maxPixel)\(cacheTag).png"
         return root
             .appendingPathComponent(libFolder, isDirectory: true)
             .appendingPathComponent(shard, isDirectory: true)
@@ -1995,25 +2264,31 @@ final class MediaDecodePipeline {
         itemId: String,
         maxPixel: Int,
         sourcePath: String?,
-        isHDR: Bool = false
+        isHDR: Bool = false,
+        cacheTag: String = ""
     ) -> URL? {
-        guard let cachedURL = diskCachedThumbURL(itemId: itemId, maxPixel: maxPixel, isHDR: isHDR),
-              FileManager.default.fileExists(atPath: cachedURL.path)
+        var cacheSt = stat()
+        guard let cachedURL = diskCachedThumbURL(itemId: itemId, maxPixel: maxPixel, isHDR: isHDR, cacheTag: cacheTag),
+              stat(cachedURL.path, &cacheSt) == 0
         else { return nil }
 
-        // Validate cached thumbnail is not older than source file's mtime
+        // Modification time records when the thumbnail was generated, including subsecond edits.
         if let src = sourcePath, !src.isEmpty {
             var srcSt = stat()
-            var cacheSt = stat()
-            if stat(src, &srcSt) == 0 && stat(cachedURL.path, &cacheSt) == 0 {
-                if srcSt.st_mtimespec.tv_sec > cacheSt.st_mtimespec.tv_sec {
-                    try? FileManager.default.removeItem(at: cachedURL)
-                    return nil
-                }
+            if stat(src, &srcSt) == 0,
+               (srcSt.st_mtimespec.tv_sec, srcSt.st_mtimespec.tv_nsec) > (cacheSt.st_mtimespec.tv_sec, cacheSt.st_mtimespec.tv_nsec) {
+                try? FileManager.default.removeItem(at: cachedURL)
+                return nil
             }
         }
-        // Touch access time lazily for LRU accounting
-        utime(cachedURL.path, nil)
+        // Some volumes defer access-time updates. Refresh only cold hits, leaving mtime intact.
+        let now = Date()
+        if now.timeIntervalSince1970 - Double(cacheSt.st_atimespec.tv_sec) >= 60 {
+            var url = cachedURL
+            var values = URLResourceValues()
+            values.contentAccessDate = now
+            try? url.setResourceValues(values)
+        }
         return cachedURL
     }
 
@@ -2081,7 +2356,7 @@ final class MediaDecodePipeline {
     // MARK: - Out-of-Library In-Place `state_attachments/` Prefix Resolution (Zero In-Place Pollution)
 
     private func currentBoundLibraryId() -> String {
-        lock.withLock { boundLibraryId }
+        boundMetaLock.withLock { _boundLibraryId }
     }
 
     private static func isSafeLibraryId(_ raw: String) -> Bool {
@@ -2096,8 +2371,8 @@ final class MediaDecodePipeline {
         return true
     }
 
-    private static func resolveLibraryId(lib: TroveLibraryHandle, libPath: String) -> String {
-        if let summary = lib.summaryDict() {
+    private static func resolveLibraryId(summary: [String: Any]?, libPath: String) -> String {
+        if let summary {
             for key in ["library_id", "libraryId", "library_key"] {
                 if let val = summary[key] as? String, isSafeLibraryId(val) {
                     return val.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2150,7 +2425,7 @@ final class MediaDecodePipeline {
     static func resolveStateAttachmentPath(
         _ rawPath: String?,
         libraryId: String?,
-        stateRoot: URL = TrovePaths.stateRoot()
+        stateRoot: URL? = nil
     ) -> String? {
         guard let rawPath, !rawPath.isEmpty else { return rawPath }
         guard rawPath.hasPrefix(stateAttachmentPrefix) else { return rawPath }
@@ -2173,7 +2448,7 @@ final class MediaDecodePipeline {
             }
         }
 
-        let attachmentsRoot = stateRoot
+        let attachmentsRoot = (stateRoot ?? TrovePaths.stateRoot())
             .appendingPathComponent("inplace", isDirectory: true)
             .appendingPathComponent(rawLibId, isDirectory: true)
             .appendingPathComponent("attachments", isDirectory: true)
@@ -2441,18 +2716,25 @@ final class MediaDecodePipeline {
         let hdrEnabled = self.enableHDRDecode
         let isLivePhoto = (compoundKind == .livePhoto) || ((traits.rawValue & Self.traitLivePhoto) != 0)
         let isImageSequence = (compoundKind == .imageSequence) || ((traits.rawValue & Self.traitImageSequence) != 0)
+        let isPbrMaterial = (compoundKind == .pbrMaterialSet) || ((traits.rawValue & Self.traitPbrMaterial) != 0)
         let isHdri360 = ((traits.rawValue & Self.traitHdri360) != 0) || ext == "hdr"
+        let isModel3D = !isPbrMaterial && !isHdri360 && (
+            Self.model3DThumbnailExts.contains(ext)
+                || assetDomain == .spatial3d
+                || mediaKind == MediaKind.model3d.rawValue
+        )
+        let slowCacheTag = isModel3D ? "_3d" : ""
         let mayProduceHDR = hdrEnabled && (isLivePhoto || isImageSequence || isHdri360 || Self.isCandidateHDRPath(targetPath))
 
         if let itemId {
             if hdrEnabled,
-               let cachedHDR = validSlowCachedThumbURL(itemId: itemId, maxPixel: maxPixel, sourcePath: targetPath, isHDR: true),
+               let cachedHDR = validSlowCachedThumbURL(itemId: itemId, maxPixel: maxPixel, sourcePath: targetPath, isHDR: true, cacheTag: slowCacheTag),
                let cachedHDRImg = MediaImageDecoder.loadHDRCGImage(atPath: cachedHDR.path, maxPixelSize: maxPixel)
             {
                 return cachedHDRImg
             }
             if !mayProduceHDR,
-               let cachedURL = validSlowCachedThumbURL(itemId: itemId, maxPixel: maxPixel, sourcePath: targetPath, isHDR: false),
+               let cachedURL = validSlowCachedThumbURL(itemId: itemId, maxPixel: maxPixel, sourcePath: targetPath, isHDR: false, cacheTag: slowCacheTag),
                let cachedImg = MediaImageDecoder.loadCGImage(atPath: cachedURL.path, maxPixelSize: maxPixel)
             {
                 return cachedImg
@@ -2555,7 +2837,6 @@ final class MediaDecodePipeline {
         }
 
         // 1g. Phase 3 PBR Material offscreen Display P3 sphere cover (0 live SceneKit/Metal views on wall)
-        let isPbrMaterial = (compoundKind == .pbrMaterialSet) || ((traits.rawValue & Self.traitPbrMaterial) != 0)
         if isPbrMaterial {
             let members = resolveCompoundMembers(itemIdx: itemIdx, itemId: itemId)
             let maps = AICoreMLSupport.PBRMaterialTexturePaths.fromMembers(members, fallbackPrimaryPath: resolvedOrig ?? targetPath)
@@ -2590,8 +2871,10 @@ final class MediaDecodePipeline {
         }
 
         // 2. Video poster with brightness-variance black-frame avoidance (including native MKV/WebM VideoToolbox)
+        // Never misroute raster/animated image containers (WebP/GIF/APNG/AVIF/HEICS) into AVURLAsset.
         let isInteractiveMotion = (traits.rawValue & Self.traitInteractiveMotion) != 0
-        let isVid = (!isInteractiveMotion && !Self.nonVisualNoQuickLookExts.contains(ext))
+        let isRasterOrAnimatedImage = Self.imageIOOnlyRasterExts.contains(ext)
+        let isVid = (!isInteractiveMotion && !isRasterOrAnimatedImage && !Self.nonVisualNoQuickLookExts.contains(ext))
             && (assetDomain == .motionVideo || mediaKind == MediaKind.video.rawValue || TroveFormat.isVideoExt(ext))
         if isVid {
             if let img = MediaImageDecoder.decodeVideoPoster(atPath: targetPath, maxPixelSize: maxPixel) {
@@ -2647,6 +2930,23 @@ final class MediaDecodePipeline {
             }
         }
 
+        // 4d. Native 3D Model studio offscreen render (GLB/glTF/USDZ/OBJ/FBX/STL/PLY/DAE/SCN/ABC)
+        // Completely bypasses macOS QuickLook generic white folded-corner Finder document icons (V-P1-08).
+        if isModel3D {
+            if let img = Self.render3DModelThumbnailCGImage(
+                atPath: targetPath,
+                ext: ext,
+                pixelSize: max(256, min(512, maxPixel)),
+                allowFallbackCard: true
+            ) {
+                if let itemId, let cachedURL = diskCachedThumbURL(itemId: itemId, maxPixel: maxPixel, cacheTag: slowCacheTag) {
+                    writeDiskThumb(image: img, to: cachedURL)
+                }
+                return img
+            }
+            return nil
+        }
+
         // 5. Guard against blocking QuickLook on non-visual / virtual / archive / weight files
         guard !Self.nonVisualNoQuickLookExts.contains(ext),
               !Self.imageIOOnlyRasterExts.contains(ext),
@@ -2663,7 +2963,7 @@ final class MediaDecodePipeline {
               )
         else { return nil }
 
-        // 6. QuickLook fallback (PDF / PSD / AI / 3D / Office docs / embedded album art)
+        // 6. QuickLook fallback (PDF / PSD / AI / Office docs / embedded album art)
         if let img = MediaImageDecoder.decodeQuickLookCGImage(atPath: targetPath, maxPixelSize: maxPixel) {
             if let itemId, let cachedURL = diskCachedThumbURL(itemId: itemId, maxPixel: maxPixel) {
                 writeDiskThumb(image: img, to: cachedURL)
@@ -2671,5 +2971,225 @@ final class MediaDecodePipeline {
             return img
         }
         return nil
+    }
+
+    // MARK: - Offscreen Studio 3D Model Thumbnailer & Crafted Cube Fallback (V-P1-08)
+
+    /// Renders a real studio-lit Display P3 offscreen thumbnail of a 3D model (`GLB/glTF/USDZ/OBJ/STL/PLY/DAE/SCN/ABC`)
+    /// using `Lightbox3DSceneLoader` + `SCNRenderer` (Metal), falling back to a crafted darkroom 3D cube modality card
+    /// when `allowFallbackCard == true` (never returning macOS Finder's white folded-corner file icon).
+    static func render3DModelThumbnailCGImage(
+        atPath path: String,
+        ext: String,
+        pixelSize: Int,
+        allowFallbackCard: Bool = true
+    ) -> CGImage? {
+        guard !path.isEmpty,
+              !ICloudPlatformService.isDataless(path: path),
+              FileManager.default.fileExists(atPath: path)
+        else {
+            return allowFallbackCard ? renderCrafted3DCubeCardCGImage(ext: ext, pixelSize: pixelSize) : nil
+        }
+
+        let side = max(64, min(512, pixelSize))
+        let normExt = ext.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        // Cap real-time offscreen geometry parse at 64 MiB so multi-GB photogrammetry scans stay snappy.
+        let fileSizeOk: Bool = {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+                  let sz = attrs[.size] as? Int64
+            else { return false }
+            return sz > 0 && sz <= 64 * 1024 * 1024
+        }()
+
+        if fileSizeOk && LightboxMediaKind.isInteractiveModel3DExt(normExt) {
+            let rendered: CGImage? = model3DOffscreenRenderLock.withLock {
+                let url = URL(fileURLWithPath: path)
+                guard let loaded = Lightbox3DSceneLoader.loadScene(from: url),
+                      let device = TroveMetalCapabilities.sharedDevice
+                else { return nil }
+
+                // Sleek darkroom studio slate backdrop that harmonizes in both Light & Dark walls
+                loaded.scene.background.contents = NSColor(red: 0.105, green: 0.115, blue: 0.135, alpha: 1.0)
+
+                let renderer = SCNRenderer(device: device, options: nil)
+                renderer.scene = loaded.scene
+                renderer.autoenablesDefaultLighting = false
+
+                let camNode = loaded.scene.rootNode.childNode(withName: "trove_studio_camera", recursively: true)
+                    ?? {
+                        let n = SCNNode()
+                        let c = SCNCamera()
+                        c.fieldOfView = 42
+                        c.automaticallyAdjustsZRange = true
+                        n.camera = c
+                        loaded.scene.rootNode.addChildNode(n)
+                        return n
+                    }()
+                renderer.pointOfView = camNode
+
+                // Canonical hero 3/4 view (azimuth 32 deg, elevation 20 deg)
+                let dist = max(0.25, Double(loaded.boundingRadius) * 2.55)
+                let az = 32.0 * Double.pi / 180.0
+                let el = 20.0 * Double.pi / 180.0
+                let horiz = dist * cos(el)
+                camNode.position = SCNVector3(horiz * sin(az), dist * sin(el), horiz * cos(az))
+                camNode.look(at: SCNVector3Zero)
+
+                let nsImg = renderer.snapshot(
+                    atTime: 0,
+                    with: CGSize(width: side, height: side),
+                    antialiasingMode: .multisampling4X
+                )
+                guard let rawCG = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                    return nil
+                }
+                return convertToDisplayP3OpaqueCGImage(rawCG, side: side) ?? rawCG
+            }
+            if let rendered {
+                return rendered
+            }
+        }
+
+        return allowFallbackCard ? renderCrafted3DCubeCardCGImage(ext: normExt, pixelSize: side) : nil
+    }
+
+    private static func convertToDisplayP3OpaqueCGImage(_ image: CGImage, side: Int) -> CGImage? {
+        let cs = RenderColorSpace.displayP3
+        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: side,
+            height: side,
+            bitsPerComponent: 8,
+            bytesPerRow: side * 4,
+            space: cs,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return ctx.makeImage()
+    }
+
+    private static func renderCrafted3DCubeCardCGImage(ext: String, pixelSize: Int) -> CGImage? {
+        let side = max(64, min(512, pixelSize))
+        let w = CGFloat(side)
+        let h = CGFloat(side)
+        let cs = RenderColorSpace.displayP3
+        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: side,
+            height: side,
+            bitsPerComponent: 8,
+            bytesPerRow: side * 4,
+            space: cs,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+
+        ctx.setAllowsAntialiasing(true)
+        ctx.setShouldAntialias(true)
+
+        // 1. Darkroom studio radial vignette backdrop
+        let gradColors = [
+            CGColor(colorSpace: cs, components: [0.165, 0.205, 0.265, 1.0])!,
+            CGColor(colorSpace: cs, components: [0.085, 0.100, 0.135, 1.0])!,
+        ] as CFArray
+        if let grad = CGGradient(colorsSpace: cs, colors: gradColors, locations: [0.0, 1.0]) {
+            ctx.drawRadialGradient(
+                grad,
+                startCenter: CGPoint(x: w * 0.5, y: h * 0.56),
+                startRadius: 0,
+                endCenter: CGPoint(x: w * 0.5, y: h * 0.5),
+                endRadius: w * 0.72,
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+            )
+        }
+
+        // 2. Subtle isometric studio floor perspective lines
+        ctx.saveGState()
+        ctx.setStrokeColor(CGColor(colorSpace: cs, components: [0.60, 0.78, 0.96, 0.08])!)
+        ctx.setLineWidth(max(1.0, w * 0.004))
+        let floorY = h * 0.25
+        for i in -2...2 {
+            let offset = CGFloat(i) * w * 0.14
+            ctx.move(to: CGPoint(x: w * 0.5 + offset * 0.45, y: floorY + h * 0.12))
+            ctx.addLine(to: CGPoint(x: w * 0.5 + offset * 1.65, y: floorY - h * 0.14))
+        }
+        for row in 0..<3 {
+            let ry = floorY - CGFloat(row) * h * 0.065
+            let inset = w * (0.24 - CGFloat(row) * 0.05)
+            ctx.move(to: CGPoint(x: inset, y: ry))
+            ctx.addLine(to: CGPoint(x: w - inset, y: ry))
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        // 3. Crisp isometric 3D cube emblem (top / left / right shaded facets + luminous wireframe edges)
+        let cx = w * 0.5
+        let cy = h * 0.53
+        let r = w * 0.23
+        let dx = r * 0.8660254
+        let dy = r * 0.5
+
+        let pCenter = CGPoint(x: cx, y: cy)
+        let pTop = CGPoint(x: cx, y: cy + r)
+        let pTopL = CGPoint(x: cx - dx, y: cy + dy)
+        let pTopR = CGPoint(x: cx + dx, y: cy + dy)
+        let pBotL = CGPoint(x: cx - dx, y: cy - dy)
+        let pBotR = CGPoint(x: cx + dx, y: cy - dy)
+        let pBot = CGPoint(x: cx, y: cy - r)
+
+        // Top facet (warm-cool key light)
+        ctx.beginPath()
+        ctx.move(to: pTop)
+        ctx.addLine(to: pTopR)
+        ctx.addLine(to: pCenter)
+        ctx.addLine(to: pTopL)
+        ctx.closePath()
+        ctx.setFillColor(CGColor(colorSpace: cs, components: [0.34, 0.72, 0.96, 0.36])!)
+        ctx.fillPath()
+
+        // Left facet (fill light)
+        ctx.beginPath()
+        ctx.move(to: pTopL)
+        ctx.addLine(to: pCenter)
+        ctx.addLine(to: pBot)
+        ctx.addLine(to: pBotL)
+        ctx.closePath()
+        ctx.setFillColor(CGColor(colorSpace: cs, components: [0.22, 0.52, 0.82, 0.28])!)
+        ctx.fillPath()
+
+        // Right facet (shadow side)
+        ctx.beginPath()
+        ctx.move(to: pTopR)
+        ctx.addLine(to: pBotR)
+        ctx.addLine(to: pBot)
+        ctx.addLine(to: pCenter)
+        ctx.closePath()
+        ctx.setFillColor(CGColor(colorSpace: cs, components: [0.14, 0.34, 0.58, 0.24])!)
+        ctx.fillPath()
+
+        // Wireframe edges
+        ctx.setStrokeColor(CGColor(colorSpace: cs, components: [0.56, 0.86, 1.0, 0.92])!)
+        ctx.setLineWidth(max(1.5, w * 0.011))
+        ctx.setLineJoin(.round)
+        ctx.setLineCap(.round)
+        ctx.beginPath()
+        ctx.move(to: pTop)
+        ctx.addLine(to: pTopR)
+        ctx.addLine(to: pBotR)
+        ctx.addLine(to: pBot)
+        ctx.addLine(to: pBotL)
+        ctx.addLine(to: pTopL)
+        ctx.closePath()
+        ctx.move(to: pTopL)
+        ctx.addLine(to: pCenter)
+        ctx.addLine(to: pTopR)
+        ctx.move(to: pCenter)
+        ctx.addLine(to: pBot)
+        ctx.strokePath()
+
+        return ctx.makeImage()
     }
 }

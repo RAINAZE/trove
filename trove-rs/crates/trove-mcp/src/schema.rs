@@ -2,7 +2,7 @@
 //!
 //! Compact property constructors minimize static `serde_json::json!` codegen in
 //! `libtrove_ffi.a` (`opt-level = "z"`), and `OnceLock` eliminates rebuilding
-//! 57 catalog `Value` descriptors on every derived write-tool call.
+//! catalog `Value` descriptors on every derived write-tool call.
 
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -137,12 +137,18 @@ fn tool_annotations(
 }
 
 fn tool_def(name: &str, desc: &str, input_schema: Value, annotations: Value) -> Value {
-    json!({
+    let mut obj = json!({
         "name": name,
         "description": desc,
         "inputSchema": input_schema,
         "annotations": annotations,
-    })
+    });
+    if let Some(os) = crate::mcp3::output_schema_for_tool(name) {
+        obj.as_object_mut()
+            .unwrap()
+            .insert("outputSchema".into(), os);
+    }
+    obj
 }
 
 fn annotations_for_action(action_name: &str, needs_write: bool) -> Value {
@@ -183,7 +189,7 @@ pub(crate) fn derived_name(action_name: &str) -> String {
 }
 
 /// Process-wide cached lookup table (`derived_mcp_name -> catalog ActionDef JSON`).
-/// Avoids rebuilding all 57 action `Value` descriptors on every derived RW tool call.
+/// Avoids rebuilding all action `Value` descriptors on every derived RW tool call.
 pub(crate) fn cached_derived_action(mcp_tool_name: &str) -> Option<&'static Value> {
     static BY_MCP: OnceLock<HashMap<String, Value>> = OnceLock::new();
     let map = BY_MCP.get_or_init(|| {
@@ -246,6 +252,10 @@ fn action_schema(a: &Value) -> Value {
                 "True（默认）= 只预览 would_change，不写库；要真正写必须显式传 false",
             ),
         );
+        props.insert(
+            "if_match_rev".into(),
+            p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写"),
+        );
     }
     let mut out = json!({
         "type": "object",
@@ -275,6 +285,7 @@ fn tool_in_toolset(name: &str, toolset: Toolset) -> bool {
                 | "library_info"
                 | "search_items"
                 | "semantic_search"
+                | "recipe_search"
                 | "item_get"
                 | "item_thumbnail"
                 | "item_contact_sheet"
@@ -282,6 +293,8 @@ fn tool_in_toolset(name: &str, toolset: Toolset) -> bool {
                 | "list_folders"
                 | "list_tags"
                 | "item_update"
+                | "proposal_create"
+                | "proposal_list"
                 | "export_to_root"
                 | "import_from_root"
                 | "collect_url"
@@ -301,6 +314,19 @@ fn tool_in_toolset(name: &str, toolset: Toolset) -> bool {
                         | "prompt_render"
                         | "compound_members"
                         | "archive_inspect"
+                        | "cluster_graph"
+                        | "asset_refs"
+                        | "asset_lineage_graph"
+                        | "trails_query"
+                        | "proposal_get"
+                        | "proposal_cancel"
+                        | "lease_acquire"
+                        | "lease_renew"
+                        | "lease_release"
+                        | "lease_list"
+                        | "job_status"
+                        | "job_cancel"
+                        | "export_bagit"
                         | "item_batch_update"
                         | "moodboard_create"
                         | "moodboard_update"
@@ -417,16 +443,23 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
         ),
         tool_def(
             "item_contact_sheet",
-            "将 1..=16 个 MCP 可见资产拼接成带 #1..#N 角标的 4×4 缩略图拼板（Base64 JPEG/PNG + 编号映射表），单次看图挑图提速 10×；严格执行 NO_MCP 零泄漏过滤。",
+            "将 1..=16 个 MCP 可见资产拼接成带 #1..#N 角标的 4×4 缩略图拼板（支持 selection_mode=\"dpp_convex_hull\" 对最多 200 条候选或 folder/tag/q 范围自动执行 Cholesky DPP 16-图凸包精选），单次看图提速 10×；严格执行 NO_MCP 零泄漏过滤。",
             schema_props(
                 &[
-                    ("ids", p_arr(Some("string"), "要拼板的条目 ID 列表（1..=16 条，按顺序编号 #1..#N）")),
+                    ("ids", p_arr(Some("string"), "要拼板的条目 ID 列表（ordered 模式 1..=16；dpp_convex_hull 模式支持最多 200 条候选）")),
+                    ("selection_mode", p_str_enum(&["ordered", "dpp_convex_hull"], Some("ordered"), "选图策略：ordered（按序）或 dpp_convex_hull（Cholesky DPP 16-图视觉凸包代表选图）")),
+                    ("selectionMode", p_str("selection_mode 的 camelCase 别名")),
+                    ("max_tiles", p_int_spec(Some(1), Some(16), Some(16), "最大格子数（1..=16，默认 16）")),
+                    ("maxTiles", p_int_spec(Some(1), Some(16), None, "max_tiles 的 camelCase 别名")),
+                    ("folder", p_str("可选：省略 ids 时从该文件夹按 DPP 凸包精选 16 图")),
+                    ("tag", p_str("可选：省略 ids 时按标签范围精选")),
+                    ("q", p_str("可选：省略 ids 时按查询词范围精选")),
                     ("columns", p_int_spec(Some(1), Some(4), None, "可选列数（1..=4，默认按数量自适应，10..=16 项为 4 列）")),
                     ("cell_size", p_int_spec(Some(MIN_CELL_SIZE as i64), Some(MAX_CELL_SIZE as i64), Some(DEFAULT_CELL_SIZE as i64), "单个格子的边长像素（64..=384，默认 256）")),
                     ("cellSize", p_int_spec(Some(MIN_CELL_SIZE as i64), Some(MAX_CELL_SIZE as i64), None, "cell_size 的 camelCase 别名")),
                     ("format", p_str_enum(&["jpeg", "png"], Some("jpeg"), "拼板输出格式：jpeg（默认，体积小）或 png")),
                 ],
-                &["ids"],
+                &[],
             ),
             ro.clone(),
         ),
@@ -479,15 +512,20 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
         ),
         tool_def(
             "semantic_search",
-            "统一三层跨模态语义检索：支持直连只读本地 VecIndex/Swift 向量 + RRF（vector / similar_to_id）、实时 loopback 桥接运行中 TroveNative.app ANE SigLIP 2（query/q + negative_query）以及无 GUI 时的 FTS5/OCR/Prompt 词法回退；全程强制 NO_MCP 双重零泄漏隔离。",
+            "统一三层跨模态语义检索：支持直连只读本地 VecIndex/Swift 向量 + RRF + DPP（vector / similar_to_id）、视觉配方 mode=\"recipe\"（正负权重）、SNN+Leiden 聚类 mode=\"cluster\"、视频关键帧 scope=\"keyframes\"、实时 loopback 桥接当前语义模型 及 FTS5/OCR 词法回退；全程强制 NO_MCP 双重零泄漏隔离。",
             schema_props(
                 &[
+                    ("mode", p_str_enum(&["auto", "recipe", "cluster"], Some("auto"), "可选模式：auto（默认）/ recipe（正负权视觉配方）/ cluster（语义聚类）")),
+                    ("scope", p_str_enum(&["assets", "keyframes"], Some("assets"), "检索范围：assets（默认）或 keyframes（视频关键帧镜头）")),
                     ("q", p_str("自然语言查询或词法混合查询（与 query 等价）")),
                     ("query", p_str("q 的别名：自然语言视觉描述（支持中英文）")),
-                    ("negative_query", p_str("可选：负向排除词（用于实时 GUI SigLIP 2 桥接）")),
+                    ("negative_query", p_str("可选：负向排除词（用于实时 GUI 语义桥接）")),
                     ("negativeQuery", p_str("negative_query 的 camelCase 别名")),
                     ("vector", p_arr(Some("number"), "可选浮点查询向量（直连本地 VecIndex / 向量索引）")),
                     ("similar_to_id", p_str("可选参照条目 ID：复用该条目向量查找语义最相似资产")),
+                    ("positive_ids", p_arr(Some("string"), "mode=recipe 时的正向参考条目 ID 列表")),
+                    ("negative_ids", p_arr(Some("string"), "mode=recipe 时的负向概念排除条目 ID 列表")),
+                    ("dpp_mode", p_str_enum(&["diversify", "warburg", "convex_hull"], None, "可选 Cholesky DPP 多样性重排模式")),
                     ("folder", p_str("限定文件夹 id 或名字")),
                     ("tag", p_str("限定标签")),
                     ("ext", p_str("限定扩展名")),
@@ -613,6 +651,118 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
             ro.clone(),
         ),
         tool_def(
+            "recipe_search",
+            "正负权重视觉配方检索（VecIndex v2 正交 QR 零空间概念擦除 + 多模态 MaxSim 防均值坍缩 + 可选 Cholesky DPP），严格遵守 NO_MCP 隔离。",
+            schema_props(
+                &[
+                    ("positive_ids", p_arr(Some("string"), "正向参考条目 ID 列表（权重 +1.0）")),
+                    ("negative_ids", p_arr(Some("string"), "负向排除条目 ID 列表（权重 -1.0）")),
+                    ("terms", p_arr(Some("object"), "自定义带权配方项 [{id, weight}]")),
+                    ("recipe_mode", p_str_enum(&["orthogonal", "linear"], Some("linear"), "配方合成模式：orthogonal（QR 正交消去）或 linear")),
+                    ("dpp_mode", p_str_enum(&["diversify", "warburg", "convex_hull"], None, "可选 Cholesky DPP 重排模式")),
+                    ("exclude_seeds", p_bool(Some(true), "是否排除种子条目本身（默认 true）")),
+                    ("folder", p_str("可选：限定文件夹 ID 或名称")),
+                    ("tag", p_str("可选：限定标签")),
+                    ("ext", p_str("可选：限定扩展名")),
+                    ("limit", p_int_spec(Some(1), Some(200), Some(30), "返回上限（默认 30）")),
+                ],
+                &[],
+            ),
+            ro.clone(),
+        ),
+        tool_def(
+            "cluster_graph",
+            "基于纯 Rust VecIndex v2 的确定性 SNN + 加权 Leiden 图聚类（自动按视觉/语义主题分簇并返回代表中心项），严格过滤 NO_MCP。",
+            schema_props(
+                &[
+                    ("ids", p_arr(Some("string"), "可选：限定聚类的条目 ID 集合（省略则聚类当前可见范围）")),
+                    ("folder", p_str("可选：限定文件夹 ID 或名称")),
+                    ("tag", p_str("可选：限定标签")),
+                    ("ext", p_str("可选：限定扩展名")),
+                    ("knn_k", p_int_spec(Some(2), Some(64), Some(16), "kNN 邻居数（2..=64，默认 16）")),
+                    ("min_cosine", p_num_spec(Some(0.0), Some(0.99), Some(0.55), "连边最小余弦相似度（默认 0.55）")),
+                    ("resolution", p_num_spec(Some(0.1), Some(10.0), Some(1.0), "Leiden 模块度分辨率 gamma（默认 1.0）")),
+                    ("max_clusters", p_int_spec(Some(1), Some(512), Some(64), "最大输出簇数（默认 64）")),
+                    ("min_cluster_size", p_int_spec(Some(2), Some(100), Some(2), "最小簇成员数（默认 2）")),
+                    ("use_snn", p_bool(Some(true), "是否启用 SNN 互近邻去 hubness（默认 true）")),
+                ],
+                &[],
+            ),
+            ro.clone(),
+        ),
+        tool_def(
+            "asset_refs",
+            "查询指定资产的外部反链（asset_refs：Obsidian/Figma/Blender/Xcode）与全库出现位置（appearances：情绪板/轨迹/连线），或按 target_uri 反查引用资产，严格遵守 NO_MCP 隔离。",
+            schema_props(
+                &[
+                    ("id", p_str("可选：资产条目 ID")),
+                    ("target_uri", p_str("可选：按外部文档 URI 反查引用它的可见资产")),
+                ],
+                &[],
+            ),
+            ro.clone(),
+        ),
+        tool_def(
+            "asset_lineage_graph",
+            "从指定资产出发执行 1..=3 跳双向谱系遍历（asset_links + asset_refs + 版本链计数），严格双向过滤 NO_MCP 节点与边。",
+            schema_props(
+                &[
+                    ("id", p_str("起始种子资产 ID")),
+                    ("depth", p_int_spec(Some(1), Some(3), Some(2), "遍历跳数（1..=3，默认 2）")),
+                ],
+                &["id"],
+            ),
+            ro.clone(),
+        ),
+        tool_def(
+            "trails_query",
+            "读取当前资源库的可分支视觉探索轨迹（visual_trails 摘要列表，或传 trail_id 读取完整 trail_steps 树，自动剔除 NO_MCP 节点）。",
+            schema_props(
+                &[
+                    ("trail_id", p_str("可选：指定轨迹 ID 返回完整分支步骤详情")),
+                    ("id", p_str("trail_id 的别名")),
+                ],
+                &[],
+            ),
+            ro.clone(),
+        ),
+        tool_def(
+            "proposal_list",
+            "查看库外 agent-sandbox 中的 Agent 提案队列（pending / approved / rejected / cancelled），零污染主库。",
+            schema_props(
+                &[
+                    ("status", p_str_enum(&["all", "pending", "approved", "rejected", "cancelled"], Some("all"), "按状态过滤")),
+                    ("limit", p_int_spec(Some(1), Some(200), Some(50), "返回上限")),
+                ],
+                &[],
+            ),
+            ro.clone(),
+        ),
+        tool_def(
+            "proposal_get",
+            "读取单条 Agent 提案的完整操作列表与 Before/After 视觉 Diff 详情。",
+            schema_props(&[("proposal_id", p_str("提案 ID"))], &["proposal_id"]),
+            ro.clone(),
+        ),
+        tool_def(
+            "lease_list",
+            "查看库外 agent-sandbox 当前活跃的 120s 人类优先策展软租约列表。",
+            empty_schema.clone(),
+            ro.clone(),
+        ),
+        tool_def(
+            "job_status",
+            "查询异步长任务（progressToken / async:true）的执行进度与结果。",
+            schema_props(&[("job_id", p_str("可选：任务 ID；省略则列出最近任务"))], &[]),
+            ro.clone(),
+        ),
+        tool_def(
+            "job_cancel",
+            "通过原子取消标志立即取消正在运行的异步任务。",
+            schema_props(&[("job_id", p_str("要取消的异步任务 ID"))], &["job_id"]),
+            tool_annotations(false, false, true, false),
+        ),
+        tool_def(
             "actions",
             "领域 action 注册表（与 CLI / HTTP 同一份定义，已过滤 MCP 受限管理动作）。",
             empty_schema,
@@ -649,6 +799,8 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("addFolders", p_arr(Some("string"), "folders_add 别名")),
                     ("removeFolders", p_arr(Some("string"), "folders_remove 别名")),
                     ("dry_run", p_bool(Some(true), "true（默认）= 仅预览 would_change 不落盘；false = 真实提交并记录可撤销历史")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
+                    ("ifMatchRev", p_int("if_match_rev 的 camelCase 别名")),
                     ("journal_dir", p_str("可选：Eagle Legacy 模式撤销日志目录")),
                     ("force", p_bool(Some(false), "跳过 Eagle 占用守卫（默认 false）")),
                 ],
@@ -683,6 +835,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("item_ids", p_arr(Some("string"), "可选：要自动网格排布的条目 ID 列表")),
                     ("nodes", p_arr(Some("object"), "可选：显式节点数组 [{item_id, x, y, w, h, note, kind}]")),
                     ("dry_run", p_bool(Some(true), "True（默认）= 只预览 would_change，不写库；传 false 才落盘")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
                 ],
                 &["name"],
             ),
@@ -708,6 +861,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("canvas_state", p_map("可选：画布状态 JSON 对象")),
                     ("canvasState", p_map("canvas_state 的 camelCase 别名")),
                     ("dry_run", p_bool(Some(true), "True（默认）= 只预览 would_change，不写库；传 false 才落盘")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
                 ],
                 &[],
             ),
@@ -722,6 +876,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("name", p_str("可选叠放组名称")),
                     ("lead_id", p_str("可选封面主图条目 ID（默认取 ids[0]）")),
                     ("dry_run", p_bool(Some(true), "True（默认）= 只预览 would_change，不写库；传 false 才落盘")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
                 ],
                 &["ids"],
             ),
@@ -743,6 +898,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("remove_ids", p_arr(Some("string"), "可选：移出成员 ID 列表")),
                     ("removeIds", p_arr(Some("string"), "remove_ids 的 camelCase 别名")),
                     ("dry_run", p_bool(Some(true), "True（默认）= 只预览 would_change，不写库；传 false 才落盘")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
                 ],
                 &[],
             ),
@@ -756,6 +912,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("id", p_str("叠放组 ID（与 stack_id 任选其一）")),
                     ("stack_id", p_str("id 的别名")),
                     ("dry_run", p_bool(Some(true), "True（默认）= 只预览 would_change，不写库；传 false 才落盘")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
                 ],
                 &[],
             ),
@@ -788,6 +945,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("remove_ids", p_arr(Some("string"), "mode=remove 时要删除的书签 ID 列表")),
                     ("removeIds", p_arr(Some("string"), "remove_ids 的 camelCase 别名")),
                     ("dry_run", p_bool(Some(true), "True（默认）= 只预览 would_change，不写库；传 false 才落盘")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
                 ],
                 &[],
             ),
@@ -795,7 +953,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
         ));
         tools.push(tool_def(
             "export_to_root",
-            "[受控交付 · 写盘操作] 将 MCP 可见资产安全导出到客户端 MCP `roots/list` 或 `--allow-root` 白名单目录（支持格式转码 original/jpeg/png/webp/heic、缩放、元数据剥离与色域转换）；强制 realpath + path_is_inside 防 symlink 逃逸、严禁写库内/系统目录、严验 NO_MCP 与云端未下载占位，默认 dry_run=true。",
+            "[受控交付 · 写盘操作] 将 MCP 可见资产安全导出到客户端 MCP `roots/list` 或 `--allow-root` 白名单目录（支持 Export 2.0：original/jpeg/png/webp/heic/heic10/avif/heics、缩放、元数据剥离与色域转换）；强制 realpath + path_is_inside 防 symlink 逃逸、严禁写库内/系统目录、严验 NO_MCP 与云端未下载占位，默认 dry_run=true。",
             schema_props(
                 &[
                     ("ids", p_arr(Some("string"), "要导出的条目 ID 列表")),
@@ -804,7 +962,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("root", p_str("可选：指定白名单根目录（可配合 sub_dir 使用）")),
                     ("sub_dir", p_str("可选：相对目标子目录（禁止 .. 与绝对路径）")),
                     ("subDir", p_str("sub_dir 的 camelCase 别名")),
-                    ("format", p_str_enum(&["original", "jpeg", "png", "webp", "heic"], Some("original"), "导出格式（默认 original）")),
+                    ("format", p_str_enum(&["original", "jpeg", "png", "webp", "heic", "heic10", "avif", "heics", "dtcg"], Some("original"), "导出格式（支持 Export 2.0：original/jpeg/png/webp/heic/heic10/avif/heics 及 W3C DTCG dtcg）")),
                     ("max_size", p_int_spec(Some(1), Some(65535), None, "可选最长边像素上限（等比缩小不放大）")),
                     ("maxSize", p_int_spec(Some(1), Some(65535), None, "max_size 的 camelCase 别名")),
                     ("quality", p_int_spec(Some(1), Some(100), None, "有损压缩质量（1..=100）")),
@@ -823,6 +981,83 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
             rw_non_dest.clone(),
         ));
         tools.push(tool_def(
+            "export_bagit",
+            "[OAIS 长期保存 · 写盘操作] 按 RFC 8493 标准将当前库导出为脱机可验证的 BagIt 逃生舱（含 SHA-256 manifest、JSONL 元数据与单文件离线 index.html）至白名单 roots 目录；强制排除 Private Vault，默认 dry_run=true。",
+            schema_props(
+                &[
+                    ("out_dir", p_str("目标 BagIt 目录绝对路径（必须落在已授权 roots / --allow-root 内）")),
+                    ("outDir", p_str("out_dir 的 camelCase 别名")),
+                    ("root", p_str("可选：指定白名单根目录（可配合 sub_dir 使用）")),
+                    ("sub_dir", p_str("可选：相对目标子目录")),
+                    ("subDir", p_str("sub_dir 的 camelCase 别名")),
+                    ("file_mode", p_str_enum(&["clonefile", "hardlink", "copy"], Some("clonefile"), "载荷放置策略：clonefile / hardlink / copy")),
+                    ("include_revisions", p_bool(Some(true), "是否附带历史版本链（默认 true）")),
+                    ("source_organization", p_str("可选：bag-info.txt Source-Organization 机构标识")),
+                    ("async", p_bool(Some(false), "true = 后台异步执行并返回 jobId（可配合 progressToken 与 job_cancel）")),
+                    ("dry_run", p_bool(Some(true), "True（默认）= 只预览 BagIt 导出统计，不写盘；传 false 才执行")),
+                ],
+                &[],
+            ),
+            rw_non_dest.clone(),
+        ));
+        tools.push(tool_def(
+            "proposal_create",
+            "[OCap 沙盒提案] 将批量打标、归类、改名、情绪板排板或叠放操作写入库外 STATE_DIR/agent-sandbox/ 待审队列（绝不直改主库，等待人类在 GUI 视觉 Diff 面板一键批准并合成单条可 ⌘Z 撤销事务）。",
+            schema_props(
+                &[
+                    ("summary", p_str("提案摘要标题")),
+                    ("rationale", p_str("可选：策展理由或依据")),
+                    ("agent_label", p_str("可选：发起代理名称")),
+                    ("ops", p_arr(Some("object"), "结构化操作数组 [{kind: item_update|moodboard_create|stack_create|folder_create, params: {...}}]")),
+                ],
+                &["ops"],
+            ),
+            rw_non_dest.clone(),
+        ));
+        tools.push(tool_def(
+            "proposal_cancel",
+            "[OCap 沙盒提案] 撤回一条尚未审批（pending）的 Agent 提案。",
+            schema_props(
+                &[
+                    ("proposal_id", p_str("提案 ID")),
+                    ("reason", p_str("可选：撤回原因")),
+                ],
+                &["proposal_id"],
+            ),
+            tool_annotations(false, false, true, false),
+        ));
+        tools.push(tool_def(
+            "lease_acquire",
+            "[多 Agent 协同] 申请 120s 人类优先合作式软租约（如 folder:<id> / moodboard:<id>），防止多 Agent 同时策展冲突；人类 GUI 编辑随时无阻塞优先并自动作废冲突租约。",
+            schema_props(
+                &[
+                    ("resource_key", p_str("租约资源键（如 folder:<id> 或 moodboard:<id>）")),
+                    ("reason", p_str("可选：策展目的说明")),
+                    ("ttl_seconds", p_int_spec(Some(5), Some(300), Some(120), "租约时长（秒，默认 120）")),
+                ],
+                &["resource_key"],
+            ),
+            rw_non_dest.clone(),
+        ));
+        tools.push(tool_def(
+            "lease_renew",
+            "[多 Agent 协同] 续期当前会话持有的合作式软租约（若已被人类编辑抢占则返回失效提示）。",
+            schema_props(
+                &[
+                    ("resource_key", p_str("租约资源键")),
+                    ("ttl_seconds", p_int_spec(Some(5), Some(300), Some(120), "续期时长（秒，默认 120）")),
+                ],
+                &["resource_key"],
+            ),
+            rw_non_dest.clone(),
+        ));
+        tools.push(tool_def(
+            "lease_release",
+            "[多 Agent 协同] 主动释放当前会话持有的合作式软租约。",
+            schema_props(&[("resource_key", p_str("租约资源键"))], &["resource_key"]),
+            tool_annotations(false, false, true, false),
+        ));
+        tools.push(tool_def(
             "import_from_root",
             "[受控回流 · 写库操作] 从客户端 MCP `roots/list` 或 `--allow-root` 白名单目录安全导入文件到当前库（绝不删除源文件）；强制 realpath + path_is_inside 防 symlink 逃逸、拒绝系统/库内路径、云端未下载文件与可执行/脚本黑名单、严格校验目标文件夹 NO_MCP 可见性，默认 dry_run=true。",
             schema_props(
@@ -834,6 +1069,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("folderId", p_str("folder_id 的 camelCase 别名")),
                     ("tags", p_arr(Some("string"), "可选：附带标签列表")),
                     ("dry_run", p_bool(Some(true), "True（默认）= 只预览校验通过与被拒文件列表，不写库；传 false 才导入")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
                 ],
                 &[],
             ),
@@ -841,7 +1077,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
         ));
         tools.push(tool_def(
             "collect_url",
-            "[受控采集 · 写库操作] 采集远程 http(s) 创意资产 URL 入库：本地严格校验 http(s) 协议、SSRF 公网 IP、184 项创意扩展名与可执行黑名单及目标文件夹 NO_MCP 可见性；dry_run=false 时通过本机 loopback 桥接运行中的 TroveNative.app 复用 14 站原图改写规则与 IP 钉扎下载（零 ureq 依赖），默认 dry_run=true。",
+            "[受控采集 · 写库操作] 采集远程 http(s) 创意资产 URL 入库：本地严格校验 http(s) 协议、SSRF 公网 IP、184 项创意扩展名与可执行黑名单及目标文件夹 NO_MCP 可见性；dry_run=false 时通过本机 loopback 桥接运行中的 TroveNative.app 复用 21 站原图改写规则与 IP 钉扎下载（零 ureq 依赖），默认 dry_run=true。",
             schema_props(
                 &[
                     ("url", p_str("单个远程 http(s) 资源 URL")),
@@ -856,6 +1092,7 @@ pub fn build_tools_for_toolset(allow_write: bool, toolset: Toolset) -> Vec<Value
                     ("folderId", p_str("folder_id 的 camelCase 别名")),
                     ("tags", p_arr(Some("string"), "可选：附带标签列表")),
                     ("dry_run", p_bool(Some(true), "True（默认）= 只做安全校验与预览，不发外网请求不写库；传 false 才执行采集")),
+                    ("if_match_rev", p_int("可选乐观并发版本锁（来自 library_info.rev）；不匹配时返回 409 Conflict 拒绝覆写")),
                 ],
                 &[],
             ),

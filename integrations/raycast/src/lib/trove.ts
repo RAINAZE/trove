@@ -18,6 +18,7 @@ export interface RuntimeDiscovery {
   pid?: number;
   host: string;
   port: number;
+  socketPath?: string;
   libraryPath?: string;
   authRequired?: boolean;
   token?: string;
@@ -32,6 +33,8 @@ export interface LoopbackHealth {
   authenticated?: boolean;
   libraryName?: string;
   library?: {
+    id?: string;
+    libraryId?: string;
     name?: string;
     path?: string;
     libraryKind?: string;
@@ -69,13 +72,16 @@ export interface TroveAssetItem {
   isDeleted?: boolean;
   path?: string | null;
   score?: number;
+  libraryId?: string;
+  sha256?: string;
+  canonicalUri?: string;
 }
 
 export interface SearchResultBundle {
   items: TroveAssetItem[];
   total: number;
   mode: "keyword" | "semantic_ane" | "lexical_fallback";
-  filteredVaultCount: number;
+  libraryId?: string;
   vaultProtected: boolean;
   cliPath: string;
   fallbackReason?: string;
@@ -85,7 +91,7 @@ export type CaptureMode = "selection" | "window" | "screen" | "clipboard";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const MAX_LOOPBACK_RESPONSE_BYTES = 8 * 1024 * 1024;
-const PRIVACY_NO_MCP_BIT = 1 << 1; // matches Rust `PRIVACY_NO_MCP = 2`
+const HEX_PREFIX_RE = /^[0-9a-f]{8,64}$/i;
 
 export const IMAGE_PREVIEW_EXTENSIONS = new Set([
   "png",
@@ -131,7 +137,7 @@ function isExecutableFile(candidate: string): boolean {
 }
 
 /**
- * Auto-discovers the bundled or symlinked `trove` CLI without relying on shell PATH alone.
+ * Auto-discovers the bundled thin `trove` CLI (< 5 ms startup) without relying on shell PATH alone.
  */
 export function resolveTroveCli(prefs?: TrovePreferences): string | null {
   const candidates: string[] = [];
@@ -141,9 +147,7 @@ export function resolveTroveCli(prefs?: TrovePreferences): string | null {
   const home = os.homedir();
   candidates.push(
     "/Applications/Trove.app/Contents/MacOS/trove",
-    "/Applications/TroveNative.app/Contents/MacOS/trove",
     path.join(home, "Applications", "Trove.app", "Contents", "MacOS", "trove"),
-    path.join(home, "Applications", "TroveNative.app", "Contents", "MacOS", "trove"),
     path.join(home, ".local", "bin", "trove"),
     "/opt/homebrew/bin/trove",
     "/usr/local/bin/trove",
@@ -197,6 +201,7 @@ export function readRuntimeDiscovery(stateDir: string): RuntimeDiscovery | null 
       pid: typeof parsed.pid === "number" ? parsed.pid : undefined,
       host: connectHost,
       port,
+      socketPath: typeof parsed.socketPath === "string" ? parsed.socketPath : undefined,
       libraryPath: typeof parsed.libraryPath === "string" ? parsed.libraryPath : undefined,
       authRequired: Boolean(parsed.authRequired),
       token: typeof parsed.token === "string" && parsed.token.trim() ? parsed.token.trim() : undefined,
@@ -212,7 +217,7 @@ export async function loopbackRequest<T = Record<string, unknown>>(
   apiPath: string,
   body?: unknown,
   timeoutMs = 4000,
-): Promise<{ status: number; ok: boolean; data?: T; message?: string; endpoint?: string }> {
+): Promise<{ status: number; ok: boolean; data?: T; code?: string; message?: string; endpoint?: string }> {
   const disc = readRuntimeDiscovery(stateDir);
   if (!disc) {
     return { status: 0, ok: false, message: "Trove GUI loopback endpoint unavailable (ingest-runtime.json not found)" };
@@ -267,12 +272,13 @@ export async function loopbackRequest<T = Record<string, unknown>>(
           const code = res.statusCode ?? 500;
           const rawStr = Buffer.concat(chunks).toString("utf8");
           try {
-            const parsed = JSON.parse(rawStr) as { status?: string; data?: T; message?: string; error?: string };
+            const parsed = JSON.parse(rawStr) as { status?: string; data?: T; code?: string; message?: string; error?: string };
             const isOk = code >= 200 && code < 300 && parsed.status !== "error";
             resolve({
               status: code,
               ok: isOk,
               data: parsed.data !== undefined ? parsed.data : (parsed as unknown as T),
+              code: parsed.code,
               message: parsed.message ?? parsed.error,
               endpoint: `http://${hostHeader}${apiPath}`,
             });
@@ -327,366 +333,26 @@ export async function fetchVisibleFolders(stateDir: string): Promise<TroveFolder
     }));
 }
 
-function canonicalPathSafe(p: string): string {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return path.resolve(p);
-  }
-}
-
-/**
- * Resolves active library path matching `trove` CLI discovery order.
- */
-export function resolveActiveLibraryPath(prefs?: TrovePreferences): string | null {
-  const prefLib = expandHome(prefs?.libraryPath);
-  if (prefLib && fs.existsSync(prefLib)) return prefLib;
-
-  const envLib = expandHome(process.env.TROVE_LIBRARY);
-  if (envLib && fs.existsSync(envLib)) return envLib;
-
-  const stateDir = resolveStateDir(prefs);
-  const disc = readRuntimeDiscovery(stateDir);
-  if (disc?.libraryPath && fs.existsSync(disc.libraryPath)) return disc.libraryPath;
-
-  try {
-    const libTxt = fs.readFileSync(path.join(stateDir, "library.txt"), "utf8");
-    const first = libTxt
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .find(Boolean);
-    if (first && fs.existsSync(first)) return first;
-  } catch {
-    // ignore missing library.txt
-  }
-
-  try {
-    const recentRaw = JSON.parse(fs.readFileSync(path.join(stateDir, "recent-libraries.json"), "utf8")) as unknown;
-    if (Array.isArray(recentRaw)) {
-      for (const ent of recentRaw) {
-        if (ent && typeof ent === "object") {
-          const rec = ent as Record<string, unknown>;
-          const p = (typeof rec.path === "string" ? rec.path : typeof rec.libraryPath === "string" ? rec.libraryPath : "").trim();
-          if (p && fs.existsSync(p)) return p;
-        }
-      }
-    }
-  } catch {
-    // ignore missing recent-libraries.json
-  }
-
-  try {
-    const regRaw = JSON.parse(fs.readFileSync(path.join(stateDir, "inplace_registry.json"), "utf8")) as {
-      roots?: Array<{ abs_path?: string; updated_at_ms?: number }>;
-    };
-    if (Array.isArray(regRaw.roots) && regRaw.roots.length > 0) {
-      const sorted = [...regRaw.roots].sort((a, b) => (b.updated_at_ms ?? 0) - (a.updated_at_ms ?? 0));
-      for (const ent of sorted) {
-        const p = (ent.abs_path ?? "").trim();
-        if (p && fs.existsSync(p)) return p;
-      }
-    }
-  } catch {
-    // ignore missing inplace_registry.json
-  }
-
-  return null;
-}
-
-function locateCatalogSqlite(libPath: string, stateDir: string): string | null {
-  const managedDb = path.join(libPath, "catalog.sqlite");
-  if (fs.existsSync(managedDb)) return managedDb;
-
-  const normLib = canonicalPathSafe(libPath);
-  try {
-    const regRaw = JSON.parse(fs.readFileSync(path.join(stateDir, "inplace_registry.json"), "utf8")) as {
-      roots?: Array<{ library_id?: string; abs_path?: string; norm_path?: string }>;
-    };
-    for (const ent of regRaw.roots ?? []) {
-      const candAbs = ent.abs_path ? canonicalPathSafe(ent.abs_path) : "";
-      if (ent.library_id && (candAbs === normLib || ent.norm_path === normLib)) {
-        const dbPath = path.join(stateDir, "inplace", ent.library_id, "catalog.sqlite");
-        if (fs.existsSync(dbPath)) return dbPath;
-      }
-    }
-  } catch {
-    // ignore unreadable registry
-  }
-  return null;
-}
-
-function expandFolderDescendants(roots: Iterable<string>, childrenByParent: Map<string, string[]>): Set<string> {
-  const out = new Set<string>();
-  const stack: string[] = [];
-  for (const r of roots) {
-    if (r && !out.has(r)) {
-      out.add(r);
-      stack.push(r);
-    }
-  }
-  while (stack.length > 0) {
-    const cur = stack.pop()!;
-    for (const child of childrenByParent.get(cur) ?? []) {
-      if (child && !out.has(child)) {
-        out.add(child);
-        stack.push(child);
-      }
-    }
-  }
-  return out;
-}
-
-async function runSqliteReadOnlyJson<T>(dbPath: string, sql: string): Promise<T[]> {
-  const { stdout } = await execFileAsync("/usr/bin/sqlite3", ["-readonly", "-json", dbPath, sql], {
-    timeout: 4000,
-    maxBuffer: 4 * 1024 * 1024,
-  });
-  const trimmed = stdout.trim();
-  if (!trimmed) return [];
-  const parsed = JSON.parse(trimmed) as unknown;
-  return Array.isArray(parsed) ? (parsed as T[]) : [];
-}
-
-interface VaultIsolationFilter {
-  excludedFolderIds: Set<string>;
-  excludedAssetIds: Set<string>;
-  visibleFolderIds: Set<string> | null;
-  failClosedAllFoldered: boolean;
-  eagleLibraryPath: string | null;
-}
-
-/**
- * Defense-in-depth Private Vault & `NO_MCP` isolation across all 3 Trove library modes
- * (`.trovelib`, In-Place, and Eagle `.library`), both when GUI loopback is running and offline.
- */
-async function loadPrivateVaultFilter(
-  stateDir: string,
-  libPath: string | null,
-  onlineHealth: LoopbackHealth | null,
-): Promise<VaultIsolationFilter> {
-  const excludedFolderIds = new Set<string>();
-  const excludedAssetIds = new Set<string>();
-  let visibleFolderIds: Set<string> | null = null;
-  let failClosedAllFoldered = false;
-
-  // 1) Online loopback `GET /api/folders` (already strips Private Vault & descendants in Rust)
-  if (onlineHealth?.library?.path && libPath) {
-    if (canonicalPathSafe(onlineHealth.library.path) === canonicalPathSafe(libPath)) {
-      const vis = await fetchVisibleFolders(stateDir);
-      if (vis) {
-        visibleFolderIds = new Set(vis.map((f) => f.id));
-      }
-    }
-  } else if (onlineHealth && !libPath) {
-    const vis = await fetchVisibleFolders(stateDir);
-    if (vis) {
-      visibleFolderIds = new Set(vis.map((f) => f.id));
-    }
-  }
-
-  // 2) SQLite catalog check for `.trovelib` and In-Place (offline & defense-in-depth)
-  if (libPath) {
-    const catalogDb = locateCatalogSqlite(libPath, stateDir);
-    if (catalogDb) {
-      try {
-        const [kvRows, folderRows, privateAssets] = await Promise.all([
-          runSqliteReadOnlyJson<{ value_json?: string }>(
-            catalogDb,
-            "SELECT value_json FROM workflow_kv WHERE section = 'vault_folders';",
-          ),
-          runSqliteReadOnlyJson<{ id?: string; parent_id?: string | null; mcp_visible?: number; password_hash?: string }>(
-            catalogDb,
-            "SELECT id, parent_id, mcp_visible, password_hash FROM folders;",
-          ),
-          runSqliteReadOnlyJson<{ id?: string }>(
-            catalogDb,
-            `SELECT id FROM assets WHERE (ai_privacy & ${PRIVACY_NO_MCP_BIT}) != 0;`,
-          ),
-        ]);
-
-        const hiddenRoots = new Set<string>();
-        for (const row of kvRows) {
-          if (!row.value_json) continue;
-          try {
-            const parsed = JSON.parse(row.value_json) as unknown;
-            if (Array.isArray(parsed)) {
-              for (const fid of parsed) {
-                if (typeof fid === "string" && fid.trim()) hiddenRoots.add(fid.trim());
-              }
-            } else if (parsed && typeof parsed === "object" && Array.isArray((parsed as { folderIds?: unknown }).folderIds)) {
-              for (const fid of (parsed as { folderIds: unknown[] }).folderIds) {
-                if (typeof fid === "string" && fid.trim()) hiddenRoots.add(fid.trim());
-              }
-            }
-          } catch {
-            failClosedAllFoldered = true;
-          }
-        }
-
-        const childrenByParent = new Map<string, string[]>();
-        for (const f of folderRows) {
-          if (!f.id) continue;
-          if (f.mcp_visible === 0 || (typeof f.password_hash === "string" && f.password_hash.trim() !== "")) {
-            hiddenRoots.add(f.id);
-          }
-          if (f.parent_id) {
-            const arr = childrenByParent.get(f.parent_id) ?? [];
-            arr.push(f.id);
-            childrenByParent.set(f.parent_id, arr);
-          }
-        }
-
-        for (const fid of expandFolderDescendants(hiddenRoots, childrenByParent)) {
-          excludedFolderIds.add(fid);
-        }
-        for (const a of privateAssets) {
-          if (a.id) excludedAssetIds.add(a.id);
-        }
-        if (excludedFolderIds.size > 0) {
-          const afRows = await runSqliteReadOnlyJson<{ asset_id?: string; folder_id?: string }>(
-            catalogDb,
-            "SELECT asset_id, folder_id FROM asset_folders;",
-          );
-          for (const row of afRows) {
-            if (row.asset_id && row.folder_id && excludedFolderIds.has(row.folder_id)) {
-              excludedAssetIds.add(row.asset_id);
-            }
-          }
-        }
-      } catch {
-        // Fail-closed: if catalog.sqlite exists but read-only privacy check fails and loopback didn't verify folders, hide foldered assets.
-        if (!visibleFolderIds) {
-          failClosedAllFoldered = true;
-        }
-      }
-    } else if (fs.existsSync(path.join(libPath, "metadata.json"))) {
-      // 3) EagleLegacy `.library`: check out-of-library `<STATE_DIR>/vault-folders/*.json` + `metadata.json` folder tree
-      const vaultDir = path.join(stateDir, "vault-folders");
-      const hiddenRoots = new Set<string>();
-      if (fs.existsSync(vaultDir)) {
-        try {
-          for (const entry of fs.readdirSync(vaultDir)) {
-            if (!entry.endsWith(".json")) continue;
-            try {
-              const list = JSON.parse(fs.readFileSync(path.join(vaultDir, entry), "utf8")) as unknown;
-              if (Array.isArray(list)) {
-                for (const fid of list) {
-                  if (typeof fid === "string" && fid.trim()) hiddenRoots.add(fid.trim());
-                }
-              } else {
-                failClosedAllFoldered = true;
-              }
-            } catch {
-              failClosedAllFoldered = true;
-            }
-          }
-        } catch {
-          failClosedAllFoldered = true;
-        }
-      }
-
-      try {
-        const meta = JSON.parse(fs.readFileSync(path.join(libPath, "metadata.json"), "utf8")) as {
-          folders?: Array<Record<string, unknown>>;
-        };
-        const childrenByParent = new Map<string, string[]>();
-        const walk = (nodes: unknown, parentId: string | null) => {
-          if (!Array.isArray(nodes)) return;
-          for (const raw of nodes) {
-            if (!raw || typeof raw !== "object") continue;
-            const node = raw as Record<string, unknown>;
-            const id = typeof node.id === "string" ? node.id : "";
-            if (!id) continue;
-            if (typeof node.password === "string" && node.password.trim() !== "") {
-              hiddenRoots.add(id);
-            }
-            if (parentId) {
-              const arr = childrenByParent.get(parentId) ?? [];
-              arr.push(id);
-              childrenByParent.set(parentId, arr);
-            }
-            walk(node.children, id);
-          }
-        };
-        walk(meta.folders, null);
-        for (const fid of expandFolderDescendants(hiddenRoots, childrenByParent)) {
-          excludedFolderIds.add(fid);
-        }
-      } catch {
-        // metadata.json unreadable -> keep root exclusions
-        for (const fid of hiddenRoots) excludedFolderIds.add(fid);
-      }
-    }
-  }
+function normalizeCliAsset(raw: Record<string, unknown>, fallbackLibraryId?: string): TroveAssetItem {
+  const id = String(raw.id ?? "").trim();
+  const libraryId =
+    (typeof raw.libraryId === "string" && raw.libraryId.trim()) ||
+    (typeof raw.library_id === "string" && raw.library_id.trim()) ||
+    fallbackLibraryId ||
+    undefined;
+  const rawSha =
+    (typeof raw.sha256 === "string" && raw.sha256.trim()) ||
+    (typeof raw.contentSha256 === "string" && raw.contentSha256.trim()) ||
+    (typeof raw.content_sha256 === "string" && raw.content_sha256.trim()) ||
+    undefined;
+  const sha256 = rawSha && HEX_PREFIX_RE.test(rawSha) ? rawSha.toLowerCase() : undefined;
+  const rawCanonical =
+    (typeof raw.canonicalUri === "string" && raw.canonicalUri.trim()) ||
+    (typeof raw.canonical_uri === "string" && raw.canonical_uri.trim()) ||
+    undefined;
 
   return {
-    excludedFolderIds,
-    excludedAssetIds,
-    visibleFolderIds,
-    failClosedAllFoldered,
-    eagleLibraryPath: libPath && !locateCatalogSqlite(libPath, stateDir) && fs.existsSync(path.join(libPath, "metadata.json")) ? libPath : null,
-  };
-}
-
-function readEagleItemFolders(eagleLibraryPath: string, itemId: string): string[] | null {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(itemId)) return null;
-  const metaPath = path.join(eagleLibraryPath, "images", `${itemId}.info`, "metadata.json");
-  try {
-    const parsed = JSON.parse(fs.readFileSync(metaPath, "utf8")) as { folders?: unknown };
-    return Array.isArray(parsed.folders) ? parsed.folders.map(String) : [];
-  } catch {
-    return null;
-  }
-}
-
-function applyVaultFilter(
-  items: TroveAssetItem[],
-  filter: VaultIsolationFilter,
-): { items: TroveAssetItem[]; filteredCount: number } {
-  const kept: TroveAssetItem[] = [];
-  let filteredCount = 0;
-
-  for (const item of items) {
-    if (filter.excludedAssetIds.has(item.id)) {
-      filteredCount += 1;
-      continue;
-    }
-    let folders = Array.isArray(item.folders) ? item.folders : [];
-    // On offline EagleLegacy semantic lexical_fallback, `trove semantic` omits `folders`;
-    // inspect per-item metadata.json lazily only when vault exclusions exist.
-    if (
-      folders.length === 0 &&
-      filter.eagleLibraryPath &&
-      (filter.excludedFolderIds.size > 0 || filter.failClosedAllFoldered || filter.visibleFolderIds !== null)
-    ) {
-      const diskFolders = readEagleItemFolders(filter.eagleLibraryPath, item.id);
-      if (diskFolders === null && filter.failClosedAllFoldered) {
-        filteredCount += 1;
-        continue;
-      }
-      if (diskFolders) folders = diskFolders;
-    }
-    if (filter.failClosedAllFoldered && folders.length > 0) {
-      filteredCount += 1;
-      continue;
-    }
-    if (folders.some((fid) => filter.excludedFolderIds.has(fid))) {
-      filteredCount += 1;
-      continue;
-    }
-    if (filter.visibleFolderIds && folders.some((fid) => !filter.visibleFolderIds!.has(fid))) {
-      filteredCount += 1;
-      continue;
-    }
-    kept.push(item);
-  }
-
-  return { items: kept, filteredCount };
-}
-
-function normalizeCliAsset(raw: Record<string, unknown>): TroveAssetItem {
-  return {
-    id: String(raw.id ?? ""),
+    id,
     name: String(raw.name ?? raw.id ?? "Untitled"),
     ext: String(raw.ext ?? "").toLowerCase(),
     size: typeof raw.size === "number" ? raw.size : undefined,
@@ -703,9 +369,45 @@ function normalizeCliAsset(raw: Record<string, unknown>): TroveAssetItem {
     isDeleted: Boolean(raw.isDeleted),
     path: typeof raw.path === "string" && raw.path.trim() ? raw.path : null,
     score: typeof raw.score === "number" ? raw.score : undefined,
+    libraryId,
+    sha256,
+    canonicalUri: rawCanonical ?? buildCanonicalAssetUri({ id, libraryId, sha256 }),
   };
 }
 
+function extractCliError(err: unknown): string {
+  if (err && typeof err === "object") {
+    const rec = err as { code?: number | string; stdout?: string; stderr?: string; message?: string };
+    if (typeof rec.stdout === "string" && rec.stdout.trim()) {
+      try {
+        const parsed = JSON.parse(rec.stdout) as { error?: string; message?: string };
+        if (parsed.error) return parsed.error;
+        if (parsed.message) return parsed.message;
+      } catch {
+        // ignore non-JSON stdout
+      }
+    }
+    if (rec.code === 4) {
+      return "Privacy or capability policy blocked this query (exit 4).";
+    }
+    if (rec.code === 3) {
+      return "Trove library is read-only or locked by a sync conflict (exit 3).";
+    }
+    if (typeof rec.stderr === "string" && rec.stderr.trim()) {
+      return rec.stderr.trim().split(/\r?\n/)[0];
+    }
+    if (typeof rec.message === "string" && rec.message.trim()) {
+      return rec.message;
+    }
+  }
+  return String(err);
+}
+
+/**
+ * Searches non-private assets strictly via the bundled thin `trove --privacy-safe --json` CLI.
+ * Zero direct SQLite bypass: Private Vault & `NO_MCP` isolation are enforced fail-closed inside
+ * the Rust Trove engine (SSoT) with zero shell interpolation (`execFile` argument array).
+ */
 export async function searchTroveAssets(opts: {
   query: string;
   mode: "keyword" | "semantic";
@@ -715,16 +417,15 @@ export async function searchTroveAssets(opts: {
   const cliPath = resolveTroveCli(opts.prefs);
   if (!cliPath) {
     throw new Error(
-      "Could not locate `trove` CLI. Install Trove.app or install CLI from Trove Settings -> MCP & Automation, or set Trove CLI Path in extension preferences.",
+      "Could not locate `trove` CLI. Install Trove.app, install the CLI from Trove Settings → General → System Integration & CLI, or set Trove CLI Path in extension preferences.",
     );
   }
 
   const stateDir = resolveStateDir(opts.prefs);
-  const libPath = resolveActiveLibraryPath(opts.prefs);
   const limit = Math.max(1, Math.min(opts.limit ?? 60, 200));
   const trimmedQ = opts.query.trim();
 
-  const args: string[] = [];
+  const args: string[] = ["--privacy-safe"];
   const runSemantic = opts.mode === "semantic" && trimmedQ.length > 0;
   if (runSemantic) {
     args.push("semantic", trimmedQ, "--limit", String(limit), "--state-dir", stateDir, "--json");
@@ -737,20 +438,26 @@ export async function searchTroveAssets(opts: {
     args.push("--lib", explicitLib);
   }
 
-  const [health, cliRes] = await Promise.all([
-    fetchLoopbackHealth(stateDir),
-    execFileAsync(cliPath, args, {
+  let stdout = "";
+  try {
+    const cliRes = await execFileAsync(cliPath, args, {
       timeout: 15000,
       maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, TROVE_STATE_DIR: stateDir },
-    }),
-  ]);
+      env: { ...process.env, TROVE_STATE_DIR: stateDir, TROVE_PRIVACY_SAFE: "1" },
+    });
+    stdout = cliRes.stdout;
+  } catch (err) {
+    throw new Error(extractCliError(err));
+  }
 
-  const parsed = JSON.parse(cliRes.stdout) as {
+  const parsed = JSON.parse(stdout) as {
+    schemaVersion?: number;
     ok?: boolean;
     error?: string;
     mode?: string;
     fallbackReason?: string;
+    libraryId?: string;
+    library_id?: string;
     total?: number;
     items?: Array<Record<string, unknown>>;
   };
@@ -758,9 +465,14 @@ export async function searchTroveAssets(opts: {
     throw new Error(parsed.error || "trove CLI returned an error");
   }
 
-  const rawItems = Array.isArray(parsed.items) ? parsed.items.map(normalizeCliAsset).filter((it) => it.id) : [];
-  const vaultFilter = await loadPrivateVaultFilter(stateDir, libPath, health);
-  const { items, filteredCount } = applyVaultFilter(rawItems, vaultFilter);
+  const libraryId =
+    (typeof parsed.libraryId === "string" && parsed.libraryId.trim()) ||
+    (typeof parsed.library_id === "string" && parsed.library_id.trim()) ||
+    undefined;
+
+  const items = Array.isArray(parsed.items)
+    ? parsed.items.map((raw) => normalizeCliAsset(raw, libraryId)).filter((it) => Boolean(it.id) && !it.isDeleted)
+    : [];
 
   const resolvedMode: SearchResultBundle["mode"] =
     parsed.mode === "semantic_ane"
@@ -771,17 +483,22 @@ export async function searchTroveAssets(opts: {
 
   return {
     items,
-    total: Math.max(items.length, (parsed.total ?? rawItems.length) - filteredCount),
+    total: Math.max(items.length, typeof parsed.total === "number" ? parsed.total : items.length),
     mode: resolvedMode,
-    filteredVaultCount: filteredCount,
-    vaultProtected:
-      vaultFilter.excludedFolderIds.size > 0 ||
-      vaultFilter.excludedAssetIds.size > 0 ||
-      vaultFilter.visibleFolderIds !== null ||
-      vaultFilter.failClosedAllFoldered,
+    libraryId,
+    vaultProtected: true,
     cliPath,
     fallbackReason: typeof parsed.fallbackReason === "string" ? parsed.fallbackReason : undefined,
   };
+}
+
+async function postCapture<T>(stateDir: string, path: string, payload: unknown, timeoutMs: number) {
+  const receipt = await loopbackRequest<T>(stateDir, "POST", path, payload, timeoutMs);
+  // The write already succeeded. A CLI or deep-link fallback would create a duplicate.
+  if (receipt.code === "committed_refresh_failed") {
+    throw new Error(receipt.message || "Saved. Refresh Trove to see the capture. Do not submit it again.");
+  }
+  return receipt;
 }
 
 export async function collectUrlViaTrove(opts: {
@@ -804,11 +521,10 @@ export async function collectUrlViaTrove(opts: {
   const cleanFolder = opts.folderId?.trim() || undefined;
   const cleanNote = opts.note?.trim() || undefined;
 
-  // 1) Prefer running TroveNative.app local loopback endpoint (127.0.0.1)
+  // 1) Prefer running Trove.app local loopback endpoint (127.0.0.1)
   if (opts.bookmark) {
-    const res = await loopbackRequest<{ id?: string }>(
+    const res = await postCapture<{ id?: string }>(
       stateDir,
-      "POST",
       "/api/collect/asset",
       {
         kind: "web_bookmark",
@@ -824,9 +540,8 @@ export async function collectUrlViaTrove(opts: {
       return { mode: "loopback", message: "Saved web bookmark via Trove loopback" };
     }
   } else {
-    const res = await loopbackRequest<{ imported?: number; ids?: string[] }>(
+    const res = await postCapture<{ imported?: number; ids?: string[] }>(
       stateDir,
-      "POST",
       "/api/collect",
       {
         items: [
@@ -848,10 +563,10 @@ export async function collectUrlViaTrove(opts: {
     }
   }
 
-  // 2) Fallback to `trove collect` CLI (supports offline `--bookmark` write directly to catalog)
+  // 2) Fallback to `trove --privacy-safe collect` CLI (supports offline `--bookmark` write)
   const cliPath = resolveTroveCli(opts.prefs);
   if (cliPath && opts.bookmark) {
-    const args = ["collect", validUrl, "--bookmark", "--state-dir", stateDir, "--json"];
+    const args = ["--privacy-safe", "collect", validUrl, "--bookmark", "--state-dir", stateDir, "--json"];
     if (cleanTitle) args.push("--name", cleanTitle);
     if (cleanFolder) args.push("--folder", cleanFolder);
     if (cleanTags.length > 0) args.push("--tags", cleanTags.join(","));
@@ -861,7 +576,7 @@ export async function collectUrlViaTrove(opts: {
 
     const { stdout } = await execFileAsync(cliPath, args, {
       timeout: 12000,
-      env: { ...process.env, TROVE_STATE_DIR: stateDir },
+      env: { ...process.env, TROVE_STATE_DIR: stateDir, TROVE_PRIVACY_SAFE: "1" },
     });
     const parsed = JSON.parse(stdout) as { ok?: boolean; error?: string };
     if (parsed.ok) {
@@ -881,7 +596,8 @@ export async function clipTextViaTrove(opts: {
   tags?: string[];
   folderId?: string;
   sourceUrl?: string;
-}): Promise<void> {
+  prefs?: TrovePreferences;
+}): Promise<{ mode: "loopback" | "deeplink"; id?: string }> {
   const trimmed = opts.text.trim();
   if (!trimmed) {
     throw new Error("Clip text cannot be empty.");
@@ -889,17 +605,60 @@ export async function clipTextViaTrove(opts: {
   if (Buffer.byteLength(trimmed, "utf8") > 262_144) {
     throw new Error("Clip text exceeds Trove's 256 KB limit.");
   }
-  const url = buildClipDeepLink({
+  const fields = {
     text: trimmed,
     title: opts.title?.trim() || undefined,
     tags: (opts.tags ?? []).map((t) => t.trim()).filter(Boolean),
     folderId: opts.folderId?.trim() || undefined,
     sourceUrl: opts.sourceUrl ? validateHttpUrl(opts.sourceUrl) ?? undefined : undefined,
-  });
-  await openTroveDeepLink(url);
+  };
+  const stateDir = resolveStateDir(opts.prefs);
+  const runtime = readRuntimeDiscovery(stateDir);
+  if (runtime) {
+    const receipt = await postCapture<{ id?: string; assetId?: string; itemId?: string; ids?: string[] }>(
+      stateDir, "/api/collect/asset",
+      { kind: "markdown_note", bodyText: trimmed, title: fields.title ?? trimmed.split(/\r?\n/)[0].slice(0, 80),
+        tags: fields.tags, folderId: fields.folderId, url: fields.sourceUrl }, 10000,
+    );
+    const id = receipt.data?.id ?? receipt.data?.itemId ?? receipt.data?.assetId ?? receipt.data?.ids?.[0];
+    if (receipt.ok && id?.trim()) return { mode: "loopback", id };
+    // An ambiguous POST may already have saved the note. Don't duplicate it via a deep link.
+    if (receipt.status !== 404 && receipt.status !== 405 &&
+        !(receipt.status === 0 && receipt.message?.includes("ECONNREFUSED"))) {
+      throw new Error(receipt.message ?? "No asset ID received. Check Trove before retrying.");
+    }
+  }
+  await openTroveDeepLink(buildClipDeepLink(fields));
+  return { mode: "deeplink" };
 }
 
-// MARK: - `trove://` Deep-Link Builders (aligned with TroveURLSchemeRouter)
+// MARK: - Canonical URI v1.0 & `trove://` Deep-Link Builders (aligned with TroveURLSchemeRouter)
+
+export function buildCanonicalAssetUri(
+  item: Pick<TroveAssetItem, "id" | "libraryId" | "sha256" | "canonicalUri">,
+  fallbackLibraryId?: string,
+): string {
+  if (item.canonicalUri && item.canonicalUri.startsWith("trove://")) {
+    return item.canonicalUri;
+  }
+  const libId = (item.libraryId ?? fallbackLibraryId ?? "").trim();
+  const assetId = item.id.trim();
+  if (!assetId) return "";
+  const sha = item.sha256?.trim() ?? "";
+  const hex16 = HEX_PREFIX_RE.test(sha) ? sha.toLowerCase().slice(0, 16) : "";
+  if (libId) {
+    const base = `trove://a/${encodeURIComponent(libId)}/${encodeURIComponent(assetId)}`;
+    return hex16 ? `${base}?sha256=${hex16}` : base;
+  }
+  const fallback = `trove://item/${encodeURIComponent(assetId)}`;
+  return hex16 ? `${fallback}?sha256=${hex16}` : fallback;
+}
+
+export function buildMarkdownTransclusion(item: TroveAssetItem, fallbackLibraryId?: string): string {
+  const uri = buildCanonicalAssetUri(item, fallbackLibraryId);
+  const safeName = item.name.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+  return `[${safeName}](${uri})`;
+}
 
 export function buildItemDeepLink(itemId: string): string {
   return `trove://item/${encodeURIComponent(itemId)}`;

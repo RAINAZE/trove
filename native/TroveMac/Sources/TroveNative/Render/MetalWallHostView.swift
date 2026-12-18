@@ -6,23 +6,7 @@ import Quartz
 import QuartzCore
 import SwiftUI
 
-// MARK: - HDR / EDR Display Mode & Bounded LRU Text Cache
-
-enum WallHDRDisplayMode: String, CaseIterable, Identifiable, Codable, Sendable {
-    case auto
-    case sdrReference
-    case edr
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .auto: return TroveL10n.t("settings.hdr_mode.auto", fallback: "自动 (HDR/P3)")
-        case .sdrReference: return TroveL10n.t("settings.hdr_mode.sdr", fallback: "参考 SDR")
-        case .edr: return TroveL10n.t("settings.hdr_mode.edr", fallback: "强制 EDR 高亮")
-        }
-    }
-}
+// MARK: - Bounded LRU Text Cache (`WallHDRDisplayMode` relocated to `Core/WorkspaceModels.swift`)
 
 final class BoundedWallTextCache {
     private let lru: BoundedLRUCache<UInt64, String>
@@ -133,6 +117,38 @@ final class MetalCanvasView: NSView {
     }
 }
 
+final class WallVerticalScroller: NSScroller {
+    var isSuppressedByTerrainRail: Bool = false {
+        didSet {
+            guard oldValue != isSuppressedByTerrainRail else { return }
+            alphaValue = isSuppressedByTerrainRail ? 0.0 : 1.0
+            needsDisplay = true
+        }
+    }
+
+    override class var isCompatibleWithOverlayScrollers: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !isSuppressedByTerrainRail else { return }
+        super.draw(dirtyRect)
+    }
+
+    override func drawKnob() {
+        guard !isSuppressedByTerrainRail else { return }
+        super.drawKnob()
+    }
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
+        guard !isSuppressedByTerrainRail else { return }
+        super.drawKnobSlot(in: slotRect, highlight: flag)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isSuppressedByTerrainRail else { return nil }
+        return super.hitTest(point)
+    }
+}
+
 final class WallScrollView: NSScrollView {
     weak var hostView: MetalWallHostView?
 
@@ -141,7 +157,12 @@ final class WallScrollView: NSScrollView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        hostView?.handleScrollWheelEvent(event)
+        if hostView?.handleModifierScrollZoom(event) == true {
+            return
+        }
+        if hostView?.handleScrollWheelEvent(event) == true {
+            return
+        }
         super.scrollWheel(with: event)
     }
 }
@@ -183,6 +204,14 @@ final class WallDocumentView: NSView, NSUserInterfaceValidations {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        let coreMods = event.modifierFlags.intersection([.control, .command, .option, .shift])
+        if coreMods == .control && event.clickCount == 1 {
+            hostView?.handleRightMouseDown(event, in: self)
+            if let contextMenu = menu(for: event) {
+                NSMenu.popUpContextMenu(contextMenu, with: event, for: self)
+            }
+            return
+        }
         hostView?.handleMouseDown(event, in: self)
     }
 
@@ -197,6 +226,7 @@ final class WallDocumentView: NSView, NSUserInterfaceValidations {
     override func rightMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         hostView?.handleRightMouseDown(event, in: self)
+        super.rightMouseDown(with: event)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -251,12 +281,35 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         let normY: Float
         var targetScreenX: Float
         var targetScreenY: Float
+        var position: Int? = nil
+
+        func rect(in layout: TroveLayoutHandle) -> TroveCardRectV4? {
+            if let position, let card = layout.rectV4(at: position), card.item_idx == itemIdx { return card }
+            return layout.rectV4(for: itemIdx)
+        }
+    }
+
+    struct ZoomCardResidual {
+        var delta: SIMD4<Float>            // (dx, dy, dw, dh) in screen pt; R_draw = T_target + delta
+        var vel: SIMD4<Float>              // screen-space residual velocity (pt/s)
+        var enterAlphaStart: CFTimeInterval // >0 only for newly visible cards doing 95ms smoothstep reveal
+        var lastSeenGen: UInt32
+    }
+
+    struct ZoomLayerProjection {
+        let scale: Float
+        let anchorScreenX: Float
+        let anchorContentX: Float
+        let anchorScreenY: Float
+        let anchorContentY64: Double
+        let scrollY64: Double
     }
 
     struct ZoomSession {
         enum Source {
             case pinch
             case slider
+            case scrollWheel
             case animatedStep
         }
         var source: Source
@@ -264,18 +317,36 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         var pinnedToTop: Bool = false
         var minCols: Int
         var maxCols: Int
-        var targetFloatCols: Float
-        var renderedFloatCols: Float
+
+        // Pure log-space zoom coordinates: u = ln(cols) (smaller u = zoomed in / fewer cols)
+        var rawTargetLogCols: Float
+        var targetLogCols: Float
+        var renderedLogCols: Float
+        var springTargetLogCols: Float?
+        var logVelocity: Float = 0.0
+        var lastInputLogCols: Float = 0.0
+        var lastInputTime: CFTimeInterval = 0.0
+        var gestureLogVelEMA: Float = 0.0
+
+        var renderedFloatCols: Float { expf(renderedLogCols) }
+        var targetFloatCols: Float { expf(targetLogCols) }
         var floatCols: Float { renderedFloatCols }
+        var springTargetCols: Float? { springTargetLogCols.map { expf($0) } }
+
         var displayedCols: Int
+        var useResidualMorph: Bool = true
+        var residualsActive: Bool = false
+        var lastResidualTime: CFTimeInterval = 0.0
+        var lastMorphRungChangeTime: CFTimeInterval = 0.0
+
+        // Macro-density fallback (>14 cols or >450 visible cards): bidirectional optical dissolve (no 1.0x freeze)
         var handoffFromCols: Int? = nil
         var handoffStart: CFTimeInterval = 0.0
-        var handoffDuration: CFTimeInterval = 0.135
+        var handoffDuration: CFTimeInterval = 0.105
         var handoffReverseTopAlpha: Float? = nil
-        var springTargetCols: Float?
-        var springVelocity: Float = 0.0
+
         var layoutsByCols: [Int: TroveLayoutHandle]
-        var scrollYByCols: [Int: Float]
+        var scrollYByCols: [Int: Double] // Full 64-bit f64 scrollY (zero 500k Float32 jitter cliff)
     }
 
     struct ResizeCardSpring {
@@ -324,6 +395,7 @@ final class MetalWallHostView: NSView, NSDraggingSource {
     var scrollVelocity: Float = 0.0
     var scrollSignedVelocity: Float = 0.0
     var isScrollMomentumActive: Bool = false
+    var isTrackpadScrollPhaseActive: Bool = false
     var hoveredIdx: UInt32?
     var hoveredSectionKey: String?
 
@@ -341,19 +413,59 @@ final class MetalWallHostView: NSView, NSDraggingSource {
 
     // Transitions & video skim state
     var liveCardWidth: Float = 216.0
+    var workspaceColumns: UInt8 = 0
+    var workspaceFocalAnchor: ZoomFocalAnchor?
     var smoothScrollTargetY: Float?
     var isProgrammaticScroll: Bool = false
     var zoomSession: ZoomSession? {
         didSet {
             if zoomSession == nil && oldValue != nil {
+                modifierScrollZoomSettleWork?.cancel()
+                modifierScrollZoomSettleWork = nil
+                zoomRungBuildEpoch &+= 1
+                zoomRungInFlightCols.removeAll(keepingCapacity: true)
+                clearZoomResiduals()
                 clearLiveZoomHudState()
+                renderer?.releaseZoomCompositeTexture()
+                zoomOldOverlayShapeRange = 0..<0
+                zoomOldOverlayTextRange = 0..<0
+                zoomNewOverlayShapeRange = 0..<0
+                zoomNewOverlayTextRange = 0..<0
             }
         }
     }
+    var zoomOldOverlayShapeRange: Range<Int> = 0..<0
+    var zoomOldOverlayTextRange: Range<Int> = 0..<0
+    var zoomNewOverlayShapeRange: Range<Int> = 0..<0
+    var zoomNewOverlayTextRange: Range<Int> = 0..<0
+    var zoomCardResiduals: [UInt32: ZoomCardResidual] = [:]
+    var zoomScreenRectOverridesScratch: [UInt32: SIMD4<Float>] = [:]
+    var zoomPrevScreenRectsScratch: [UInt32: SIMD4<Float>] = [:]
+    var zoomCardAlphaScratch: [UInt32: Float] = [:]
+    var zoomResidualSeenGen: UInt32 = 0
+    var zoomResidualPruneScratch: [UInt32] = []
+    var zoomResidualUnseenScratch: [UInt32] = []
+    var zoomOverlayItemsScratch: [(rect: TroveCardRectV4, screenX: Float, screenY: Float, width: Float, height: Float, cardAlpha: Float)] = []
+    var lastHudZoomNormSyncTime: CFTimeInterval = 0.0
+    var pendingCommittedScrollY64: Double? = nil
+    var modifierScrollZoomSettleWork: DispatchWorkItem?
+    var zoomRungBuildEpoch: UInt64 = 0
+    var zoomRungInFlightCols: Set<Int> = []
+    let zoomRungQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "com.trove.wall.zoom.rungs"
+        q.qualityOfService = .userInteractive
+        q.maxConcurrentOperationCount = 3
+        return q
+    }()
     var resizeSession: ResizeSession? {
         didSet {
             if resizeSession == nil && oldValue != nil {
                 oldValue?.settleWork?.cancel()
+                workspaceColumns = 0
+                if appState?.workbench.panelChangePending == true {
+                    DispatchQueue.main.async { [weak appState] in appState?.finishWorkspacePanelChange() }
+                }
                 clearResizeSprings()
                 renderedInLayoutPass = false
                 if canvasView.metalLayer.presentsWithTransaction {
@@ -413,17 +525,24 @@ final class MetalWallHostView: NSView, NSDraggingSource {
     var liveFrameTelemetryHook: ((_ dtMs: Double, _ isZooming: Bool, _ isResizing: Bool) -> Void)?
     var displayLinkPauseCountDuringSession: Int = 0
     var lastFrameTickTime: CFTimeInterval = 0.0
+    var forceAsyncZoomRungPrebuild: Bool = false
+    var suppressAutoDisplayLink: Bool = false
     #endif
 
     // Interaction state
-    var dragStartContentPoint: NSPoint?
-    var dragCandidateIdx: UInt32?
+    struct ItemPress {
+        let origin: NSPoint
+        let index: UInt32
+        let selectionVersion: UInt64
+        let deferredClick: NSEvent.ModifierFlags?
+    }
+    var itemPress: ItemPress?
     var marqueeStartContentPoint: NSPoint?
     var marqueeCurrentContentRect: CGRect?
     var marqueePreSelection: Set<UInt32> = []
     var marqueeLastAppliedSelection: Set<UInt32> = []
     var marqueeLastAppliedPrimary: UInt32?
-    var activeDragFileProvider: AnyObject?
+    var batchDrag: AssetBatchDrag?
 
     // Caches per layout/render pass (bounded smooth-eviction LRU — zero 4096/8192 removeAll spikes!)
     var mainItemIdCache: [UInt32: String] = [:]
@@ -436,10 +555,9 @@ final class MetalWallHostView: NSView, NSDraggingSource {
     var lastLayoutIdentity: ObjectIdentifier?
     var lastReportedViewportWidth: Float = 0.0
     var lastLayoutBoundsHeight: CGFloat = 0.0
-    var dedupStamp: [UInt32] = []
-    var stampGen: UInt32 = 0
     var pendingDecodeVisible: [DecodeRequest] = []
     var pendingDecodePrefetch: [DecodeRequest] = []
+    var prefetchSeen = Set<UInt32>()
     var overlayItemsScratch: [(rect: TroveCardRectV4, screenX: Float, screenY: Float, width: Float, height: Float)] = []
     var missingCaptionIndicesScratch: [UInt32] = []
     var cardMetaCandidatesScratch: [UInt32] = []
@@ -485,6 +603,16 @@ final class MetalWallHostView: NSView, NSDraggingSource {
               let pres = lay.presentation()
         else { return false }
         return abs(Float(pres.bounds.width) - Float(bounds.width)) > 0.5
+    }
+
+    func clearZoomResiduals() {
+        zoomCardResiduals.removeAll(keepingCapacity: true)
+        zoomScreenRectOverridesScratch.removeAll(keepingCapacity: true)
+        zoomPrevScreenRectsScratch.removeAll(keepingCapacity: true)
+        zoomCardAlphaScratch.removeAll(keepingCapacity: true)
+        zoomResidualPruneScratch.removeAll(keepingCapacity: true)
+        zoomResidualUnseenScratch.removeAll(keepingCapacity: true)
+        zoomOverlayItemsScratch.removeAll(keepingCapacity: true)
     }
 
     func clearResizeSprings() {
@@ -691,12 +819,18 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         scrollView.contentView.drawsBackground = false
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsets(top: topContentInset + displayedTopExtra, left: 0, bottom: 72.0 + displayedBottomExtra, right: 0)
+        scrollView.verticalScroller = WallVerticalScroller()
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
         scrollView.borderType = .noBorder
         scrollView.scrollerInsets = NSEdgeInsets(top: topContentInset, left: 0, bottom: 16, right: 0)
+        // [P2-04] Suppress AppKit outer focus ring on Metal wall scroll/canvas hierarchy (cards own their own focus ring).
+        scrollView.focusRingType = .none
+        scrollView.contentView.focusRingType = .none
+        documentView.focusRingType = .none
+        canvasView.focusRingType = .none
 
         documentView.hostView = self
         scrollView.documentView = documentView
@@ -754,7 +888,7 @@ final class MetalWallHostView: NSView, NSDraggingSource {
             object: nil
         )
 
-        AudioHoverPreviewController.shared.onVisualStateChanged = { [weak self] in
+        AudioHoverPreviewController.shared.addVisualStateListener(id: ObjectIdentifier(self)) { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 let vis = AudioHoverPreviewController.shared.visualState
@@ -787,6 +921,8 @@ final class MetalWallHostView: NSView, NSDraggingSource {
 
     deinit {
         interactionCooldownWork?.cancel()
+        modifierScrollZoomSettleWork?.cancel()
+        zoomRungQueue.cancelAllOperations()
         teardownDisplayLink()
         renderer?.drainInFlightFrames()
         resizeSession?.settleWork?.cancel()
@@ -796,6 +932,10 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         fontLiveWallCache = nil
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        let listenerId = ObjectIdentifier(self)
+        Task { @MainActor in
+            AudioHoverPreviewController.shared.removeVisualStateListener(id: listenerId)
+        }
     }
 
     @objc private func handleAccessibilityDisplayOptionsChanged(_ note: Notification) {
@@ -843,6 +983,7 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         if occluded {
             if !wasOccludedByModalStage {
                 wasOccludedByModalStage = true
+                endInteraction()
                 if hasActiveHoverStreams {
                     suspendWallHoverStreams(fadeOutAudio: false, resumePausedAmbientAudio: false)
                 }
@@ -986,16 +1127,16 @@ final class MetalWallHostView: NSView, NSDraggingSource {
     /// Explicitly breaks the `CADisplayLink -> self` retain cycle and tears down observers/caches
     /// when dismantled from SwiftUI (e.g. switching Masonry <-> List / People / Moodboard).
     func teardownForRemoval() {
-        interactionCooldownWork?.cancel()
-        interactionCooldownWork = nil
+        endInteraction()
         teardownDisplayLink()
         renderer?.drainInFlightFrames()
         resizeSession?.settleWork?.cancel()
         resizeSession = nil
         zoomSession = nil
+        zoomRungQueue.cancelAllOperations()
         updateHoveredSection(nil)
         suspendWallHoverStreams(fadeOutAudio: false, resumePausedAmbientAudio: false)
-        AudioHoverPreviewController.shared.onVisualStateChanged = nil
+        AudioHoverPreviewController.shared.removeVisualStateListener(id: ObjectIdentifier(self))
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         observedWindow = nil
@@ -1005,8 +1146,15 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         skimCache?.clear(resumePausedAmbientAudio: false)
         releaseVideoFilmstripCache()
         releaseFontLiveWallCache()
-        activeDragFileProvider = nil
+        batchDrag = nil
         QuickLookPresenter.shared.detachIfOwner(self)
+        unregisterMacroTerrainSnapshot()
+    }
+
+    func syncNativeVerticalScrollerSuppression(terrainRailActive: Bool) {
+        if let scroller = scrollView.verticalScroller as? WallVerticalScroller {
+            scroller.isSuppressedByTerrainRail = terrainRailActive
+        }
     }
 
     static func screenEDRHeadroom(for screen: NSScreen?) -> (current: CGFloat, potential: CGFloat) {
@@ -1100,27 +1248,35 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         if active {
             interactionCooldownWork?.cancel()
             interactionCooldownWork = nil
+            guard !isInteractionActive else { return }
             AudioHoverPreviewController.shared.stopImmediately()
-            if !isInteractionActive {
-                isInteractionActive = true
-                mediaPipeline?.setInteractionActive(true)
-                skimCache?.setInteractionActive(true)
-                onInteractionActivityChanged?(true)
-            }
-        } else if isInteractionActive {
-            interactionCooldownWork?.cancel()
+            isInteractionActive = true
+            mediaPipeline?.setInteractionActive(true)
+            skimCache?.setInteractionActive(true)
+            onInteractionActivityChanged?(true)
+        } else if isInteractionActive && interactionCooldownWork == nil {
+            // Only new input should restart the cooldown. Texture uploads and
+            // hover animations can keep the display link running indefinitely.
             let wi = DispatchWorkItem { [weak self] in
                 guard let self else { return }
+                self.interactionCooldownWork = nil
                 if self.zoomSession == nil && self.resizeSession == nil && self.scrollVelocity < 60.0 {
-                    self.isInteractionActive = false
-                    self.mediaPipeline?.setInteractionActive(false)
-                    self.skimCache?.setInteractionActive(false)
-                    self.onInteractionActivityChanged?(false)
+                    self.endInteraction()
                 }
             }
             interactionCooldownWork = wi
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: wi)
         }
+    }
+
+    private func endInteraction() {
+        interactionCooldownWork?.cancel()
+        interactionCooldownWork = nil
+        guard isInteractionActive else { return }
+        isInteractionActive = false
+        mediaPipeline?.setInteractionActive(false)
+        skimCache?.setInteractionActive(false)
+        onInteractionActivityChanged?(false)
     }
 
     @objc private func handleScreenParametersChanged(_ note: Notification) {
@@ -1217,11 +1373,9 @@ final class MetalWallHostView: NSView, NSDraggingSource {
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
-        if var rs = resizeSession {
-            rs.settleRequested = true
-            rs.latestViewportWidth = effectiveVisibleWidth
-            resizeSession = rs
-            requestRender()
+        // Wait for the enclosing split-view layout to unwind before publishing its width.
+        if let settle = resizeSession?.settleWork {
+            DispatchQueue.main.async(execute: settle)
         }
     }
 
@@ -1317,6 +1471,11 @@ final class MetalWallHostView: NSView, NSDraggingSource {
             wasOccludedByModalStage = false
         }
         needsRender = true
+        #if TROVE_VERIFY
+        if suppressAutoDisplayLink {
+            return
+        }
+        #endif
         if displayLink == nil && window != nil {
             setupDisplayLinkIfNeeded()
         }
@@ -1330,6 +1489,7 @@ final class MetalWallHostView: NSView, NSDraggingSource {
     /// (`.people` / `.moodboards`) so the 120Hz CADisplayLink cannot present a stale or
     /// intermediate drawable before SwiftUI dismantles this host view.
     func pauseForScopeExit() {
+        endInteraction()
         needsRender = false
         smoothScrollTargetY = nil
         zoomSession = nil
@@ -1385,13 +1545,15 @@ final class MetalWallHostView: NSView, NSDraggingSource {
     }
 
     func resetForLibraryChange() {
+        workspaceColumns = 0
+        workspaceFocalAnchor = nil
         hoveredIdx = nil
         prevHoveredIdx = nil
         updateHoveredSection(nil)
         hoveredSkim = nil
         hoveredAnimItemIdx = nil
-        dragCandidateIdx = nil
-        dragStartContentPoint = nil
+        itemPress = nil
+        batchDrag = nil
         marqueeStartContentPoint = nil
         marqueeCurrentContentRect = nil
         marqueeLastAppliedSelection.removeAll(keepingCapacity: true)
@@ -1436,6 +1598,13 @@ final class MetalWallHostView: NSView, NSDraggingSource {
     }
 
     func scrollToY(_ targetY: Float, smooth: Bool) {
+        // The clip view can still be at the pre-resize position. Don't start
+        // a second animation from that position while the panel is moving.
+        if resizeSession != nil {
+            smoothScrollTargetY = nil
+            setScrollY(targetY)
+            return
+        }
         let minY = -Float(scrollView.contentInsets.top)
         let maxY = max(minY, Float(documentView.frame.height + scrollView.contentInsets.bottom - bounds.height))
         let clamped = min(maxY, max(minY, targetY))
@@ -1469,11 +1638,11 @@ final class MetalWallHostView: NSView, NSDraggingSource {
 
     func captureScrollAnchor() -> (itemIdx: UInt32, offsetY: Float)? {
         guard let lay = activeLayout else { return nil }
-        let sy64 = currentScrollY64
+        let sy64 = resizeSession.map { Double($0.liveScrollY) } ?? currentScrollY64
         let targetY = sy64 + Double(topContentInset + displayedTopExtra)
         var bestIdx: UInt32?
         var bestY: Double = Double.greatestFiniteMagnitude
-        lay.forEachVisibleRectV4(minY: targetY - 40.0, maxY: targetY + 400.0, stamp: &dedupStamp, stampGen: &stampGen) { _, r in
+        lay.forEachVisibleRectV4(minY: targetY - 40.0, maxY: targetY + 400.0) { _, r in
             if r.y + Double(r.h) >= targetY && r.y < bestY {
                 bestY = r.y
                 bestIdx = r.item_idx
@@ -1492,6 +1661,7 @@ final class MetalWallHostView: NSView, NSDraggingSource {
     }
 
     func setScrollY64(_ y: Double, resetVelocity: Bool = true) {
+        if resizeSession != nil { syncDocumentSize() }
         let minY = -Double(scrollView.contentInsets.top)
         let maxY = max(minY, Double(documentView.frame.height + scrollView.contentInsets.bottom - bounds.height))
         let clamped = min(maxY, max(minY, y))
@@ -1500,6 +1670,9 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         scrollView.reflectScrolledClipView(scrollView.contentView)
         isProgrammaticScroll = false
         lastScrollY = Float(clamped)
+        // Programmatic jumps bypass scrollBoundsDidChange. The final resize
+        // commit must use the new absolute position, including a jump to top.
+        if let session = resizeSession { updateResizeScroll(session, to: lastScrollY) }
         if resetVelocity {
             scrollVelocity = 0.0
             lastScrollTime = CACurrentMediaTime()
@@ -1507,13 +1680,18 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         requestRender()
     }
 
-    func scrollYBounds(forContentHeight contentH: Float) -> (minY: Float, maxY: Float) {
-        let topIns = Float(topContentInset + displayedTopExtra)
-        let botIns = Float(72.0 + displayedBottomExtra)
+    func scrollYBounds64(forContentHeight64 contentH64: Double) -> (minY: Double, maxY: Double) {
+        let topIns = Double(topContentInset + displayedTopExtra)
+        let botIns = Double(72.0 + displayedBottomExtra)
         let minY = -topIns
-        let docH = max(max(1.0, Float(bounds.height - topContentInset)), contentH)
-        let maxY = max(minY, docH + botIns - Float(bounds.height))
+        let docH = max(max(1.0, Double(bounds.height - topContentInset)), contentH64)
+        let maxY = max(minY, docH + botIns - Double(bounds.height))
         return (minY, maxY)
+    }
+
+    func scrollYBounds(forContentHeight contentH: Float) -> (minY: Float, maxY: Float) {
+        let b = scrollYBounds64(forContentHeight64: Double(contentH))
+        return (Float(b.minY), Float(b.maxY))
     }
 
     func setScrollY(_ y: Float, resetVelocity: Bool = true) {
@@ -1541,17 +1719,62 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         }
     }
 
-    func handleScrollWheelEvent(_ event: NSEvent) {
-        if abs(event.scrollingDeltaY) > 0.2 || event.phase == .began {
-            smoothScrollTargetY = nil
-            finalizeHeadroomInsetsImmediately()
-            if let zs = zoomSession, zs.springTargetCols != nil {
-                let snapCols = Self.nearestZoomRung(for: zs.renderedFloatCols, in: zs.minCols...zs.maxCols)
-                commitZoomSession(cols: snapCols, session: zs)
-            }
-        }
+    func handleScrollWheelEvent(_ event: NSEvent) -> Bool {
         let p = event.phase
         let m = event.momentumPhase
+        let absDY = abs(event.scrollingDeltaY)
+
+        // 1. User released `⌘/⌥` key before lifting fingers during `⌘+scroll` zoom:
+        //    immediately start the gentle WYSIWYG settle spring onto `displayedCols` and swallow
+        //    the trailing transition scroll so the wall neither scrolls underneath zoom nor teleports 400ms later!
+        if var zs = zoomSession, zs.source == .scrollWheel, zs.springTargetLogCols == nil {
+            modifierScrollZoomSettleWork?.cancel()
+            modifierScrollZoomSettleWork = nil
+            let snapCols = Self.resolveReleaseSnapCols(for: zs)
+            let snapLog = logf(Float(max(1, snapCols)))
+            let shouldAnimate = (appState?.displayOptions.enableAnimations == true) && !cachedReduceMotion
+            if !shouldAnimate || (abs(snapLog - zs.renderedLogCols) < 0.0005 && zs.handoffFromCols == nil) {
+                commitZoomSession(cols: snapCols, session: zs)
+            } else {
+                zs.rawTargetLogCols = snapLog
+                zs.targetLogCols = snapLog
+                zs.springTargetLogCols = snapLog
+                zs.logVelocity = Self.clampedZoomReleaseVelocity(
+                    rawVel: zs.logVelocity,
+                    renderedLogCols: zs.renderedLogCols,
+                    snapLog: snapLog
+                )
+                zs.lastMorphRungChangeTime = 0.0
+                if let st = appState {
+                    scheduleZoomRungPrebuild(in: &zs, st: st, priorityCols: [snapCols])
+                }
+                zoomSession = zs
+                syncLiveZoomHudState(for: zs)
+            }
+            requestRender()
+            return true
+        }
+
+        // 2. While a zoom release spring is smoothly settling (`springTargetLogCols != nil`):
+        //    ignore trackpad momentum tails and tiny post-lift finger jitter (preventing 1-frame hard cuts!).
+        //    Only commit early on a deliberate new vertical scroll, strictly keeping `displayedCols`.
+        if let zs = zoomSession, zs.springTargetLogCols != nil {
+            if m != [] || absDY <= 1.5 {
+                return true
+            }
+            let snapCols = min(zs.maxCols, max(zs.minCols, zs.displayedCols))
+            commitZoomSession(cols: snapCols, session: zs)
+        }
+
+        if absDY > 0.2 || p == .began {
+            smoothScrollTargetY = nil
+            finalizeHeadroomInsetsImmediately()
+        }
+        if p == .began || p == .changed {
+            isTrackpadScrollPhaseActive = true
+        } else if p == .ended || p == .cancelled {
+            isTrackpadScrollPhaseActive = false
+        }
         if m == .began || m == .changed {
             isScrollMomentumActive = true
         } else if m == .ended || m == .cancelled || (p == .ended && m == []) {
@@ -1559,6 +1782,21 @@ final class MetalWallHostView: NSView, NSDraggingSource {
             scrollVelocity *= 0.25
             scrollSignedVelocity *= 0.25
         }
+        scheduleTerrainScrollSettlePublish()
+        return false
+    }
+
+    private func updateResizeScroll(_ session: ResizeSession, to y: Float) {
+        var rs = session
+        let limits = scrollYBounds(forContentHeight: rs.currentLayout.totalHeight)
+        rs.liveScrollY = min(limits.maxY, max(limits.minY, y))
+        rs.pinnedToTop = rs.liveScrollY <= -Float(topContentInset + displayedTopExtra) + 6.0
+        rs.focalAnchor = rs.pinnedToTop ? nil : captureViewportFocalAnchor(
+            layout: rs.currentLayout, scrollY: rs.liveScrollY, preferSelected: false, extraOffsetX: 0.0
+        )
+        let delta = rs.liveScrollY - session.liveScrollY
+        if rs.useSpringMorph && abs(delta) > 0.01 { shiftResizeSpringsY(by: -delta) }
+        resizeSession = rs
     }
 
     @objc func scrollBoundsDidChange(_ note: Notification) {
@@ -1589,29 +1827,10 @@ final class MetalWallHostView: NSView, NSDraggingSource {
         }
         lastScrollTime = now
         lastScrollY = sy
+        scheduleTerrainScrollSettlePublish()
 
-        if var rs = resizeSession {
-            let (minSY, maxSY) = scrollYBounds(forContentHeight: rs.currentLayout.totalHeight)
-            let prevLiveSY = rs.liveScrollY
-            let nextLiveSY = min(maxSY, max(minSY, prevLiveSY + delta))
-            let appliedDelta = nextLiveSY - prevLiveSY
-            rs.liveScrollY = nextLiveSY
-            let topMinY = -Float(topContentInset + displayedTopExtra)
-            rs.pinnedToTop = (nextLiveSY <= topMinY + 6.0)
-            if rs.pinnedToTop {
-                rs.focalAnchor = nil
-            } else {
-                rs.focalAnchor = captureViewportFocalAnchor(
-                    layout: rs.currentLayout,
-                    scrollY: nextLiveSY,
-                    preferSelected: false,
-                    extraOffsetX: 0.0
-                )
-            }
-            if rs.useSpringMorph && abs(appliedDelta) > 0.01 {
-                shiftResizeSpringsY(by: -appliedDelta)
-            }
-            resizeSession = rs
+        if let session = resizeSession {
+            updateResizeScroll(session, to: session.liveScrollY + delta)
         } else if zoomSession == nil {
             // P0-7: Stop live hover audio/video/animated streams cleanly during scrolling;
             // also abort queued filmstrip extraction on ballistic scrolls.
@@ -1626,9 +1845,9 @@ final class MetalWallHostView: NSView, NSDraggingSource {
                 let viewPt = convert(winPt, from: nil)
                 if bounds.contains(viewPt) {
                     let docPt = documentView.convert(winPt, from: nil)
-                    let secHit = lay.sections.first(where: { Float(docPt.y) >= $0.y && Float(docPt.y) <= $0.y + $0.h })?.key
+                    let secHit = lay.section(at: docPt.y)?.key
                     updateHoveredSection(secHit)
-                    hoveredIdx = secHit != nil ? nil : lay.hitTestItem(x: Float(docPt.x), y: Float(docPt.y))
+                    hoveredIdx = secHit != nil ? nil : lay.hitTestItem(x: Float(docPt.x), y: docPt.y)
                 } else {
                     hoveredIdx = nil
                     updateHoveredSection(nil)
@@ -1736,9 +1955,13 @@ struct MetalWallRepresentable: NSViewRepresentable {
             || (c.lastSelection != selection)
 
         if nonSelectionChanged {
+            let terrainToggleChanged = (c.lastDisplayOptions.showTerrainScrollbar != displayOptions.showTerrainScrollbar)
             c.lastAppearanceMode = appearanceMode
             c.lastDisplayOptions = displayOptions
             c.lastCollapsedGroups = collapsedGroupKeys
+            if terrainToggleChanged {
+                nsView.syncTerrainScrollerSuppressionIfNeeded()
+            }
             changed = true
         }
         if selectionChanged {

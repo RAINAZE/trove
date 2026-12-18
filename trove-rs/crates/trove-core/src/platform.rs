@@ -316,6 +316,8 @@ struct RegistryEntry {
     created_at_ms: i64,
     #[serde(default)]
     updated_at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    temp_missing_since_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -431,6 +433,31 @@ fn is_ephemeral_temp_path(path: &str) -> bool {
         || low.contains("/bench_tmp/")
 }
 
+// Between a rename and the next open, other handles can update the same registry.
+// Start the grace period when the old path disappears, even for long-lived libraries.
+const TEMP_RENAME_GRACE_MS: i64 = 60_000;
+
+fn prune_missing_temp_libraries(reg: &mut LibraryRegistry, current_key: &str, now: i64) -> bool {
+    let mut changed = false;
+    reg.libraries.retain_mut(|entry| {
+        if entry.library_key == current_key
+            || !(is_ephemeral_temp_path(&entry.path) || is_ephemeral_temp_path(&entry.norm_path))
+            || Path::new(&entry.path).try_exists().unwrap_or(true)
+        {
+            changed |= entry.temp_missing_since_ms.take().is_some();
+            return true;
+        }
+        let since = entry.temp_missing_since_ms.get_or_insert_with(|| {
+            changed = true;
+            now
+        });
+        let expired = now.saturating_sub(*since) >= TEMP_RENAME_GRACE_MS;
+        changed |= expired;
+        !expired
+    });
+    changed
+}
+
 fn write_registry_atomic(reg_path: &Path, reg: &LibraryRegistry) -> bool {
     let Some(parent) = reg_path.parent() else {
         return false;
@@ -529,6 +556,7 @@ pub fn resolve_library_identity_in(state_dir: &Path, lib_path: &Path) -> Library
             || entry.norm_path != norm
             || entry.dev != want_dev
             || entry.ino != want_ino
+            || entry.temp_missing_since_ms.is_some()
             || entry.legacy_library_key.is_empty()
         {
             entry.path = path_str;
@@ -558,21 +586,14 @@ pub fn resolve_library_identity_in(state_dir: &Path, lib_path: &Path) -> Library
             ino: dev_ino.map(|x| x.1),
             created_at_ms: now,
             updated_at_ms: now,
+            temp_missing_since_ms: None,
         });
         dirty = true;
         cand
     };
 
     if dirty || reg.libraries.len() > 64 {
-        let before = reg.libraries.len();
-        reg.libraries.retain(|e| {
-            e.library_key == key
-                || !(is_ephemeral_temp_path(&e.path) || is_ephemeral_temp_path(&e.norm_path))
-                || Path::new(&e.path).exists()
-        });
-        if reg.libraries.len() != before {
-            dirty = true;
-        }
+        dirty |= prune_missing_temp_libraries(&mut reg, &key, now);
     }
 
     if dirty {
@@ -636,18 +657,8 @@ pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
 
 pub fn state_dir_default(repo_root: Option<&Path>) -> PathBuf {
     if let Ok(env_dir) = std::env::var("TROVE_STATE_DIR") {
-        let trimmed = env_dir.trim();
-        if !trimmed.is_empty() {
-            if let Some(rest) = trimmed.strip_prefix("~/") {
-                if let Ok(home) = std::env::var("HOME") {
-                    return PathBuf::from(home).join(rest);
-                }
-            } else if trimmed == "~" {
-                if let Ok(home) = std::env::var("HOME") {
-                    return PathBuf::from(home);
-                }
-            }
-            return PathBuf::from(trimmed);
+        if let Some(safe) = trove_store::resolve_safe_state_dir_override(&env_dir) {
+            return safe;
         }
     }
     if let Some(root) = repo_root {
@@ -689,9 +700,19 @@ mod tests {
         // Move & rename on same volume -> library_key stays identical!
         fs::create_dir_all(lib_b.parent().unwrap()).unwrap();
         fs::rename(&lib_a, &lib_b).unwrap();
+        // Another handle may register a different library before the moved one is reopened.
+        let other = base.join("Other.library");
+        fs::create_dir(&other).unwrap();
+        assert_ne!(stable_library_key_in(&state_dir, &other), id1.library_key);
         let id2 = resolve_library_identity_in(&state_dir, &lib_b);
         assert_eq!(id2.library_key, id1.library_key);
         assert_ne!(id2.legacy_library_key, id1.legacy_library_key);
+        let bytes = fs::read(state_dir.join("library_registry.json")).unwrap();
+        let registry: LibraryRegistry = serde_json::from_slice(&bytes).unwrap();
+        assert!(registry
+            .libraries
+            .iter()
+            .all(|e| e.temp_missing_since_ms.is_none()));
 
         // Creating a brand-new library at the old path gets a distinct key (no collision!)
         fs::create_dir_all(lib_c.join("images")).unwrap();
@@ -702,6 +723,33 @@ mod tests {
         assert_eq!(id3.library_key.len(), 20);
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn missing_temp_entries_expire_after_the_rename_window() {
+        let now = now_ms_utc();
+        let missing = format!("/tmp/trove_missing_{}_{now}.library", std::process::id());
+        let mut registry: LibraryRegistry = serde_json::from_value(serde_json::json!({
+            "libraries": [
+                {"library_key": "temporary", "path": missing, "norm_path": ""},
+                {"library_key": "persistent", "path": "/Volumes/offline/Photos.library", "norm_path": ""}
+            ]
+        }))
+        .unwrap();
+        assert!(prune_missing_temp_libraries(&mut registry, "other", now));
+        assert!(!prune_missing_temp_libraries(
+            &mut registry,
+            "other",
+            now + 1
+        ));
+        assert_eq!(registry.libraries.len(), 2);
+        assert!(prune_missing_temp_libraries(
+            &mut registry,
+            "other",
+            now + TEMP_RENAME_GRACE_MS
+        ));
+        assert_eq!(registry.libraries.len(), 1);
+        assert_eq!(registry.libraries[0].library_key, "persistent");
     }
 
     #[test]

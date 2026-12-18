@@ -251,8 +251,8 @@ struct VideoStageTimelineView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("关闭续播提示")
-                    .help("关闭续播提示")
+                    .accessibilityLabel(TroveL10n.t("video.resume.dismiss_help", fallback: "关闭续播提示"))
+                    .help(TroveL10n.t("video.resume.dismiss_help", fallback: "关闭续播提示"))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
@@ -291,7 +291,7 @@ struct VideoStageTimelineView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .help(TroveL10n.t("video.timeline.timecode_cycle_help", fallback: "点击切换时间码格式（SMPTE / 帧号 / 毫秒）"))
+                    .help(TroveL10n.t("video.timeline.timecode_cycle_help", fallback: "点按切换时间码格式（SMPTE / 帧号 / 毫秒）"))
 
                     // Exact I..O delta readout: `Δ 1,240 ms (30f)` when both In & Out are set
                     if let inSec = controller.loopInSeconds,
@@ -379,6 +379,7 @@ struct VideoStageTimelineView: View {
                 }
                 .buttonStyle(.plain)
                 .help(TroveL10n.t("video.timeline.filter_help", fallback: "按关键词高亮时间轴命中热区"))
+                .accessibilityLabel(TroveL10n.t("video.timeline.filter_help", fallback: "按关键词高亮时间轴命中热区"))
 
                 if hasQuery {
                     Text(TroveL10n.f("video.timeline.hits_badge", fallback: "命中 %d", hits.count))
@@ -463,6 +464,8 @@ struct VideoStageTimelineView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .help(TroveL10n.t("video.timeline.close_hotspot", fallback: "关闭热区详情"))
+                    .accessibilityLabel(TroveL10n.t("video.timeline.close_hotspot", fallback: "关闭热区详情"))
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)

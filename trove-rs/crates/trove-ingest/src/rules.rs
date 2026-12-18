@@ -1,4 +1,4 @@
-//! Site-specific original-image URL enlargement rules (14-site SSoT aligned 1:1 with
+//! Site-specific original-image URL enlargement rules (21-site SSoT aligned 1:1 with
 //! `extension/sites/*.js`), plus mtime-cached hot-reloading of `<STATE_DIR>/collect-rules.json`
 //! with Python `\1`..`\9` to Rust `${1}`..`${9}` replacement translation.
 
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use trove_core::cache::stat_mtime_ns;
 
-// --- 14-site host & URL rewrite regexes (parity with `extension/sites/*.js`) ---
+// --- 21-site host & URL rewrite regexes (parity with `extension/sites/*.js`) ---
 static PIN_HOST_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^https?://[^/]*pinimg\.com/").unwrap());
 static PIN_DIM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)/(\d+)x/").unwrap());
@@ -93,6 +93,50 @@ static WEIBO_SIZE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)/(orj\d+|mw690|mw1024|bmiddle|thumbnail|thumb\d+|wap\d+|small|square)/")
         .unwrap()
 });
+
+static ARENA_HOST_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^https?://(?:d2w9rnfcy7mm78\.cloudfront\.net|images\.are\.na|(?:[^/]*\.)?are\.na)/")
+        .unwrap()
+});
+static ARENA_AVATAR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)/avatars?/").unwrap());
+static ARENA_CF_HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://d2w9rnfcy7mm78\.cloudfront\.net/").unwrap());
+static ARENA_CF_ORIG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)/original_").unwrap());
+static ARENA_CF_SIZE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)/(thumb|square|display|medium)_").unwrap());
+static ARENA_IMG_HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://images\.are\.na/").unwrap());
+
+static COSMOS_HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://(?:[^/]*\.)?cosmos\.so/").unwrap());
+static COSMOS_CDN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://cdn\.cosmos\.so/").unwrap());
+
+static POLYHAVEN_HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://(?:cdn\.polyhaven\.com|dl\.polyhaven\.org)/").unwrap());
+static POLYHAVEN_ASSET_IMG_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://cdn\.polyhaven\.com/asset_img/").unwrap());
+static POLYHAVEN_THUMBS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^/asset_img/thumbs/").unwrap());
+
+static SKETCHFAB_HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://media\.sketchfab\.com/").unwrap());
+
+static VIMEO_HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://i\.vimeocdn\.com/video/").unwrap());
+static VIMEO_DIM_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)_(\d+)x(\d+)(\.[a-z0-9]+)?$").unwrap());
+
+static YOUTUBE_HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://[^/]*ytimg\.com/vi(?:_webp)?/").unwrap());
+static YOUTUBE_VI_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)ytimg\.com/vi(?:_webp)?/([A-Za-z0-9_-]{6,})/([^/?#]+)").unwrap());
+
+static ZCOOL_HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^https?://[^/]*zcool\.cn/").unwrap());
+static ZCOOL_REJECT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:/avatar/|head\.jpg|/icon/|z_avatar)").unwrap());
+static ZCOOL_AT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@[^/?#]+$").unwrap());
 
 static SAFE_BAD_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"[\\/:*?"<>|\x00-\x1f]"#).unwrap());
@@ -203,6 +247,13 @@ enum RuleAction {
     Twitter,
     Unsplash,
     Weibo,
+    Arena,
+    Cosmos,
+    PolyHaven,
+    Sketchfab,
+    Vimeo,
+    YouTube,
+    Zcool,
     Custom {
         sub: Option<(Regex, String)>,
         strip: Option<String>,
@@ -342,6 +393,96 @@ impl SiteRule {
                     WEIBO_SIZE_RE.replace(url, "/large/").into_owned()
                 }
             }
+            RuleAction::Arena => {
+                if ARENA_AVATAR_RE.is_match(url) {
+                    return url.to_string();
+                }
+                if ARENA_CF_HOST_RE.is_match(url) {
+                    if ARENA_CF_ORIG_RE.is_match(url) {
+                        return url.to_string();
+                    }
+                    return ARENA_CF_SIZE_RE.replace(url, "/large_").into_owned();
+                }
+                if ARENA_IMG_HOST_RE.is_match(url) {
+                    let (base, query, frag) = split_url_parts(url);
+                    let new_q =
+                        rewrite_query(query, &["w", "h", "width", "height", "dpr", "fit"], None);
+                    return assemble_url(base, &new_q, frag);
+                }
+                url.to_string()
+            }
+            RuleAction::Cosmos => {
+                if ARENA_AVATAR_RE.is_match(url) || !COSMOS_CDN_RE.is_match(url) {
+                    return url.to_string();
+                }
+                let (base, query, frag) = split_url_parts(url);
+                let new_q = rewrite_query(
+                    query,
+                    &["w", "h", "width", "height", "q", "quality", "fit", "dpr", "auto"],
+                    None,
+                );
+                assemble_url(base, &new_q, frag)
+            }
+            RuleAction::PolyHaven => {
+                if !POLYHAVEN_ASSET_IMG_RE.is_match(url) {
+                    return url.to_string();
+                }
+                let (base, query, frag) = split_url_parts(url);
+                let new_q =
+                    rewrite_query(query, &["width", "height", "w", "h", "resize"], None);
+                if let Some((origin, path)) = split_origin_path(base) {
+                    let new_path = POLYHAVEN_THUMBS_RE.replace(path, "/asset_img/primary/");
+                    let new_base = format!("{origin}{new_path}");
+                    return assemble_url(&new_base, &new_q, frag);
+                }
+                assemble_url(base, &new_q, frag)
+            }
+            RuleAction::Sketchfab => {
+                // Sketchfab preview URLs carry exact media paths; preserve verbatim with Referer.
+                url.to_string()
+            }
+            RuleAction::Vimeo => {
+                let (base, query, frag) = split_url_parts(url);
+                let new_q = rewrite_query(query, &["mw", "mh", "q"], None);
+                if let Some((origin, path)) = split_origin_path(base) {
+                    if let Some(caps) = VIMEO_DIM_RE.captures(path) {
+                        let w = caps
+                            .get(1)
+                            .and_then(|m| m.as_str().parse::<u32>().ok())
+                            .unwrap_or(0);
+                        if w < 1280 {
+                            let ext = caps.get(3).map_or("", |m| m.as_str());
+                            let rep = format!("_1920x1080{ext}");
+                            let new_path = VIMEO_DIM_RE.replace(path, rep.as_str());
+                            let new_base = format!("{origin}{new_path}");
+                            return assemble_url(&new_base, &new_q, frag);
+                        }
+                    }
+                }
+                assemble_url(base, &new_q, frag)
+            }
+            RuleAction::YouTube => {
+                if let Some(caps) = YOUTUBE_VI_RE.captures(url) {
+                    if let Some(vid) = caps.get(1) {
+                        return format!("https://i.ytimg.com/vi/{}/maxresdefault.jpg", vid.as_str());
+                    }
+                }
+                url.to_string()
+            }
+            RuleAction::Zcool => {
+                if ZCOOL_REJECT_RE.is_match(url) {
+                    return url.to_string();
+                }
+                let https = BILIBILI_HTTP_RE.replace(url, "https://");
+                let (base, query, frag) = split_url_parts(&https);
+                let new_q = rewrite_query(query, &["x-oss-process"], None);
+                if let Some((origin, path)) = split_origin_path(base) {
+                    let clean_path = ZCOOL_AT_RE.replace(path, "");
+                    let new_base = format!("{origin}{clean_path}");
+                    return assemble_url(&new_base, &new_q, frag);
+                }
+                assemble_url(base, &new_q, frag)
+            }
             RuleAction::Custom { sub, strip } => {
                 let mut s = if let Some((rx, rep)) = sub {
                     rx.replace_all(url, rep.as_str()).into_owned()
@@ -457,6 +598,55 @@ static BUILTIN_RULES: LazyLock<Vec<SiteRule>> = LazyLock::new(|| {
             match_re: WEIBO_HOST_RE.clone(),
             action: RuleAction::Weibo,
             referer: Some("https://weibo.com/".into()),
+            user: false,
+        },
+        SiteRule {
+            name: "arena".into(),
+            match_re: ARENA_HOST_RE.clone(),
+            action: RuleAction::Arena,
+            referer: Some("https://www.are.na/".into()),
+            user: false,
+        },
+        SiteRule {
+            name: "cosmos".into(),
+            match_re: COSMOS_HOST_RE.clone(),
+            action: RuleAction::Cosmos,
+            referer: Some("https://www.cosmos.so/".into()),
+            user: false,
+        },
+        SiteRule {
+            name: "polyhaven".into(),
+            match_re: POLYHAVEN_HOST_RE.clone(),
+            action: RuleAction::PolyHaven,
+            referer: Some("https://polyhaven.com/".into()),
+            user: false,
+        },
+        SiteRule {
+            name: "sketchfab".into(),
+            match_re: SKETCHFAB_HOST_RE.clone(),
+            action: RuleAction::Sketchfab,
+            referer: Some("https://sketchfab.com/".into()),
+            user: false,
+        },
+        SiteRule {
+            name: "vimeo".into(),
+            match_re: VIMEO_HOST_RE.clone(),
+            action: RuleAction::Vimeo,
+            referer: Some("https://vimeo.com/".into()),
+            user: false,
+        },
+        SiteRule {
+            name: "youtube".into(),
+            match_re: YOUTUBE_HOST_RE.clone(),
+            action: RuleAction::YouTube,
+            referer: Some("https://www.youtube.com/".into()),
+            user: false,
+        },
+        SiteRule {
+            name: "zcool".into(),
+            match_re: ZCOOL_HOST_RE.clone(),
+            action: RuleAction::Zcool,
+            referer: Some("https://www.zcool.com.cn/".into()),
             user: false,
         },
     ]
@@ -733,9 +923,38 @@ mod tests {
     }
 
     #[test]
-    fn v095_all_14_site_rules_parity_with_extension_adapters() {
+    fn v100_all_21_site_rules_parity_with_extension_adapters() {
         let rules = effective_rules(None);
-        assert_eq!(rules.len(), 14, "BUILTIN_RULES must cover all 14 extension/sites/*.js adapters");
+        assert_eq!(rules.len(), 21, "BUILTIN_RULES must cover all 21 extension/sites/*.js adapters");
+
+        let mut names: Vec<&str> = rules.iter().map(|r| r.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            vec![
+                "arena",
+                "artstation",
+                "behance",
+                "bilibili",
+                "civitai",
+                "cosmos",
+                "dribbble",
+                "huaban",
+                "instagram",
+                "midjourney",
+                "pinterest",
+                "pixiv",
+                "polyhaven",
+                "sketchfab",
+                "twitter",
+                "unsplash",
+                "vimeo",
+                "weibo",
+                "xiaohongshu",
+                "youtube",
+                "zcool",
+            ]
+        );
 
         // 1. ArtStation
         let as_med = "https://cdna.artstation.com/p/assets/images/images/012/345/medium/hero.jpg?123";
@@ -851,5 +1070,87 @@ mod tests {
         // 13 & 14: Pinterest & Xiaohongshu covered in `pinterest_and_xiaohongshu_enlarge_rules`
         assert!(rule_for("https://i.pinimg.com/236x/a/b/c.jpg", &rules).is_some());
         assert!(rule_for("https://sns-webpic-qc.xhscdn.com/1/0123456789abcdef/x", &rules).is_some());
+
+        // 15. Are.na (CloudFront thumb -> large_, original_ preserved, images.are.na query stripped, avatars untouched)
+        let arena_cf = "https://d2w9rnfcy7mm78.cloudfront.net/12345/display_abcdef.jpg";
+        let r_ar = rule_for(arena_cf, &rules).unwrap();
+        assert_eq!(r_ar.name, "arena");
+        assert_eq!(r_ar.referer.as_deref(), Some("https://www.are.na/"));
+        assert_eq!(
+            r_ar.enlarge(arena_cf),
+            "https://d2w9rnfcy7mm78.cloudfront.net/12345/large_abcdef.jpg"
+        );
+        let arena_orig = "https://d2w9rnfcy7mm78.cloudfront.net/12345/original_abcdef.png";
+        assert_eq!(enlarge_url(arena_orig, &rules), arena_orig);
+        let arena_img = "https://images.are.na/eyJ0/pic.jpg?w=400&dpr=2&token=keep";
+        assert_eq!(
+            enlarge_url(arena_img, &rules),
+            "https://images.are.na/eyJ0/pic.jpg?token=keep"
+        );
+        let arena_av = "https://d2w9rnfcy7mm78.cloudfront.net/avatars/thumb_u.jpg";
+        assert_eq!(enlarge_url(arena_av, &rules), arena_av);
+
+        // 16. Cosmos
+        let cos = "https://cdn.cosmos.so/abcd-1234?w=600&q=75&auto=format&v=2";
+        let r_cos = rule_for(cos, &rules).unwrap();
+        assert_eq!(r_cos.name, "cosmos");
+        assert_eq!(r_cos.referer.as_deref(), Some("https://www.cosmos.so/"));
+        assert_eq!(r_cos.enlarge(cos), "https://cdn.cosmos.so/abcd-1234?v=2");
+
+        // 17. Poly Haven
+        let ph = "https://cdn.polyhaven.com/asset_img/thumbs/kloppenheim_06.png?width=512&height=512";
+        let r_ph = rule_for(ph, &rules).unwrap();
+        assert_eq!(r_ph.name, "polyhaven");
+        assert_eq!(r_ph.referer.as_deref(), Some("https://polyhaven.com/"));
+        assert_eq!(
+            r_ph.enlarge(ph),
+            "https://cdn.polyhaven.com/asset_img/primary/kloppenheim_06.png"
+        );
+        let ph_dl = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/kloppenheim_06_4k.hdr";
+        assert_eq!(enlarge_url(ph_dl, &rules), ph_dl);
+
+        // 18. Sketchfab
+        let sf = "https://media.sketchfab.com/models/abc123/thumbnails/foo/1024x576.jpeg";
+        let r_sf = rule_for(sf, &rules).unwrap();
+        assert_eq!(r_sf.name, "sketchfab");
+        assert_eq!(r_sf.referer.as_deref(), Some("https://sketchfab.com/"));
+        assert_eq!(r_sf.enlarge(sf), sf);
+
+        // 19. Vimeo
+        let vm_sm = "https://i.vimeocdn.com/video/123456789-hash_640x360.jpg?mw=640&q=70&r=pad";
+        let r_vm = rule_for(vm_sm, &rules).unwrap();
+        assert_eq!(r_vm.name, "vimeo");
+        assert_eq!(r_vm.referer.as_deref(), Some("https://vimeo.com/"));
+        assert_eq!(
+            r_vm.enlarge(vm_sm),
+            "https://i.vimeocdn.com/video/123456789-hash_1920x1080.jpg?r=pad"
+        );
+        let vm_hd = "https://i.vimeocdn.com/video/123456789-hash_1920x1080.jpg?q=80";
+        assert_eq!(
+            enlarge_url(vm_hd, &rules),
+            "https://i.vimeocdn.com/video/123456789-hash_1920x1080.jpg"
+        );
+
+        // 20. YouTube
+        let yt = "https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/hqdefault.webp?sqp=123";
+        let r_yt = rule_for(yt, &rules).unwrap();
+        assert_eq!(r_yt.name, "youtube");
+        assert_eq!(r_yt.referer.as_deref(), Some("https://www.youtube.com/"));
+        assert_eq!(
+            r_yt.enlarge(yt),
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"
+        );
+
+        // 21. Zcool
+        let zc = "http://img.zcool.cn/community/01abcd1234.jpg@1280w_1l_2o_100sh.jpg?x-oss-process=image/resize,w_800";
+        let r_zc = rule_for(zc, &rules).unwrap();
+        assert_eq!(r_zc.name, "zcool");
+        assert_eq!(r_zc.referer.as_deref(), Some("https://www.zcool.com.cn/"));
+        assert_eq!(
+            r_zc.enlarge(zc),
+            "https://img.zcool.cn/community/01abcd1234.jpg"
+        );
+        let zc_av = "https://img.zcool.cn/community/01/avatar/head.jpg@120w";
+        assert_eq!(enlarge_url(zc_av, &rules), zc_av);
     }
 }

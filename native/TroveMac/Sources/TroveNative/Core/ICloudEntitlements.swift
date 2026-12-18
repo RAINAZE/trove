@@ -24,19 +24,22 @@ struct ICloudEntitlementsSnapshot: Equatable, Sendable {
 
     var activeTierSummary: String {
         if hasCloudKit && hasKeyValueStore {
-            return "iCloud 完整云同步"
+            return TroveL10n.t("icloud.tier.full", fallback: "iCloud 完整云同步")
         }
         if hasKeyValueStore || hasCloudDocuments {
-            return "iCloud 云文档与偏好同步"
+            return TroveL10n.t("icloud.tier.docs_prefs", fallback: "iCloud 云文档与偏好同步")
         }
-        return "iCloud Drive 原生同步"
+        return TroveL10n.t("icloud.tier.drive_native", fallback: "iCloud Drive 原生同步")
     }
 
     var provisioningStatusText: String {
         if supportsTierB {
-            return "已启用 iCloud Drive 文件同步与跨设备偏好自动同步。"
+            return TroveL10n.t("icloud.provisioning.tier_b", fallback: "已启用 iCloud Drive 文件同步与跨设备偏好自动同步。")
         }
-        return "已启用原生 iCloud Drive 文件同步、按需下载与冲突保护；跨设备偏好配置可通过便携文件在 iCloud Drive 间同步。"
+        return TroveL10n.t(
+            "icloud.provisioning.drive_only",
+            fallback: "已启用原生 iCloud Drive 文件同步、按需下载与冲突保护；跨设备偏好配置可通过便携文件在 iCloud Drive 间同步。"
+        )
     }
 }
 

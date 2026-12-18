@@ -217,7 +217,7 @@ private func runP1MCPInPlacePrivacyAndSemanticBridge(tempRoot: URL) async -> E2E
 
         let selfBin = CommandLine.arguments[0]
         let mcpArgs = [
-            "--mcp", "--lib", libURL.path, "--allow-write",
+            "--mcp", "--lib", libURL.path, "--allow-write", "--write-mode", "direct_write",
             "--state-dir", mcpStateDir.path, "--gui-url", "http://127.0.0.1:\(port)",
         ]
         let mcpExec = await Task.detached(priority: .userInitiated) {
@@ -403,6 +403,40 @@ private func runP1MCPInPlacePrivacyAndSemanticBridge(tempRoot: URL) async -> E2E
 
 // MARK: - Case 2: Multimodal PDF Native Text + MP4 Keyframes + BackgroundAIQueue Privacy Barrier
 
+private func verifyOCRSourceOutcomes() throws {
+    enum ReadError: Error { case unavailable }
+    for mode in [OCRTextScan.Mode.firstReadable, .firstText, .mergeLines] {
+        do {
+            _ = try OCRTextScan.collect([0, 1], mode: mode) { index in
+                if index == 0 { throw ReadError.unavailable }
+                return ""
+            }
+            throw ProbeFailure("an empty fallback hid the earlier error")
+        } catch ReadError.unavailable {}
+        let recovered = try OCRTextScan.collect([0, 1], mode: mode) { index in
+            if index == 0 { throw ReadError.unavailable }
+            return "recovered"
+        }
+        let missing = try OCRTextScan.collect([0, 1], mode: mode) { $0 == 0 ? nil : "" }
+        let empty = try OCRTextScan.collect([0, 1], mode: mode) { _ in "" }
+        try E2EProbeUtil.expect(recovered == "recovered" && missing == nil && empty == "", "incorrect OCR outcome for \(mode)")
+        do {
+            _ = try OCRTextScan.collect([0, 1], mode: mode) { index in
+                if index == 0 { throw CancellationError() }
+                return "unexpected"
+            }
+            throw ProbeFailure("cancelled OCR continued reading")
+        } catch is CancellationError {}
+    }
+    let pdf = try OCRTextScan.collect(["", "thumbnail"], mode: .firstReadable) { $0 }
+    let image = try OCRTextScan.collect(["", "thumbnail"], mode: .firstText) { $0 }
+    let video = try OCRTextScan.collect([0, 1, 2], mode: .mergeLines) { index in
+        if index == 1 { throw ReadError.unavailable }
+        return index == 0 ? "A\nB" : " B \nC"
+    }
+    try E2EProbeUtil.expect(pdf == "" && image == "thumbnail" && video == "A\nB\nC", "OCR source ordering or subtitle deduplication changed")
+}
+
 @MainActor
 private func runP1MultimodalPDFVideoAndBackgroundAIQueue(tempRoot: URL) async -> E2ECaseResult {
     await E2EProbeUtil.runCase(suite: "p1", name: "p1_multimodal_pdf_video_and_bg_ai_queue_privacy") {
@@ -499,16 +533,137 @@ private func runP1MultimodalPDFVideoAndBackgroundAIQueue(tempRoot: URL) async ->
             && bgQueue.processedSessionCount >= 1
         let noDownloadModalOk = !appState.aiModels.downloadProgress.isActive
 
-        let passed = pdfTextOk && pdfRenderOk && visionPDFOk && videoKeyframesOk && faceExtsOk
+        // The inspector must distinguish a blocked or unreadable item from a
+        // completed scan with no text. Neither failure may stamp an empty result.
+        let allowedIdx = try E2EProbeUtil.unwrap(appState.itemIndex(forItemId: allowedId), "allowed PDF missing")
+        let privateIdx = try E2EProbeUtil.unwrap(appState.itemIndex(forItemId: privateId), "private PDF missing")
+        let manualText = await appState.vision.recognizeSingleItemOCR(itemIdx: allowedIdx, appState: appState)
+        try E2EProbeUtil.expect(manualText?.contains(page2Marker) == true, "inspector did not return PDF text")
+        appState.toastHud.dismissAllToasts()
+        let blocked = await appState.vision.recognizeSingleItemOCR(itemIdx: privateIdx, appState: appState)
+        let privacyMessage = appState.toastHud.toastMessage
+        try E2EProbeUtil.expect(blocked == nil && privacyMessage != nil
+            && appState.extendedMeta.ocrEmptyCache[privateId] == nil && appState.extendedMeta.ocrCache[privateId] == nil,
+            "private item produced a manual OCR result")
+        appState.createVirtualAsset(kind: .markdownNote, name: "No local media", bodyText: "Text only")
+        let added = await E2EProbeUtil.waitUntil(timeout: 5.0) { lib.itemCount == 3 }
+        try E2EProbeUtil.expect(added, "missing virtual item")
+        let noteID = try E2EProbeUtil.unwrap(lib.allItemIds().first { $0 != allowedId && $0 != privateId }, "missing note ID")
+        let noteIdx = try E2EProbeUtil.unwrap(appState.itemIndex(forItemId: noteID), "missing note index")
+        appState.toastHud.dismissAllToasts()
+        let unreadable = await appState.vision.recognizeSingleItemOCR(itemIdx: noteIdx, appState: appState)
+        try E2EProbeUtil.expect(unreadable == nil && appState.toastHud.toastQueue.last?.severity == .warning
+            && appState.toastHud.toastMessage != privacyMessage && appState.extendedMeta.ocrEmptyCache[noteID] == nil
+            && appState.vision.singleOCRItemIdx == nil, "unreadable source needs a distinct retryable warning")
+        let sourceWarning = appState.toastHud.toastQueue.last?.severity == .warning
+        try verifyOCRSourceOutcomes()
+
+        // Mix a new readable document with a damaged file. A second run must
+        // retry only the damaged file, even with a cached and a private PDF.
+        bgQueue.isEnabled = false
+        let newPDF = seedsDir.appendingPathComponent("readable.pdf")
+        let brokenPDF = seedsDir.appendingPathComponent("broken.pdf")
+        let newMarker = "TROVE_NEW_TEXT_IN_PARTIAL_BATCH"
+        try E2EProbeUtil.expect(p1WriteSyntheticMultiPagePDF(to: newPDF, pages: [newMarker]), "missing batch PDF")
+        try Data("%PDF-1.4\ntruncated".utf8).write(to: brokenPDF)
+        _ = lib.runAction(name: "import.files", params: ["paths": [newPDF.path, brokenPDF.path]],
+                          dryRun: false, journalDir: appState.journalDir)
+        for i in 0..<lib.itemCount {
+            if let b = lib.itemBrief(itemIdx: UInt32(i)) { idByName[b.name] = b.id }
+        }
+        let newID = try E2EProbeUtil.unwrap(idByName["readable"], "missing new PDF")
+        let brokenID = try E2EProbeUtil.unwrap(idByName["broken"], "missing damaged PDF")
+        var counts: [Int] = []
+        for expected in [2, 1] {
+            appState.toastHud.dismissAllToasts()
+            appState.vision.runOCR(appState: appState, allLibrary: true)
+            let finished = await E2EProbeUtil.waitUntil(timeout: 12) { !appState.vision.isIndexingOCR }
+            counts.append(appState.vision.ocrProcessedCount)
+            try E2EProbeUtil.expect(finished && counts.last == expected
+                && appState.toastHud.toastQueue.last?.severity == .warning
+                && appState.extendedMeta.ocrCache[newID]?.contains(newMarker) == true
+                && appState.extendedMeta.ocrCache[privateId] == nil
+                && appState.extendedMeta.ocrCache[brokenID] == nil && appState.extendedMeta.ocrEmptyCache[brokenID] == nil,
+                "OCR failure was hidden or not retryable (processed \(counts), finished \(finished))")
+        }
+
+        let markers = (0..<4).map { "TROVE_BUFFERED_PDF_\($0)" }
+        let files = try markers.map { marker in
+            let url = seedsDir.appendingPathComponent(marker + ".pdf")
+            try E2EProbeUtil.expect(p1WriteSyntheticMultiPagePDF(to: url, pages: [marker]), "missing buffered PDF")
+            return url.path
+        }
+        _ = lib.runAction(name: "import.files", params: ["paths": files], dryRun: false, journalDir: appState.journalDir)
+        for i in 0..<lib.itemCount {
+            if let b = lib.itemBrief(itemIdx: UInt32(i)) { idByName[b.name] = b.id }
+        }
+        let ids = try markers.map { try E2EProbeUtil.unwrap(idByName[$0], "missing buffered item") }
+        let before = appState.extendedMeta.revision
+        bgQueue.isEnabled = true
+        bgQueue.enqueue(itemIds: ids + [privateId], appState: appState)
+        let flushed = await bgQueue.waitUntilIdle(timeoutSeconds: 15)
+        let commits = appState.extendedMeta.revision - before
+        try E2EProbeUtil.expect(flushed && appState.extendedMeta.ocrCache[privateId] == nil &&
+            zip(ids, markers).allSatisfy { appState.extendedMeta.ocrCache[$0.0]?.contains($0.1) == true },
+            "pending text lost during queue drain or written to a private item")
+        bgQueue.isEnabled = false
+
+        var rasterMatches: [Bool] = []
+        var rasterFailures = 0
+        if CommandLine.arguments.contains("--image-ocr") {
+            // Render to PNG first. No selectable PDF text can satisfy this test.
+            let labels = ["Batch Review", "批量整理"]
+            var images: [URL] = []
+            for (i, label) in labels.enumerated() {
+                let pdf = seedsDir.appendingPathComponent("print-\(i).pdf")
+                let png = seedsDir.appendingPathComponent("scan-\(i).png")
+                try E2EProbeUtil.expect(p1WriteSyntheticMultiPagePDF(to: pdf, pages: [label]), "missing printed page")
+                let image = try E2EProbeUtil.unwrap(AICoreMLSupport.renderPDFPage(url: pdf, pageIndex: 0, maxDimension: 1400), "missing raster")
+                let data = try E2EProbeUtil.unwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]), "missing PNG data")
+                try data.write(to: png)
+                images.append(png)
+            }
+            _ = lib.runAction(name: "import.files", params: ["paths": images.map(\.path)],
+                              dryRun: false, journalDir: appState.journalDir)
+            for i in 0..<lib.itemCount {
+                if let b = lib.itemBrief(itemIdx: UInt32(i)) { idByName[b.name] = b.id }
+            }
+            for i in [0, 1, 0, 1, 0, 1] {
+                let id = try E2EProbeUtil.unwrap(idByName["scan-\(i)"], "missing raster in library")
+                let index = try E2EProbeUtil.unwrap(appState.itemIndex(forItemId: id), "missing raster index")
+                let previous = appState.extendedMeta.ocrCache[id]
+                appState.toastHud.dismissAllToasts()
+                let read = await appState.vision.recognizeSingleItemOCR(itemIdx: index, appState: appState)
+                if read == nil {
+                    rasterFailures += 1
+                    try E2EProbeUtil.expect(appState.toastHud.toastQueue.last?.severity == .warning
+                        && appState.extendedMeta.ocrCache[id] == previous && appState.extendedMeta.ocrEmptyCache[id] == nil
+                        && appState.vision.singleOCRItemIdx == nil, "failed raster scan changed the cache or disabled retry")
+                }
+                let expected = labels[i].filter { !$0.isWhitespace }
+                rasterMatches.append(read?.filter { !$0.isWhitespace }.contains(expected) == true)
+            }
+        }
+
+        let passed = rasterMatches.allSatisfy { $0 } && pdfTextOk && pdfRenderOk && visionPDFOk && videoKeyframesOk && faceExtsOk
             && privReady && drained && allowedOCROk && privateSkippedOk && noDownloadModalOk
 
         return ProbeCaseOutcome(
             passed: passed,
             detail: passed
                 ? "Multimodal AI verified: 2-page PDF native text & render, MP4 \(keyframes.count) keyframes, BackgroundAIQueue indexed allowed PDF and skipped ai_indexing_allowed=0 without model popups"
-                : "pdfText=\(pdfTextOk) pdfRender=\(pdfRenderOk) visPDF=\(visionPDFOk) mp4=\(videoKeyframesOk)(frames=\(keyframes.count)) faceExts=\(faceExtsOk) priv=\(privReady) drained=\(drained) allowOCR=\(allowedOCROk) privSkip=\(privateSkippedOk)(skip=\(bgQueue.skippedPrivacySessionCount),proc=\(bgQueue.processedSessionCount)) noDL=\(noDownloadModalOk)",
+                : "raster=\(rasterMatches) failures=\(rasterFailures) pdfText=\(pdfTextOk) pdfRender=\(pdfRenderOk) visPDF=\(visionPDFOk) mp4=\(videoKeyframesOk)(frames=\(keyframes.count)) faceExts=\(faceExtsOk) priv=\(privReady) drained=\(drained) allowOCR=\(allowedOCROk) privSkip=\(privateSkippedOk)(skip=\(bgQueue.skippedPrivacySessionCount),proc=\(bgQueue.processedSessionCount)) noDL=\(noDownloadModalOk)",
             metrics: [
                 "video_keyframes": keyframes.count,
+                "manual_ocr_pdf": manualText?.contains(page2Marker) == true,
+                "manual_ocr_privacy": blocked == nil && privacyMessage != nil,
+                "manual_ocr_source_warning": sourceWarning,
+                "ocr_batch_and_retry_counts": counts,
+                "background_ocr_batch_size": ids.count,
+                "background_ocr_publications": commits,
+                "language": TroveL10n.activeLanguageCode,
+                "raster_retryable_failures": rasterFailures,
+                "raster_ocr_matches": rasterMatches,
                 "bg_processed": bgQueue.processedSessionCount,
                 "bg_skipped_privacy": bgQueue.skippedPrivacySessionCount,
             ]
@@ -1012,9 +1167,20 @@ private func runP1MultiWindowSessionsAndFloatingMoodboard(tempRoot: URL) async -
         sessionA.setSelection([0], primary: 0)
         let selectionIsolatedOk = sessionA.selectedItemIndices == [0] && sessionB.selectedItemIndices.isEmpty
 
-        // Close sessionA and assert checkpoint + release without touching sessionB
-        mgr.closeSession(sessionA.windowSessionId)
+        // Drive the same NSWindow close notification as a user. Calling
+        // closeSession directly cannot catch a dropped lifecycle callback.
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 160, height: 120),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: WindowSessionLifecycleBridge(appState: sessionA))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let attached = await E2EProbeUtil.waitUntil(timeout: 3) { mgr.window(for: sessionA.windowSessionId) === window }
+        try E2EProbeUtil.expect(attached, "failed to install window lifecycle bridge")
+        window.close()
         let closeIsolationOk = sessionA.libHandle == nil
+            && mgr.window(for: sessionA.windowSessionId) == nil
+            && sessionA.mediaPipeline?.l0Store == nil
+            && sessionA.mediaPipeline?.itemIdByIdx.isEmpty != false
             && mgr.sessions[sessionA.windowSessionId] == nil
             && sessionB.libHandle != nil
             && sessionB.aliveCount == 3
@@ -1159,6 +1325,10 @@ private func runP1MultiWindowSessionsAndFloatingMoodboard(tempRoot: URL) async -
         let liveCanvasDragOk = await verifyOffscreenMoodboardCanvasDrag(appState: sessionB, boardId: primaryBoardId)
         let moodboardDragMappingOk = dragMathOk && liveCardDragZoomOutOk && liveCardDragZoomInOk && liveCanvasDragOk
 
+        // A session kept for background work must retain the live library.
+        sessionB.shutdownSession(synchronousCheckpoint: false, keepIngestAlive: true)
+        try E2EProbeUtil.expect(sessionB.libHandle != nil && sessionB.mediaPipeline?.itemIdByIdx.count == 3,
+                                "background session lost its library binding")
         mgr.closeSession(sessionB.windowSessionId)
         let finalCleanupOk = sessionB.libHandle == nil && mgr.sessions[sessionB.windowSessionId] == nil
 
@@ -1374,13 +1544,40 @@ private func verifyOffscreenMoodboardCanvasDrag(appState: AppState, boardId: Str
     hosting.layoutSubtreeIfNeeded()
     await E2EProbeUtil.pumpMainRunLoop(seconds: 0.06)
 
-    let startViewportX = CGFloat(startX + 110.0)
-    let startViewportY = CGFloat(startY + 80.0)
-    let toWinPt: (CGFloat, CGFloat) -> NSPoint = { vx, vy in NSPoint(x: vx, y: winSize.height - vy) }
+    func findMetalAtlasHost(in view: NSView) -> MetalAtlasHostView? {
+        if let atlas = view as? MetalAtlasHostView { return atlas }
+        for sub in view.subviews {
+            if let found = findMetalAtlasHost(in: sub) { return found }
+        }
+        return nil
+    }
 
-    let p0 = toWinPt(startViewportX, startViewportY)
-    let p1 = toWinPt(startViewportX + 18, startViewportY + 12)
-    let p2 = toWinPt(startViewportX + 36, startViewportY + 24)
+    let p0: NSPoint
+    let p1: NSPoint
+    let p2: NSPoint
+    let expectedDx: Double
+    let expectedDy: Double
+    if let atlas = findMetalAtlasHost(in: hosting) {
+        let z = max(0.05, atlas.zoom)
+        let localCenter = NSPoint(
+            x: (startX + 110.0 - atlas.camX) * z,
+            y: (startY + 80.0 - atlas.camY) * z
+        )
+        p0 = atlas.convert(localCenter, to: nil)
+        p1 = atlas.convert(NSPoint(x: localCenter.x + 18.0, y: localCenter.y + 12.0), to: nil)
+        p2 = atlas.convert(NSPoint(x: localCenter.x + 36.0, y: localCenter.y + 24.0), to: nil)
+        expectedDx = 36.0 / z
+        expectedDy = 24.0 / z
+    } else {
+        let startViewportX = CGFloat(startX + 110.0)
+        let startViewportY = CGFloat(startY + 80.0)
+        let toWinPt: (CGFloat, CGFloat) -> NSPoint = { vx, vy in NSPoint(x: vx, y: winSize.height - vy) }
+        p0 = toWinPt(startViewportX, startViewportY)
+        p1 = toWinPt(startViewportX + 18, startViewportY + 12)
+        p2 = toWinPt(startViewportX + 36, startViewportY + 24)
+        expectedDx = 36.0
+        expectedDy = 24.0
+    }
     let t0 = ProcessInfo.processInfo.systemUptime
     if let down = NSEvent.mouseEvent(with: .leftMouseDown, location: p0, modifierFlags: [], timestamp: t0, windowNumber: win.windowNumber, context: nil, eventNumber: 11, clickCount: 1, pressure: 1),
        let drag1 = NSEvent.mouseEvent(with: .leftMouseDragged, location: p1, modifierFlags: [], timestamp: t0 + 0.02, windowNumber: win.windowNumber, context: nil, eventNumber: 12, clickCount: 1, pressure: 1),
@@ -1404,7 +1601,7 @@ private func verifyOffscreenMoodboardCanvasDrag(appState: AppState, boardId: Str
         .first(where: { $0.id == boardId })?
         .items.first(where: { $0.id == probeNodeId })
     else { return false }
-    return abs(movedNode.x - (startX + 36.0)) < 0.5 && abs(movedNode.y - (startY + 24.0)) < 0.5
+    return abs(movedNode.x - (startX + expectedDx)) < 0.5 && abs(movedNode.y - (startY + expectedDy)) < 0.5
 }
 
 // MARK: - Case 6: Out-of-Sight Long-Running Process Resilience (App Nap, Detached Controllers, Window-Close Survival)

@@ -19,7 +19,7 @@ enum TroveLanguagePreference: String, CaseIterable, Identifiable, Codable, Senda
 }
 
 enum TroveL10n {
-    private static let defaultsKey = "trove.v08.languagePreference"
+    private static let defaultsKey = "trove.l10n.languagePreference"
     private static let missingSentinel = "\u{0007}__TROVE_L10N_MISS__\u{0007}"
 
     private static let cacheLock = NSLock()
@@ -249,7 +249,9 @@ enum TroveL10n {
         "term.restore_trash": "Restore from Trash",
         "term.restore_hidden": "Restore Hidden Assets",
         "term.move_to_trash": "Move to Trash",
+        "term.hide_from_trove_immediate": "Hide from Trove",
         "term.hide_or_trash": "Hide or Move to Trash…",
+        "term.move_to_system_trash_ellipsis": "Move to macOS Trash…",
         "term.empty_trash": "Empty Trash…",
         "menu.export_diagnostics": "Export Redacted Diagnostics…",
         "menu.new_window": "New Window",
@@ -282,8 +284,8 @@ enum TroveL10n {
         "readonly.eagle": "资源库当前为只读模式（Eagle 正在占用）：仅图库写入暂停，审片、叠放、人物与情绪板仍可用",
         "readonly.sync_conflict": "检测到云同步冲突副本（已进入只读保护态）：请先在冲突恢复窗口合并或归档冲突文件后再写入，以防覆盖数据",
         "readonly.icloud_hydrating": "正在从 iCloud Drive 下载资源库索引，下载完成前暂为只读预览态",
-        "readonly.icloud_soft_lease": "「%@」当前正在编辑此 iCloud 资源库（已自动进入只读保护）：待对方关闭或点击「接管写入」后再修改",
-        "readonly.inplace_offline": "原位根目录当前离线（只读预览态）：外置磁盘或目录不可达，重新挂载并点击重检即可恢复写入",
+        "readonly.icloud_soft_lease": "「%@」当前正在编辑此 iCloud 资源库（已自动进入只读保护）：待对方关闭或点按「接管写入」后再修改",
+        "readonly.inplace_offline": "原位根目录当前离线（只读预览态）：外置磁盘或目录不可达，重新挂载并点按重检即可恢复写入",
         "readonly.permission": "资源库当前为只读模式（磁盘或目录权限不足）：请检查 macOS 文件夹读写权限后重试",
         "readonly.generic": "资源库当前为只读模式，写入操作已暂停",
         "banner.sync_conflict.title": "检测到云同步冲突 — 已只读保护",
@@ -335,7 +337,9 @@ enum TroveL10n {
         "term.restore_trash": "从废纸篓还原",
         "term.restore_hidden": "还原已隐藏素材",
         "term.move_to_trash": "移到废纸篓",
+        "term.hide_from_trove_immediate": "从 Trove 隐藏",
         "term.hide_or_trash": "隐藏或移到废纸篓…",
+        "term.move_to_system_trash_ellipsis": "移至 macOS 系统废纸篓…",
         "term.empty_trash": "清空废纸篓…",
         "menu.export_diagnostics": "导出脱敏诊断包…",
         "menu.new_window": "新建窗口",

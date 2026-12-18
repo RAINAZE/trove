@@ -2,7 +2,7 @@
 //! `STATE_DIR/ingest-runtime.json` discovery.
 //!
 //! Strictly refuses any non-loopback target (`127.0.0.1` / `localhost` / `[::1]`) and never
-//! panics when the GUI is absent, offline, or missing SigLIP 2 models.
+//! panics when the GUI is absent, offline, or missing semantic models.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -97,22 +97,22 @@ pub enum SemanticBridgeOutcome {
 pub fn actionable_hint_for_code(code: &str) -> String {
     match code {
         "model_not_installed" => {
-            "请在 TroveNative.app 打开「设置 → 智能中心」下载并安装 SigLIP 2 模型，完成后即可使用自然语言语义检索；当前也可使用无需模型的 ocr_search / color_similar / search_items。".into()
+            "请在 Trove.app 打开「设置 → 智能中心」下载并安装本地语义模型，完成后即可使用自然语言语义检索；当前也可使用无需模型的 ocr_search / color_similar / search_items。".into()
         }
         "index_empty" => {
-            "SigLIP 2 模型已就绪，但当前库尚未建立语义向量索引。请在 TroveNative.app「智能中心」触发一次语义索引（或等待后台静默队列完成）。".into()
+            "本地语义模型已就绪，但当前库尚未建立语义向量索引。请在 Trove.app「智能中心」触发一次语义索引（或等待后台静默队列完成）。".into()
         }
         "auth_required" => {
-            "运行中的 TroveNative.app 启用了 X-Trove-Token 配对码。请在 MCP 启动参数补充 --gui-token <配对码>，或确认 STATE_DIR 与 GUI 一致。".into()
+            "运行中的 Trove.app 启用了 X-Trove-Token 配对码。请在 MCP 启动参数补充 --gui-token <配对码>，或确认 STATE_DIR 与 GUI 一致。".into()
         }
         "no_library" => {
-            "TroveNative.app 正在运行但尚未打开资源库。请先在 GUI 中打开同一资源库。".into()
+            "Trove.app 正在运行但尚未打开资源库。请先在 GUI 中打开同一资源库。".into()
         }
         "semantic_bridge_unavailable" => {
-            "TroveNative.app 正在运行但语义桥接尚未注册。请确认已打开资源库并更新到最新 TroveNative.app。".into()
+            "Trove.app 正在运行但语义桥接尚未注册。请确认已打开资源库并更新到最新 Trove.app。".into()
         }
         _ => {
-            "请确认 TroveNative.app 正在运行并打开同一资源库，且在「设置 → 智能中心」安装了 SigLIP 2 模型；或改用无需 GUI 的 ocr_search / color_similar / search_items。".into()
+            "请确认 Trove.app 正在运行并打开同一资源库，且在「设置 → 智能中心」安装了本地语义模型；或改用无需 GUI 的 ocr_search / color_similar / search_items。".into()
         }
     }
 }
@@ -148,9 +148,9 @@ pub fn call_loopback_semantic_search(
                 return SemanticBridgeOutcome::Unavailable {
                     code: "gui_not_running".into(),
                     message: format!(
-                        "无法连接本机 TroveNative.app 语义服务（127.0.0.1:{port} 未响应）"
+                        "无法连接本机 Trove.app 语义服务（127.0.0.1:{port} 未响应）"
                     ),
-                    hint: "请启动 TroveNative.app 并打开此资源库，在「设置 → 智能中心」安装 SigLIP 2 模型；或使用无需 GUI 的 ocr_search / color_similar / search_items。".into(),
+                    hint: "请启动 Trove.app 并打开此资源库，在「设置 → 智能中心」安装本地语义模型；或使用无需 GUI 的 ocr_search / color_similar / search_items。".into(),
                 };
             }
         };
@@ -187,7 +187,7 @@ pub fn call_loopback_semantic_search(
     if stream.write_all(&frame).is_err() || stream.flush().is_err() {
         return SemanticBridgeOutcome::Unavailable {
             code: "bridge_io_error".into(),
-            message: "向本机 TroveNative.app 语义服务发送请求失败".into(),
+            message: "向本机 Trove.app 语义服务发送请求失败".into(),
             hint: actionable_hint_for_code("bridge_io_error"),
         };
     }
@@ -330,7 +330,7 @@ pub enum CollectBridgeOutcome {
 
 /// Invoke `POST http://127.0.0.1:<port>/api/collect` strictly over loopback (zero `ureq`,
 /// pure stdlib `TcpStream`), delegating URL enlargement (14-site rules), 184-ext check,
-/// SSRF IP pinning, and dedup to the running `TroveNative.app` `trove-ingest` engine.
+/// SSRF IP pinning, and dedup to the running `Trove.app` `trove-ingest` engine.
 pub fn call_loopback_collect(
     host: &str,
     port: u16,
@@ -359,9 +359,9 @@ pub fn call_loopback_collect(
                 return CollectBridgeOutcome::Unavailable {
                     code: "gui_not_running".into(),
                     message: format!(
-                        "无法连接本机 TroveNative.app 采集服务（127.0.0.1:{port} 未响应）"
+                        "无法连接本机 Trove.app 采集服务（127.0.0.1:{port} 未响应）"
                     ),
-                    hint: "请启动 TroveNative.app 并打开同一资源库后再调用 collect_url；或先将文件下载到 MCP roots 允许目录后调用 import_from_root。".into(),
+                    hint: "请启动 Trove.app 并打开同一资源库后再调用 collect_url；或先将文件下载到 MCP roots 允许目录后调用 import_from_root。".into(),
                 };
             }
         };
@@ -391,8 +391,8 @@ pub fn call_loopback_collect(
     if stream.write_all(&frame).is_err() || stream.flush().is_err() {
         return CollectBridgeOutcome::Unavailable {
             code: "bridge_io_error".into(),
-            message: "向本机 TroveNative.app 采集服务发送请求失败".into(),
-            hint: "请确认 TroveNative.app 正在运行并重试。".into(),
+            message: "向本机 Trove.app 采集服务发送请求失败".into(),
+            hint: "请确认 Trove.app 正在运行并重试。".into(),
         };
     }
 
@@ -419,7 +419,7 @@ pub fn call_loopback_collect(
         return CollectBridgeOutcome::Unavailable {
             code: "invalid_response".into(),
             message: "本机采集服务返回了不完整的 HTTP 响应".into(),
-            hint: "请确认 TroveNative.app 正在运行并重试。".into(),
+            hint: "请确认 Trove.app 正在运行并重试。".into(),
         };
     };
 
@@ -458,7 +458,7 @@ pub fn call_loopback_collect(
         } else if code == "collect_busy" {
             "当前已有并发采集任务进行中，请稍后重试。".into()
         } else {
-            "请确认 URL 可公网访问、格式在 184 项支持白名单内，且 TroveNative.app 已打开可写库。".into()
+            "请确认 URL 可公网访问、格式在 184 项支持白名单内，且 Trove.app 已打开可写库。".into()
         };
         return CollectBridgeOutcome::Unavailable {
             code,

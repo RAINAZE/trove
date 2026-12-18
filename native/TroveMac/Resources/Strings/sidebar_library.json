@@ -1,0 +1,3074 @@
+{
+  "archive.badge.encrypted": {
+    "en": "Encrypted",
+    "zh-Hans": "加密"
+  },
+  "archive.badge.symlink": {
+    "en": "Symlink",
+    "zh-Hans": "软链"
+  },
+  "archive.count_truncated": {
+    "en": "Loaded %d of %d entries",
+    "zh-Hans": "已载入 %d / 共 %d 项"
+  },
+  "archive.empty": {
+    "en": "No readable entries in archive",
+    "zh-Hans": "归档内无可读条目"
+  },
+  "archive.extract_all": {
+    "en": "Extract All…",
+    "zh-Hans": "提取全部…"
+  },
+  "archive.extract_all_help": {
+    "en": "Choose a folder outside the library to safely extract the entire archive (blocks path traversal and symlinks)",
+    "zh-Hans": "选择库外目标文件夹，安全提取整个归档（自动拦截异常路径与符号链接）"
+  },
+  "archive.extract_batch_empty": {
+    "en": "No safe files were extracted (entries may be encrypted, symlinks, or exceed size limits)",
+    "zh-Hans": "未提取到可写入的安全条目（可能全部受加密、符号链接或体积限制拦截）"
+  },
+  "archive.extract_batch_ok": {
+    "en": "Safely extracted %d files to “%@”",
+    "zh-Hans": "已安全提取 %d 个文件至「%@」"
+  },
+  "archive.extract_batch_partial": {
+    "en": "Extracted %d files to “%@” (%d restricted or encrypted entries skipped)",
+    "zh-Hans": "已提取 %d 个文件至「%@」（跳过 %d 项受限或加密条目）"
+  },
+  "archive.extract_failed": {
+    "en": "Failed to extract archive entry",
+    "zh-Hans": "提取归档条目失败"
+  },
+  "archive.extract_failed_detail": {
+    "en": "Couldn’t create extraction folder: %@",
+    "zh-Hans": "创建提取目录失败：%@"
+  },
+  "archive.extract_folder": {
+    "en": "Extract Folder…",
+    "zh-Hans": "提取此文件夹…"
+  },
+  "archive.extract_help": {
+    "en": "Choose an external folder outside the library to safely extract a single file (never writes silently into In-Place folders)",
+    "zh-Hans": "选择库外目标文件夹，安全提取单个文件（绝不静默写入原位目录）"
+  },
+  "archive.extract_inside_guard": {
+    "en": "Safety Guard: Cannot extract inside the library directory. Choose an external folder.",
+    "zh-Hans": "安全护栏：禁止提取至资源库内部目录，请选择库外文件夹"
+  },
+  "archive.extract_ok": {
+    "en": "Safely extracted \"%@\" to %@",
+    "zh-Hans": "已安全提取「%@」至 %@"
+  },
+  "archive.extract_panel_prompt": {
+    "en": "Extract Here",
+    "zh-Hans": "提取到此目录"
+  },
+  "archive.extract_panel_title": {
+    "en": "Choose Extraction Destination (Outside Library)",
+    "zh-Hans": "选择提取目标目录（必须位于库外）"
+  },
+  "archive.extract_scope_panel_title": {
+    "en": "Choose an external destination folder for “%@”",
+    "zh-Hans": "选择「%@」的库外提取目标目录"
+  },
+  "archive.extract_selected": {
+    "en": "Extract Selected…",
+    "zh-Hans": "提取所选文件…"
+  },
+  "archive.file_count": {
+    "en": "%d files",
+    "zh-Hans": "%d 个文件"
+  },
+  "archive.filter.all": {
+    "en": "All (%d)",
+    "zh-Hans": "全部 (%d)"
+  },
+  "archive.loading": {
+    "en": "Reading archive directory tree…",
+    "zh-Hans": "正在读取归档目录树…"
+  },
+  "archive.no_matches": {
+    "en": "No matching entries",
+    "zh-Hans": "无匹配条目"
+  },
+  "archive.preview.encrypted": {
+    "en": "Encrypted entry cannot be previewed read-only",
+    "zh-Hans": "加密条目，无法只读预览"
+  },
+  "archive.preview.pdf_pages": {
+    "en": "PDF Page 1 (%d pages total)",
+    "zh-Hans": "PDF 第 1 页（共 %d 页）"
+  },
+  "archive.preview.svg_blocked": {
+    "en": "SVGSanitizer blocked unsafe SVG content",
+    "zh-Hans": "SVGSanitizer 已拦截不安全 SVG"
+  },
+  "archive.preview.symlink": {
+    "en": "Symbolic link safely blocked from preview and extraction",
+    "zh-Hans": "已安全拦截符号链接，禁止预览与提取"
+  },
+  "archive.preview.too_large": {
+    "en": "File is large (%@); extract to view externally",
+    "zh-Hans": "文件较大（%@），请提取后查看"
+  },
+  "archive.preview_header": {
+    "en": "Embedded Preview",
+    "zh-Hans": "内嵌预览"
+  },
+  "archive.readonly_badge": {
+    "en": "· Read-Only Inspection",
+    "zh-Hans": "· 只读透视预览"
+  },
+  "archive.search_placeholder": {
+    "en": "Search archive files or folder paths…",
+    "zh-Hans": "搜索归档内文件或目录路径…"
+  },
+  "archive.select_hint": {
+    "en": "Select an entry on the left to preview or extract",
+    "zh-Hans": "选择左侧条目查看预览或提取"
+  },
+  "archive.switch_flat": {
+    "en": "Switch to Flat List",
+    "zh-Hans": "切换为平铺列表"
+  },
+  "archive.switch_tree": {
+    "en": "Switch to Folder Tree",
+    "zh-Hans": "切换为折叠目录树"
+  },
+  "archive.truncated_footer": {
+    "en": "Large archive truncated to first %d of %d entries",
+    "zh-Hans": "大型归档已截断显示前 %d / %d 项条目"
+  },
+  "archive.unsupported.detail": {
+    "en": "Trove's zero-dependency read-only browser natively inspects ZIP / ZIP64 (.zip, .cbz, .epub, .eaglepack, .trovepack). For proprietary .%@ archives, open with Archive Utility or an external extractor.",
+    "zh-Hans": "Trove 零第三方依赖只读归档浏览器原生支持 ZIP / ZIP64（.zip / .cbz / .epub / .eaglepack / .trovepack）。对于专有 .%@ 压缩包，请使用系统归档实用工具或第三方解压软件打开。"
+  },
+  "archive.unsupported.title": {
+    "en": "Built-in inspection is not supported for .%@ archives",
+    "zh-Hans": "暂不支持内置透视 .%@ 归档格式"
+  },
+  "day0.drop.import_ready_toast": {
+    "en": "%lld items ready — they will import automatically once your library is created",
+    "zh-Hans": "已就绪 %lld 项素材，新建资源库后将自动导入"
+  },
+  "demo.banner.a11y": {
+    "en": "Temporary Demo Library Banner",
+    "zh-Hans": "临时演示库提示栏"
+  },
+  "demo.banner.create_lib": {
+    "en": "Create My Library",
+    "zh-Hans": "新建我的资源库"
+  },
+  "demo.banner.mount_folder": {
+    "en": "Connect Local Folder",
+    "zh-Hans": "连接本地文件夹"
+  },
+  "demo.banner.sandbox_notice": {
+    "en": "Temporary Demo Sandbox — try features freely; your real assets belong in your own library",
+    "zh-Hans": "临时演示库 · 仅供体验，关闭或清理缓存不会保留真实素材"
+  },
+  "demo.import_guard.continue_demo": {
+    "en": "Import into Demo Anyway",
+    "zh-Hans": "仍导入演示库"
+  },
+  "demo.import_guard.create_lib": {
+    "en": "Create My Library & Import…",
+    "zh-Hans": "新建我的资源库并导入…"
+  },
+  "demo.import_guard.message": {
+    "en": "The demo library lives in a temporary folder. Create your own library first so your imported assets stay safe across system cleanups.",
+    "zh-Hans": "演示库位于系统临时目录，适合安全体验。建议新建你的专属资源库再导入真实素材，避免系统清理临时文件时丢失。"
+  },
+  "demo.import_guard.title": {
+    "en": "You're Browsing the Temporary Demo Library",
+    "zh-Hans": "当前处于临时演示库"
+  },
+  "folder.privacy.ai_allowed": {
+    "en": "AI Indexing Allowed",
+    "zh-Hans": "允许 AI 索引"
+  },
+  "folder.privacy.ai_blocked": {
+    "en": "AI Indexing Blocked",
+    "zh-Hans": "禁止 AI 索引"
+  },
+  "folder.privacy.eagle_unsupported": {
+    "en": "Folder privacy boundaries require a .trovelib or In-Place library.",
+    "zh-Hans": "Eagle 兼容库不支持文件夹隐私边界（升级为 .trovelib 或使用原位模式后可用）"
+  },
+  "folder.privacy.mcp_hidden": {
+    "en": "Hidden from MCP",
+    "zh-Hans": "MCP 隐藏"
+  },
+  "folder.privacy.mcp_visible": {
+    "en": "Visible to MCP",
+    "zh-Hans": "MCP 可见"
+  },
+  "folder.privacy.update_failed": {
+    "en": "Failed to update folder privacy settings",
+    "zh-Hans": "更新文件夹隐私设置失败"
+  },
+  "folder.privacy.updated_fmt": {
+    "en": "Updated folder privacy: %@",
+    "zh-Hans": "已更新文件夹隐私边界：%@"
+  },
+  "inplace.del.dont_ask_hide": {
+    "en": "Don't ask again — hide from Trove index by default (re-enable in Settings → General)",
+    "zh-Hans": "不再提示，以后默认仅从 Trove 索引隐藏（可在「设置 → 通用」重新开启）"
+  },
+  "inplace.del.dont_ask_photos": {
+    "en": "Don't ask again — hide from Trove immediately (re-enable in Settings → General)",
+    "zh-Hans": "不再提示，以后直接从 Trove 隐藏（可在「设置 → 通用」重新开启）"
+  },
+  "inplace.del.file_count": {
+    "en": "%d file(s)",
+    "zh-Hans": "共 %d 个文件"
+  },
+  "inplace.del.hide_badge": {
+    "en": "Default · Safe",
+    "zh-Hans": "默认 · 安全"
+  },
+  "inplace.del.hide_desc": {
+    "en": "Leaves files untouched on disk and stays hidden on rescan. Restore anytime from Hidden Assets or press ⌘Z.",
+    "zh-Hans": "不碰磁盘原始文件，重扫目录也不会复现；可随时在侧栏「已隐藏」恢复或按 ⌘Z 撤销。"
+  },
+  "inplace.del.hide_title": {
+    "en": "Hide from Trove Index Only",
+    "zh-Hans": "仅从 Trove 索引隐藏"
+  },
+  "inplace.del.more_files": {
+    "en": "… and %d more file(s) (%d total)",
+    "zh-Hans": "… 以及其余 %d 个文件（共 %d 项）"
+  },
+  "inplace.del.subtitle": {
+    "en": "In-Place mode protects your original files. Hide from Trove or move to macOS Trash.",
+    "zh-Hans": "原位模式保护磁盘原文件，请选择仅隐藏或移至 macOS 系统废纸篓"
+  },
+  "inplace.del.title_many": {
+    "en": "Remove %d Selected In-Place Assets",
+    "zh-Hans": "移除选中的 %d 项原位素材"
+  },
+  "inplace.del.title_one": {
+    "en": "Remove In-Place Asset \"%@\"",
+    "zh-Hans": "移除原位素材「%@」"
+  },
+  "inplace.del.toast_hidden_fmt": {
+    "en": "Hidden %d item(s) from Trove (disk files untouched; press ⌘Z to undo)",
+    "zh-Hans": "已从 Trove 隐藏 %d 项（磁盘原文件未改动，可用 ⌘Z 撤销）"
+  },
+  "inplace.del.toast_hide_failed": {
+    "en": "Failed to hide asset(s)",
+    "zh-Hans": "隐藏素材失败"
+  },
+  "inplace.del.trash_desc": {
+    "en": "Moves the real files on disk to macOS Trash (recoverable in Finder). Aborts with an error on network or read-only volumes and never force-deletes.",
+    "zh-Hans": "将真实磁盘文件移入系统废纸篓（支持在 Finder 废纸篓放回）。若网络卷或只读卷不支持废纸篓将直接报错中止，绝不降级强制删除。"
+  },
+  "inplace.del.trash_title": {
+    "en": "Move to macOS Trash",
+    "zh-Hans": "移至 macOS 系统废纸篓"
+  },
+  "inplace.del.trashing": {
+    "en": "Moving to Trash…",
+    "zh-Hans": "正在移至废纸篓…"
+  },
+  "inplace.dest.choose_btn": {
+    "en": "Choose…",
+    "zh-Hans": "选择…"
+  },
+  "inplace.dest.confirm": {
+    "en": "Confirm Folder",
+    "zh-Hans": "确认落盘目录"
+  },
+  "inplace.dest.create_label": {
+    "en": "Create an inbox subfolder inside the mounted root",
+    "zh-Hans": "授权在原位根目录下创建收件子目录"
+  },
+  "inplace.dest.create_ph": {
+    "en": "e.g., %@",
+    "zh-Hans": "例如：%@"
+  },
+  "inplace.dest.custom_label": {
+    "en": "Destination Folder (inside mounted root)",
+    "zh-Hans": "落盘目录（需在原位根目录内）"
+  },
+  "inplace.dest.default_reason": {
+    "en": "Viewing the root or a virtual collection — choose a subfolder for pasted or captured files",
+    "zh-Hans": "当前位于根目录或虚拟合集，请指定粘贴/采集新文件的落盘子目录"
+  },
+  "inplace.dest.err.dot_subdir": {
+    "en": "Subfolder name cannot start with a period (.)",
+    "zh-Hans": "子目录名称不能以点号（.）开头"
+  },
+  "inplace.dest.err.empty_subdir": {
+    "en": "Enter a subfolder name",
+    "zh-Hans": "请输入新子目录名称"
+  },
+  "inplace.dest.err.illegal_subdir": {
+    "en": "Subfolder name cannot contain slashes (/) or colons (:)",
+    "zh-Hans": "子目录名称不能包含路径分隔符（/）或冒号（:）"
+  },
+  "inplace.dest.err.outside_root": {
+    "en": "The selected folder must be inside the mounted root folder",
+    "zh-Hans": "所选目录必须位于当前原位根目录之内"
+  },
+  "inplace.dest.err.pick_dir": {
+    "en": "Choose a local destination folder",
+    "zh-Hans": "请选择本地存放目录"
+  },
+  "inplace.dest.err.pick_subdir": {
+    "en": "Select a physical subfolder",
+    "zh-Hans": "请选择一个物理子目录"
+  },
+  "inplace.dest.mode.create": {
+    "en": "New Inbox Subfolder",
+    "zh-Hans": "新建收件子目录"
+  },
+  "inplace.dest.mode.custom": {
+    "en": "Path Inside Root",
+    "zh-Hans": "指定根目录内路径"
+  },
+  "inplace.dest.mode.existing": {
+    "en": "Existing Subfolder",
+    "zh-Hans": "已有子目录"
+  },
+  "inplace.dest.mode_picker": {
+    "en": "Destination Mode",
+    "zh-Hans": "落盘方式"
+  },
+  "inplace.dest.panel_msg": {
+    "en": "Choose a destination folder inside the mounted In-Place root",
+    "zh-Hans": "选择位于原位根目录内的素材落盘目录"
+  },
+  "inplace.dest.policy_note": {
+    "en": "In-Place mode never creates folders silently. New files save directly into any physical subfolder you are viewing, or to this authorized destination from root and virtual collections.",
+    "zh-Hans": "原位模式绝不静默新建目录。后续浏览物理子目录时新素材将直落该子目录；在根目录或虚拟合集时使用您授权的落盘位置。"
+  },
+  "inplace.dest.remember": {
+    "en": "Remember this folder for future pastes and captures in this library",
+    "zh-Hans": "为此原位库记住该落盘目录（下次粘贴或采集直接生效）"
+  },
+  "inplace.dest.title": {
+    "en": "Choose In-Place Save Folder",
+    "zh-Hans": "选择原位素材落盘位置"
+  },
+  "inplace.mount.existing_lib_fmt": {
+    "en": "This folder is already a %@. Open or migrate it directly instead.",
+    "zh-Hans": "所选目录是 %@，请直接打开或迁移"
+  },
+  "inplace.mount.failed_detail_fmt": {
+    "en": "Couldn't connect local folder (%@): %@",
+    "zh-Hans": "挂载本地文件夹失败（%@）：%@"
+  },
+  "inplace.mount.failed_fmt": {
+    "en": "Couldn't connect local folder: %@",
+    "zh-Hans": "挂载本地文件夹失败：%@"
+  },
+  "inplace.reconcile.done_fmt": {
+    "en": "Reconciled: %@ (%.1f ms)",
+    "zh-Hans": "对账完成：%@（%.1f ms）"
+  },
+  "inplace.reconcile.offline_kept": {
+    "en": "Folder volume is offline — keeping read-only preview index",
+    "zh-Hans": "原位目录所在磁盘离线，已保留只读预览索引"
+  },
+  "inplace.reconcile.part_added": {
+    "en": "%d added",
+    "zh-Hans": "新增 %d"
+  },
+  "inplace.reconcile.part_missing": {
+    "en": "%d missing",
+    "zh-Hans": "缺失 %d"
+  },
+  "inplace.reconcile.part_moved": {
+    "en": "%d moved",
+    "zh-Hans": "移动 %d"
+  },
+  "inplace.reconcile.part_restored": {
+    "en": "%d reconnected",
+    "zh-Hans": "重连 %d"
+  },
+  "inplace.reconcile.part_updated": {
+    "en": "%d updated",
+    "zh-Hans": "更新 %d"
+  },
+  "inplace.reconcile.up_to_date": {
+    "en": "Already up to date",
+    "zh-Hans": "目录已是最新"
+  },
+  "inplace.rename.alias_note": {
+    "en": "Updates only the Trove title by default and leaves the filename on disk untouched so external project links stay intact.",
+    "zh-Hans": "默认仅改 Trove 标题，不动磁盘文件名（防止破坏外部工程相对路径引用）。"
+  },
+  "inplace.rename.also_disk": {
+    "en": "Also rename file on disk (off by default)",
+    "zh-Hans": "同时重命名磁盘文件（默认关）"
+  },
+  "inplace.rename.confirm_alias": {
+    "en": "Save Title Only",
+    "zh-Hans": "仅保存标题"
+  },
+  "inplace.rename.confirm_disk": {
+    "en": "Save & Rename File on Disk",
+    "zh-Hans": "保存并重命名磁盘文件"
+  },
+  "inplace.rename.disk_warning": {
+    "en": "Atomically renames the original file on disk. Make sure no Figma, After Effects, Blender, or code project depends on the old filename.",
+    "zh-Hans": "将同步原子修改磁盘上的原始文件名，请确认没有 Figma / AE / Blender / 代码路径依赖旧文件名。"
+  },
+  "inplace.rescan.offline_readonly": {
+    "en": "Folder volume is offline (read-only). Reconnect the drive to rescan.",
+    "zh-Hans": "原位目录当前处于离线只读状态，接入磁盘后可重新扫描"
+  },
+  "inplace.toast.cleared_ingest_dir": {
+    "en": "Cleared remembered default folder; Trove will ask next time you paste or capture.",
+    "zh-Hans": "已清除原位默认落盘目录设置，下次粘贴或采集时将重新询问"
+  },
+  "inplace.trash.done_fmt": {
+    "en": "Moved %lld items to macOS Trash",
+    "zh-Hans": "已将 %lld 项移至 macOS 系统废纸篓"
+  },
+  "inplace.trash.failed_partial_fmt": {
+    "en": "Moved %lld items to Trash, but couldn't move \"%@\" to macOS Trash (%@). Stopped safely without permanent deletion.",
+    "zh-Hans": "已移入废纸篓 %lld 项，但无法将「%@」移至 macOS 系统废纸篓（%@）。已立刻中止，未执行永久删除。"
+  },
+  "inplace.trash.failed_single_fmt": {
+    "en": "Couldn't move \"%@\" to macOS Trash (this volume may not support Trash or lacks permission: %@). Stopped safely without permanent deletion.",
+    "zh-Hans": "无法将「%@」移至 macOS 系统废纸篓（当前卷可能不支持系统废纸篓或权限不足：%@）。已立刻中止，未执行永久删除。"
+  },
+  "libio.s2.action.rescan_now": {
+    "en": "Rescan Now",
+    "zh-Hans": "立即重新扫描"
+  },
+  "libio.s2.action.resolve_conflict": {
+    "en": "Resolve Conflicts",
+    "zh-Hans": "处理冲突"
+  },
+  "libio.s2.action.resolve_sync_conflict": {
+    "en": "Resolve Sync Conflicts",
+    "zh-Hans": "处理同步冲突"
+  },
+  "libio.s2.action.sync_settings": {
+    "en": "Sync Settings",
+    "zh-Hans": "同步设置"
+  },
+  "libio.s2.common.no": {
+    "en": "No",
+    "zh-Hans": "否"
+  },
+  "libio.s2.common.yes": {
+    "en": "Yes",
+    "zh-Hans": "是"
+  },
+  "libio.s2.err.create_library_failed": {
+    "en": "Failed to create library",
+    "zh-Hans": "创建资源库失败"
+  },
+  "libio.s2.err.create_parent_failed": {
+    "en": "Unable to create parent folder “%@”: %@",
+    "zh-Hans": "无法自动创建存放目录「%@」：%@"
+  },
+  "libio.s2.err.icloud_dir_unavailable": {
+    "en": "No iCloud Drive folder detected; confirm iCloud Drive is enabled in System Settings",
+    "zh-Hans": "未检测到可用的 iCloud Drive 目录，请确认已在系统设置中开启 iCloud Drive"
+  },
+  "libio.s2.err.invalid_library_name": {
+    "en": "Enter a valid library name",
+    "zh-Hans": "请输入有效的资源库名称"
+  },
+  "libio.s2.err.invalid_library_name_chars": {
+    "en": "Library name cannot contain path separators or colons",
+    "zh-Hans": "资源库名称不能包含路径分隔符或冒号"
+  },
+  "libio.s2.err.migrate_native_only": {
+    "en": "Only native .trovelib libraries can be migrated directly to iCloud Drive",
+    "zh-Hans": "仅原生 .trovelib 资源库支持直接迁移至 iCloud Drive"
+  },
+  "libio.s2.err.migrate_resolve_conflict_first": {
+    "en": "Resolve existing sync conflicts before migrating",
+    "zh-Hans": "请先解决当前同步冲突后再执行迁移"
+  },
+  "libio.s2.err.no_library_open": {
+    "en": "No library open",
+    "zh-Hans": "未打开资源库"
+  },
+  "libio.s2.err.open_library_first": {
+    "en": "Open a library first",
+    "zh-Hans": "请先打开一个资源库"
+  },
+  "libio.s2.err.parent_missing": {
+    "en": "Selected parent folder does not exist; choose another location",
+    "zh-Hans": "所选父目录不存在，请重新选择存放位置"
+  },
+  "libio.s2.err.parent_not_folder": {
+    "en": "Selected destination is not a folder; choose another location",
+    "zh-Hans": "所选存放路径不是文件夹，请重新选择存放位置"
+  },
+  "libio.s2.err.replace_conflict_db_failed": {
+    "en": "Failed to replace conflicted database version: %@",
+    "zh-Hans": "替换冲突数据库版本失败：%@"
+  },
+  "libio.s2.err.replace_conflict_pkg_failed": {
+    "en": "Failed to replace conflicted library package version: %@",
+    "zh-Hans": "替换冲突资源库包版本失败：%@"
+  },
+  "libio.s2.lease.other_device": {
+    "en": "another device",
+    "zh-Hans": "其他设备"
+  },
+  "libio.s2.log.batch_hydrate_done": {
+    "en": "Batch download finished: %lld succeeded, %lld failed",
+    "zh-Hans": "批量下载结束：成功 %lld，失败 %lld"
+  },
+  "libio.s2.log.batch_hydrate_start": {
+    "en": "Starting batch download for %lld cloud items…",
+    "zh-Hans": "开始批量下载 %lld 项云端素材…"
+  },
+  "libio.s2.log.conflict_resolve_done": {
+    "en": "Conflict recovery finished (strategy %@, merged +%lld / updated %lld, archived %lld files, %lld remaining)",
+    "zh-Hans": "冲突恢复完成（策略 %@，合并新增 %lld / 更新 %lld，归档 %lld 文件，剩余冲突 %lld）"
+  },
+  "libio.s2.log.conflict_resolve_failed": {
+    "en": "Conflict recovery failed: %@",
+    "zh-Hans": "冲突恢复失败：%@"
+  },
+  "libio.s2.log.conflict_resolve_start": {
+    "en": "Starting conflict recovery (strategy: %@)…",
+    "zh-Hans": "开始执行冲突恢复（策略：%@）…"
+  },
+  "libio.s2.log.diag_exported": {
+    "en": "Exported iCloud sync diagnostics: %@",
+    "zh-Hans": "已导出 iCloud 同步诊断报告：%@"
+  },
+  "libio.s2.log.evict_done": {
+    "en": "Local copy eviction complete: %lld evicted, %lld skipped",
+    "zh-Hans": "释放本地副本完成：成功 %lld，跳过 %lld"
+  },
+  "libio.s2.log.hydrate_cancelled_all": {
+    "en": "Canceled all active iCloud downloads",
+    "zh-Hans": "已取消全部正在进行的 iCloud 下载任务"
+  },
+  "libio.s2.log.hydrate_cancelled_count": {
+    "en": "Canceled %lld iCloud download tasks",
+    "zh-Hans": "已取消 %lld 项 iCloud 下载任务"
+  },
+  "libio.s2.log.hydrate_done": {
+    "en": "Item downloaded locally: %@",
+    "zh-Hans": "素材已下载到本地：%@"
+  },
+  "libio.s2.log.hydrate_failed": {
+    "en": "Item download failed or canceled: %@",
+    "zh-Hans": "下载素材失败或已取消：%@"
+  },
+  "libio.s2.log.hydrate_start": {
+    "en": "Downloading item on demand: %@",
+    "zh-Hans": "开始按需下载素材：%@"
+  },
+  "libio.s2.log.hydrating_catalog": {
+    "en": "Core iCloud library catalog is cloud-only; downloading on demand…",
+    "zh-Hans": "检测到 iCloud 资源库核心索引处于云端占位态，正在按需下载索引…"
+  },
+  "libio.s2.log.lease_taken_over": {
+    "en": "Manually took over write lease from “%@”",
+    "zh-Hans": "已手动接管来自「%@」的写入租约"
+  },
+  "libio.s2.log.migrate_incomplete": {
+    "en": "Library migration did not complete: %@",
+    "zh-Hans": "资源库迁移未完成：%@"
+  },
+  "libio.s2.log.migrate_reopen_failed": {
+    "en": "Failed to reopen library after migration: %@",
+    "zh-Hans": "迁移后重新打开目标库失败：%@"
+  },
+  "libio.s2.log.migrate_start": {
+    "en": "Starting migration of “%@” → %@ (keep backup: %@)",
+    "zh-Hans": "开始迁移资源库「%@」→ %@（保留备份：%@）"
+  },
+  "libio.s2.log.migrate_succeeded": {
+    "en": "Library migrated and switched to: %@",
+    "zh-Hans": "资源库迁移成功并已切换至：%@"
+  },
+  "libio.s2.log.peer_writing_ro": {
+    "en": "Detected another device “%@” writing; entered read-only protection",
+    "zh-Hans": "检测到另一台设备「%@」正在写入，已自动进入只读保护"
+  },
+  "libio.s2.log.policy_updated": {
+    "en": "Updated iCloud sync policy",
+    "zh-Hans": "已更新 iCloud 同步策略"
+  },
+  "libio.s2.log.remote_conflict_detected": {
+    "en": "Conflict detected after remote sync (%@)",
+    "zh-Hans": "远端同步完成后检测到冲突（%@）"
+  },
+  "libio.s2.log.remote_db_update": {
+    "en": "Applied database update from another Mac (%@, %lld items)",
+    "zh-Hans": "已接收来自其他 Mac 的数据库更新（%@，条目 %lld）"
+  },
+  "libio.s2.log.status_refreshed": {
+    "en": "Refreshed cloud sync status (%lld local · %lld cloud-only · %lld conflicts)",
+    "zh-Hans": "已刷新云同步状态（本地 %lld 项 · 仅云端 %lld 项 · 冲突 %lld）"
+  },
+  "libio.s2.log.sync_paused": {
+    "en": "User paused automatic cloud sync monitoring",
+    "zh-Hans": "用户已暂停自动云端同步监听"
+  },
+  "libio.s2.log.sync_resumed": {
+    "en": "User resumed automatic cloud sync monitoring",
+    "zh-Hans": "用户已恢复自动云端同步监听"
+  },
+  "libio.s2.migrate.detail.done": {
+    "en": "Migration complete: %@",
+    "zh-Hans": "迁移完成：%@"
+  },
+  "libio.s2.migrate.detail.switching": {
+    "en": "Switching to new location while preserving index and thumbnail caches…",
+    "zh-Hans": "正在切换至新位置并保持索引与缩略图缓存绑定…"
+  },
+  "libio.s2.migrate.err.reopen_failed": {
+    "en": "Library migrated to %@, but automatic reopen failed. Open the destination manually.",
+    "zh-Hans": "资源库已迁移至 %@，但自动重新打开失败，请手动打开目标位置"
+  },
+  "libio.s2.panel.import_msg": {
+    "en": "Choose files or folders to import into the current library",
+    "zh-Hans": "选择要导入当前资源库的文件或文件夹"
+  },
+  "libio.s2.panel.import_prompt": {
+    "en": "Import",
+    "zh-Hans": "导入"
+  },
+  "libio.s2.panel.open_library_msg": {
+    "en": "Choose a Trove (.trovelib), Eagle (.library), or mounted folder",
+    "zh-Hans": "选择 Trove (.trovelib)、Eagle (.library) 资源库或已挂载文件夹"
+  },
+  "libio.s2.panel.open_library_prompt": {
+    "en": "Open Library",
+    "zh-Hans": "打开资源库"
+  },
+  "libio.s2.panel.preserve_hierarchy": {
+    "en": "Preserve folder hierarchy",
+    "zh-Hans": "保留文件夹层级结构"
+  },
+  "libio.s2.reason.import_assets": {
+    "en": "Import items",
+    "zh-Hans": "导入素材"
+  },
+  "libio.s2.sync.not_signed_in": {
+    "en": "Not signed in to iCloud",
+    "zh-Hans": "当前未登录 iCloud 账号"
+  },
+  "libio.s2.sync.paused_reason": {
+    "en": "Automatic cloud sync refresh paused",
+    "zh-Hans": "已暂停自动云端同步刷新"
+  },
+  "libio.s2.toast.conflict_cleared_writable": {
+    "en": "Sync conflict resolved; write access restored",
+    "zh-Hans": "同步冲突已解除，已恢复可写模式"
+  },
+  "libio.s2.toast.conflict_location_not_found": {
+    "en": "Could not locate sync conflict files",
+    "zh-Hans": "未找到同步冲突文件位置"
+  },
+  "libio.s2.toast.conflict_resolved_backup": {
+    "en": "Sync conflicts resolved; backup saved outside the library",
+    "zh-Hans": "同步冲突已恢复，备份已保存在库外安全目录"
+  },
+  "libio.s2.toast.conflict_resolved_still_ro": {
+    "en": "Conflict action completed, but the library is still read-only; check remaining conflicts or read-only details",
+    "zh-Hans": "冲突处理已执行，当前仍处于只读状态，请查看剩余冲突或只读提示"
+  },
+  "libio.s2.toast.conflicts_remaining": {
+    "en": "%lld cloud sync conflict copies remain; resolve them in Finder and check again",
+    "zh-Hans": "仍检测到 %lld 个云同步冲突副本，请先在 Finder 中处理后再重新检测"
+  },
+  "libio.s2.toast.currently_writable": {
+    "en": "Library is writable",
+    "zh-Hans": "资源库当前可正常写入"
+  },
+  "libio.s2.toast.diag_build_failed": {
+    "en": "Failed to generate sync diagnostics bundle",
+    "zh-Hans": "生成同步诊断包失败"
+  },
+  "libio.s2.toast.diag_exported": {
+    "en": "Exported sync diagnostics report and revealed in Finder",
+    "zh-Hans": "已导出同步诊断报告并在访达中显示"
+  },
+  "libio.s2.toast.diag_write_failed": {
+    "en": "Failed to write diagnostics report: %@",
+    "zh-Hans": "写入诊断报告失败：%@"
+  },
+  "libio.s2.toast.evict_not_icloud": {
+    "en": "Current library is not in iCloud Drive; cannot free local space",
+    "zh-Hans": "当前资源库不在 iCloud Drive 中，无法释放本地空间"
+  },
+  "libio.s2.toast.evicted_all": {
+    "en": "Freed local space for %lld items (originals remain safely in iCloud)",
+    "zh-Hans": "已释放 %lld 项素材的本地空间（原件安全保留在 iCloud）"
+  },
+  "libio.s2.toast.evicted_partial": {
+    "en": "Freed %lld items, skipped %lld: %@",
+    "zh-Hans": "已释放 %lld 项，跳过 %lld 项：%@"
+  },
+  "libio.s2.toast.filed_items": {
+    "en": "Filed %lld items",
+    "zh-Hans": "已归档 %lld 项"
+  },
+  "libio.s2.toast.filed_items_exclusive": {
+    "en": "Filed %lld items (exclusive group switched)",
+    "zh-Hans": "已归档 %lld 项（已触发互斥组切换）"
+  },
+  "libio.s2.toast.folder_create_failed": {
+    "en": "Failed to create folder",
+    "zh-Hans": "新建文件夹失败"
+  },
+  "libio.s2.toast.folder_created": {
+    "en": "Created folder “%@”",
+    "zh-Hans": "已新建文件夹「%@」"
+  },
+  "libio.s2.toast.folder_delete_failed": {
+    "en": "Failed to delete folder",
+    "zh-Hans": "删除文件夹失败"
+  },
+  "libio.s2.toast.folder_deleted": {
+    "en": "Deleted folder (⌘Z to undo)",
+    "zh-Hans": "已删除文件夹（可用 ⌘Z 撤销）"
+  },
+  "libio.s2.toast.folder_renamed": {
+    "en": "Renamed folder to “%@”",
+    "zh-Hans": "文件夹已重命名为「%@」"
+  },
+  "libio.s2.toast.hydrated_count": {
+    "en": "Downloaded %lld items from iCloud",
+    "zh-Hans": "已从 iCloud 下载 %lld 项素材"
+  },
+  "libio.s2.toast.hydrated_partial": {
+    "en": "Download complete: %lld succeeded, %lld failed",
+    "zh-Hans": "下载完成：成功 %lld 项，失败 %lld 项"
+  },
+  "libio.s2.toast.hydrating_count": {
+    "en": "Downloading %lld items from iCloud…",
+    "zh-Hans": "正在从 iCloud 下载 %lld 项素材…"
+  },
+  "libio.s2.toast.icloud_conflict_ro": {
+    "en": "iCloud sync conflict detected; read-only protection enabled",
+    "zh-Hans": "检测到 iCloud 同步冲突，已进入只读保护"
+  },
+  "libio.s2.toast.ignore_rules_failed": {
+    "en": "Failed to update ignore rules: %@",
+    "zh-Hans": "更新忽略规则失败：%@"
+  },
+  "libio.s2.toast.ignore_rules_updated": {
+    "en": "Updated %lld in-place ignore rules and rescanned",
+    "zh-Hans": "已更新原位忽略规则（%lld 条）并完成重新扫描"
+  },
+  "libio.s2.toast.inplace_physical_readonly_delete": {
+    "en": "Deleting physical disk folders from Trove is disabled in In-Place mode; use Finder instead",
+    "zh-Hans": "原位模式下禁止从 Trove 删除磁盘物理目录，请在 Finder 中操作"
+  },
+  "libio.s2.toast.inplace_physical_readonly_move": {
+    "en": "Physical disk folders are read-only mirrors in In-Place mode; file into a virtual collection or move files in Finder",
+    "zh-Hans": "原位模式下磁盘物理目录为只读镜像，请归档至虚拟合集或在 Finder 中移动文件"
+  },
+  "libio.s2.toast.inplace_physical_readonly_rename": {
+    "en": "Physical disk folders are read-only mirrors in In-Place mode; rename them in Finder",
+    "zh-Hans": "原位模式下磁盘物理目录为只读镜像，请在 Finder 中重命名"
+  },
+  "libio.s2.toast.items_all_local": {
+    "en": "All selected items are already downloaded locally",
+    "zh-Hans": "所选素材均已在本地"
+  },
+  "libio.s2.toast.lease_taken_over": {
+    "en": "Took over write access and refreshed catalog",
+    "zh-Hans": "已接管写入权限并刷新最新索引"
+  },
+  "libio.s2.toast.loaded_items_clean": {
+    "en": "Opened “%@” · %lld items",
+    "zh-Hans": "已打开「%@」· %lld 项"
+  },
+  "libio.s2.toast.migrated_to_icloud": {
+    "en": "Library safely migrated to iCloud Drive",
+    "zh-Hans": "已将资源库安全迁移至 iCloud Drive"
+  },
+  "libio.s2.toast.migrated_to_local": {
+    "en": "Library moved back to local disk",
+    "zh-Hans": "已将资源库迁回本地磁盘"
+  },
+  "libio.s2.toast.no_cloud_only_items": {
+    "en": "No cloud-only items in this library",
+    "zh-Hans": "当前资源库没有仅在云端的素材"
+  },
+  "libio.s2.toast.not_a_library": {
+    "en": "Selected folder is not a Trove or Eagle library (use “New Library” or “Mount Local Folder”)",
+    "zh-Hans": "所选目录不是 Trove 或 Eagle 资源库（可使用「新建资源库」或「挂载本地文件夹」）"
+  },
+  "libio.s2.toast.not_in_icloud": {
+    "en": "Current library is not in iCloud Drive",
+    "zh-Hans": "当前资源库不在 iCloud Drive 中"
+  },
+  "libio.s2.toast.nothing_to_redo": {
+    "en": "Nothing to redo",
+    "zh-Hans": "暂无可重做操作"
+  },
+  "libio.s2.toast.nothing_to_undo": {
+    "en": "Nothing to undo",
+    "zh-Hans": "暂无可撤销操作"
+  },
+  "libio.s2.toast.open_failed": {
+    "en": "Failed to open library: %@",
+    "zh-Hans": "打开资源库失败：%@"
+  },
+  "libio.s2.toast.open_failed_detail": {
+    "en": "Failed to open library (%@): %@",
+    "zh-Hans": "打开资源库失败（%@）：%@"
+  },
+  "libio.s2.toast.photos_all_local": {
+    "en": "All selected photo originals are already local",
+    "zh-Hans": "所选照片原片均已在本地"
+  },
+  "libio.s2.toast.redo_eagle_unsupported": {
+    "en": "Eagle libraries do not support Redo (migrate to .trovelib first)",
+    "zh-Hans": "Eagle 兼容库暂不支持重做（迁移为 .trovelib 后可用）"
+  },
+  "libio.s2.toast.redone_label": {
+    "en": "Redid: %@",
+    "zh-Hans": "已重做：%@"
+  },
+  "libio.s2.toast.redone_last": {
+    "en": "Redid last action",
+    "zh-Hans": "已重做上一次操作"
+  },
+  "libio.s2.toast.reload_failed": {
+    "en": "Failed to refresh catalog",
+    "zh-Hans": "刷新索引失败"
+  },
+  "libio.s2.toast.reloaded": {
+    "en": "Refreshed library catalog",
+    "zh-Hans": "已刷新资源库索引"
+  },
+  "libio.s2.toast.remote_update_synced": {
+    "en": "Synced updates from another device",
+    "zh-Hans": "已同步来自其他设备的更新"
+  },
+  "libio.s2.toast.rename_failed": {
+    "en": "Rename failed",
+    "zh-Hans": "重命名失败"
+  },
+  "libio.s2.toast.renamed_alias_only": {
+    "en": "Renamed display title to “%@” (original filename unchanged)",
+    "zh-Hans": "已重命名显示标题为「%@」（原磁盘文件名未变动）"
+  },
+  "libio.s2.toast.renamed_item": {
+    "en": "Renamed to “%@”",
+    "zh-Hans": "已重命名为「%@」"
+  },
+  "libio.s2.toast.renamed_item_and_disk": {
+    "en": "Renamed item and disk file to “%@”",
+    "zh-Hans": "已重命名条目及磁盘文件为「%@」"
+  },
+  "libio.s2.toast.restore_failed": {
+    "en": "Restore failed",
+    "zh-Hans": "还原失败"
+  },
+  "libio.s2.toast.restored_hidden": {
+    "en": "Restored %lld hidden items",
+    "zh-Hans": "已还原 %lld 项隐藏素材"
+  },
+  "libio.s2.toast.smart_folder_need_filter": {
+    "en": "Enable at least one structured filter condition first",
+    "zh-Hans": "请先开启至少一个结构化筛选条件"
+  },
+  "libio.s2.toast.smart_folder_save_failed": {
+    "en": "Failed to save smart folder",
+    "zh-Hans": "保存智能文件夹失败"
+  },
+  "libio.s2.toast.smart_folder_saved": {
+    "en": "Saved as smart folder “%@”",
+    "zh-Hans": "已保存为智能文件夹「%@」"
+  },
+  "libio.s2.toast.sync_paused": {
+    "en": "Paused automatic iCloud sync monitoring",
+    "zh-Hans": "已暂停 iCloud 自动同步监听"
+  },
+  "libio.s2.toast.sync_resumed": {
+    "en": "Resumed iCloud sync monitoring",
+    "zh-Hans": "已恢复 iCloud 同步监听"
+  },
+  "libio.s2.toast.sync_safe_disabled": {
+    "en": "Disabled Sync-Safe mode (restored high-performance WAL journal)",
+    "zh-Hans": "已关闭云同步安全模式（恢复 WAL 高性能日志）"
+  },
+  "libio.s2.toast.sync_safe_eagle_unsupported": {
+    "en": "Eagle libraries do not support Sync-Safe mode (migrate to .trovelib first)",
+    "zh-Hans": "Eagle 兼容库不支持云同步安全模式（迁移为 .trovelib 后可用）"
+  },
+  "libio.s2.toast.sync_safe_enabled": {
+    "en": "Enabled Sync-Safe mode (single-file SQLite DELETE journal)",
+    "zh-Hans": "已开启云同步安全模式（SQLite 单文件 DELETE 日志）"
+  },
+  "libio.s2.toast.sync_safe_failed": {
+    "en": "Failed to toggle Sync-Safe mode",
+    "zh-Hans": "切换云同步安全模式失败"
+  },
+  "libio.s2.toast.tags_added": {
+    "en": "Added tag #%@",
+    "zh-Hans": "已添加标签 #%@"
+  },
+  "libio.s2.toast.undone_label": {
+    "en": "Undid: %@",
+    "zh-Hans": "已撤销：%@"
+  },
+  "libio.s2.toast.undone_last": {
+    "en": "Undid last change",
+    "zh-Hans": "已撤销上一次修改"
+  },
+  "libio.s2.toast.updated_items": {
+    "en": "Updated %lld items",
+    "zh-Hans": "已更新 %lld 项"
+  },
+  "libio.s2.toast.writable_check_failed": {
+    "en": "Unable to check library write status",
+    "zh-Hans": "未能检测资源库写入状态"
+  },
+  "libio.s2.toast.writable_restored": {
+    "en": "Write access restored; you can now edit this library",
+    "zh-Hans": "已恢复可写模式，现在可以正常修改资源库"
+  },
+  "libio.s2.toast.committed_refresh_failed": {
+    "en": "Changes were saved, but the library could not refresh. Reload the library without repeating the edit.",
+    "zh-Hans": "更改已保存，但资源库未能刷新。请重新载入资源库，无需重复操作。"
+  },
+  "libio.s2.toast.write_denied": {
+    "en": "Write operation denied",
+    "zh-Hans": "写入被拒绝"
+  },
+  "libio.s2.toast.xmp_inplace_only": {
+    "en": "XMP Sidecar sync is only available in In-Place folder mode",
+    "zh-Hans": "XMP Sidecar 互通仅适用于原位文件夹模式"
+  },
+  "libio.s2.toast.xmp_off": {
+    "en": "Disabled XMP Sidecar sync",
+    "zh-Hans": "已关闭 XMP Sidecar 互通"
+  },
+  "libio.s2.toast.xmp_read_on": {
+    "en": "Enabled XMP Sidecar “Read Only” mode; rescan to import existing .xmp metadata",
+    "zh-Hans": "已开启 XMP Sidecar「仅读取」模式，建议重新扫描以同步已有 .xmp 元数据"
+  },
+  "libio.s2.toast.xmp_rw_on": {
+    "en": "Enabled XMP Sidecar “Read & Write” mode; rescan to sync existing .xmp metadata",
+    "zh-Hans": "已开启 XMP Sidecar「读写同步」模式，建议重新扫描以同步已有 .xmp 元数据"
+  },
+  "libio.s2.toast.xmp_switch_failed": {
+    "en": "Failed to change XMP Sidecar mode",
+    "zh-Hans": "切换 XMP 互通模式失败"
+  },
+  "libmgr.action.copy_path": {
+    "en": "Copy Path",
+    "zh-Hans": "拷贝路径"
+  },
+  "libmgr.action.focus_window": {
+    "en": "Focus Open Window",
+    "zh-Hans": "切换至已打开窗口"
+  },
+  "libmgr.action.more_a11y": {
+    "en": "Library actions",
+    "zh-Hans": "资源库操作"
+  },
+  "libmgr.action.more_help": {
+    "en": "Show library actions",
+    "zh-Hans": "显示资源库操作"
+  },
+  "libmgr.action.open_new_window": {
+    "en": "Open in New Window",
+    "zh-Hans": "在新窗口打开"
+  },
+  "libmgr.action.pin": {
+    "en": "Pin Library",
+    "zh-Hans": "置顶资源库"
+  },
+  "libmgr.action.remove_from_list": {
+    "en": "Remove from List…",
+    "zh-Hans": "从列表中移除…"
+  },
+  "libmgr.action.resolve_conflicts": {
+    "en": "Resolve Sync Conflicts…",
+    "zh-Hans": "处理同步冲突…"
+  },
+  "libmgr.action.reveal_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "libmgr.action.switch": {
+    "en": "Switch Library",
+    "zh-Hans": "切换资源库"
+  },
+  "libmgr.action.sync_apple_photos": {
+    "en": "Sync Apple Photos Now",
+    "zh-Hans": "立即同步 Apple 照片"
+  },
+  "libmgr.action.unpin": {
+    "en": "Unpin Library",
+    "zh-Hans": "取消置顶"
+  },
+  "libmgr.alert.current_issue": {
+    "en": "Current Library Attention",
+    "zh-Hans": "当前资源库需关注"
+  },
+  "libmgr.badge.apple_photos": {
+    "en": "Apple Photos",
+    "zh-Hans": "Apple 照片"
+  },
+  "libmgr.badge.cloud_only": {
+    "en": "Cloud Only",
+    "zh-Hans": "仅在云端"
+  },
+  "libmgr.badge.conflict": {
+    "en": "Sync Conflict",
+    "zh-Hans": "同步冲突"
+  },
+  "libmgr.badge.current": {
+    "en": "Current",
+    "zh-Hans": "当前"
+  },
+  "libmgr.badge.offline": {
+    "en": "Offline",
+    "zh-Hans": "离线"
+  },
+  "libmgr.badge.other_window": {
+    "en": "Open in Window",
+    "zh-Hans": "其他窗口已打开"
+  },
+  "libmgr.badge.other_window_short": {
+    "en": "Another Window",
+    "zh-Hans": "另一窗口"
+  },
+  "libmgr.badge.readonly": {
+    "en": "Read-Only",
+    "zh-Hans": "只读"
+  },
+  "libmgr.bar.current_help": {
+    "en": "Actions for the currently open library",
+    "zh-Hans": "当前打开资源库的操作"
+  },
+  "libmgr.bar.current_library": {
+    "en": "Current Library",
+    "zh-Hans": "当前库"
+  },
+  "libmgr.day0.view_all": {
+    "en": "Manage All (%d)…",
+    "zh-Hans": "管理全部 (%d)…"
+  },
+  "libmgr.empty.desc": {
+    "en": "Create a Trove library, open an existing package, or mount a local folder.",
+    "zh-Hans": "新建原生资源库、打开已有资源库包，或挂载本地文件夹。"
+  },
+  "libmgr.empty.title": {
+    "en": "No Libraries Yet",
+    "zh-Hans": "尚未添加资源库"
+  },
+  "libmgr.empty_search.clear": {
+    "en": "Clear Filters",
+    "zh-Hans": "清除筛选"
+  },
+  "libmgr.empty_search.desc": {
+    "en": "Adjust the search query or clear active filters.",
+    "zh-Hans": "更改搜索关键词或清除当前筛选条件。"
+  },
+  "libmgr.empty_search.title": {
+    "en": "No Matching Libraries",
+    "zh-Hans": "未找到匹配的资源库"
+  },
+  "libmgr.path.apple_photos": {
+    "en": "System Photos Library",
+    "zh-Hans": "系统照片图库"
+  },
+  "libmgr.path.icloud_drive": {
+    "en": "iCloud Drive",
+    "zh-Hans": "iCloud Drive"
+  },
+  "libmgr.rail.icloud_discovered": {
+    "en": "Found in iCloud Drive",
+    "zh-Hans": "iCloud Drive 中发现"
+  },
+  "libmgr.remove.confirm": {
+    "en": "Remove from List",
+    "zh-Hans": "从列表中移除"
+  },
+  "libmgr.remove.message": {
+    "en": "Library files on disk will not be deleted. You can open this library again at any time.",
+    "zh-Hans": "磁盘上的资源库文件不会被删除，随时可重新打开。"
+  },
+  "libmgr.remove.title": {
+    "en": "Remove “%@” from Library List?",
+    "zh-Hans": "要将“%@”从资源库列表中移除吗？"
+  },
+  "libmgr.search.a11y": {
+    "en": "Search libraries",
+    "zh-Hans": "搜索资源库"
+  },
+  "libmgr.search.placeholder": {
+    "en": "Search by name or path…",
+    "zh-Hans": "搜索名称或路径…"
+  },
+  "libmgr.section.all": {
+    "en": "All Libraries",
+    "zh-Hans": "全部资源库"
+  },
+  "libmgr.section.matches": {
+    "en": "Matching Libraries",
+    "zh-Hans": "匹配结果"
+  },
+  "libmgr.section.other": {
+    "en": "Other Libraries",
+    "zh-Hans": "其他资源库"
+  },
+  "libmgr.section.pinned": {
+    "en": "Pinned",
+    "zh-Hans": "置顶"
+  },
+  "libmgr.sidebar.all": {
+    "en": "All Libraries",
+    "zh-Hans": "全部资源库"
+  },
+  "libmgr.sidebar.attention": {
+    "en": "Attention",
+    "zh-Hans": "需关注"
+  },
+  "libmgr.sidebar.icloud_discovered": {
+    "en": "Found in iCloud",
+    "zh-Hans": "iCloud 中发现"
+  },
+  "libmgr.sidebar.kind.apple_photos": {
+    "en": "Apple Photos",
+    "zh-Hans": "Apple 照片"
+  },
+  "libmgr.sidebar.kind.eagle": {
+    "en": "Eagle Libraries",
+    "zh-Hans": "Eagle 兼容库"
+  },
+  "libmgr.sidebar.kind.inplace": {
+    "en": "In-Place Folders",
+    "zh-Hans": "原位文件夹"
+  },
+  "libmgr.sidebar.kind.trove": {
+    "en": "Trove Libraries",
+    "zh-Hans": "原生库"
+  },
+  "libmgr.sidebar.pinned": {
+    "en": "Pinned",
+    "zh-Hans": "已置顶"
+  },
+  "libmgr.sidebar.section.icloud": {
+    "en": "iCloud Drive",
+    "zh-Hans": "iCloud Drive"
+  },
+  "libmgr.sidebar.section.kinds": {
+    "en": "Kinds",
+    "zh-Hans": "类型"
+  },
+  "libmgr.sidebar.section.libraries": {
+    "en": "Libraries",
+    "zh-Hans": "资源库"
+  },
+  "libmgr.sort.items": {
+    "en": "Item Count",
+    "zh-Hans": "按素材数"
+  },
+  "libmgr.sort.label": {
+    "en": "Sort Libraries",
+    "zh-Hans": "排序方式"
+  },
+  "libmgr.sort.name": {
+    "en": "Name",
+    "zh-Hans": "按名称"
+  },
+  "libmgr.sort.recent": {
+    "en": "Last Opened",
+    "zh-Hans": "最近打开"
+  },
+  "libmgr.subtitle.pinned_fmt": {
+    "en": "%d pinned",
+    "zh-Hans": "%d 个已置顶"
+  },
+  "libmgr.subtitle.summary": {
+    "en": "%d libraries",
+    "zh-Hans": "共 %d 个资源库"
+  },
+  "libmgr.title": {
+    "en": "Libraries",
+    "zh-Hans": "资源库管理"
+  },
+  "libmgr.toolbar.add_help": {
+    "en": "Create, open, or mount a library",
+    "zh-Hans": "新建、打开或挂载资源库"
+  },
+  "libmgr.toolbar.add_menu": {
+    "en": "Add Library",
+    "zh-Hans": "添加资源库"
+  },
+  "libmgr.toolbar.sort_help": {
+    "en": "Sort libraries",
+    "zh-Hans": "排序资源库"
+  },
+  "libmgr.unmount.delete_index": {
+    "en": "Unmount and Delete Index",
+    "zh-Hans": "取消挂载并删除索引"
+  },
+  "libmgr.unmount.keep_index": {
+    "en": "Unmount and Keep Index",
+    "zh-Hans": "取消挂载并保留索引"
+  },
+  "libmgr.unmount.message": {
+    "en": "Trove won’t change or delete the folder or its files. The folder won’t mount automatically the next time you open Trove.",
+    "zh-Hans": "Trove 不会更改或删除原文件夹及其中的文件。下次启动时，Trove 不会自动挂载此文件夹。"
+  },
+  "libmgr.unmount.title": {
+    "en": "Unmount the in-place folder “%@”?",
+    "zh-Hans": "要取消挂载原位文件夹“%@”吗？"
+  },
+  "onboarding.mode.apple_photos.badge": {
+    "en": "Read-Only",
+    "zh-Hans": "只读直连"
+  },
+  "onboarding.mode.apple_photos.p1": {
+    "en": "Reads your system Photos library directly with zero copies or edits",
+    "zh-Hans": "零拷贝直读系统「照片」原库，绝不改动原图"
+  },
+  "onboarding.mode.apple_photos.p2": {
+    "en": "Browse albums, people, and local semantic search seamlessly",
+    "zh-Hans": "支持人物、相簿与本地语义快速检索"
+  },
+  "onboarding.mode.apple_photos.title": {
+    "en": "Connect Apple Photos",
+    "zh-Hans": "连接 Apple 照片图库"
+  },
+  "onboarding.mode.click_card_hint": {
+    "en": "Click any card above to get started right away",
+    "zh-Hans": "点按上方任一卡片即可立即开始"
+  },
+  "pack.open.eaglepack_title": {
+    "en": "Open Eagle Asset Pack \"%@\"",
+    "zh-Hans": "打开 Eagle 素材包「%@」"
+  },
+  "pack.open.import_current": {
+    "en": "Import to Current Library",
+    "zh-Hans": "导入当前资源库"
+  },
+  "pack.open.multi_title": {
+    "en": "%@ and %d pack(s)",
+    "zh-Hans": "%@ 等 %d 个素材包"
+  },
+  "pack.open.trovepack_title": {
+    "en": "Open Trove Asset Pack \"%@\"",
+    "zh-Hans": "打开 Trove 素材包「%@」"
+  },
+  "privacy.shield.pill": {
+    "en": "Privacy Shield Active · ⌘⇧H to Restore",
+    "zh-Hans": "隐私保护已开启 · ⌘⇧H 恢复"
+  },
+  "privacy.shield.restore_hint": {
+    "en": "Click or press ⌘⇧H to exit Privacy Shield",
+    "zh-Hans": "点按或按 ⌘⇧H 退出隐私保护"
+  },
+  "privacy.vault.auth_failed": {
+    "en": "Authentication failed. Private Vault remains locked.",
+    "zh-Hans": "身份验证未通过，保险箱仍保持锁定"
+  },
+  "privacy.vault.auth_reason": {
+    "en": "Authenticate to unlock Private Vault folders",
+    "zh-Hans": "验证身份以解锁私密保险箱文件夹"
+  },
+  "privacy.vault.auth_remove_reason": {
+    "en": "Authenticate to remove folder from Private Vault",
+    "zh-Hans": "验证身份以将文件夹移出私密空间"
+  },
+  "privacy.vault.autolock.15m": {
+    "en": "Auto-lock after 15 min in background",
+    "zh-Hans": "切出 15 分钟后自动锁定"
+  },
+  "privacy.vault.autolock.1m": {
+    "en": "Auto-lock after 1 min in background",
+    "zh-Hans": "切出 1 分钟后自动锁定"
+  },
+  "privacy.vault.autolock.5m": {
+    "en": "Auto-lock after 5 min in background",
+    "zh-Hans": "切出 5 分钟后自动锁定"
+  },
+  "privacy.vault.autolock.custom": {
+    "en": "Auto-lock after %d min in background",
+    "zh-Hans": "切出 %d 分钟后自动锁定"
+  },
+  "privacy.vault.autolock.manual": {
+    "en": "Manual lock only",
+    "zh-Hans": "仅手动锁定"
+  },
+  "privacy.vault.badge_hint": {
+    "en": "Private Vault folder (hidden while locked)",
+    "zh-Hans": "私密空间文件夹（锁定时自动隐藏）"
+  },
+  "privacy.vault.err.biometry_lockout": {
+    "en": "Touch ID is locked out. Unlock with your macOS login password.",
+    "zh-Hans": "触控 ID 尝试次数过多，请输入 macOS 登录密码解锁"
+  },
+  "privacy.vault.err.biometry_unavailable": {
+    "en": "Touch ID is unavailable on this Mac. Try your login password.",
+    "zh-Hans": "当前设备不支持触控 ID，请使用系统密码重试"
+  },
+  "privacy.vault.err.passcode_not_set": {
+    "en": "Set a macOS login password to unlock Private Vault.",
+    "zh-Hans": "当前 Mac 未设置登录密码，无法启用系统认证解锁"
+  },
+  "privacy.vault.menu.add": {
+    "en": "Move to Private Vault",
+    "zh-Hans": "设为私密空间"
+  },
+  "privacy.vault.menu.remove": {
+    "en": "Remove from Private Vault",
+    "zh-Hans": "移出私密空间"
+  },
+  "privacy.vault.sidebar.empty_filtered": {
+    "en": "No matching private folders",
+    "zh-Hans": "无匹配的私密文件夹"
+  },
+  "privacy.vault.sidebar.locked_header": {
+    "en": "Private Vault (Locked)",
+    "zh-Hans": "私密空间（已锁定）"
+  },
+  "privacy.vault.sidebar.unlock_row": {
+    "en": "Unlock with Touch ID",
+    "zh-Hans": "点按使用触控 ID 解锁"
+  },
+  "privacy.vault.sidebar.unlocked_header": {
+    "en": "Private Vault (Unlocked)",
+    "zh-Hans": "私密空间（已解锁）"
+  },
+  "privacy.vault.toast.added": {
+    "en": "Moved to Private Vault (AI indexing & MCP visibility disabled)",
+    "zh-Hans": "已设为私密空间（同步关闭 AI 索引与 MCP 可见性）"
+  },
+  "privacy.vault.toast.removed": {
+    "en": "Removed folder from Private Vault",
+    "zh-Hans": "已将文件夹移出私密空间"
+  },
+  "privacy.vault.toolbar.lock": {
+    "en": "Lock Private Vault",
+    "zh-Hans": "锁定私密空间"
+  },
+  "privacy.vault.toolbar.lock_hint": {
+    "en": "Lock Private Vault (⌘⇧L)",
+    "zh-Hans": "锁定私密空间 (⌘⇧L)"
+  },
+  "privacy.vault.toolbar.unlock": {
+    "en": "Unlock Private Vault",
+    "zh-Hans": "解锁私密空间"
+  },
+  "privacy.vault.toolbar.unlock_hint": {
+    "en": "Unlock Private Vault with Touch ID",
+    "zh-Hans": "使用触控 ID 解锁私密空间"
+  },
+  "recovery.action.continue_safe_mode": {
+    "en": "Continue in Safe Mode",
+    "zh-Hans": "以安全模式继续"
+  },
+  "recovery.action.open_normally": {
+    "en": "Try Opening Library Normally",
+    "zh-Hans": "尝试正常打开资源库"
+  },
+  "recovery.backup.empty": {
+    "en": "No SQLite hot backups found in STATE_DIR/backups/ or snapshots/.",
+    "zh-Hans": "在 STATE_DIR/backups/ 与 snapshots/ 中未找到可用的 SQLite 热备文件。"
+  },
+  "recovery.backup.match_badge": {
+    "en": "Matches Library",
+    "zh-Hans": "匹配当前库"
+  },
+  "recovery.backup.refresh_btn": {
+    "en": "Refresh",
+    "zh-Hans": "刷新列表"
+  },
+  "recovery.backup.restore_btn": {
+    "en": "Restore Backup…",
+    "zh-Hans": "恢复此热备…"
+  },
+  "recovery.backup.title": {
+    "en": "Restore Recent Hot Backup",
+    "zh-Hans": "恢复最近热备"
+  },
+  "recovery.badge.safe_mode": {
+    "en": "Safe Mode",
+    "zh-Hans": "安全模式"
+  },
+  "recovery.diag.desc": {
+    "en": "Packages recent Trove crash reports, SQLite health check results, and rotating logs with usernames, library paths, and tokens automatically redacted.",
+    "zh-Hans": "打包近期 Trove 崩溃报告、SQLite 体检结果与轮转日志，已自动抹除用户名、资源库路径与令牌。"
+  },
+  "recovery.diag.export_btn": {
+    "en": "Export Diagnostics…",
+    "zh-Hans": "导出诊断包…"
+  },
+  "recovery.diag.title": {
+    "en": "Export Redacted Diagnostics (.zip)",
+    "zh-Hans": "导出脱敏诊断包 (.zip)"
+  },
+  "recovery.error.backup_corrupt": {
+    "en": "Backup failed SQLite integrity verification; restore aborted: %@",
+    "zh-Hans": "热备文件未通过 SQLite 完整性校验，已中止恢复：%@"
+  },
+  "recovery.error.backup_missing": {
+    "en": "The selected hot backup file is missing or unreadable.",
+    "zh-Hans": "所选热备文件不存在或已不可读。"
+  },
+  "recovery.error.catalog_not_found": {
+    "en": "Could not locate the catalog.sqlite path for this library.",
+    "zh-Hans": "未找到该资源库对应的 catalog.sqlite 目录文件路径。"
+  },
+  "recovery.error.restore_failed": {
+    "en": "Failed to restore hot backup: %@",
+    "zh-Hans": "恢复热备失败：%@"
+  },
+  "recovery.error.unsupported_kind": {
+    "en": "SQLite hot backup restoration is only supported for native .trovelib libraries and In-Place workspaces.",
+    "zh-Hans": "仅支持对 .trovelib 原生库或原位工作区索引执行 SQLite 热备恢复。"
+  },
+  "recovery.no_target_library": {
+    "en": "No previously opened library detected",
+    "zh-Hans": "未检测到上次打开的资源库"
+  },
+  "recovery.open_capsule_btn": {
+    "en": "Recovery Tools…",
+    "zh-Hans": "恢复工具…"
+  },
+  "recovery.restore.confirm_action": {
+    "en": "Back Up Current & Restore",
+    "zh-Hans": "备份现状并恢复热备"
+  },
+  "recovery.restore.confirm_message": {
+    "en": "Restore “%@” as catalog.sqlite for “%@”? Your current database will be backed up to STATE_DIR/backups/ first; original media files are never modified.",
+    "zh-Hans": "将把「%@」恢复为「%@」的 catalog.sqlite。恢复前会自动将现有数据库另存到 STATE_DIR/backups/，原始媒体文件不会被修改。"
+  },
+  "recovery.restore.confirm_title": {
+    "en": "Restore Catalog Database from Hot Backup?",
+    "zh-Hans": "确认从热备恢复目录数据库？"
+  },
+  "recovery.restore.success": {
+    "en": "Restored “%@”. You can now try opening the library normally.",
+    "zh-Hans": "已恢复「%@」，现在可尝试正常打开资源库。"
+  },
+  "recovery.restore.success_with_safety": {
+    "en": "Restored “%@” (previous database saved as %@). You can now try opening the library normally.",
+    "zh-Hans": "已恢复「%@」（原数据库已备份为 %@），现在可尝试正常打开资源库。"
+  },
+  "recovery.sqlite.badge_checking": {
+    "en": "Checking",
+    "zh-Hans": "检查中"
+  },
+  "recovery.sqlite.badge_issue": {
+    "en": "Issue Found",
+    "zh-Hans": "异常"
+  },
+  "recovery.sqlite.badge_na": {
+    "en": "N/A",
+    "zh-Hans": "不适用"
+  },
+  "recovery.sqlite.badge_ok": {
+    "en": "Healthy",
+    "zh-Hans": "健康"
+  },
+  "recovery.sqlite.checking": {
+    "en": "Running read-only PRAGMA quick_check…",
+    "zh-Hans": "正在以只读模式执行 PRAGMA quick_check…"
+  },
+  "recovery.sqlite.db_size": {
+    "en": "Database Size",
+    "zh-Hans": "主库大小"
+  },
+  "recovery.sqlite.idle": {
+    "en": "Click “Recheck” to run a zero-write read-only diagnostic on the skipped library.",
+    "zh-Hans": "点按「重新体检」对跳过打开的资源库执行零写入只读诊断。"
+  },
+  "recovery.sqlite.journal": {
+    "en": "Journal Mode",
+    "zh-Hans": "日志模式"
+  },
+  "recovery.sqlite.missing": {
+    "en": "catalog.sqlite was not found. Try restoring from a recent hot backup below.",
+    "zh-Hans": "未找到 catalog.sqlite 文件，可尝试从下方最近热备恢复。"
+  },
+  "recovery.sqlite.not_applicable": {
+    "en": "This library does not use a SQLite catalog engine (e.g., legacy Eagle library), so SQLite health check is not applicable.",
+    "zh-Hans": "当前资源库不是 SQLite 目录引擎（如 Eagle 旧版库），无需 SQLite 体检。"
+  },
+  "recovery.sqlite.ok_detail": {
+    "en": "PRAGMA quick_check passed with no B-Tree corruption or index issues detected.",
+    "zh-Hans": "PRAGMA quick_check 通过，未发现 B-Tree 页损坏或索引异常。"
+  },
+  "recovery.sqlite.recheck_btn": {
+    "en": "Recheck",
+    "zh-Hans": "重新体检"
+  },
+  "recovery.sqlite.title": {
+    "en": "Read-Only SQLite Health Check",
+    "zh-Hans": "SQLite 数据库只读体检"
+  },
+  "recovery.subtitle.crash_loop": {
+    "en": "Detected %d unexpected exits within 60 seconds. Trove skipped auto-opening your last library and paused background services so you can inspect health or restore a hot backup.",
+    "zh-Hans": "检测到 60 秒内连续异常退出 %d 次。Trove 已跳过上次资源库自动加载并暂停后台服务，方便你先体检或恢复热备。"
+  },
+  "recovery.subtitle.manual": {
+    "en": "Trove is running in Safe Mode with automatic library loading skipped. Run a read-only SQLite check, restore a hot backup, or export redacted diagnostics below.",
+    "zh-Hans": "当前处于安全模式，已跳过资源库自动加载。可在下方执行只读 SQLite 体检、恢复热备或导出脱敏诊断包。"
+  },
+  "recovery.target_library_label": {
+    "en": "Skipped Library:",
+    "zh-Hans": "已跳过的资源库："
+  },
+  "recovery.title": {
+    "en": "Safe Recovery Capsule",
+    "zh-Hans": "安全恢复舱"
+  },
+  "sidebar.action.open_new_window": {
+    "en": "Open in New Window",
+    "zh-Hans": "在新窗口中打开"
+  },
+  "sidebar.action.open_scope": {
+    "en": "View Category",
+    "zh-Hans": "查看此分类"
+  },
+  "sidebar.action.pin": {
+    "en": "Pin to Favorites",
+    "zh-Hans": "置顶到收藏"
+  },
+  "sidebar.action.unpin": {
+    "en": "Unpin",
+    "zh-Hans": "取消置顶"
+  },
+  "sidebar.activity.a11y": {
+    "en": "Background task: %@, %d active",
+    "zh-Hans": "后台活动任务：%@，共 %d 项"
+  },
+  "sidebar.activity.cancel_a11y": {
+    "en": "Cancel task %@",
+    "zh-Hans": "取消任务 %@"
+  },
+  "sidebar.activity.cancel_all_ai": {
+    "en": "Cancel All AI Tasks",
+    "zh-Hans": "取消全部 AI 任务"
+  },
+  "sidebar.activity.cancel_help": {
+    "en": "Cancel task",
+    "zh-Hans": "取消此任务"
+  },
+  "sidebar.activity.empty": {
+    "en": "No active background tasks",
+    "zh-Hans": "当前无活跃后台任务"
+  },
+  "sidebar.activity.in_progress": {
+    "en": "%d in progress",
+    "zh-Hans": "%d 项进行中"
+  },
+  "sidebar.activity.open_intel": {
+    "en": "Open Intelligence…",
+    "zh-Hans": "打开智能中心…"
+  },
+  "sidebar.activity.open_queue_help": {
+    "en": "Open the Activity Queue to inspect progress or cancel background tasks",
+    "zh-Hans": "点按打开多任务活动队列，查看进度或取消单个后台任务"
+  },
+  "sidebar.activity.open_ui_a11y": {
+    "en": "View details for %@",
+    "zh-Hans": "查看任务 %@ 的详情"
+  },
+  "sidebar.activity.open_ui_help": {
+    "en": "View Task Details",
+    "zh-Hans": "查看任务详情"
+  },
+  "sidebar.activity.pause_a11y": {
+    "en": "Pause task %@",
+    "zh-Hans": "暂停任务 %@"
+  },
+  "sidebar.activity.pause_help": {
+    "en": "Pause task",
+    "zh-Hans": "暂停此任务"
+  },
+  "sidebar.activity.queue_title": {
+    "en": "Activity Queue",
+    "zh-Hans": "活动任务队列"
+  },
+  "sidebar.activity.resume_a11y": {
+    "en": "Resume task %@",
+    "zh-Hans": "继续任务 %@"
+  },
+  "sidebar.activity.resume_help": {
+    "en": "Resume task",
+    "zh-Hans": "继续此任务"
+  },
+  "sidebar.activity.thermal_help": {
+    "en": "Thermal state: %@",
+    "zh-Hans": "系统热状态：%@"
+  },
+  "sidebar.activity.thermal_low_power": {
+    "en": "Thermal state: %@ · Low Power Mode",
+    "zh-Hans": "系统热状态：%@ · 低电量模式"
+  },
+  "sidebar.blueprint.auto_rating": {
+    "en": "Auto Rating",
+    "zh-Hans": "自动星级"
+  },
+  "sidebar.blueprint.auto_triage": {
+    "en": "Auto Triage",
+    "zh-Hans": "自动审片"
+  },
+  "sidebar.blueprint.clear": {
+    "en": "Clear Blueprint",
+    "zh-Hans": "清除蓝图"
+  },
+  "sidebar.blueprint.clear_help": {
+    "en": "Clear blueprint rules for this folder",
+    "zh-Hans": "清除此文件夹蓝图规则"
+  },
+  "sidebar.blueprint.rating_unchanged": {
+    "en": "Leave Rating Unchanged",
+    "zh-Hans": "不修改星级"
+  },
+  "sidebar.blueprint.save_help": {
+    "en": "Save folder blueprint rules",
+    "zh-Hans": "保存文件夹蓝图规则"
+  },
+  "sidebar.blueprint.subtitle": {
+    "en": "Automatically add tags, set rating, and apply triage when items are dropped or filed here",
+    "zh-Hans": "拖入或归档到此文件夹时，自动追加标签、设置星级与审片标记"
+  },
+  "sidebar.blueprint.tags_placeholder": {
+    "en": "Auto tags (comma-separated)",
+    "zh-Hans": "自动标签 (逗号分隔)"
+  },
+  "sidebar.blueprint.title": {
+    "en": "Folder Blueprint: %@",
+    "zh-Hans": "文件夹蓝图：%@"
+  },
+  "sidebar.blueprint.triage_pick": {
+    "en": "Mark as Pick",
+    "zh-Hans": "自动标记精选 (Pick)"
+  },
+  "sidebar.blueprint.triage_reject": {
+    "en": "Mark as Reject",
+    "zh-Hans": "自动标记淘汰 (Reject)"
+  },
+  "sidebar.blueprint.triage_unchanged": {
+    "en": "Leave Triage Unchanged",
+    "zh-Hans": "不修改审片状态"
+  },
+  "sidebar.cloud.a11y": {
+    "en": "Cloud-only assets, %d items",
+    "zh-Hans": "仅云端素材，共 %d 项"
+  },
+  "sidebar.cloud.download_all": {
+    "en": "Download All",
+    "zh-Hans": "下载全部"
+  },
+  "sidebar.cloud.download_all_help": {
+    "en": "Download all cloud-only placeholders to keep local copies",
+    "zh-Hans": "将所有仅云端占位素材下载到本地保留副本"
+  },
+  "sidebar.cloud.keep_all_local": {
+    "en": "Download All Locally (Keep Copies)",
+    "zh-Hans": "全部下载到本地（保留副本）"
+  },
+  "sidebar.cloud.storage_menu": {
+    "en": "iCloud Storage",
+    "zh-Hans": "iCloud 存储"
+  },
+  "sidebar.collections.empty": {
+    "en": "No folders or smart collections",
+    "zh-Hans": "暂无目录或智能合集"
+  },
+  "sidebar.collections.new_a11y": {
+    "en": "New Folder or Smart Collection",
+    "zh-Hans": "新建目录或智能合集"
+  },
+  "sidebar.collections.new_help": {
+    "en": "Create a folder or smart collection",
+    "zh-Hans": "新建文件夹或智能合集"
+  },
+  "sidebar.color.blue": {
+    "en": "Blue",
+    "zh-Hans": "蓝色"
+  },
+  "sidebar.color.cyan": {
+    "en": "Cyan",
+    "zh-Hans": "青色"
+  },
+  "sidebar.color.green": {
+    "en": "Green",
+    "zh-Hans": "绿色"
+  },
+  "sidebar.color.orange": {
+    "en": "Orange",
+    "zh-Hans": "橙色"
+  },
+  "sidebar.color.pink": {
+    "en": "Pink",
+    "zh-Hans": "粉色"
+  },
+  "sidebar.color.purple": {
+    "en": "Purple",
+    "zh-Hans": "紫色"
+  },
+  "sidebar.color.red": {
+    "en": "Red",
+    "zh-Hans": "红色"
+  },
+  "sidebar.color.yellow": {
+    "en": "Yellow",
+    "zh-Hans": "黄色"
+  },
+  "sidebar.disk.reconcile_help": {
+    "en": "Reconcile physical disk folders now",
+    "zh-Hans": "立即扫描对账物理目录"
+  },
+  "sidebar.domain.exclude": {
+    "en": "Exclude This Domain",
+    "zh-Hans": "排除此资产域"
+  },
+  "sidebar.domain.unexclude": {
+    "en": "Stop Excluding This Domain",
+    "zh-Hans": "取消排除此资产域"
+  },
+  "sidebar.drop.err_physical_folder": {
+    "en": "Folders cannot be moved into a read-only disk folder",
+    "zh-Hans": "不能将文件夹移入只读磁盘物理目录"
+  },
+  "sidebar.drop.err_physical_item": {
+    "en": "Disk folders are read-only mirrors. Drag into a Virtual Collection to organize across groups.",
+    "zh-Hans": "物理磁盘目录为只读镜像，如需多归类请拖入「虚拟合集」"
+  },
+  "sidebar.drop.err_self_child": {
+    "en": "A folder cannot be moved into one of its own subfolders",
+    "zh-Hans": "不能将文件夹移入其子文件夹中"
+  },
+  "sidebar.drop.incomplete": {
+    "en": "Some items couldn’t be read in this library. The drop was canceled.",
+    "zh-Hans": "无法在当前库中读取全部素材，已取消本次拖放。"
+  },
+  "sidebar.drop.trashed_fmt": {
+    "en": "Moved %lld items to Trash",
+    "zh-Hans": "已移入废纸篓（%lld 项）"
+  },
+  "sidebar.filter_folders.a11y": {
+    "en": "Filter Sidebar Folders",
+    "zh-Hans": "过滤侧边栏文件夹"
+  },
+  "sidebar.filter_folders.placeholder": {
+    "en": "Filter folders…",
+    "zh-Hans": "快速过滤文件夹…"
+  },
+  "sidebar.filter_tags.a11y": {
+    "en": "Filter sidebar tags",
+    "zh-Hans": "过滤侧边栏标签"
+  },
+  "sidebar.filter_tags.placeholder": {
+    "en": "Filter tags…",
+    "zh-Hans": "快速过滤标签…"
+  },
+  "sidebar.folder.arrange": {
+    "en": "Arrange & Hierarchy",
+    "zh-Hans": "调整位置与层级"
+  },
+  "sidebar.folder.blueprint_help": {
+    "en": "Configure automatic tags, rating, and triage rules",
+    "zh-Hans": "配置自动标签、星级与审片规则"
+  },
+  "sidebar.folder.blueprint_menu": {
+    "en": "Folder Blueprint (Auto Tags / Rating / Triage)…",
+    "zh-Hans": "配置文件夹蓝图（自动标签/星级/审片）…"
+  },
+  "sidebar.folder.collapse_a11y": {
+    "en": "Collapse %@",
+    "zh-Hans": "收起 %@"
+  },
+  "sidebar.folder.delete_body_children": {
+    "en": "This also removes %d nested %@. Only folder organization is removed; original asset files remain untouched (⌘Z to undo).",
+    "zh-Hans": "将同时递归删除其下 %d 个%@。此操作仅移除分类归属，不会删除素材原文件（可用 ⌘Z 撤销）。"
+  },
+  "sidebar.folder.delete_body_single": {
+    "en": "This removes the %@ and any nested groups. Original asset files remain untouched (⌘Z to undo).",
+    "zh-Hans": "此操作将移除该%@及其可能包含的所有子级分类，不会删除素材原文件（可用 ⌘Z 撤销）。"
+  },
+  "sidebar.folder.delete_folder": {
+    "en": "Delete Folder…",
+    "zh-Hans": "删除文件夹…"
+  },
+  "sidebar.folder.delete_title": {
+    "en": "Delete %@ \"%@\"?",
+    "zh-Hans": "确认删除%@「%@」？"
+  },
+  "sidebar.folder.delete_vcol": {
+    "en": "Delete Virtual Collection…",
+    "zh-Hans": "删除虚拟合集…"
+  },
+  "sidebar.folder.expand_a11y": {
+    "en": "Expand %@",
+    "zh-Hans": "展开 %@"
+  },
+  "sidebar.folder.folder_noun": {
+    "en": "folder",
+    "zh-Hans": "文件夹"
+  },
+  "sidebar.folder.icon_color": {
+    "en": "Icon Color",
+    "zh-Hans": "图标颜色"
+  },
+  "sidebar.folder.move_down": {
+    "en": "Move Down",
+    "zh-Hans": "下移一位"
+  },
+  "sidebar.folder.move_into": {
+    "en": "Move into Folder",
+    "zh-Hans": "移入其他文件夹"
+  },
+  "sidebar.folder.move_top": {
+    "en": "Move to Top Level",
+    "zh-Hans": "移至顶层"
+  },
+  "sidebar.folder.move_up": {
+    "en": "Move Up",
+    "zh-Hans": "上移一位"
+  },
+  "sidebar.folder.new_subfolder": {
+    "en": "New Subfolder…",
+    "zh-Hans": "新建子文件夹…"
+  },
+  "sidebar.folder.new_subvcol": {
+    "en": "New Subcollection…",
+    "zh-Hans": "新建子合集…"
+  },
+  "sidebar.folder.refresh_dir": {
+    "en": "Refresh Folder",
+    "zh-Hans": "刷新目录"
+  },
+  "sidebar.folder.rename": {
+    "en": "Rename…",
+    "zh-Hans": "重命名…"
+  },
+  "sidebar.folder.reset_color": {
+    "en": "Reset to Default Color",
+    "zh-Hans": "恢复默认颜色"
+  },
+  "sidebar.folder.row_a11y": {
+    "en": "%@ %@, %d items",
+    "zh-Hans": "%@ %@，共 %d 项"
+  },
+  "sidebar.folder.sort_asc": {
+    "en": "Ascending (Lowest / A–Z)",
+    "zh-Hans": "升序（从低到高 / A–Z）"
+  },
+  "sidebar.folder.sort_desc": {
+    "en": "Descending (Highest / Newest First)",
+    "zh-Hans": "降序（从高到低 / 最新优先）"
+  },
+  "sidebar.folder.sort_order": {
+    "en": "Folder Sort Order",
+    "zh-Hans": "文件夹排序方式"
+  },
+  "sidebar.folder.subfolder_noun": {
+    "en": "subfolder(s)",
+    "zh-Hans": "子文件夹"
+  },
+  "sidebar.folder.subvcol_noun": {
+    "en": "subcollection(s)",
+    "zh-Hans": "子合集"
+  },
+  "sidebar.folder.vcol_noun": {
+    "en": "virtual collection",
+    "zh-Hans": "虚拟合集"
+  },
+  "sidebar.folders.empty_filter": {
+    "en": "No matching folders",
+    "zh-Hans": "无匹配文件夹"
+  },
+  "sidebar.format.exclude": {
+    "en": "Exclude This Format",
+    "zh-Hans": "排除此格式"
+  },
+  "sidebar.format.unexclude": {
+    "en": "Stop Excluding This Format",
+    "zh-Hans": "取消排除此格式"
+  },
+  "sidebar.inbox.help": {
+    "en": "Triage queue for unfiled, unrated, and unflagged assets (drop files or folders here)",
+    "zh-Hans": "待整理队列：尚未归类且未审片、未评分的素材（支持拖入文件或文件夹）"
+  },
+  "sidebar.lib.eagle_upgrade_help": {
+    "en": "Eagle compatibility library — click to migrate losslessly to a Trove native library",
+    "zh-Hans": "当前为 Eagle 兼容库，点按一键无损升级为 Trove 原生库"
+  },
+  "sidebar.lib.inplace_root_help": {
+    "en": "In-Place Mode · Root Folder: %@",
+    "zh-Hans": "原位模式 · 磁盘根目录：%@"
+  },
+  "sidebar.lib.none_open": {
+    "en": "No Library Open",
+    "zh-Hans": "未打开资源库"
+  },
+  "sidebar.lib.reveal_root": {
+    "en": "Reveal Root Folder in Finder",
+    "zh-Hans": "在 Finder 中显示根目录"
+  },
+  "sidebar.lib.switcher_help": {
+    "en": "Manage and switch libraries (⌘L)",
+    "zh-Hans": "管理或切换资源库 (⌘L)"
+  },
+  "sidebar.lib.upgrade_eagle": {
+    "en": "Upgrade Library to .trovelib…",
+    "zh-Hans": "一键升级当前库为 .trovelib…"
+  },
+  "sidebar.missing.a11y": {
+    "en": "Missing files, %d items",
+    "zh-Hans": "缺失文件，共 %d 项"
+  },
+  "sidebar.missing.open_repair": {
+    "en": "Open Missing File Repair…",
+    "zh-Hans": "打开缺失文件修复…"
+  },
+  "sidebar.missing.repair_btn": {
+    "en": "Relink",
+    "zh-Hans": "修复"
+  },
+  "sidebar.missing.repair_help": {
+    "en": "Open Missing File Repair and auto-relink",
+    "zh-Hans": "打开缺失文件修复与自动重定位"
+  },
+  "sidebar.privacy.ai_allow": {
+    "en": "Allow AI Indexing",
+    "zh-Hans": "允许 AI 索引"
+  },
+  "sidebar.privacy.ai_inherited_off": {
+    "en": "Allow AI Indexing (Disabled by Parent)",
+    "zh-Hans": "允许 AI 索引（父目录已禁用）"
+  },
+  "sidebar.privacy.mcp_inherited_off": {
+    "en": "Visible to MCP Agents (Hidden by Parent)",
+    "zh-Hans": "对 MCP Agent 可见（父目录已隐藏）"
+  },
+  "sidebar.privacy.mcp_visible": {
+    "en": "Visible to MCP Agents",
+    "zh-Hans": "对 MCP Agent 可见"
+  },
+  "sidebar.privacy.menu": {
+    "en": "Privacy Boundary",
+    "zh-Hans": "隐私边界"
+  },
+  "sidebar.privacy.tip_ai_inherited": {
+    "en": "AI Indexing Disabled (Inherited)",
+    "zh-Hans": "禁止 AI 索引（继承自父目录）"
+  },
+  "sidebar.privacy.tip_ai_off": {
+    "en": "AI Indexing Disabled",
+    "zh-Hans": "禁止 AI 索引"
+  },
+  "sidebar.privacy.tip_mcp_inherited": {
+    "en": "Hidden from MCP Agents (Inherited)",
+    "zh-Hans": "对 MCP Agent 隐藏（继承自父目录）"
+  },
+  "sidebar.privacy.tip_mcp_off": {
+    "en": "Hidden from MCP Agents",
+    "zh-Hans": "对 MCP Agent 隐藏"
+  },
+  "sidebar.rename_tag.confirm": {
+    "en": "Rename",
+    "zh-Hans": "重命名"
+  },
+  "sidebar.rename_tag.placeholder": {
+    "en": "Enter new tag name…",
+    "zh-Hans": "输入新标签名…"
+  },
+  "sidebar.rename_tag.title": {
+    "en": "Rename Tag \"#%@\"",
+    "zh-Hans": "重命名标签「#%@」"
+  },
+  "sidebar.row.count_a11y": {
+    "en": "%@, %d items",
+    "zh-Hans": "%@，共 %d 项"
+  },
+  "sidebar.section.atlas_trails": {
+    "en": "Atlas & Trails",
+    "zh-Hans": "图集与轨迹"
+  },
+  "sidebar.section.disk_folders": {
+    "en": "Disk Folders",
+    "zh-Hans": "磁盘目录"
+  },
+  "sidebar.section.domains": {
+    "en": "Domains",
+    "zh-Hans": "资产域"
+  },
+  "sidebar.section.folders": {
+    "en": "Folders",
+    "zh-Hans": "文件夹"
+  },
+  "sidebar.section.folders_collections": {
+    "en": "Folders & Collections",
+    "zh-Hans": "文件夹与合集"
+  },
+  "sidebar.section.library": {
+    "en": "Library",
+    "zh-Hans": "图库"
+  },
+  "sidebar.section.modalities": {
+    "en": "Asset Types",
+    "zh-Hans": "素材类型"
+  },
+  "sidebar.section.smart_folders": {
+    "en": "Smart Folders",
+    "zh-Hans": "智能文件夹"
+  },
+  "sidebar.section.tag_groups": {
+    "en": "Tag Groups",
+    "zh-Hans": "标签组"
+  },
+  "sidebar.section.tags": {
+    "en": "Tags",
+    "zh-Hans": "标签"
+  },
+  "sidebar.section.tags_people": {
+    "en": "Tags & People",
+    "zh-Hans": "标签与人物"
+  },
+  "sidebar.section.vcols": {
+    "en": "Virtual Collections",
+    "zh-Hans": "虚拟合集"
+  },
+  "sidebar.section.virtual_collections": {
+    "en": "Virtual Collections",
+    "zh-Hans": "虚拟合集"
+  },
+  "sidebar.section.workbench": {
+    "en": "Workbench",
+    "zh-Hans": "工作台"
+  },
+  "sidebar.smart.delete": {
+    "en": "Delete Smart Folder",
+    "zh-Hans": "删除智能文件夹"
+  },
+  "sidebar.smart.delete_body": {
+    "en": "Deletes only the smart folder rule. No asset files are removed (⌘Z to undo).",
+    "zh-Hans": "仅删除该智能文件夹规则本身，不会删除任何素材文件（可用 ⌘Z 撤销）。"
+  },
+  "sidebar.smart.delete_title": {
+    "en": "Delete Smart Folder \"%@\"?",
+    "zh-Hans": "确认删除智能文件夹「%@」？"
+  },
+  "sidebar.smart.edit": {
+    "en": "Edit Rules…",
+    "zh-Hans": "编辑条件…"
+  },
+  "sidebar.state.error_open_title": {
+    "en": "Unable to Open Library",
+    "zh-Hans": "无法打开资源库"
+  },
+  "sidebar.state.error_reload_title": {
+    "en": "Unable to Refresh Index",
+    "zh-Hans": "无法刷新索引"
+  },
+  "sidebar.state.error_retry_help": {
+    "en": "Try opening or refreshing the library again",
+    "zh-Hans": "重新尝试打开或刷新资源库"
+  },
+  "sidebar.state.hydrating": {
+    "en": "Syncing iCloud index…",
+    "zh-Hans": "正在同步云端索引…"
+  },
+  "sidebar.state.loading": {
+    "en": "Loading library…",
+    "zh-Hans": "正在载入资源库…"
+  },
+  "sidebar.state.switch_library": {
+    "en": "Switch…",
+    "zh-Hans": "切换…"
+  },
+  "sidebar.status.action.authorize_photos": {
+    "en": "Authorize…",
+    "zh-Hans": "前往授权…"
+  },
+  "sidebar.status.action.resolve_conflict": {
+    "en": "Resolve…",
+    "zh-Hans": "处理冲突…"
+  },
+  "sidebar.status.capture_fallback": {
+    "en": "Local Capture (Fallback Port)",
+    "zh-Hans": "本地采集（备用端口）"
+  },
+  "sidebar.status.capture_ready": {
+    "en": "Capture Ready",
+    "zh-Hans": "本地采集就绪"
+  },
+  "sidebar.status.capture_watch": {
+    "en": "Capture Ready · Watching %d",
+    "zh-Hans": "采集就绪 · 监控 %d"
+  },
+  "sidebar.status.cloud_icloud": {
+    "en": "iCloud Sync",
+    "zh-Hans": "iCloud 同步"
+  },
+  "sidebar.status.conflict_tag": {
+    "en": "Conflict Needs Review",
+    "zh-Hans": "需要处理冲突"
+  },
+  "sidebar.status.quiet_idle": {
+    "en": "Service Status",
+    "zh-Hans": "服务状态"
+  },
+  "sidebar.status.unified_a11y": {
+    "en": "Workspace status: %@",
+    "zh-Hans": "工作区状态：%@"
+  },
+  "sidebar.status.unified_help": {
+    "en": "View background tasks, sync, and local capture status",
+    "zh-Hans": "点按查看后台任务、同步与本地采集详情"
+  },
+  "sidebar.tag.add_to_group": {
+    "en": "Add to Tag Group",
+    "zh-Hans": "加入标签组"
+  },
+  "sidebar.tag.delete": {
+    "en": "Delete Tag…",
+    "zh-Hans": "删除标签…"
+  },
+  "sidebar.tag.delete_body": {
+    "en": "This removes the tag from every tagged asset (⌘Z to undo).",
+    "zh-Hans": "此操作将从所有带有该标签的素材中移除它（可用 ⌘Z 撤销）。"
+  },
+  "sidebar.tag.delete_title": {
+    "en": "Remove Tag \"#%@\" from All Assets?",
+    "zh-Hans": "确认从全部素材移除标签「#%@」？"
+  },
+  "sidebar.tag.edit_in_manager": {
+    "en": "Edit in Tag Manager…",
+    "zh-Hans": "在标签管理中编辑…"
+  },
+  "sidebar.tag.exclude": {
+    "en": "Exclude This Tag",
+    "zh-Hans": "排除此标签"
+  },
+  "sidebar.tag.filter": {
+    "en": "Filter by This Tag",
+    "zh-Hans": "按此标签筛选"
+  },
+  "sidebar.tag.rename": {
+    "en": "Rename Tag…",
+    "zh-Hans": "重命名标签…"
+  },
+  "sidebar.tag.unexclude": {
+    "en": "Stop Excluding Tag",
+    "zh-Hans": "取消排除此标签"
+  },
+  "sidebar.tag_group.edit": {
+    "en": "Edit Tag Group…",
+    "zh-Hans": "编辑标签组…"
+  },
+  "sidebar.tag_group.empty": {
+    "en": "No tags in group",
+    "zh-Hans": "分组内暂无标签"
+  },
+  "sidebar.tag_groups.manage_a11y": {
+    "en": "Manage Tags and Tag Groups",
+    "zh-Hans": "管理标签与标签组"
+  },
+  "sidebar.tag_groups.manage_help": {
+    "en": "Manage Tags & Tag Groups…",
+    "zh-Hans": "管理标签与标签组…"
+  },
+  "sidebar.tags.empty_filter": {
+    "en": "No matching tags",
+    "zh-Hans": "无匹配标签"
+  },
+  "sidebar.tags.manage_all": {
+    "en": "Manage All %d Tags…",
+    "zh-Hans": "管理全部 %d 个标签…"
+  },
+  "sidebar.trails.help": {
+    "en": "Show or hide the branching visual trails drawer",
+    "zh-Hans": "打开或收起分支式视觉轨迹抽屉"
+  },
+  "sidebar.trails.title": {
+    "en": "Visual Trails",
+    "zh-Hans": "视觉轨迹"
+  },
+  "sidebar.trash.inplace_help": {
+    "en": "In-Place assets hidden from the Trove index (original files on disk remain untouched and restorable)",
+    "zh-Hans": "已从 Trove 索引隐藏的原位素材（磁盘原文件未改动，可随时还原）"
+  },
+  "sidebar.unfiled.help": {
+    "en": "Assets not yet assigned to any folder",
+    "zh-Hans": "全部尚未归入任何文件夹的素材"
+  },
+  "sidebar.workbench.less": {
+    "en": "Fewer Filters",
+    "zh-Hans": "收起筛分"
+  },
+  "sidebar.workbench.more": {
+    "en": "More Filters",
+    "zh-Hans": "更多筛分"
+  },
+  "vault.locked_toast": {
+    "en": "This asset is inside a locked Private Vault",
+    "zh-Hans": "该素材位于已锁定的隐私空间"
+  },
+  "wizard.bg_running_hint": {
+    "en": "You can close this window at any time; the task continues in the background",
+    "zh-Hans": "可随时关闭此窗口，任务将在后台继续运行"
+  },
+  "wizard.btn.change": {
+    "en": "Change…",
+    "zh-Hans": "更改…"
+  },
+  "wizard.btn.choose_location": {
+    "en": "Choose…",
+    "zh-Hans": "选择位置…"
+  },
+  "wizard.btn.next": {
+    "en": "Next",
+    "zh-Hans": "下一步"
+  },
+  "wizard.btn.prev": {
+    "en": "Back",
+    "zh-Hans": "上一步"
+  },
+  "wizard.btn.replace": {
+    "en": "Change…",
+    "zh-Hans": "更换…"
+  },
+  "wizard.create.choose_folder": {
+    "en": "Choose Folder…",
+    "zh-Hans": "选择文件夹…"
+  },
+  "wizard.create.default_name": {
+    "en": "Trove Library",
+    "zh-Hans": "Trove 素材库"
+  },
+  "wizard.create.full_path": {
+    "en": "Full Path",
+    "zh-Hans": "完整路径"
+  },
+  "wizard.create.header": {
+    "en": "Create Trove Native Library (.trovelib)",
+    "zh-Hans": "新建 Trove 原生资源库（.trovelib）"
+  },
+  "wizard.create.icloud_note": {
+    "en": "iCloud Drive detected: Sync-Safe mode (journal_mode=DELETE) and multi-Mac soft lease protection will be enabled automatically.",
+    "zh-Hans": "已检测到 iCloud Drive 目录：将自动启用 Sync-Safe 安全模式（journal_mode=DELETE）与多机软租约保护。"
+  },
+  "wizard.create.immutable_id_note": {
+    "en": "Each .trovelib package carries an immutable library ID so renaming or moving it never loses thumbnails, triage, or AI indexes.",
+    "zh-Hans": ".trovelib 包体携带不可变库 ID，日后改名或搬迁目录均不会丢失缩略图、审片与 AI 索引。"
+  },
+  "wizard.create.import_after": {
+    "en": "Import folders or files immediately after creation",
+    "zh-Hans": "创建后立刻导入文件夹或素材"
+  },
+  "wizard.create.import_after_desc": {
+    "en": "Preserves subfolder hierarchy with APFS zero-copy acceleration",
+    "zh-Hans": "保留原有子文件夹层级，采用 APFS 零拷贝加速导入"
+  },
+  "wizard.create.import_many": {
+    "en": "Selected %d items (first: %@)",
+    "zh-Hans": "已选 %d 个项目（首个：%@）"
+  },
+  "wizard.create.import_none": {
+    "en": "No path preselected (a picker will open once the library is ready)",
+    "zh-Hans": "未预先选择路径（创建打开后将弹出文件/文件夹选择框）"
+  },
+  "wizard.create.import_one": {
+    "en": "Selected: %@",
+    "zh-Hans": "已选：%@"
+  },
+  "wizard.create.name_label": {
+    "en": "Library Name",
+    "zh-Hans": "资源库名称"
+  },
+  "wizard.create.name_placeholder": {
+    "en": "e.g., Design Reference",
+    "zh-Hans": "例如：我的设计素材库"
+  },
+  "wizard.create.panel_msg": {
+    "en": "Choose where to save the new .trovelib library",
+    "zh-Hans": "选择新建 .trovelib 资源库的存放目录"
+  },
+  "wizard.create.storage_icloud": {
+    "en": "iCloud Drive · Auto Sync-Safe",
+    "zh-Hans": "iCloud Drive · 自动安全模式"
+  },
+  "wizard.create.storage_label": {
+    "en": "Storage",
+    "zh-Hans": "存储位置"
+  },
+  "wizard.create.storage_local": {
+    "en": "Local Disk",
+    "zh-Hans": "本地磁盘"
+  },
+  "wizard.create.storage_picker": {
+    "en": "Choose Storage Location",
+    "zh-Hans": "快速选择存储位置"
+  },
+  "wizard.create.submit": {
+    "en": "Create Library",
+    "zh-Hans": "创建资源库"
+  },
+  "wizard.create.submit_import": {
+    "en": "Create & Import",
+    "zh-Hans": "创建并导入"
+  },
+  "wizard.create.subtitle": {
+    "en": "Self-contained native library package · Millisecond cold start · Full undo/redo",
+    "zh-Hans": "独立原生素材库包 · 毫秒冷启 · 完整撤销/重做"
+  },
+  "wizard.err.empty_name": {
+    "en": "Enter a library name",
+    "zh-Hans": "请输入资源库名称"
+  },
+  "wizard.err.exists": {
+    "en": "A library named \"%@\" already exists here. Choose another name or folder.",
+    "zh-Hans": "目标位置已存在同名资源库「%@」，请更换名称或目录"
+  },
+  "wizard.err.illegal_chars": {
+    "en": "Library name cannot contain slashes (/), colons (:), or control characters",
+    "zh-Hans": "资源库名称不能包含斜杠（/）、冒号（:）或控制字符"
+  },
+  "wizard.err.leading_dot": {
+    "en": "Library name cannot start with a period (.)",
+    "zh-Hans": "资源库名称不能以点号（.）开头"
+  },
+  "wizard.err.not_folder": {
+    "en": "The selected location is not a folder. Choose a different folder.",
+    "zh-Hans": "所选存放路径不是文件夹，请重新选择存放位置"
+  },
+  "wizard.err.parent_missing": {
+    "en": "The parent folder does not exist. Choose a different location.",
+    "zh-Hans": "所选父目录不存在，请重新选择存放位置"
+  },
+  "wizard.field.location": {
+    "en": "Location",
+    "zh-Hans": "存放位置"
+  },
+  "wizard.header.close_a11y": {
+    "en": "Close Library Setup",
+    "zh-Hans": "关闭资源库向导"
+  },
+  "wizard.header.close_bg_help": {
+    "en": "Close wizard (task continues in the background)",
+    "zh-Hans": "关闭向导（任务将在后台继续运行）"
+  },
+  "wizard.header.close_help": {
+    "en": "Close Setup",
+    "zh-Hans": "关闭向导"
+  },
+  "wizard.header.mode_a11y": {
+    "en": "Switch between Create Library, Migrate from Eagle, and Mount Folder",
+    "zh-Hans": "切换新建资源库、从 Eagle 迁移或挂载文件夹模式"
+  },
+  "wizard.header.title": {
+    "en": "Library Setup",
+    "zh-Hans": "资源库向导"
+  },
+  "wizard.metric.assets": {
+    "en": "Assets",
+    "zh-Hans": "素材"
+  },
+  "wizard.migrate.cache.face": {
+    "en": "People Clusters",
+    "zh-Hans": "人物聚类缓存"
+  },
+  "wizard.migrate.cache.ocr": {
+    "en": "OCR Text Index",
+    "zh-Hans": "OCR 图内文字"
+  },
+  "wizard.migrate.cache.semantic": {
+    "en": "Semantic Search Vectors",
+    "zh-Hans": "语义搜图向量"
+  },
+  "wizard.migrate.cache.v7": {
+    "en": "Triage & Moodboards (v7_meta)",
+    "zh-Hans": "审片与情绪板 (v7_meta)"
+  },
+  "wizard.migrate.cache.vision": {
+    "en": "Visual Features",
+    "zh-Hans": "视觉特征缓存"
+  },
+  "wizard.migrate.err.empty_name": {
+    "en": "Enter a destination library name",
+    "zh-Hans": "请输入目标资源库名称"
+  },
+  "wizard.migrate.err.exists": {
+    "en": "\"%@\" already exists at this location. Choose another name or folder.",
+    "zh-Hans": "目标位置已存在「%@」，请更换名称或目录"
+  },
+  "wizard.migrate.err.illegal_chars": {
+    "en": "Destination name contains unsupported characters",
+    "zh-Hans": "目标名称包含不支持的字符"
+  },
+  "wizard.migrate.err.mkdir": {
+    "en": "Unable to create destination folder: %@",
+    "zh-Hans": "无法自动创建目标存放目录：%@"
+  },
+  "wizard.migrate.err.not_eagle": {
+    "en": "Not a valid Eagle .library package (must contain metadata.json and an images/ folder)",
+    "zh-Hans": "所选路径不是有效的 Eagle .library 资源库（需要包含 metadata.json 与 images/ 目录）"
+  },
+  "wizard.migrate.err.overlap": {
+    "en": "Destination path cannot overlap or nest inside the source Eagle library",
+    "zh-Hans": "目标路径不能与源 Eagle 资源库重叠或嵌套"
+  },
+  "wizard.migrate.err.parent_missing": {
+    "en": "Destination parent folder does not exist. Choose another location.",
+    "zh-Hans": "目标父目录不存在，请重新选择存放位置"
+  },
+  "wizard.migrate.err.start_detail": {
+    "en": "Unable to start migration: %@",
+    "zh-Hans": "无法启动迁移任务：%@"
+  },
+  "wizard.migrate.err.start_perm": {
+    "en": "Unable to start migration. Check permissions on the source and destination folders.",
+    "zh-Hans": "无法启动迁移任务，请检查源库与目标目录权限"
+  },
+  "wizard.migrate.mode.clone_desc": {
+    "en": "Source and destination are both on %@. Native macOS clonefile creates instant independent copies with zero extra disk usage.",
+    "zh-Hans": "已检测到源库与目标均位于 %@，采用 macOS 原生 clonefile 瞬时克隆，磁盘零额外占用且修改新库绝不影响源库。"
+  },
+  "wizard.migrate.mode.clone_head": {
+    "en": "APFS Copy-on-Write Clone (Instant · Zero extra space, isolated from source)",
+    "zh-Hans": "APFS 写时复制克隆（瞬时 · 0 额外占盘，互不影响源库）"
+  },
+  "wizard.migrate.mode.copy_cross_desc": {
+    "en": "Source and destination are on different volumes or do not support APFS cloning. Switched to safe full copy while keeping the source read-only.",
+    "zh-Hans": "源库与目标位于不同磁盘卷或不支持 APFS 克隆，已自动切换为安全完整复制，原库保持只读不变。"
+  },
+  "wizard.migrate.mode.copy_same_desc": {
+    "en": "Creates independent physical copies of all media while keeping the original Eagle library 100% read-only.",
+    "zh-Hans": "为所有媒体原文件创建独立物理副本，原 Eagle 资源库 100% 保持只读不变。"
+  },
+  "wizard.migrate.mode.hl_desc": {
+    "en": "Zero extra disk space on the same volume. Note that both libraries share the same inode, so in-place external edits affect both.",
+    "zh-Hans": "同卷硬链接零额外占盘；注意两库共享底层 inode，如用外部工具原地改写文件内容将同步生效。"
+  },
+  "wizard.migrate.mode.hl_head": {
+    "en": "Same-Volume Hard Link (Zero extra space)",
+    "zh-Hans": "同卷硬链接（0 额外占盘）"
+  },
+  "wizard.migrate.mode.vol_named": {
+    "en": "volume \"%@\"",
+    "zh-Hans": "卷「%@」"
+  },
+  "wizard.migrate.mode.vol_same_apfs": {
+    "en": "the same APFS volume",
+    "zh-Hans": "同一 APFS 卷"
+  },
+  "wizard.migrate.phase.catalog": {
+    "en": "Writing SQLite catalog & EXIF/AI metadata…",
+    "zh-Hans": "正在写入原生 SQLite 索引与 EXIF/AI 元数据…"
+  },
+  "wizard.migrate.phase.clone": {
+    "en": "Cloning media files via APFS…",
+    "zh-Hans": "正在 APFS 克隆媒体原文件…"
+  },
+  "wizard.migrate.phase.copy": {
+    "en": "Copying media files…",
+    "zh-Hans": "正在复制媒体原文件…"
+  },
+  "wizard.migrate.phase.default": {
+    "en": "Migrating library…",
+    "zh-Hans": "正在迁移资源库…"
+  },
+  "wizard.migrate.phase.hl": {
+    "en": "Hard-linking media files…",
+    "zh-Hans": "正在硬链接媒体原文件…"
+  },
+  "wizard.migrate.phase.probe": {
+    "en": "Probing dimensions, colors & EXIF metadata…",
+    "zh-Hans": "正在解析媒体尺寸、色彩与 EXIF 元数据…"
+  },
+  "wizard.migrate.phase.scan": {
+    "en": "Reading Eagle library metadata…",
+    "zh-Hans": "正在读取 Eagle 资源库元数据…"
+  },
+  "wizard.migrate.phase.state": {
+    "en": "Inheriting triage, OCR & local AI indexes…",
+    "zh-Hans": "正在继承审片、OCR 与 AI 本地索引…"
+  },
+  "wizard.migrate.phase.verify": {
+    "en": "Verifying parity & committing atomically…",
+    "zh-Hans": "正在执行源/目标对拍校验与原子提交…"
+  },
+  "wizard.migrate.s1.choose_btn": {
+    "en": "Choose .library…",
+    "zh-Hans": "选择 .library…"
+  },
+  "wizard.migrate.s1.derived_header": {
+    "en": "Inheritable Trove Derived Data Found",
+    "zh-Hans": "检测到可自动迁入的 Trove 衍生数据"
+  },
+  "wizard.migrate.s1.empty_desc": {
+    "en": "Select an Eagle library package ending in .library",
+    "zh-Hans": "请选择扩展名为 .library 的 Eagle 资源库包"
+  },
+  "wizard.migrate.s1.empty_title": {
+    "en": "No Eagle Library Selected",
+    "zh-Hans": "尚未选择 Eagle 资源库"
+  },
+  "wizard.migrate.s1.feat1.desc": {
+    "en": "Your original .library package is never modified or deleted, so you can continue opening it in Eagle anytime.",
+    "zh-Hans": "迁移期间绝不修改或删除原 .library 包内文件，随时可继续在 Eagle 中打开。"
+  },
+  "wizard.migrate.s1.feat1.title": {
+    "en": "Source Library Stays Strictly Read-Only",
+    "zh-Hans": "源库全程只读，零改动"
+  },
+  "wizard.migrate.s1.feat2.desc": {
+    "en": "Uses copy-on-write cloning automatically on the same APFS volume for instant migration without duplicating storage.",
+    "zh-Hans": "目标目录与源库位于同一 APFS 磁盘时自动采用写时复制克隆，秒级迁移且不倍增存储空间。"
+  },
+  "wizard.migrate.s1.feat2.title": {
+    "en": "Zero Extra Disk Space on the Same APFS Volume",
+    "zh-Hans": "同盘 APFS 零额外占盘"
+  },
+  "wizard.migrate.s1.feat3.desc": {
+    "en": "Imports your folder hierarchy, tags, ratings, notes, smart folders, and any existing Trove triage or AI caches.",
+    "zh-Hans": "自动迁入文件夹树、标签、星级、注释、智能文件夹及已有的 Trove 审片与 AI 缓存。"
+  },
+  "wizard.migrate.s1.feat3.title": {
+    "en": "Preserves Folders, Tags, and Triage History",
+    "zh-Hans": "完整继承目录、标签与审片"
+  },
+  "wizard.migrate.s1.footer": {
+    "en": "Migration never deletes or modifies your original Eagle library",
+    "zh-Hans": "迁移不会删除或修改原 Eagle 资源库"
+  },
+  "wizard.migrate.s1.guide_header": {
+    "en": "Safe Migration Guarantees",
+    "zh-Hans": "安全迁移保障"
+  },
+  "wizard.migrate.s1.header": {
+    "en": "Choose Source Eagle Library (.library)",
+    "zh-Hans": "选择源 Eagle 资源库（.library）"
+  },
+  "wizard.migrate.s1.no_caches": {
+    "en": "No prior triage, OCR, or AI caches found. All originals and metadata will be migrated in full.",
+    "zh-Hans": "未检测到历史审片 / OCR / AI 缓存，将完整迁移所有原文件与元数据。"
+  },
+  "wizard.migrate.s1.preflight_header": {
+    "en": "Preflight & Cache Detection",
+    "zh-Hans": "源库预检与缓存检测"
+  },
+  "wizard.migrate.s1.preflight_ok": {
+    "en": "Preflight Passed",
+    "zh-Hans": "预检通过"
+  },
+  "wizard.migrate.s1.probing": {
+    "en": "Reading asset counts and inheritable local caches…",
+    "zh-Hans": "正在异步读取素材统计与可继承的本地缓存…"
+  },
+  "wizard.migrate.s1.subtitle": {
+    "en": "Source library stays strictly read-only",
+    "zh-Hans": "源库全程只读，零改动"
+  },
+  "wizard.migrate.s2.advanced": {
+    "en": "Advanced Options (Hard Link / SHA-256)",
+    "zh-Hans": "高级选项（硬链接 / SHA-256 校验）"
+  },
+  "wizard.migrate.s2.badge_apfs": {
+    "en": "Same APFS Volume · Zero Space",
+    "zh-Hans": "同卷 APFS · 零占盘"
+  },
+  "wizard.migrate.s2.badge_copy": {
+    "en": "Cross-Volume / Full Copy",
+    "zh-Hans": "跨卷 / 安全复制"
+  },
+  "wizard.migrate.s2.copy_strategy": {
+    "en": "Copy Strategy",
+    "zh-Hans": "底层搬运策略"
+  },
+  "wizard.migrate.s2.dest_header": {
+    "en": "Destination Native Library",
+    "zh-Hans": "目标原生资源库位置"
+  },
+  "wizard.migrate.s2.inherit_ai": {
+    "en": "Inherit triage, moodboards, OCR, and local AI indexes",
+    "zh-Hans": "自动继承审片、情绪板、OCR 与 AI 本地索引"
+  },
+  "wizard.migrate.s2.inherit_ai_desc": {
+    "en": "Skip rebuilding semantic vectors and people clusters while keeping source caches intact",
+    "zh-Hans": "无需重新扫描语义向量或人物聚类，原库缓存保持完整"
+  },
+  "wizard.migrate.s2.mode_header": {
+    "en": "File Transfer Mode",
+    "zh-Hans": "文件迁移方式"
+  },
+  "wizard.migrate.s2.name_label": {
+    "en": "New Name",
+    "zh-Hans": "新库名称"
+  },
+  "wizard.migrate.s2.name_placeholder": {
+    "en": "Destination library name",
+    "zh-Hans": "目标资源库名称"
+  },
+  "wizard.migrate.s2.opt_clone_disabled": {
+    "en": "Source and destination are on different volumes or the filesystem does not support APFS cloning",
+    "zh-Hans": "源库与目标位于不同卷或文件系统不支持 APFS 克隆，无法使用 clonefile"
+  },
+  "wizard.migrate.s2.opt_clone_need": {
+    "en": "APFS Copy-on-Write Clone (requires same APFS volume)",
+    "zh-Hans": "APFS 写时复制克隆（需与源库位于同一 APFS 卷）"
+  },
+  "wizard.migrate.s2.opt_clone_rec": {
+    "en": "APFS Copy-on-Write Clone (clonefile · Recommended)",
+    "zh-Hans": "APFS 写时复制克隆（clonefile · 推荐）"
+  },
+  "wizard.migrate.s2.opt_copy": {
+    "en": "Safe Full Copy (copy)",
+    "zh-Hans": "安全完整复制（copy）"
+  },
+  "wizard.migrate.s2.opt_hl_disabled": {
+    "en": "Hard links require source and destination to reside on the same volume",
+    "zh-Hans": "硬链接仅支持源库与目标位于同一磁盘卷"
+  },
+  "wizard.migrate.s2.opt_hl_need": {
+    "en": "Hard Link (requires same volume as source)",
+    "zh-Hans": "硬链接（需与源库位于同一磁盘卷）"
+  },
+  "wizard.migrate.s2.opt_hl_ok": {
+    "en": "Hard Link (hardlink · Zero extra space, shared file blocks)",
+    "zh-Hans": "硬链接（hardlink · 同卷 0 占盘，共享文件实体）"
+  },
+  "wizard.migrate.s2.panel_msg": {
+    "en": "Choose where to place the migrated .trovelib (same APFS volume clones with zero extra space)",
+    "zh-Hans": "选择迁移后 .trovelib 的存放目录（同卷 APFS 可零占盘克隆）"
+  },
+  "wizard.migrate.s2.start_btn": {
+    "en": "Start Migration",
+    "zh-Hans": "开始迁移"
+  },
+  "wizard.migrate.s2.target_path": {
+    "en": "Target Path",
+    "zh-Hans": "目标路径"
+  },
+  "wizard.migrate.s2.verify_sha": {
+    "en": "Verify per-file SHA-256 checksums (slower)",
+    "zh-Hans": "启用 SHA-256 逐文件完整性校验（增加迁移耗时）"
+  },
+  "wizard.migrate.s3.back_edit": {
+    "en": "Back to Settings",
+    "zh-Hans": "返回修改配置"
+  },
+  "wizard.migrate.s3.bg_note": {
+    "en": "You can close this window at any time; migration continues atomically in the background",
+    "zh-Hans": "可随时关闭窗口，迁移将在后台安全持续并写入 .migrating 临时目录"
+  },
+  "wizard.migrate.s3.cancel_btn": {
+    "en": "Cancel Migration",
+    "zh-Hans": "取消迁移"
+  },
+  "wizard.migrate.s3.cancelled_desc": {
+    "en": "All temporary .migrating files were cleaned up. Your original Eagle library was not modified.",
+    "zh-Hans": "已自动清理所有 .migrating 临时文件，原 Eagle 资源库未受任何改动。"
+  },
+  "wizard.migrate.s3.cancelled_title": {
+    "en": "Migration Cancelled",
+    "zh-Hans": "已取消迁移"
+  },
+  "wizard.migrate.s3.cancelling_btn": {
+    "en": "Cancelling & Cleaning Up…",
+    "zh-Hans": "正在取消并清理…"
+  },
+  "wizard.migrate.s3.cancelling_title": {
+    "en": "Cancelling & Cleaning Up Temporary Files…",
+    "zh-Hans": "正在取消并清理临时目录…"
+  },
+  "wizard.migrate.s3.copied_disk": {
+    "en": "Copied %@ items",
+    "zh-Hans": "独立副本 %@ 项"
+  },
+  "wizard.migrate.s3.done_badge": {
+    "en": "Native Ready",
+    "zh-Hans": "原生库就绪"
+  },
+  "wizard.migrate.s3.done_title": {
+    "en": "Migration Complete · Verified",
+    "zh-Hans": "迁移完成 · 源/目标校验一致"
+  },
+  "wizard.migrate.s3.duration_instant": {
+    "en": "Done",
+    "zh-Hans": "已完成"
+  },
+  "wizard.migrate.s3.duration_min_sec": {
+    "en": "%d min %d s",
+    "zh-Hans": "%d 分 %d 秒"
+  },
+  "wizard.migrate.s3.duration_sec": {
+    "en": "%.1f s",
+    "zh-Hans": "%.1f 秒"
+  },
+  "wizard.migrate.s3.failed_default": {
+    "en": "Migration did not complete. Temporary files have been cleaned up.",
+    "zh-Hans": "迁移未能完成，已自动清理临时目录。"
+  },
+  "wizard.migrate.s3.failed_hint": {
+    "en": "Check available disk space and folder permissions, then go back and try again. Your original Eagle library was not affected.",
+    "zh-Hans": "请检查目标磁盘剩余空间与目录权限后返回重试；原 Eagle 资源库未受任何影响。"
+  },
+  "wizard.migrate.s3.inh_ai": {
+    "en": "Local AI Indexes Inherited",
+    "zh-Hans": "已继承 AI 本地索引"
+  },
+  "wizard.migrate.s3.inh_none": {
+    "en": "Clean Asset Migration (No Prior Caches)",
+    "zh-Hans": "纯素材库迁移（无历史扩展缓存）"
+  },
+  "wizard.migrate.s3.inh_ocr": {
+    "en": "OCR Inherited (%@)",
+    "zh-Hans": "已继承 OCR %@ 条"
+  },
+  "wizard.migrate.s3.inh_v7": {
+    "en": "Triage & Moodboards Inherited",
+    "zh-Hans": "已继承审片与情绪板"
+  },
+  "wizard.migrate.s3.inherited_header": {
+    "en": "Inherited Triage, OCR & AI Indexes",
+    "zh-Hans": "审片、OCR 与 AI 索引继承"
+  },
+  "wizard.migrate.s3.init": {
+    "en": "Initializing migration…",
+    "zh-Hans": "正在初始化迁移任务…"
+  },
+  "wizard.migrate.s3.lbl_folders": {
+    "en": "Folders %@",
+    "zh-Hans": "文件夹 %@"
+  },
+  "wizard.migrate.s3.lbl_smarts": {
+    "en": "Smart Folders %@",
+    "zh-Hans": "智能文件夹 %@"
+  },
+  "wizard.migrate.s3.lbl_tags": {
+    "en": "Tags %@",
+    "zh-Hans": "标签 %@"
+  },
+  "wizard.migrate.s3.m_duration": {
+    "en": "Duration",
+    "zh-Hans": "用时"
+  },
+  "wizard.migrate.s3.m_extra_disk": {
+    "en": "Extra Disk Used",
+    "zh-Hans": "额外占盘"
+  },
+  "wizard.migrate.s3.m_migrated": {
+    "en": "Migrated",
+    "zh-Hans": "已迁移素材"
+  },
+  "wizard.migrate.s3.m_original": {
+    "en": "Original Library",
+    "zh-Hans": "原库状态"
+  },
+  "wizard.migrate.s3.m_untouched": {
+    "en": "Untouched",
+    "zh-Hans": "原库未改动"
+  },
+  "wizard.migrate.s3.open_now": {
+    "en": "Open New Library",
+    "zh-Hans": "立即打开新资源库"
+  },
+  "wizard.migrate.s3.stat_cloned": {
+    "en": "APFS Cloned %@",
+    "zh-Hans": "APFS 克隆 %@"
+  },
+  "wizard.migrate.s3.stat_copied": {
+    "en": "Copied %@",
+    "zh-Hans": "复制 %@"
+  },
+  "wizard.migrate.s3.stat_hl": {
+    "en": "Hardlinked %@",
+    "zh-Hans": "硬链 %@"
+  },
+  "wizard.migrate.s3.stat_progress": {
+    "en": "Progress %@ / %@",
+    "zh-Hans": "进度 %@ / %@"
+  },
+  "wizard.migrate.s3.stat_skipped": {
+    "en": "Skipped %@",
+    "zh-Hans": "跳过 %@"
+  },
+  "wizard.migrate.s3.untouched_note": {
+    "en": "Your original Eagle library remains 100% untouched. Verify the new library before deciding whether to keep the old one.",
+    "zh-Hans": "原 Eagle 资源库 100% 保持原样未做任何修改，您可以放心验证后再决定是否保留。"
+  },
+  "wizard.migrate.s3.zero_disk": {
+    "en": "0 B",
+    "zh-Hans": "0 B"
+  },
+  "wizard.migrate.step1": {
+    "en": "1. Source",
+    "zh-Hans": "1. 选择源库"
+  },
+  "wizard.migrate.step2": {
+    "en": "2. Destination",
+    "zh-Hans": "2. 位置与模式"
+  },
+  "wizard.migrate.step3": {
+    "en": "3. Migrate",
+    "zh-Hans": "3. 执行迁移"
+  },
+  "wizard.mount.bg_hint": {
+    "en": "You can close this window at any time; initial scan continues in the background",
+    "zh-Hans": "可随时关闭此窗口，首扫将在后台持续完成"
+  },
+  "wizard.mount.choose_btn": {
+    "en": "Choose Folder…",
+    "zh-Hans": "选择目录…"
+  },
+  "wizard.mount.display_name": {
+    "en": "Display Name",
+    "zh-Hans": "显示名称"
+  },
+  "wizard.mount.display_name_ph": {
+    "en": "Defaults to folder name (never renames disk folder)",
+    "zh-Hans": "默认使用文件夹名（不改磁盘目录名）"
+  },
+  "wizard.mount.done.badge_ro": {
+    "en": "Read-Only Preview",
+    "zh-Hans": "只读预览"
+  },
+  "wizard.mount.done.badge_watch": {
+    "en": "Live Watching Ready",
+    "zh-Hans": "实时监听就绪"
+  },
+  "wizard.mount.done.footer": {
+    "en": "0 private files written to your folder; catalog and derived indexes are stored in Application Support.",
+    "zh-Hans": "原目录内 0 个新增私有文件；数据库与衍生索引已独立保存于 Application Support。"
+  },
+  "wizard.mount.done.m_assets": {
+    "en": "Assets Found",
+    "zh-Hans": "首扫素材"
+  },
+  "wizard.mount.done.m_elapsed": {
+    "en": "Scan Time",
+    "zh-Hans": "首扫耗时"
+  },
+  "wizard.mount.done.m_folders": {
+    "en": "Disk Folders",
+    "zh-Hans": "物理目录"
+  },
+  "wizard.mount.done.title": {
+    "en": "Folder Mounted · Initial Scan Complete",
+    "zh-Hans": "原位挂载成功 · 首扫已完成"
+  },
+  "wizard.mount.empty_desc": {
+    "en": "Works with photo, 3D, or design project folders. Choosing a .trovelib or .library guides you to open or migrate it.",
+    "zh-Hans": "支持本地摄影、3D 或设计工程目录；若选到 .trovelib / .library 将自动引导打开或迁移"
+  },
+  "wizard.mount.empty_title": {
+    "en": "No Local Folder Selected",
+    "zh-Hans": "尚未选择本地文件夹"
+  },
+  "wizard.mount.existing.eagle_desc": {
+    "en": "Migrate losslessly to a .trovelib native library (zero extra space on same APFS volume), or open directly in compatibility mode.",
+    "zh-Hans": "建议直接无损迁移为 .trovelib 原生库（同卷 APFS 零占盘），或以兼容模式直接打开。"
+  },
+  "wizard.mount.existing.eagle_title": {
+    "en": "Eagle Library Detected (.library)",
+    "zh-Hans": "检测到 Eagle 资源库（.library）"
+  },
+  "wizard.mount.existing.inplace_desc": {
+    "en": "This folder already has an In-Place index. Open it directly to keep existing tags and triage.",
+    "zh-Hans": "该目录已存在原位索引记录，可直接打开并保留既有标签与审片状态。"
+  },
+  "wizard.mount.existing.inplace_title": {
+    "en": "Folder Already Mounted In-Place",
+    "zh-Hans": "该目录已挂载为原位资源库"
+  },
+  "wizard.mount.existing.migrate_btn": {
+    "en": "Migrate to Native (Recommended)",
+    "zh-Hans": "迁移为原生库（推荐）"
+  },
+  "wizard.mount.existing.open_inplace": {
+    "en": "Open In-Place Library",
+    "zh-Hans": "直接打开原位库"
+  },
+  "wizard.mount.existing.open_trove": {
+    "en": "Open Native Library",
+    "zh-Hans": "直接打开原生库"
+  },
+  "wizard.mount.existing.trove_desc": {
+    "en": "Native library packages do not need In-Place mounting — open directly for the full SQLite engine.",
+    "zh-Hans": "原生资源库包无需原位挂载，可直接打开使用完整 SQLite 引擎。"
+  },
+  "wizard.mount.existing.trove_title": {
+    "en": "Trove Native Library Detected (.trovelib)",
+    "zh-Hans": "检测到 Trove 原生库（.trovelib）"
+  },
+  "wizard.mount.extra_ignore": {
+    "en": "Extra Ignores",
+    "zh-Hans": "额外忽略"
+  },
+  "wizard.mount.extra_ignore_ph": {
+    "en": "Optional, comma-separated (e.g., build, dist, *.tmp)",
+    "zh-Hans": "可选，逗号分隔（如 build, dist, *.tmp）"
+  },
+  "wizard.mount.feat1.desc": {
+    "en": "Indexes live separately under Application Support/Trove/inplace/ — never writes private or hidden files into your folder.",
+    "zh-Hans": "索引库独立存放在 Application Support/Trove/inplace/，绝不向原目录写入任何私有文件或隐藏目录。"
+  },
+  "wizard.mount.feat1.title": {
+    "en": "Zero Copy · Zero Folder Pollution",
+    "zh-Hans": "零拷贝 · 100% 零目录污染承诺"
+  },
+  "wizard.mount.feat2.desc": {
+    "en": "Tracks Finder moves and renames by inode and 8 KB prefix hash. Use Virtual Collections in the sidebar for flexible multi-filing.",
+    "zh-Hans": "基于 inode 与 8KB 前缀摘要追踪 Finder 移动与改名；自由多归类请使用侧栏「虚拟合集」。"
+  },
+  "wizard.mount.feat2.title": {
+    "en": "Move/Rename Tracking · Read-Only Disk Mirror",
+    "zh-Hans": "移动/改名自动追踪 · 物理目录只读镜像"
+  },
+  "wizard.mount.feat3.desc": {
+    "en": "Renaming changes only the title by default. Deleting hides from the index by default; moving to Trash requires explicit confirmation and never falls back to permanent deletion.",
+    "zh-Hans": "重命名默认仅改标题不动磁盘文件名；删除默认仅从索引隐藏，移至系统废纸篓需二次确认且绝不降级强删。"
+  },
+  "wizard.mount.feat3.title": {
+    "en": "Safe In-Place Edit & Delete Guards",
+    "zh-Hans": "原位删改安全红线"
+  },
+  "wizard.mount.header": {
+    "en": "Mount Local Folder (In-Place)",
+    "zh-Hans": "挂载本地文件夹（原位模式）"
+  },
+  "wizard.mount.icloud_desc": {
+    "en": "Scanning never triggers bulk downloads. Evicted .icloud/dataless files appear as Cloud Only instead of Missing, and indexes stay outside in Application Support.",
+    "zh-Hans": "扫描时不会触发批量下载，已优化空间的 .icloud / dataless 文件将自动标记为「仅云端」而非缺失。索引仍保留在本地 Application Support，100% 零目录污染。"
+  },
+  "wizard.mount.icloud_title": {
+    "en": "iCloud Drive Folder Detected · Safe Placeholder Scan Enabled",
+    "zh-Hans": "检测到 iCloud Drive 目录 · 已启用无损云端占位扫描"
+  },
+  "wizard.mount.ignore_header": {
+    "en": "Default Ignore Rules",
+    "zh-Hans": "自动忽略列表预览"
+  },
+  "wizard.mount.ignore_hidden": {
+    "en": ".* (Hidden files)",
+    "zh-Hans": ".*（隐藏文件）"
+  },
+  "wizard.mount.ignore_sub": {
+    "en": "Automatically skips VCS, build deps & hidden items",
+    "zh-Hans": "自动跳过版本库、依赖与隐藏项"
+  },
+  "wizard.mount.scanning": {
+    "en": "Scanning Folder…",
+    "zh-Hans": "正在首扫索引…"
+  },
+  "wizard.mount.start_browse": {
+    "en": "Start Browsing",
+    "zh-Hans": "开始浏览"
+  },
+  "wizard.mount.submit": {
+    "en": "Mount & Scan",
+    "zh-Hans": "挂载并扫描"
+  },
+  "wizard.mount.subtitle": {
+    "en": "Zero copy · Zero folder pollution · Real-time reconciliation",
+    "zh-Hans": "零拷贝 · 零私有文件污染 · 实时增量对账"
+  },
+  "wizard.mount.sysdir_guard": {
+    "en": "System folders (/, /System, /Applications, ~) are protected and cannot be mounted",
+    "zh-Hans": "系统目录（/、/System、/Applications、~ 根目录）受防呆保护不可挂载"
+  },
+  "wizard.panel.choose": {
+    "en": "Choose",
+    "zh-Hans": "选择"
+  },
+  "wizard.panel.choose_folder": {
+    "en": "Choose Folder",
+    "zh-Hans": "选择目录"
+  },
+  "wizard.panel.choose_source": {
+    "en": "Choose Source",
+    "zh-Hans": "选择源库"
+  },
+  "wizard.panel.eagle_msg": {
+    "en": "Choose an Eagle .library package to migrate",
+    "zh-Hans": "选择要迁移的 Eagle .library 资源库"
+  },
+  "wizard.panel.import_msg": {
+    "en": "Choose files or folders to import right after creating the library",
+    "zh-Hans": "选择创建后立即导入的文件或文件夹"
+  },
+  "wizard.panel.mount_msg": {
+    "en": "Choose a local folder to mount in place (zero copy; .trovelib/.library selections will guide you)",
+    "zh-Hans": "选择要原位挂载的本地文件夹（不复制原文件，选到 .trovelib / .library 会自动引导）"
+  },
+  "wizard.tab.apple_photos": {
+    "en": "Apple Photos",
+    "zh-Hans": "Apple 照片"
+  },
+  "wizard.tab.create": {
+    "en": "Create Library",
+    "zh-Hans": "新建资源库"
+  },
+  "wizard.tab.migrate": {
+    "en": "Migrate from Eagle",
+    "zh-Hans": "从 Eagle 迁移"
+  },
+  "wizard.tab.mount": {
+    "en": "Mount Folder",
+    "zh-Hans": "挂载文件夹"
+  },
+  "zip.err.bomb": {
+    "en": "Decompression-bomb circuit breaker triggered; read aborted",
+    "zh-Hans": "触发解压炸弹防护阈值，已中止读取"
+  },
+  "zip.err.cannot_open": {
+    "en": "Unable to open archive file",
+    "zh-Hans": "无法打开归档文件"
+  },
+  "zip.err.corrupt": {
+    "en": "Compressed stream is corrupted or truncated",
+    "zh-Hans": "压缩流已损坏或被截断"
+  },
+  "zip.err.crc_mismatch": {
+    "en": "Entry CRC32 verification failed; data may be corrupted",
+    "zh-Hans": "条目 CRC32 校验失败，数据可能已损坏"
+  },
+  "zip.err.dataless": {
+    "en": "Archive file is stored in iCloud and not downloaded locally",
+    "zh-Hans": "归档文件尚未从 iCloud 下载到本地"
+  },
+  "zip.err.encrypted": {
+    "en": "Entry is encrypted and cannot be previewed read-only: %@",
+    "zh-Hans": "条目已加密，无法只读预览：%@"
+  },
+  "zip.err.entry_too_large": {
+    "en": "Entry size exceeds safety limit (%@)",
+    "zh-Hans": "条目体积超出安全上限（%@）"
+  },
+  "zip.err.invalid": {
+    "en": "Not a valid ZIP / ZIP64 archive",
+    "zh-Hans": "不是有效的 ZIP / ZIP64 归档"
+  },
+  "zip.err.is_dir": {
+    "en": "Target entry is a directory: %@",
+    "zh-Hans": "目标条目为目录：%@"
+  },
+  "zip.err.not_found": {
+    "en": "Archive entry not found: %@",
+    "zh-Hans": "未找到条目：%@"
+  },
+  "zip.err.symlink": {
+    "en": "Symbolic link entry blocked: %@",
+    "zh-Hans": "已拦截符号链接条目：%@"
+  },
+  "zip.err.too_large": {
+    "en": "Archive directory size or entry count exceeds safety limit",
+    "zh-Hans": "归档目录体积或条目数超出安全上限"
+  },
+  "zip.err.unsupported_method": {
+    "en": "Unsupported ZIP compression method (method=%u)",
+    "zh-Hans": "不支持的 ZIP 压缩算法（method=%u）"
+  },
+  "sidebar.drop.files_unavailable": {
+    "en": "Some files couldn’t be read. The drop was canceled.",
+    "zh-Hans": "无法读取全部文件，已取消本次拖放。"
+  }
+}

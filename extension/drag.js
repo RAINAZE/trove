@@ -27,37 +27,101 @@
   // ---------------- 面板（shadow DOM，免得被站点样式污染） ----------------
   const FONT_UI = '-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif';
   const CSS = [
-    '.card{position:fixed;top:12px;right:12px;width:300px;max-height:84vh;box-sizing:border-box;',
+    ':host{color-scheme:dark light;',
+    '--bg:#22242a;--input-bg:#1b1d22;--row-hover:#2d313a;--text:#eef0f3;--text-body:#d6d9de;--text-sec:#8d939e;--text-drop:#cfd4db;',
+    '--border:#3c414b;--border-in:#4a505b;--border-ver:#3b3f48;--border-drop:#565d69;',
+    '--accent:#f0a04b;--accent-on:#1b1d22;--accent-text:#f5c48b;--accent-bg:rgba(240,160,75,.16);--accent-bg-hi:rgba(240,160,75,.28);',
+    '--disabled-bg:#3b3f48;--disabled-fg:#8e96a2;--ok:#9fd8a8;--warn:#f6c978;--err:#ff9a8b;',
+    '--info:#bfe6ff;--info-bg:rgba(56,189,248,.12);--info-border:rgba(56,189,248,.34);--info-btn-bg:rgba(56,189,248,.18);--info-btn-fg:#e6f6ff;',
+    '--shadow:0 16px 44px rgba(0,0,0,.55);}',
+    '@media (prefers-color-scheme:light){:host{',
+    '--bg:#ffffff;--input-bg:#f4f5f7;--row-hover:#eef0f4;--text:#1a1d24;--text-body:#1f2430;--text-sec:#565e6d;--text-drop:#3a4150;',
+    '--border:#cfd5e0;--border-in:#b8c0cf;--border-ver:#d5d9e2;--border-drop:#9aa3b2;',
+    '--accent:#b45309;--accent-on:#ffffff;--accent-text:#9a4a06;--accent-bg:rgba(180,83,9,.12);--accent-bg-hi:rgba(180,83,9,.22);',
+    '--disabled-bg:#e5e7eb;--disabled-fg:#6b7280;--ok:#15703a;--warn:#9a4a06;--err:#b91c1c;',
+    '--info:#0c4a6e;--info-bg:rgba(2,132,199,.08);--info-border:rgba(2,132,199,.32);--info-btn-bg:rgba(2,132,199,.14);--info-btn-fg:#0c4a6e;',
+    '--shadow:0 14px 36px rgba(15,23,42,.18);}}',
+    '.card{position:fixed;top:12px;right:12px;width:308px;max-height:84vh;box-sizing:border-box;',
     'display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;',
-    'font:14px/1.5 ' + FONT_UI + ';color:#eef0f3;background:#22242a;',
-    'border:1px solid #3c414b;box-shadow:0 16px 44px rgba(0,0,0,.55)}',
+    'font:14px/1.5 ' + FONT_UI + ';color:var(--text);background:var(--bg);',
+    'border:1px solid var(--border);box-shadow:var(--shadow)}',
     '.head{display:flex;align-items:center;justify-content:space-between;font:600 15px/1.3 ' + FONT_UI + '}',
     '.t{display:flex;align-items:center;gap:6px;min-width:0}',
-    '.ver{flex:none;font:400 10px/1 ' + FONT_UI + ';color:#6f757f;border:1px solid #3b3f48;border-radius:4px;padding:1px 3px}',
-    '.dup{display:none;flex:none;font:600 10px/1.2 ' + FONT_UI + ';color:#f6c978;background:rgba(240,160,75,.16);border:1px solid rgba(240,160,75,.4);border-radius:999px;padding:2px 6px}',
+    '.ver{flex:none;font:400 10px/1 ' + FONT_UI + ';color:var(--text-sec);border:1px solid var(--border-ver);border-radius:4px;padding:1px 3px}',
+    '.dup{display:none;flex:none;font:600 10px/1.2 ' + FONT_UI + ';color:var(--warn);background:var(--accent-bg);border:1px solid rgba(240,160,75,.4);border-radius:999px;padding:2px 6px}',
     '.dup.on{display:inline-block}',
-    '.x{border:0;background:transparent;color:#8d939e;font-size:16px;line-height:1;cursor:pointer;padding:0 2px}',
-    '.drop{border:1px dashed #565d69;border-radius:10px;padding:14px 10px;text-align:center;color:#cfd4db}',
-    '.drop.on{border-color:#f0a04b;background:rgba(240,160,75,.12);color:#f5c48b}',
-    '.sub{display:block;margin-top:4px;font-size:11px;color:#8d939e}',
-    '.sub.bad{color:#ff9a8b}',
-    '.sub.warn{color:#f6c978}',
-    'input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:9px;border:1px solid #4a505b;',
-    'background:#1b1d22;color:#eef0f3;font:13px/1.4 ' + FONT_UI + ';outline:none}',
+    '.x{border:0;background:transparent;color:var(--text-sec);font-size:16px;line-height:1;cursor:pointer;padding:0 2px}',
+    '.drop{border:1px dashed var(--border-drop);border-radius:10px;padding:14px 10px;text-align:center;color:var(--text-drop)}',
+    '.drop.on{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-text)}',
+    '.sub{display:block;margin-top:4px;font-size:11px;color:var(--text-sec)}',
+    '.sub.bad{color:var(--err)}',
+    '.sub.warn{color:var(--warn)}',
+    'input{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:9px;border:1px solid var(--border-in);',
+    'background:var(--input-bg);color:var(--text);font:13px/1.4 ' + FONT_UI + ';outline:none}',
     '.list{display:flex;flex-direction:column;gap:3px;overflow:auto;max-height:38vh}',
     '.row{padding:8px 10px;border-radius:9px;cursor:pointer;white-space:nowrap;overflow:hidden;border:1px solid transparent;',
-    'text-overflow:ellipsis;color:#d6d9de}',
-    '.row:hover{background:#2d313a;border-color:#3c414b}',
-    '.row.sel{background:rgba(240,160,75,.16);border-color:rgba(240,160,75,.5);color:#f5c48b}',
-    '.row.on{background:rgba(240,160,75,.28);border-color:#f0a04b;color:#f5c48b}',
-    '.row.more{color:#8d939e}',
-    '.status{font-size:12px;color:#9fd8a8;min-height:16px}',
-    '.status.bad{color:#ff9a8b}',
-    '.go{display:none;padding:10px 0;border:0;border-radius:10px;background:#f0a04b;color:#1b1d22;',
+    'text-overflow:ellipsis;color:var(--text-body)}',
+    '.row:hover{background:var(--row-hover);border-color:var(--border)}',
+    '.row.sel{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-text)}',
+    '.row.on{background:var(--accent-bg-hi);border-color:var(--accent);color:var(--accent-text)}',
+    '.row.more{color:var(--text-sec)}',
+    '.status{font-size:12px;color:var(--ok);min-height:16px}',
+    '.status.bad{color:var(--err)}',
+    '.go{display:none;padding:10px 0;border:0;border-radius:10px;background:var(--accent);color:var(--accent-on);',
     'font:600 14px/1 ' + FONT_UI + ';cursor:pointer}',
-    '.go:disabled{background:#3b3f48;color:#8e96a2;cursor:default}',
-    '.go.on{display:block}'
+    '.go:disabled{background:var(--disabled-bg);color:var(--disabled-fg);cursor:default}',
+    '.go.on{display:block}',
+    '.sim{display:none;align-items:center;gap:6px;padding:7px 9px;border-radius:9px;',
+    'background:var(--info-bg);border:1px solid var(--info-border);font-size:11px;color:var(--info)}',
+    '.sim.on{display:flex}',
+    '.sim-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.sim-btn{flex:none;padding:3px 7px;border-radius:6px;border:1px solid var(--info-border);',
+    'background:var(--info-btn-bg);color:var(--info-btn-fg);font:500 11px/1.2 ' + FONT_UI + ';cursor:pointer}',
+    '.sim-btn:hover{filter:brightness(1.1)}'
   ].join('');
+
+  function openTroveUriSafe(uri) {
+    const s = String(uri || '').trim();
+    if (!/^trove:\/\//i.test(s)) return false;
+    try {
+      const a = document.createElement('a');
+      a.href = s;
+      a.style.display = 'none';
+      document.documentElement.appendChild(a);
+      a.click();
+      a.remove();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function copyTextSafe(text) {
+    const val = String(text || '');
+    if (!val) return Promise.resolve(false);
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(val).then(function () { return true; }, function () {
+        return fallbackCopyText(val);
+      });
+    }
+    return Promise.resolve(fallbackCopyText(val));
+  }
+
+  function fallbackCopyText(val) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = val;
+      ta.setAttribute('readonly', '1');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.parentNode.removeChild(ta);
+      return !!ok;
+    } catch (e) {
+      return false;
+    }
+  }
 
   function build() {
     if (P.host) return;
@@ -73,8 +137,9 @@
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = '<style>' + CSS + '</style>' +
       '<div class="card" id="card">' +
-      '<div class="head"><span class="t"><span id="title">' + tr('dragTitle', 'Save to Trove') + '</span><span class="ver">v4</span><span class="dup" id="dupBadge">' + tr('dragInLibrary', 'In Library') + '</span></span><button class="x" id="close">\u00d7</button></div>' +
+      '<div class="head"><span class="t"><span id="title">' + tr('dragTitle', 'Save to Trove') + '</span><span class="ver">v5</span><span class="dup" id="dupBadge">' + tr('dragInLibrary', 'In Library') + '</span></span><button class="x" id="close">\u00d7</button></div>' +
       '<div class="drop" id="drop"><span id="droptext">' + tr('dragDropHere', 'Drop here to save') + '</span><span class="sub" id="lib">' + tr('dragDisconnected', 'Disconnected') + '</span></div>' +
+      '<div class="sim" id="simBar"><span class="sim-txt" id="simTxt"></span><button class="sim-btn" id="simOpen" type="button">' + tr('btnOpenInTrove', 'Open') + '</button><button class="sim-btn" id="simCopy" type="button">' + tr('btnCopyUriShort', 'Copy URI') + '</button></div>' +
       '<input id="tags" autocomplete="off" placeholder="' + tr('dragTagsPlaceholder', 'Tags (comma-separated, auto-complete)') + '">' +
       '<div class="list" id="list"></div>' +
       '<button class="go" id="go">' + tr('dragAdd', 'Save') + '</button>' +
@@ -83,9 +148,20 @@
     document.documentElement.appendChild(host);
     P.host = host;
     P.root = root;
+    P.topSimilarUri = '';
     root.getElementById('list').addEventListener('scroll', invalidateHitRects, { passive: true });
     root.getElementById('close').addEventListener('click', function () { hide(); });
     root.getElementById('go').addEventListener('click', function () { submit(P.folderId); });
+    root.getElementById('simOpen').addEventListener('click', function () {
+      if (!P.topSimilarUri) return;
+      openTroveUriSafe(P.topSimilarUri);
+    });
+    root.getElementById('simCopy').addEventListener('click', function () {
+      if (!P.topSimilarUri) return;
+      copyTextSafe(P.topSimilarUri).then(function (ok) {
+        if (ok) toast(tr('toastCanonicalUriCopied', 'Copied Canonical URI'));
+      });
+    });
     const tagsInput = root.getElementById('tags');
     tagsInput.addEventListener('change', function () {
       T.storageSet({ tags: tagsInput.value });
@@ -361,21 +437,146 @@
   async function checkPendingDuplicates(items) {
     if (!P.root) return;
     const badge = P.root.getElementById('dupBadge');
-    if (!badge) return;
-    badge.className = 'dup';
+    const simBar = P.root.getElementById('simBar');
+    const simTxt = P.root.getElementById('simTxt');
+    if (badge) badge.className = 'dup';
+    if (simBar) simBar.className = 'sim';
+    P.topSimilarUri = '';
+
     const urls = (items || []).filter(function (s) { return s && /^https?:/i.test(s.url || ''); })
       .map(function (s) { return s.url; });
-    if (!urls.length) return;
-    const r = await T.send({ type: 'checkUrls', urls: urls });
-    if (!P.root || !r || !r.ok || !r.existing) return;
-    let hits = 0;
-    for (let i = 0; i < urls.length; i++) if (r.existing[urls[i]]) hits++;
-    if (hits > 0) {
-      badge.textContent = urls.length > 1
-        ? tr('dragDupPartial', 'In Library $1/$2', [hits, urls.length])
-        : tr('dragInLibrary', 'In Library');
-      badge.className = 'dup on';
+    if (urls.length && badge) {
+      const r = await T.send({ type: 'checkUrls', urls: urls });
+      if (P.root && r && r.ok && r.existing) {
+        let hits = 0;
+        for (let i = 0; i < urls.length; i++) if (r.existing[urls[i]]) hits++;
+        if (hits > 0) {
+          badge.textContent = urls.length > 1
+            ? tr('dragDupPartial', 'In Library $1/$2', [hits, urls.length])
+            : tr('dragInLibrary', 'In Library');
+          badge.className = 'dup on';
+        }
+      }
     }
+
+    // Reverse visual / metadata similarity hint via POST /api/v1/similar (zero CORS, NO_MCP filtered)
+    const first = (items && items[0]) || null;
+    if (first && simBar && simTxt) {
+      const simReq = {
+        type: 'findSimilar',
+        url: /^https?:/i.test(first.url || '') ? first.url : '',
+        title: String(first.title || document.title || '').trim(),
+        topK: 3
+      };
+      if (simReq.url || simReq.title) {
+        const sr = await T.send(simReq);
+        if (P.root && sr && sr.ok && Array.isArray(sr.matches) && sr.matches.length > 0) {
+          const top = sr.matches[0];
+          const pct = Math.round(Math.max(0, Math.min(1, top.score || 0)) * 100);
+          P.topSimilarUri = top.canonicalUri || '';
+          simTxt.textContent = sr.hasExactMatch
+            ? tr('dragSimilarExact', 'Already in library: $1', [top.name])
+            : tr('dragSimilarHit', 'Similar in library: $1 ($2%)', [top.name, pct]);
+          simBar.className = 'sim on';
+        }
+      }
+    }
+  }
+
+  function showSimilarOverlay(matches, heading) {
+    const prev = document.getElementById('trove-similar-overlay');
+    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+
+    const host = document.createElement('div');
+    host.id = 'trove-similar-overlay';
+    host.setAttribute('data-trove-ui', '1');
+    host.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;width:330px;max-width:90vw;';
+    const root = host.attachShadow({ mode: 'open' });
+    const list = Array.isArray(matches) ? matches.slice(0, 5) : [];
+
+    const style = document.createElement('style');
+    style.textContent =
+      ':host{color-scheme:dark light;--bg:#22242a;--it-bg:#1b1d22;--btn-bg:#2b2f37;--text:#eef0f3;--sec:#8e96a2;' +
+      '--border:#3c414b;--it-border:#30343e;--btn-border:#4a505b;--accent:#f0a04b;--accent-fg:#f7c786;--ok:#9fd8a8;--shadow:0 16px 40px rgba(0,0,0,.55)}' +
+      '@media (prefers-color-scheme:light){:host{--bg:#ffffff;--it-bg:#f4f5f7;--btn-bg:#eef0f4;--text:#1a1d24;--sec:#565e6d;' +
+      '--border:#cfd5e0;--it-border:#dde2ec;--btn-border:#b8c0cf;--accent:#b45309;--accent-fg:#9a4a06;--ok:#15703a;--shadow:0 14px 36px rgba(15,23,42,.18)}}' +
+      '.box{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:12px;' +
+      'box-shadow:var(--shadow);font:13px/1.4 ' + FONT_UI + ';display:flex;flex-direction:column;gap:8px}' +
+      '.hd{display:flex;align-items:center;justify-content:space-between;font-weight:600}' +
+      '.cl{border:0;background:transparent;color:var(--sec);font-size:16px;cursor:pointer;padding:0 4px}' +
+      '.it{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:8px;background:var(--it-bg);border:1px solid var(--it-border)}' +
+      '.meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}' +
+      '.nm{font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.sc{font-size:11px;color:var(--ok)}' +
+      '.cp{flex:none;padding:4px 8px;border-radius:6px;border:1px solid var(--btn-border);background:var(--btn-bg);color:var(--text);font-size:11px;cursor:pointer}' +
+      '.cp:hover{border-color:var(--accent);color:var(--accent-fg)}' +
+      '.em{font-size:12px;color:var(--sec)}';
+    root.appendChild(style);
+
+    const box = document.createElement('div');
+    box.className = 'box';
+    const hd = document.createElement('div');
+    hd.className = 'hd';
+    const titleEl = document.createElement('span');
+    titleEl.textContent = heading || tr('similarOverlayTitle', 'Similar Assets in Trove');
+    const cl = document.createElement('button');
+    cl.className = 'cl';
+    cl.textContent = '\u00d7';
+    cl.addEventListener('click', function () { if (host.parentNode) host.parentNode.removeChild(host); });
+    hd.appendChild(titleEl);
+    hd.appendChild(cl);
+    box.appendChild(hd);
+
+    if (!list.length) {
+      const em = document.createElement('div');
+      em.className = 'em';
+      em.textContent = tr('similarNoMatches', 'No similar non-private assets found in your active library');
+      box.appendChild(em);
+    } else {
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        const row = document.createElement('div');
+        row.className = 'it';
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const nm = document.createElement('span');
+        nm.className = 'nm';
+        nm.textContent = m.name || m.id;
+        const sc = document.createElement('span');
+        sc.className = 'sc';
+        const pct = Math.round(Math.max(0, Math.min(1, m.score || 0)) * 100);
+        sc.textContent = (m.ext ? m.ext.toUpperCase() + ' · ' : '') + pct + '%';
+        meta.appendChild(nm);
+        meta.appendChild(sc);
+        row.appendChild(meta);
+        if (m.canonicalUri) {
+          if (/^trove:\/\//i.test(m.canonicalUri)) {
+            const op = document.createElement('button');
+            op.className = 'cp';
+            op.type = 'button';
+            op.textContent = tr('btnOpenInTrove', 'Open');
+            op.addEventListener('click', function () {
+              openTroveUriSafe(m.canonicalUri);
+            });
+            row.appendChild(op);
+          }
+          const cp = document.createElement('button');
+          cp.className = 'cp';
+          cp.type = 'button';
+          cp.textContent = tr('btnCopyUriShort', 'Copy URI');
+          cp.addEventListener('click', function () {
+            copyTextSafe(m.canonicalUri).then(function (ok) {
+              if (ok) toast(tr('toastCanonicalUriCopied', 'Copied Canonical URI'));
+            });
+          });
+          row.appendChild(cp);
+        }
+        box.appendChild(row);
+      }
+    }
+    root.appendChild(box);
+    document.documentElement.appendChild(host);
+    setTimeout(function () { if (host.parentNode) host.parentNode.removeChild(host); }, 12000);
   }
   // items 传数组 = 已经定好要加什么（选区批量 / 右键）；不传 = 等拖拽松手
   // at 传 {x,y} = 面板贴着这个点出现（默认用拖拽起点，其次用最近一次按下的位置）
@@ -495,6 +696,8 @@
   };
   T.toast = toast;
   T.dismissToasts = dismissToasts;
+  T.showSimilarOverlay = showSimilarOverlay;
+  T.copyTextToClipboard = copyTextSafe;
 
   // ---------------- 指针拖拽（capture 阶段，压过站点自己的处理） ----------------
   const SHARED = window.TroveShared;

@@ -73,10 +73,11 @@ struct InspectorDisclosureSection<Trailing: View, Content: View>: View {
     }
 
     var body: some View {
-        let stack = VStack(alignment: .leading, spacing: isExpanded ? 10 : 0) {
+        let expanded = isExpanded
+        let stack = VStack(alignment: .leading, spacing: expanded ? 10 : 0) {
             HStack(spacing: 4) {
                 Button {
-                    let nextExpanded = !isExpanded
+                    let nextExpanded = !expanded
                     troveWithAnimation(
                         enabled: animationsEnabled,
                         reduceMotion: reduceMotion,
@@ -92,37 +93,40 @@ struct InspectorDisclosureSection<Trailing: View, Content: View>: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(isHeaderHovered ? .secondary : .tertiary)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
                             .frame(width: TroveGlassTokens.sidebarChevronSlot, height: 16)
+                            .accessibilityHidden(true)
 
                         Text(title)
                             .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(isHeaderHovered ? .primary : .secondary)
-                            .lineLimit(1)
+                            .foregroundStyle(isHeaderHovered ? Color.primary : TroveGlassTokens.secondaryText)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
 
                         if let count, count > 0 {
                             Text("\(count)")
                                 .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(TroveGlassTokens.secondaryText)
                                 .lineLimit(1)
                         }
                     }
-                    .padding(.vertical, 1)
+                    .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
+                .accessibilityValue(expanded
+                    ? TroveL10n.t("a11y.section.expanded", fallback: "已展开")
+                    : TroveL10n.t("a11y.section.collapsed", fallback: "已折叠"))
                 .onHover { hovering in
                     isHeaderHovered = hovering
                 }
                 .troveMotion(TroveMotion.hover, value: isHeaderHovered, enabled: animationsEnabled)
 
-                Spacer(minLength: 6)
-
                 trailing()
             }
 
-            if isExpanded {
+            if expanded {
                 content()
             }
         }
@@ -165,9 +169,14 @@ struct InspectorInfoRow: View {
     let value: String
     var monospaced: Bool = false
     var labelWidth: CGFloat = 58
+    var copyable: Bool = true
+    var copyValue: String? = nil
+
+    @ViewState private var isHovered: Bool = false
+    @ViewState private var didCopy: Bool = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -190,8 +199,263 @@ struct InspectorInfoRow: View {
                     .lineLimit(2)
                     .textSelection(.enabled)
             }
+            if copyable && !value.isEmpty && value != "—" {
+                Button {
+                    TrovePasteboard.copy(copyValue ?? value)
+                    didCopy = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+                        didCopy = false
+                    }
+                } label: {
+                    Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(didCopy ? Color.green : Color.secondary)
+                        .frame(width: 16, height: 16)
+                }
+                .buttonStyle(.plain)
+                .opacity(isHovered || didCopy ? 1.0 : 0.0)
+                .allowsHitTesting(isHovered || didCopy)
+                .help(TroveL10n.f("inspector.copy_row_help", fallback: "复制%@", label))
+                .accessibilityLabel(TroveL10n.f("inspector.copy_row_help", fallback: "复制%@", label))
+            }
         }
         .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+}
+
+// MARK: - Inspector Focus Mode & Selective Metadata Clipboard (I12)
+
+enum InspectorFocusMode: String, CaseIterable, Identifiable {
+    case essential
+    case colorAndTech
+    case all
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .essential: return TroveL10n.t("inspector.focus.essential", fallback: "精简")
+        case .colorAndTech: return TroveL10n.t("inspector.focus.color_tech", fallback: "色彩技术")
+        case .all: return TroveL10n.t("inspector.focus.all", fallback: "完整")
+        }
+    }
+}
+
+struct InspectorMetadataSnapshot: Equatable {
+    let sourceName: String
+    let tags: [String]
+    let folders: [String]
+    let star: Int
+    let triage: TriageFlag
+    let annotation: String
+    let url: String
+}
+
+@MainActor
+final class InspectorMetadataClipboard: ObservableObject {
+    static let shared = InspectorMetadataClipboard()
+    @Published private(set) var snapshot: InspectorMetadataSnapshot? = nil
+
+    func capture(from detail: [String: Any], triage: TriageFlag) {
+        let name = (detail["name"] as? String) ?? ""
+        let tags = (detail["tags"] as? [String]) ?? []
+        let folders = (detail["folders"] as? [String]) ?? []
+        let star = (detail["star"] as? Int) ?? Int((detail["star"] as? Double) ?? 0)
+        let annotation = (detail["annotation"] as? String) ?? ""
+        let url = (detail["url"] as? String) ?? ""
+        snapshot = InspectorMetadataSnapshot(
+            sourceName: name,
+            tags: tags,
+            folders: folders,
+            star: star,
+            triage: triage,
+            annotation: annotation,
+            url: url
+        )
+    }
+
+    func clear() {
+        snapshot = nil
+    }
+}
+
+struct InspectorMetadataPastePopover: View {
+    @ObservedObject var appState: AppState
+    let snapshot: InspectorMetadataSnapshot
+    let targetCount: Int
+    let onDismiss: () -> Void
+
+    @ViewState private var applyTags: Bool = true
+    @ViewState private var replaceTags: Bool = false
+    @ViewState private var applyFolders: Bool = true
+    @ViewState private var applyStar: Bool = true
+    @ViewState private var applyTriage: Bool = true
+    @ViewState private var applyAnnotation: Bool = false
+    @ViewState private var applyURL: Bool = false
+
+    private var writableSnapshotFolders: [String] {
+        snapshot.folders.filter { fid in
+            guard let f = appState.summary.folderById[fid] else { return false }
+            return !(appState.isInPlaceLibrary && f.isPhysicalFS)
+        }
+    }
+
+    private var hasAnySelectedField: Bool {
+        (applyTags && !snapshot.tags.isEmpty)
+            || (applyFolders && !writableSnapshotFolders.isEmpty)
+            || applyStar
+            || applyTriage
+            || (applyAnnotation && !snapshot.annotation.isEmpty)
+            || (applyURL && !snapshot.url.isEmpty)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(TroveL10n.t("inspector.meta_paste.title", fallback: "选择性粘贴元数据"))
+                    .font(.caption.weight(.semibold))
+                Text(
+                    TroveL10n.f(
+                        "inspector.meta_paste.subtitle",
+                        fallback: "来源「%1$@」→ 应用到 %2$lld 项所选素材",
+                        snapshot.sourceName,
+                        targetCount
+                    )
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                if !snapshot.tags.isEmpty {
+                    Toggle(
+                        TroveL10n.f("inspector.meta_paste.tags", fallback: "标签（%lld 个）", snapshot.tags.count),
+                        isOn: $applyTags
+                    )
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+
+                    if applyTags {
+                        Toggle(
+                            TroveL10n.t("inspector.meta_paste.replace_tags", fallback: "覆盖原有标签（默认追加）"),
+                            isOn: $replaceTags
+                        )
+                        .toggleStyle(.checkbox)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 18)
+                    }
+                }
+
+                if !writableSnapshotFolders.isEmpty {
+                    Toggle(
+                        TroveL10n.f("inspector.meta_paste.folders", fallback: "文件夹 / 合集（%lld 个）", writableSnapshotFolders.count),
+                        isOn: $applyFolders
+                    )
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                }
+
+                Toggle(
+                    TroveL10n.f("inspector.meta_paste.star", fallback: "评分（%lld 星）", snapshot.star),
+                    isOn: $applyStar
+                )
+                .toggleStyle(.checkbox)
+                .font(.caption)
+
+                Toggle(
+                    TroveL10n.t("inspector.meta_paste.triage", fallback: "审片标记（精选 / 淘汰）"),
+                    isOn: $applyTriage
+                )
+                .toggleStyle(.checkbox)
+                .font(.caption)
+
+                if !snapshot.annotation.isEmpty {
+                    Toggle(
+                        TroveL10n.t("inspector.meta_paste.annotation", fallback: "注释内容"),
+                        isOn: $applyAnnotation
+                    )
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                }
+
+                if !snapshot.url.isEmpty {
+                    Toggle(
+                        TroveL10n.t("inspector.meta_paste.url", fallback: "来源链接"),
+                        isOn: $applyURL
+                    )
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {
+                    onDismiss()
+                }
+                .controlSize(.small)
+                Spacer()
+                TroveGlassPillButton(
+                    title: TroveL10n.t("inspector.meta_paste.apply_btn", fallback: "应用粘贴"),
+                    style: .accent,
+                    isDisabled: !appState.isWritable || !hasAnySelectedField,
+                    compact: true
+                ) {
+                    applyPaste()
+                    onDismiss()
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 280)
+        .troveGlassPanel(edge: .floating)
+    }
+
+    private func applyPaste() {
+        guard appState.isWritable else {
+            appState.showToast(appState.readOnlyReasonMessage, severity: .warning)
+            return
+        }
+        var spec: [String: Any] = [:]
+        if applyTags && !snapshot.tags.isEmpty {
+            if replaceTags {
+                spec["tags"] = snapshot.tags
+            } else {
+                spec["addTags"] = snapshot.tags
+            }
+        }
+        if applyStar {
+            spec["star"] = snapshot.star
+        }
+        if applyAnnotation && !snapshot.annotation.isEmpty {
+            spec["annotation"] = snapshot.annotation
+        }
+        if applyURL && !snapshot.url.isEmpty {
+            spec["url"] = snapshot.url
+        }
+        if !spec.isEmpty {
+            appState.updateSelectedItems(spec: spec)
+        }
+        if applyFolders {
+            for fid in writableSnapshotFolders {
+                appState.addSelectedToFolder(folderId: fid)
+            }
+        }
+        if applyTriage {
+            let ids = appState.selectedItemIds()
+            if !ids.isEmpty {
+                appState.setTriage(snapshot.triage, forItemIds: ids)
+            }
+        }
+        appState.showToast(
+            TroveL10n.f("inspector.meta_paste.done_toast", fallback: "已将元数据应用到 %lld 项素材", targetCount)
+        )
     }
 }
 
@@ -250,9 +514,9 @@ struct InspectorProportionalBarRow<Leading: View>: View {
             .contentShape(rowShape)
         }
         .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-        .troveNoFocusRing()
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.42 : 1.0)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { hovering in
             isHovered = hovering
         }
@@ -314,7 +578,6 @@ struct InspectorCopyActionButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-        .troveNoFocusRing()
         .onHover { hovering in
             isHovered = hovering
         }
@@ -354,16 +617,16 @@ struct InspectorStarRow: View {
                         .foregroundStyle(
                             filled
                                 ? (isPreview ? Color.orange.opacity(0.68) : Color.orange.opacity(0.92))
-                                : Color.secondary.opacity(0.42)
+                                : Color.secondary
                         )
-                        .frame(width: 19, height: 22)
+                        .frame(width: 21, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(TroveRestrainedPressButtonStyle())
-                .troveNoFocusRing()
                 .disabled(isDisabled)
                 .help(TroveL10n.f("inspector.rating.star_n", fallback: "%d 星", n))
                 .accessibilityLabel(TroveL10n.f("inspector.rating.star_n", fallback: "%d 星", n))
+                .accessibilityAddTraits(rating == n ? .isSelected : [])
                 .onHover { hovering in
                     if hovering {
                         hoveredStar = n
@@ -391,7 +654,6 @@ struct InspectorStarRow: View {
                                 .contentShape(Circle())
                         }
                         .buttonStyle(TroveRestrainedPressButtonStyle())
-                        .troveNoFocusRing()
                         .disabled(isDisabled)
                         .help(TroveL10n.t("inspector.rating.clear", fallback: "清除评分"))
                         .accessibilityLabel(TroveL10n.t("inspector.rating.clear", fallback: "清除评分"))
@@ -411,38 +673,94 @@ struct InspectorStarRow: View {
 }
 
 struct InspectorTriagePicker: View {
-    let selection: TriageFlag
+    let selection: TriageFlag?
     var isDisabled: Bool = false
     var animationsEnabled: Bool = true
     let onChange: (TriageFlag) -> Void
 
+    init(
+        selection: TriageFlag?,
+        isDisabled: Bool = false,
+        animationsEnabled: Bool = true,
+        onChange: @escaping (TriageFlag) -> Void
+    ) {
+        self.selection = selection
+        self.isDisabled = isDisabled
+        self.animationsEnabled = animationsEnabled
+        self.onChange = onChange
+    }
+
+    init(
+        selection: TriageFlag,
+        isDisabled: Bool = false,
+        animationsEnabled: Bool = true,
+        onChange: @escaping (TriageFlag) -> Void
+    ) {
+        self.selection = selection
+        self.isDisabled = isDisabled
+        self.animationsEnabled = animationsEnabled
+        self.onChange = onChange
+    }
+
     private static let orderedOptions: [TriageFlag] = [.none, .pick, .reject]
 
+    static func label(for flag: TriageFlag) -> String {
+        switch flag {
+        case .none: return TroveL10n.t("inspector.triage.none", fallback: "未标")
+        case .pick: return TroveL10n.t("inspector.triage.pick", fallback: "精选")
+        case .reject: return TroveL10n.t("inspector.triage.reject", fallback: "淘汰")
+        }
+    }
+
     var body: some View {
-        TroveGlassSegmentedControl(
-            options: Self.orderedOptions,
-            selection: Binding(
-                get: { selection },
-                set: { next in
-                    guard !isDisabled else { return }
-                    onChange(next)
+        Group {
+            if let uniformSelection = selection {
+                TroveGlassSegmentedControl(
+                    options: Self.orderedOptions,
+                    selection: Binding(
+                        get: { uniformSelection },
+                        set: { next in
+                            guard !isDisabled else { return }
+                            onChange(next)
+                        }
+                    ),
+                    title: { Self.label(for: $0) },
+                    compact: true,
+                    darkStage: false,
+                    equalWidth: false,
+                    animationsEnabled: animationsEnabled
+                )
+            } else {
+                // Mixed multi-selection state ([V-P1-13]): render all 3 segments unselected so "未标" is NOT falsely highlighted!
+                HStack(spacing: 2) {
+                    ForEach(Self.orderedOptions, id: \.self) { flag in
+                        Button {
+                            guard !isDisabled else { return }
+                            onChange(flag)
+                        } label: {
+                            Text(Self.label(for: flag))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .contentShape(RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous))
+                        }
+                        .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
+                        .disabled(isDisabled)
+                    }
                 }
-            ),
-            title: { flag in
-                switch flag {
-                case .none: return TroveL10n.t("inspector.triage.none", fallback: "未标")
-                case .pick: return TroveL10n.t("inspector.triage.pick", fallback: "精选")
-                case .reject: return TroveL10n.t("inspector.triage.reject", fallback: "淘汰")
-                }
-            },
-            compact: true,
-            darkStage: false,
-            equalWidth: false,
-            animationsEnabled: animationsEnabled
-        )
+                .padding(2)
+                .background(
+                    TroveGlassTokens.recessedWellFill,
+                    in: RoundedRectangle(cornerRadius: TroveGlassTokens.controlRadius, style: .continuous)
+                )
+            }
+        }
         .fixedSize()
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.48 : 1.0)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(TroveL10n.t("inspector.triage.label", fallback: "审片状态"))
     }
 }
@@ -485,7 +803,6 @@ struct InspectorTokenPill: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-            .troveNoFocusRing()
             .disabled(isDisabled)
 
             if let onRemove {
@@ -503,7 +820,6 @@ struct InspectorTokenPill: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-                .troveNoFocusRing()
                 .disabled(isDisabled)
                 .padding(.trailing, 3)
                 .help(TroveL10n.f("inspector.token.remove", fallback: "移除 %@", title))
@@ -637,7 +953,6 @@ struct InspectorColorWell: View {
             .contentShape(Circle())
         }
         .buttonStyle(TroveRestrainedPressButtonStyle())
-        .troveNoFocusRing()
         .help(TroveL10n.f("inspector.color.help", fallback: "%@ · 点按复制 HEX，右键复制 RGB/HSL/OKLCH/CSS/SwiftUI", hex))
         .accessibilityLabel(TroveL10n.f("inspector.color.a11y", fallback: "主色调 %@", hex))
         .accessibilityHint(TroveL10n.t("inspector.color.a11y_hint", fallback: "点按复制十六进制色值，右键选择更多格式或搜相似色"))
@@ -673,112 +988,103 @@ struct InspectorHistogramData: Equatable, Sendable {
 }
 
 struct InspectorHistogramView: View {
-    let image: NSImage?
-    let identityKey: String
+    let image: NSImage
 
     @ViewState private var histData: InspectorHistogramData? = nil
     @ViewState private var lumaOnly: Bool = false
     @ViewState private var toggleHovered: Bool = false
 
     var body: some View {
-        if image != nil {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text(TroveL10n.t("inspector.histogram.title", fallback: "直方图"))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        lumaOnly.toggle()
-                    } label: {
-                        Text(lumaOnly ? TroveL10n.t("inspector.histogram.luma", fallback: "亮度") : "RGB")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(toggleHovered ? Color.primary : Color.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(
-                                toggleHovered ? TroveGlassTokens.recessedWellHoverFill : TroveGlassTokens.recessedWellFill,
-                                in: Capsule()
-                            )
-                    }
-                    .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-                    .troveNoFocusRing()
-                    .onHover { toggleHovered = $0 }
-                    .troveMotion(TroveMotion.hover, value: toggleHovered)
-                    .accessibilityLabel(TroveL10n.t("inspector.histogram.toggle_a11y", fallback: "切换 RGB 或亮度直方图"))
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(TroveL10n.t("inspector.histogram.title", fallback: "直方图"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    lumaOnly.toggle()
+                } label: {
+                    Text(lumaOnly ? TroveL10n.t("inspector.histogram.luma", fallback: "亮度") : "RGB")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(toggleHovered ? Color.primary : Color.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(
+                            toggleHovered ? TroveGlassTokens.recessedWellHoverFill : TroveGlassTokens.recessedWellFill,
+                            in: Capsule()
+                        )
                 }
+                .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
+                .onHover { toggleHovered = $0 }
+                .troveMotion(TroveMotion.hover, value: toggleHovered)
+                .accessibilityLabel(TroveL10n.t("inspector.histogram.toggle_a11y", fallback: "切换 RGB 或亮度直方图"))
+            }
 
-                ZStack {
-                    if let data = histData {
-                        Canvas { ctx, size in
-                            let bins = data.luma.count
-                            guard bins > 1 else { return }
+            ZStack {
+                if let data = histData {
+                    Canvas { ctx, size in
+                        let bins = data.luma.count
+                        guard bins > 1 else { return }
 
-                            // Subtle tonal-zone quarter gridlines for pro exposure inspection
-                            for q in 1...3 {
-                                let gx = size.width * CGFloat(q) / 4.0
-                                var line = Path()
-                                line.move(to: CGPoint(x: gx, y: 2))
-                                line.addLine(to: CGPoint(x: gx, y: size.height - 2))
-                                ctx.stroke(line, with: .color(Color.primary.opacity(0.055)), lineWidth: 0.5)
-                            }
-
-                            func drawChannel(_ values: [Float], fill: Color, stroke: Color?) {
-                                var path = Path()
-                                path.move(to: CGPoint(x: 0, y: size.height))
-                                for i in 0..<bins {
-                                    let x = CGFloat(i) / CGFloat(bins - 1) * size.width
-                                    let y = size.height - CGFloat(min(1.0, max(0.0, values[i]))) * (size.height - 4)
-                                    path.addLine(to: CGPoint(x: x, y: y))
-                                }
-                                path.addLine(to: CGPoint(x: size.width, y: size.height))
-                                path.closeSubpath()
-                                ctx.fill(path, with: .color(fill))
-                                if let stroke {
-                                    ctx.stroke(path, with: .color(stroke), lineWidth: 0.9)
-                                }
-                            }
-
-                            if !lumaOnly {
-                                drawChannel(data.red, fill: Color.red.opacity(0.30), stroke: Color.red.opacity(0.65))
-                                drawChannel(data.green, fill: Color.green.opacity(0.28), stroke: Color.green.opacity(0.60))
-                                drawChannel(data.blue, fill: Color.blue.opacity(0.30), stroke: Color.blue.opacity(0.65))
-                            }
-                            drawChannel(
-                                data.luma,
-                                fill: lumaOnly ? Color.primary.opacity(0.26) : Color.primary.opacity(0.09),
-                                stroke: Color.primary.opacity(lumaOnly ? 0.72 : 0.42)
-                            )
+                        // Subtle tonal-zone quarter gridlines for pro exposure inspection
+                        for q in 1...3 {
+                            let gx = size.width * CGFloat(q) / 4.0
+                            var line = Path()
+                            line.move(to: CGPoint(x: gx, y: 2))
+                            line.addLine(to: CGPoint(x: gx, y: size.height - 2))
+                            ctx.stroke(line, with: .color(Color.primary.opacity(0.055)), lineWidth: 0.5)
                         }
-                        .padding(3)
-                    } else {
-                        ProgressView()
-                            .controlSize(.mini)
+
+                        func drawChannel(_ values: [Float], fill: Color, stroke: Color?) {
+                            var path = Path()
+                            path.move(to: CGPoint(x: 0, y: size.height))
+                            for i in 0..<bins {
+                                let x = CGFloat(i) / CGFloat(bins - 1) * size.width
+                                let y = size.height - CGFloat(min(1.0, max(0.0, values[i]))) * (size.height - 4)
+                                path.addLine(to: CGPoint(x: x, y: y))
+                            }
+                            path.addLine(to: CGPoint(x: size.width, y: size.height))
+                            path.closeSubpath()
+                            ctx.fill(path, with: .color(fill))
+                            if let stroke {
+                                ctx.stroke(path, with: .color(stroke), lineWidth: 0.9)
+                            }
+                        }
+
+                        if !lumaOnly {
+                            drawChannel(data.red, fill: Color.red.opacity(0.30), stroke: Color.red.opacity(0.65))
+                            drawChannel(data.green, fill: Color.green.opacity(0.28), stroke: Color.green.opacity(0.60))
+                            drawChannel(data.blue, fill: Color.blue.opacity(0.30), stroke: Color.blue.opacity(0.65))
+                        }
+                        drawChannel(
+                            data.luma,
+                            fill: lumaOnly ? Color.primary.opacity(0.26) : Color.primary.opacity(0.09),
+                            stroke: Color.primary.opacity(lumaOnly ? 0.72 : 0.42)
+                        )
                     }
+                    .padding(3)
+                } else {
+                    ProgressView()
+                        .controlSize(.mini)
                 }
-                .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54)
-                .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
-                .accessibilityLabel(lumaOnly
-                    ? TroveL10n.t("inspector.histogram.luma_a11y", fallback: "亮度直方图")
-                    : TroveL10n.t("inspector.histogram.rgb_a11y", fallback: "RGB 与亮度直方图"))
             }
-            .troveOnChange(of: identityKey) { _, _ in
-                histData = nil
-            }
-            .task(id: "\(identityKey)|\(image.map { ObjectIdentifier($0).hashValue } ?? 0)") {
-                histData = nil
-                guard let nsImg = image else {
-                    return
+            .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54)
+            .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
+            .accessibilityLabel(lumaOnly
+                ? TroveL10n.t("inspector.histogram.luma_a11y", fallback: "亮度直方图")
+                : TroveL10n.t("inspector.histogram.rgb_a11y", fallback: "RGB 与亮度直方图"))
+        }
+        .task(id: ObjectIdentifier(image)) {
+            histData = nil
+            let source = image
+            let computed = await Task.detached(priority: .utility) { () -> InspectorHistogramData? in
+                guard let cgImage = source.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                    return nil
                 }
-                let computed = await Task.detached(priority: .utility) { () -> InspectorHistogramData? in
-                    guard let cgImg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-                        return nil
-                    }
-                    return Self.computeHistogram(from: cgImg)
-                }.value
-                if !Task.isCancelled {
-                    histData = computed
-                }
+                return Self.computeHistogram(from: cgImage)
+            }.value
+            if !Task.isCancelled {
+                histData = computed
             }
         }
     }
@@ -883,7 +1189,6 @@ struct InspectorIntelligenceSection: View {
     let onRunSingleOCR: () -> Void
 
     @ViewState private var renamingPerson: FacePersonRecord? = nil
-    @ViewState private var managingFacesPerson: FacePersonRecord? = nil
 
     private struct DeduplicatedFaceGroup: Identifiable {
         let id: String
@@ -922,7 +1227,7 @@ struct InspectorIntelligenceSection: View {
         let isRecognizingThisOCR = (vision.singleOCRItemIdx == Int(itemIdx))
         let itemFaces = faceEngine.itemFaces(itemId: iid).filter { !$0.ignored }
         let faceGroups = deduplicatedFaces(from: itemFaces)
-        let peopleById = Dictionary(uniqueKeysWithValues: faceEngine.people.map { ($0.id, $0) })
+        let peopleById = appState.visiblePeopleCatalog.byID
         let animOn = appState.displayOptions.enableAnimations
 
         InspectorDisclosureSection(
@@ -946,7 +1251,6 @@ struct InspectorIntelligenceSection: View {
                                 appState.setScope(.people)
                             }
                             .buttonStyle(.plain)
-                            .troveNoFocusRing()
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(Color.accentColor)
                         }
@@ -970,7 +1274,7 @@ struct InspectorIntelligenceSection: View {
                                         { renamingPerson = p }
                                     },
                                     onManageFaces: livePerson.map { p in
-                                        { managingFacesPerson = p }
+                                        { appState.enterFaceGrid(p) }
                                     },
                                     onIgnore: {
                                         faceEngine.ignoreFaces(faceRows: group.faceRows, appState: appState)
@@ -1121,7 +1425,7 @@ struct InspectorIntelligenceSection: View {
                                     }
                                 )
                                 .help(appState.isWritable
-                                    ? TroveL10n.t("inspector.intelligence.apply_rec_tip", fallback: "点击应用推荐分类")
+                                    ? TroveL10n.t("inspector.intelligence.apply_rec_tip", fallback: "点按应用推荐分类")
                                     : appState.readOnlyReasonMessage)
                             }
                         }
@@ -1141,23 +1445,7 @@ struct InspectorIntelligenceSection: View {
         .sheet(item: $renamingPerson) { person in
             PersonRenameSheet(appState: appState, faceEngine: faceEngine, person: person)
         }
-        .sheet(item: $managingFacesPerson) { person in
-            PersonFacesDetailSheet(
-                appState: appState,
-                faceEngine: faceEngine,
-                person: person,
-                onRequestRename: { p in
-                    managingFacesPerson = nil
-                    DispatchQueue.main.async {
-                        renamingPerson = p
-                    }
-                },
-                onOpenItemInLightbox: { itemId in
-                    managingFacesPerson = nil
-                    appState.openItemInLightboxFromPeople(itemId: itemId, highlightPersonId: person.id)
-                }
-            )
-        }
+
     }
 }
 

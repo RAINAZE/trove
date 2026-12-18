@@ -7,14 +7,14 @@ use crate::imageio::apply_exif_orientation;
 use crate::record::{MEDIA_FLAG_ANIMATED, MEDIA_FLAG_HAS_ALPHA, MEDIA_FLAG_HDR, MEDIA_FLAG_RAW};
 
 use super::ai::{extract_ai_from_text_chunks, extract_ai_from_xmp_text, parse_ai_from_any_text};
-use super::c2pa::{parse_c2pa_jumbf, reassemble_jpeg_app11_jumbf, MAX_C2PA_BYTES};
+use super::c2pa::{reassemble_jpeg_app11_jumbf, verify_c2pa_with_source, MAX_C2PA_BYTES};
 use super::exif_tiff::{
     extract_content_id_from_xmp, parse_tiff_full, parse_tiff_ifd0_slice, tiff_result_to_ai,
     xmp_indicates_hdr_gain_map,
 };
 use super::io::{
     decode_latin1, decode_utf16_heuristic, inflate_zlib, read_bounded_prefix, ByteSource,
-    MAX_CHUNK_PAYLOAD_BYTES, MAX_ZLIB_OUTPUT_BYTES,
+    ReaderSource, MAX_CHUNK_PAYLOAD_BYTES, MAX_ZLIB_OUTPUT_BYTES,
 };
 use super::{AiMeta, MediaMetaProbe};
 
@@ -285,8 +285,10 @@ pub(crate) fn probe_jpeg_reader<R: Read + Seek>(r: &mut R) -> MediaMetaProbe {
     });
 
     if !app11_chunks.is_empty() {
+        let total_len = r.seek(SeekFrom::End(0)).unwrap_or(0);
+        let mut src = ReaderSource::new(r, total_len);
         for box_buf in reassemble_jpeg_app11_jumbf(&app11_chunks) {
-            if let Some(c2pa) = parse_c2pa_jumbf(&box_buf) {
+            if let Some(c2pa) = verify_c2pa_with_source(&box_buf, &mut src) {
                 out.has_c2pa = true;
                 if out.ai.is_none() && c2pa.digital_source_type == "ai_generated" {
                     out.ai = Some(AiMeta {
@@ -574,7 +576,7 @@ pub(crate) fn probe_webp_source<S: ByteSource>(src: &mut S) -> MediaMetaProbe {
                     out.has_c2pa = true;
                     if sz <= MAX_C2PA_BYTES as u64 {
                         if let Some(buf) = src.read_range(body, body + sz) {
-                            if let Some(c2pa) = parse_c2pa_jumbf(&buf) {
+                            if let Some(c2pa) = verify_c2pa_with_source(&buf, src) {
                                 out.c2pa = Some(c2pa);
                             }
                         }
@@ -593,9 +595,9 @@ pub(crate) fn probe_webp_source<S: ByteSource>(src: &mut S) -> MediaMetaProbe {
     if anmf_frames > 1 {
         out.frame_count = anmf_frames;
         out.media_flags |= MEDIA_FLAG_ANIMATED;
-    } else if has_anim_chunk && anmf_frames == 0 {
-        out.frame_count = 2;
-        out.media_flags |= MEDIA_FLAG_ANIMATED;
+    } else if has_anim_chunk && anmf_frames == 1 {
+        // Single-frame VP8X+ANIM is effectively a static image; never flag as animated.
+        out.frame_count = 1;
     }
     out
 }
@@ -740,7 +742,7 @@ pub(crate) fn probe_png_source<S: ByteSource>(src: &mut S) -> MediaMetaProbe {
                     }
                     b"iCCP" => out.color_profile = parse_png_iccp_profile(&payload),
                     b"caBX" => {
-                        if let Some(c2pa) = parse_c2pa_jumbf(&payload) {
+                        if let Some(c2pa) = verify_c2pa_with_source(&payload, src) {
                             out.c2pa = Some(c2pa);
                         }
                     }

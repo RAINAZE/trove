@@ -1,0 +1,48 @@
+[package]
+name = "trove-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Standalone cargo-fuzz workspace so `cargo test --workspace` at `trove-rs/`
+# stays 100% offline and zero-new-dependency on stable Rust toolchains.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+trove-conditions = { path = "../crates/trove-conditions" }
+trove-core = { path = "../crates/trove-core" }
+trove-migrate = { path = "../crates/trove-migrate" }
+trove-types = { path = "../crates/trove-types" }
+
+[[bin]]
+name = "fuzz_c2pa"
+path = "fuzz_targets/fuzz_c2pa.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_zip"
+path = "fuzz_targets/fuzz_zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_query_conditions"
+path = "fuzz_targets/fuzz_query_conditions.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_vec_index"
+path = "fuzz_targets/fuzz_vec_index.rs"
+test = false
+doc = false
+bench = false

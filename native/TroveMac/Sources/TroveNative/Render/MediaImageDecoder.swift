@@ -22,11 +22,11 @@ enum LightboxMediaKind: String, Equatable, Hashable, Sendable {
         "gif", "apng", "webp", "png", "avif", "heics",
     ]
 
-    static let videoExts: Set<String> = TroveFormat.videoExts.union(["ts", "mts", "ogv"])
+    /// True video containers (excludes TypeScript `.ts` which is sniffed via `domain == .motionVideo`,
+    /// and excludes interactive vector motion `.lottie`/`.riv`/`.svga`/`.pag`).
+    static let videoExts: Set<String> = AssetTaxonomy.videoContainerExts
 
-    static let audioExts: Set<String> = [
-        "mp3", "wav", "flac", "m4a", "m4b", "m4r", "aac", "aiff", "aif", "aifc", "caf", "opus", "ogg", "oga", "wma", "alac", "mid", "midi",
-    ]
+    static let audioExts: Set<String> = AssetTaxonomy.audioExts
 
     static let pdfExts: Set<String> = ["pdf"]
 
@@ -516,6 +516,11 @@ enum MediaImageDecoder {
             return ApplePhotosBridge.shared.probePixelSize(forPath: path)
         }
         guard !ICloudPlatformService.isDataless(path: path) else { return nil }
+        if URL(fileURLWithPath: path).pathExtension.lowercased() == "qoi",
+           let qoiSize = probeQOIPixelSize(atPath: path)
+        {
+            return qoiSize
+        }
         let url = URL(fileURLWithPath: path) as CFURL
         guard let src = CGImageSourceCreateWithURL(url, [kCGImageSourceShouldCache: false] as CFDictionary),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
@@ -528,6 +533,139 @@ enum MediaImageDecoder {
             return CGSize(width: h, height: w)
         }
         return CGSize(width: w, height: h)
+    }
+
+    // MARK: - Pure-Swift Zero-Dependency QOI ("Quite OK Image") Decoder
+
+    private static func probeQOIPixelSize(atPath path: String) -> CGSize? {
+        guard let fh = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? fh.close() }
+        guard let hdr = try? fh.read(upToCount: 14), hdr.count >= 14,
+              hdr[0] == 0x71, hdr[1] == 0x6F, hdr[2] == 0x69, hdr[3] == 0x66 // "qoif"
+        else { return nil }
+        let w = (UInt32(hdr[4]) << 24) | (UInt32(hdr[5]) << 16) | (UInt32(hdr[6]) << 8) | UInt32(hdr[7])
+        let h = (UInt32(hdr[8]) << 24) | (UInt32(hdr[9]) << 16) | (UInt32(hdr[10]) << 8) | UInt32(hdr[11])
+        guard w > 0, h > 0, w <= 32_768, h <= 32_768 else { return nil }
+        return CGSize(width: CGFloat(w), height: CGFloat(h))
+    }
+
+    static func decodeQOICGImage(at url: URL, maxPixelSize: Int = 0) -> CGImage? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              data.count >= 22,
+              data[0] == 0x71, data[1] == 0x6F, data[2] == 0x69, data[3] == 0x66
+        else { return nil }
+        let w = Int((UInt32(data[4]) << 24) | (UInt32(data[5]) << 16) | (UInt32(data[6]) << 8) | UInt32(data[7]))
+        let h = Int((UInt32(data[8]) << 24) | (UInt32(data[9]) << 16) | (UInt32(data[10]) << 8) | UInt32(data[11]))
+        let channels = data[12]
+        let colorspace = data[13]
+        guard w > 0, h > 0, w <= 16_384, h <= 16_384,
+              (channels == 3 || channels == 4),
+              colorspace <= 1
+        else { return nil }
+        let (pixelCount, overflow) = w.multipliedReportingOverflow(by: h)
+        guard !overflow, pixelCount <= 67_108_864 else { return nil } // <= 64 MP safety cap
+
+        var out = [UInt8](repeating: 0, count: pixelCount * 4)
+        var index = [UInt32](repeating: 0, count: 64)
+        var r: UInt8 = 0, g: UInt8 = 0, b: UInt8 = 0, a: UInt8 = 255
+        var run = 0
+        var p = 14
+        let chunksEnd = data.count - 8
+
+        data.withUnsafeBytes { rawBuf in
+            guard let src = rawBuf.bindMemory(to: UInt8.self).baseAddress else { return }
+            out.withUnsafeMutableBufferPointer { dst in
+                guard let outPtr = dst.baseAddress else { return }
+                for px in 0..<pixelCount {
+                    if run > 0 {
+                        run -= 1
+                    } else if p < chunksEnd {
+                        let b1 = src[p]
+                        p += 1
+                        if b1 == 0xFE { // QOI_OP_RGB
+                            if p + 3 <= chunksEnd {
+                                r = src[p]; g = src[p + 1]; b = src[p + 2]
+                                p += 3
+                            }
+                        } else if b1 == 0xFF { // QOI_OP_RGBA
+                            if p + 4 <= chunksEnd {
+                                r = src[p]; g = src[p + 1]; b = src[p + 2]; a = src[p + 3]
+                                p += 4
+                            }
+                        } else {
+                            switch b1 & 0xC0 {
+                            case 0x00: // QOI_OP_INDEX
+                                let c = index[Int(b1)]
+                                r = UInt8((c >> 24) & 0xFF)
+                                g = UInt8((c >> 16) & 0xFF)
+                                b = UInt8((c >> 8) & 0xFF)
+                                a = UInt8(c & 0xFF)
+                            case 0x40: // QOI_OP_DIFF
+                                r = r &+ ((b1 >> 4) & 0x03) &- 2
+                                g = g &+ ((b1 >> 2) & 0x03) &- 2
+                                b = b &+ (b1 & 0x03) &- 2
+                            case 0x80: // QOI_OP_LUMA
+                                if p < chunksEnd {
+                                    let b2 = src[p]
+                                    p += 1
+                                    let vg = Int(b1 & 0x3F) - 32
+                                    r = UInt8(truncatingIfNeeded: Int(r) + vg - 8 + Int((b2 >> 4) & 0x0F))
+                                    g = UInt8(truncatingIfNeeded: Int(g) + vg)
+                                    b = UInt8(truncatingIfNeeded: Int(b) + vg - 8 + Int(b2 & 0x0F))
+                                }
+                            default: // 0xC0 QOI_OP_RUN
+                                run = Int(b1 & 0x3F)
+                            }
+                        }
+                        let hash = (Int(r) * 3 + Int(g) * 5 + Int(b) * 7 + Int(a) * 11) & 63
+                        index[hash] = (UInt32(r) << 24) | (UInt32(g) << 16) | (UInt32(b) << 8) | UInt32(a)
+                    }
+                    let o = px * 4
+                    outPtr[o] = r
+                    outPtr[o + 1] = g
+                    outPtr[o + 2] = b
+                    outPtr[o + 3] = a
+                }
+            }
+        }
+
+        let cs = (colorspace == 1 ? CGColorSpace(name: CGColorSpace.linearSRGB) : CGColorSpace(name: CGColorSpace.sRGB))
+            ?? CGColorSpaceCreateDeviceRGB()
+        guard let provider = CGDataProvider(data: Data(out) as CFData),
+              let fullCG = CGImage(
+                  width: w,
+                  height: h,
+                  bitsPerComponent: 8,
+                  bitsPerPixel: 32,
+                  bytesPerRow: w * 4,
+                  space: cs,
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                  provider: provider,
+                  decode: nil,
+                  shouldInterpolate: true,
+                  intent: .defaultIntent
+              )
+        else { return nil }
+
+        if maxPixelSize > 0, max(w, h) > maxPixelSize {
+            let scale = Double(maxPixelSize) / Double(max(w, h))
+            let tw = max(1, Int((Double(w) * scale).rounded()))
+            let th = max(1, Int((Double(h) * scale).rounded()))
+            if let ctx = CGContext(
+                data: nil,
+                width: tw,
+                height: th,
+                bitsPerComponent: 8,
+                bytesPerRow: tw * 4,
+                space: cs,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ) {
+                ctx.interpolationQuality = .high
+                ctx.draw(fullCG, in: CGRect(x: 0, y: 0, width: tw, height: th))
+                return ctx.makeImage() ?? fullCG
+            }
+        }
+        return fullCG
     }
 
     static func pixelSize(of image: NSImage) -> CGSize {
@@ -834,6 +972,9 @@ enum MediaImageDecoder {
                 allowNetwork: false
             )
         }
+        if URL(fileURLWithPath: path).pathExtension.lowercased() == "qoi" {
+            return decodeQOICGImage(at: URL(fileURLWithPath: path), maxPixelSize: 0)
+        }
         let url = URL(fileURLWithPath: path) as CFURL
         let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let src = CGImageSourceCreateWithURL(url, srcOpts as CFDictionary) else {
@@ -1046,11 +1187,14 @@ enum MediaImageDecoder {
 
     static func loadCGImage(at url: URL, maxPixelSize: Int) -> CGImage? {
         guard !ICloudPlatformService.isDataless(path: url.path) else { return nil }
+        let ext = url.pathExtension.lowercased()
+        if ext == "qoi" {
+            return decodeQOICGImage(at: url, maxPixelSize: maxPixelSize)
+        }
         let srcOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let src = CGImageSourceCreateWithURL(url as CFURL, srcOpts as CFDictionary) else {
             return nil
         }
-        let ext = url.pathExtension.lowercased()
         let isRaw = isRAWExt(ext)
 
         if maxPixelSize > 0 {
@@ -2355,16 +2499,18 @@ enum MediaImageDecoder {
     }
 }
 
-/// Bounded, deduplicated async NSImage thumbnail cache for non-Metal SwiftUI/AppKit surfaces
-/// (Shelf, Moodboard, List, Lightbox/Compare placeholders) — zero MainActor GPU stalls or disk I/O.
+/// Shared by list rows, drag previews, Quick Jump and the media stages. Different libraries
+/// can reuse an item ID, so every request also identifies the source of its pixels.
 final class AsyncThumbnailCache: @unchecked Sendable {
     static let shared = AsyncThumbnailCache()
 
-    private let cache: NSCache<NSString, NSImage> = {
-        let c = NSCache<NSString, NSImage>()
-        c.countLimit = 400
-        return c
-    }()
+    enum Key: Hashable, Sendable {
+        case image(itemId: String, path: String, maxPixel: Int, fileIcon: Bool)
+        case video(itemId: String, path: String, poster: String?)
+        case virtual(itemId: String, library: String, revision: UInt64)
+    }
+
+    private let cache: BoundedLRUCache<Key, NSImage>
     private let queue: OperationQueue = {
         let q = OperationQueue()
         q.name = "com.trove.native.thumbcache"
@@ -2373,19 +2519,29 @@ final class AsyncThumbnailCache: @unchecked Sendable {
         return q
     }()
     private let lock = NSLock()
-    private var inFlight: [String: [@MainActor (NSImage?) -> Void]] = [:]
+    private var generation: UInt64 = 0
+    private var inFlight: [Key: [@MainActor (NSImage?) -> Void]] = [:]
 
-    func cachedImage(itemId: String, maxPixel: Int) -> NSImage? {
-        cache.object(forKey: "\(itemId)|\(maxPixel)" as NSString)
+    init(maxBytes: Int = 48 * 1024 * 1024) {
+        cache = BoundedLRUCache(maxCount: 400, maxBytes: maxBytes)
+    }
+
+    func cachedImage(itemId: String, path: String?, maxPixel: Int) -> NSImage? {
+        guard let path else { return nil }
+        return lock.withLock {
+            cache.get(.image(itemId: itemId, path: path, maxPixel: maxPixel, fileIcon: false))
+        }
     }
 
     func clear() {
-        cache.removeAllObjects()
-        queue.cancelAllOperations()
-        lock.lock()
-        let pending = inFlight
-        inFlight.removeAll()
-        lock.unlock()
+        let pending = lock.withLock {
+            generation &+= 1
+            queue.cancelAllOperations()
+            cache.removeAll()
+            let pending = inFlight
+            inFlight = [:]
+            return pending
+        }
         if !pending.isEmpty {
             DispatchQueue.main.async {
                 for callbacks in pending.values {
@@ -2401,11 +2557,7 @@ final class AsyncThumbnailCache: @unchecked Sendable {
         maxPixel: Int,
         fallbackToFileIcon: Bool = false
     ) async -> NSImage? {
-        let key = "\(itemId)|\(maxPixel)"
-        if let hit = cache.object(forKey: key as NSString) {
-            return hit
-        }
-        guard let path, !path.isEmpty else { return nil }
+        guard let path, !path.isEmpty, !Task.isCancelled else { return nil }
         return await withCheckedContinuation { cont in
             if let hit = requestThumbnail(itemId: itemId, path: path, maxPixel: maxPixel, fallbackToFileIcon: fallbackToFileIcon, completion: { img in
                 cont.resume(returning: img)
@@ -2415,56 +2567,62 @@ final class AsyncThumbnailCache: @unchecked Sendable {
         }
     }
 
-    @discardableResult
     func requestThumbnail(
         itemId: String,
-        path: String?,
+        path: String,
         maxPixel: Int,
         fallbackToFileIcon: Bool = false,
         completion: @escaping @MainActor (NSImage?) -> Void
     ) -> NSImage? {
-        let key = "\(itemId)|\(maxPixel)"
-        if let hit = cache.object(forKey: key as NSString) {
-            return hit
-        }
-        guard let path, !path.isEmpty else {
-            DispatchQueue.main.async { completion(nil) }
-            return nil
-        }
-        if ICloudPlatformService.isDataless(path: path) {
-            let icon = fallbackToFileIcon ? NSWorkspace.shared.icon(forFile: path) : nil
-            DispatchQueue.main.async { completion(icon) }
-            return nil
-        }
+        let key = Key.image(itemId: itemId, path: path, maxPixel: maxPixel, fileIcon: fallbackToFileIcon)
+        return request(key, decode: {
+            MediaImageDecoder.loadNSImage(atPath: path, maxPixelSize: maxPixel)
+        }, completion: completion)
+    }
 
-        lock.lock()
-        if var existing = inFlight[key] {
-            existing.append(completion)
-            inFlight[key] = existing
-            lock.unlock()
-            return nil
-        }
-        inFlight[key] = [completion]
-        lock.unlock()
-
-        queue.addOperation { [weak self] in
-            guard let self else { return }
-            var img = MediaImageDecoder.loadNSImage(atPath: path, maxPixelSize: maxPixel)
-            if img == nil && fallbackToFileIcon {
-                img = NSWorkspace.shared.icon(forFile: path)
+    /// A cache hit is returned immediately. Only asynchronous requests invoke completion.
+    func request(
+        _ key: Key,
+        decode: @escaping @Sendable () -> NSImage?,
+        completion: @escaping @MainActor (NSImage?) -> Void
+    ) -> NSImage? {
+        lock.withLock {
+            if let hit = cache.get(key) { return hit }
+            if inFlight[key] != nil {
+                inFlight[key]?.append(completion)
+                return nil
             }
-            if let img {
-                self.cache.setObject(img, forKey: key as NSString)
-            }
-            self.lock.lock()
-            let callbacks = self.inFlight.removeValue(forKey: key) ?? []
-            self.lock.unlock()
-            DispatchQueue.main.async {
-                for cb in callbacks {
-                    cb(img)
+            inFlight[key] = [completion]
+            let requestedGeneration = generation
+            queue.addOperation { [self] in
+                let image: NSImage?
+                let cost: Int
+                if let decoded = decode() {
+                    image = decoded
+                    let cg = decoded.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                    cost = cg.map { $0.bytesPerRow * $0.height } ?? 0
+                } else {
+                    // A file icon is transient. The next request can pick up a downloaded original.
+                    if case .image(_, let path, _, true) = key {
+                        image = NSWorkspace.shared.icon(forFile: path)
+                    } else {
+                        image = nil
+                    }
+                    cost = 0
+                }
+                DispatchQueue.main.async {
+                    // A purge owns all earlier callbacks, even if a new request has the same key.
+                    let callbacks = self.lock.withLock { () -> [@MainActor (NSImage?) -> Void] in
+                        guard self.generation == requestedGeneration else { return [] }
+                        if let image, cost > 0, cost <= self.cache.maxBytes {
+                            self.cache.set(key, value: image, cost: cost)
+                        }
+                        return self.inFlight.removeValue(forKey: key) ?? []
+                    }
+                    for cb in callbacks { cb(image) }
                 }
             }
+            return nil
         }
-        return nil
     }
 }

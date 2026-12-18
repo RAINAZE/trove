@@ -1,0 +1,86 @@
+{
+  "clip.in": {
+    "en": "In",
+    "zh-Hans": "入点"
+  },
+  "clip.out": {
+    "en": "Out",
+    "zh-Hans": "出点"
+  },
+  "clip.apply": {
+    "en": "Apply",
+    "zh-Hans": "应用"
+  },
+  "clip.fit": {
+    "en": "Zoom to selection",
+    "zh-Hans": "放大选区"
+  },
+  "clip.full": {
+    "en": "Full track",
+    "zh-Hans": "全曲"
+  },
+  "clip.earlier": {
+    "en": "Move window earlier",
+    "zh-Hans": "向前移动时间窗"
+  },
+  "clip.later": {
+    "en": "Move window later",
+    "zh-Hans": "向后移动时间窗"
+  },
+  "clip.invalid": {
+    "en": "Check the in/out times and media duration.",
+    "zh-Hans": "请检查起止时间和媒体时长。"
+  },
+  "clip.nudge": {
+    "en": "⌥←/→ In · ⇧⌥←/→ Out · 10 ms",
+    "zh-Hans": "⌥←/→ 微调入点 · ⇧⌥←/→ 微调出点 · 10 毫秒"
+  },
+  "clip.hint": {
+    "en": "Seek with a click, drag to select, then drag the WAV handle to export.",
+    "zh-Hans": "点按定位，拖动框选，使用 WAV 手柄拖出片段。"
+  },
+  "clip.noPeaks": {
+    "en": "Local waveform unavailable. Time controls remain available.",
+    "zh-Hans": "无法读取局部波形，可用起止时间调整选区。"
+  },
+  "clip.selectTranscript": {
+    "en": "Set In and Out to this transcript segment and seek to its start",
+    "zh-Hans": "将本段转写设为入点和出点，并定位到段首"
+  },
+  "clip.markTranscript": {
+    "en": "Save this segment as a range marker",
+    "zh-Hans": "将本段转写保存为区间标记"
+  },
+  "clip.column": {
+    "en": "Waveform · Drag the WAV handle to export",
+    "zh-Hans": "波形 · 使用 WAV 手柄拖出片段"
+  },
+  "clip.markedRanges": {
+    "en": "Export %lld marked ranges as separate clips…",
+    "zh-Hans": "分别导出 %lld 个区间标记…"
+  },
+  "clip.chooseFolder": {
+    "en": "Choose a destination for marked clips",
+    "zh-Hans": "选择区间片段导出目录"
+  },
+  "clip.export": {
+    "en": "Export marked clips",
+    "zh-Hans": "导出多个区间片段"
+  },
+  "clip.failed": {
+    "en": "Exported %lld, failed %lld. %@",
+    "zh-Hans": "导出 %lld 项，失败 %lld 项。%@"
+  },
+  "clip.exported": {
+    "en": "Exported %lld clips",
+    "zh-Hans": "已导出 %lld 个视频片段"
+  },
+  "clip.videoIn": {
+    "en": "Set In (I) · ⌥←/→ to adjust by one frame",
+    "zh-Hans": "设置入点 (I)，⌥←/→ 逐帧微调"
+  },
+  "clip.videoOut": {
+    "en": "Set Out (O) · ⇧⌥←/→ to adjust by one frame",
+    "zh-Hans": "设置出点 (O)，⇧⌥←/→ 逐帧微调"
+  }
+}

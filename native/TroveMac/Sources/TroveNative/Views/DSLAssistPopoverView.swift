@@ -5,7 +5,18 @@ import SwiftUI
 
 struct DSLAssistPopoverView: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var searchDSL: SearchDSLStore
+    @ObservedObject private var aiModels: AIModelManager
+    @ObservedObject private var semanticEngine: SemanticSearchEngine
     let onDismiss: () -> Void
+
+    init(appState: AppState, onDismiss: @escaping () -> Void) {
+        self.appState = appState
+        self._searchDSL = ObservedObject(wrappedValue: appState.searchDSL)
+        self._aiModels = ObservedObject(wrappedValue: appState.aiModels)
+        self._semanticEngine = ObservedObject(wrappedValue: appState.semanticEngine)
+        self.onDismiss = onDismiss
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var selectedCategory: DSLGuideCategory = .all
@@ -32,7 +43,7 @@ struct DSLAssistPopoverView: View {
         }
     }
 
-    private struct CompletionCandidate: Identifiable, Hashable {
+    struct CompletionCandidate: Identifiable, Hashable {
         let id: String
         let token: String
         let label: String
@@ -51,18 +62,47 @@ struct DSLAssistPopoverView: View {
         let tint: Color
     }
 
-    private var trailingFragment: String {
-        let raw = appState.searchText
+    private static func trailingFragment(for raw: String) -> String {
         guard !raw.isEmpty, !(raw.last?.isWhitespace ?? false) else { return "" }
         let parts = AppState.splitSearchRawTokensPreservingQuotes(raw)
         return parts.last ?? ""
+    }
+
+    private var trailingFragment: String {
+        Self.trailingFragment(for: appState.searchText)
     }
 
     private var isChineseUI: Bool {
         TroveL10n.activeLanguageCode.lowercased().hasPrefix("zh")
     }
 
+    private var hybridDecomposition: (structured: [AppState.SearchDSLChipToken], freeText: String) {
+        Self.decomposeHybridQuery(appState.searchText)
+    }
+
+    private var canUseSemanticFusion: Bool {
+        appState.aiModels.isSemanticReady && appState.semanticEngine.indexedCount >= 2
+    }
+
+    /// Splits a unified query string into structured/negated DSL constraints and free natural-language terms
+    /// so symbolic DSL filters and semantic search never cancel each other out.
+    static func decomposeHybridQuery(_ raw: String) -> (structured: [AppState.SearchDSLChipToken], freeText: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ([], "") }
+        let normalized = trimmed.hasPrefix("~")
+            ? String(trimmed.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            : trimmed
+        let allTokens = AppState.parseSearchDSLTokens(normalized)
+        let structured = allTokens.filter(\.isStructuredOrNegated)
+        let freeParts = allTokens.filter { !$0.isStructuredOrNegated }.map(\.value).filter { !$0.isEmpty }
+        return (structured, freeParts.joined(separator: " "))
+    }
+
     private var allSnippets: [SyntaxSnippet] {
+        Self.defaultSnippets(isChineseUI: isChineseUI)
+    }
+
+    private static func defaultSnippets(isChineseUI: Bool) -> [SyntaxSnippet] {
         var list: [SyntaxSnippet] = [
             // AI Quality
             SyntaxSnippet(id: "q.aes", category: .aiQuality, token: "aesthetic>=0.8", label: TroveL10n.t("dsl.v095.snip.aesthetic", fallback: "高美学评分"), icon: "sparkles", tint: .purple),
@@ -119,7 +159,19 @@ struct DSLAssistPopoverView: View {
     }
 
     private var liveCompletions: [CompletionCandidate] {
-        let frag = trailingFragment
+        Self.liveCompletionCandidates(for: appState)
+    }
+
+    @MainActor
+    static func liveCompletionTokens(for appState: AppState) -> [String] {
+        liveCompletionCandidates(for: appState).map(\.token)
+    }
+
+    @MainActor
+    static func liveCompletionCandidates(for appState: AppState) -> [CompletionCandidate] {
+        let isChineseUI = TroveL10n.activeLanguageCode.lowercased().hasPrefix("zh")
+        let allSnippets = defaultSnippets(isChineseUI: isChineseUI)
+        let frag = trailingFragment(for: appState.searchText)
         guard !frag.isEmpty else { return [] }
         var negPrefix = ""
         var work = frag
@@ -454,60 +506,113 @@ struct DSLAssistPopoverView: View {
                 Text(TroveL10n.t("dsl.v095.negate_tip", fallback: "前加 - 排除"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-                TroveGlassIconButton(systemImage: "xmark", size: 20, iconSize: 9.5, iconWeight: .semibold, isCircular: true) {
+                    .padding(.trailing, 4)
+                TroveGlassIconButton(systemImage: "xmark", size: 24, iconSize: 9.5, iconWeight: .semibold, isCircular: true) {
                     onDismiss()
                 }
                 .help(TroveL10n.t("common.close", fallback: "关闭"))
                 .accessibilityLabel(TroveL10n.t("dsl.v095.close_a11y", fallback: "关闭搜索语法引导"))
             }
 
-            // Live Autocomplete Matches (with live counts)
-            if !completions.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(TroveL10n.t("dsl.v095.live_matches", fallback: "实时匹配补全"))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+            // Unified Hybrid Search Status Banner (Symbolic DSL + Semantic Fusion co-exist)
+            if canUseSemanticFusion || !hybridDecomposition.structured.isEmpty {
+                hybridSearchBanner
+            }
 
-                    ScrollView {
-                        VStack(spacing: 2) {
-                            ForEach(completions) { item in
-                                Button {
-                                    applyCompletion(item.token)
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: item.icon)
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundStyle(item.tint)
-                                            .frame(width: 16)
-                                        Text(item.label)
-                                            .font(.caption.weight(.medium).monospaced())
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Text(item.detail)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        if let cnt = item.count {
-                                            Text(TroveFormat.count(cnt))
-                                                .font(.caption2.monospacedDigit())
+            // Live Autocomplete Matches (with live counts + Contract D keyboard navigation)
+            if !completions.isEmpty {
+                let activeIdx = max(0, min(searchDSL.selectedCompletionIndex, completions.count - 1))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(TroveL10n.t("dsl.v095.live_matches", fallback: "实时匹配补全"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(TroveL10n.t("dsl.v100.kbd_nav_hint", fallback: "↑↓ 选择 · Tab / ↩ 补全"))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: 2) {
+                                ForEach(Array(completions.enumerated()), id: \.element.id) { idx, item in
+                                    let isKeyboardSelected = (idx == activeIdx)
+                                    Button {
+                                        searchDSL.selectedCompletionIndex = idx
+                                        applyCompletion(item.token)
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: item.icon)
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundStyle(item.tint)
+                                                .frame(width: 16)
+                                            Text(item.label)
+                                                .font(.caption.weight(.medium).monospaced())
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text(item.detail)
+                                                .font(.caption2)
                                                 .foregroundStyle(.secondary)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(TroveGlassTokens.recessedWellFill, in: Capsule())
+                                                .lineLimit(1)
+                                            Spacer(minLength: 4)
+                                            if let cnt = item.count {
+                                                Text(TroveFormat.count(cnt))
+                                                    .font(.caption2.monospacedDigit())
+                                                    .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(TroveGlassTokens.recessedWellFill, in: Capsule())
+                                            }
+                                            if isKeyboardSelected {
+                                                Text("↩")
+                                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                                    .foregroundStyle(Color.accentColor)
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 1)
+                                                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                            }
                                         }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 6)
+                                        .background(
+                                            isKeyboardSelected
+                                                ? Color.accentColor.opacity(0.15)
+                                                : TroveGlassTokens.recessedWellFill.opacity(0.6),
+                                            in: RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous)
+                                                .strokeBorder(
+                                                    isKeyboardSelected ? Color.accentColor.opacity(0.45) : Color.clear,
+                                                    lineWidth: 0.8
+                                                )
+                                                .allowsHitTesting(false)
+                                        )
+                                        .contentShape(Rectangle())
                                     }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                                    .background(TroveGlassTokens.recessedWellFill.opacity(0.6), in: RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous))
-                                    .contentShape(Rectangle())
+                                    .id(item.id)
+                                    .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
                                 }
-                                .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-                                .troveNoFocusRing()
                             }
                         }
+                        .frame(maxHeight: 178)
+                        .onAppear {
+                            searchDSL.liveCompletionCount = completions.count
+                        }
+                        .troveOnChange(of: searchDSL.searchText) { _, _ in
+                            let freshCount = Self.liveCompletionCandidates(for: appState).count
+                            searchDSL.liveCompletionCount = freshCount
+                            searchDSL.selectedCompletionIndex = 0
+                        }
+                        .troveOnChange(of: searchDSL.selectedCompletionIndex) { _, nextIdx in
+                            let live = Self.liveCompletionCandidates(for: appState)
+                            searchDSL.liveCompletionCount = live.count
+                            guard !live.isEmpty else { return }
+                            let safe = max(0, min(nextIdx, live.count - 1))
+                            proxy.scrollTo(live[safe].id, anchor: .center)
+                        }
                     }
-                    .frame(maxHeight: 164)
                 }
 
                 TroveGlassDivider()
@@ -527,7 +632,6 @@ struct DSLAssistPopoverView: View {
                         .buttonStyle(.plain)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .troveNoFocusRing()
                     }
 
                     FlowLayout(spacing: 6, lineSpacing: 6) {
@@ -543,7 +647,6 @@ struct DSLAssistPopoverView: View {
                                         .lineLimit(1)
                                 }
                                 .buttonStyle(.plain)
-                                .troveNoFocusRing()
 
                                 Button {
                                     appState.removeRecentSearch(recent)
@@ -553,7 +656,6 @@ struct DSLAssistPopoverView: View {
                                         .foregroundStyle(.tertiary)
                                 }
                                 .buttonStyle(.plain)
-                                .troveNoFocusRing()
                                 .help(TroveL10n.f("dsl.v095.remove_recent_a11y", fallback: "删除最近搜索 %@", recent))
                                 .accessibilityLabel(TroveL10n.f("dsl.v095.remove_recent_a11y", fallback: "删除最近搜索 %@", recent))
                             }
@@ -588,7 +690,6 @@ struct DSLAssistPopoverView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .troveNoFocusRing()
                     }
                 }
             }
@@ -618,7 +719,6 @@ struct DSLAssistPopoverView: View {
                             .contentShape(Capsule())
                         }
                         .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-                        .troveNoFocusRing()
                         .help(TroveL10n.f("dsl.v095.insert_tip", fallback: "点按插入条件 %@", snip.token))
                     }
                 }
@@ -639,16 +739,128 @@ struct DSLAssistPopoverView: View {
         .accessibilityLabel(TroveL10n.t("dsl.v095.title", fallback: "搜索语法引导与实时补全"))
     }
 
+    private var hybridSearchBanner: some View {
+        let decomp = hybridDecomposition
+        let isHybridOn = appState.isSemanticInputActive
+
+        return HStack(spacing: 8) {
+            Image(systemName: isHybridOn ? "sparkles" : "line.3.horizontal.decrease.circle")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isHybridOn ? Color.accentColor : Color.secondary)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(
+                        isHybridOn
+                            ? TroveL10n.t("dsl.v100.hybrid.active_title", fallback: "混合语义检索已联动")
+                            : TroveL10n.t("dsl.v100.hybrid.symbolic_title", fallback: "符号精确检索（可混排语义词）")
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                    if !decomp.structured.isEmpty {
+                        Text(TroveL10n.f("dsl.v100.hybrid.rule_count", fallback: "%lld 条精确约束", decomp.structured.count))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.12), in: Capsule())
+                    }
+                }
+
+                if !decomp.freeText.isEmpty {
+                    Text(
+                        isHybridOn
+                            ? TroveL10n.f("dsl.v100.hybrid.sem_phrase", fallback: "语义短语：「%@」与精确约束并行生效", decomp.freeText)
+                            : TroveL10n.f("dsl.v100.hybrid.lex_phrase", fallback: "关键词：「%@」", decomp.freeText)
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                } else {
+                    Text(TroveL10n.t(
+                        "dsl.v100.hybrid.hint",
+                        fallback: "可直接混输自然语言与 DSL 语法（如：暖阳肖像 #人像 aesthetic>=0.8）"
+                    ))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            if canUseSemanticFusion {
+                Button {
+                    toggleUnifiedHybridMode()
+                } label: {
+                    Label(
+                        isHybridOn
+                            ? TroveL10n.t("dsl.v100.hybrid.mode_on", fallback: "混合语义")
+                            : TroveL10n.t("dsl.v100.hybrid.mode_off", fallback: "切换语义"),
+                        systemImage: isHybridOn ? "sparkles" : "sparkle"
+                    )
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(isHybridOn ? Color.accentColor : Color.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        isHybridOn ? Color.accentColor.opacity(0.15) : TroveGlassTokens.recessedWellFill,
+                        in: Capsule()
+                    )
+                }
+                .buttonStyle(.plain)
+                .help(TroveL10n.t(
+                    "dsl.v100.hybrid.toggle_help",
+                    fallback: "在保留所有结构化 DSL 约束的同时，开启或关闭语义向量融合排序"
+                ))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(TroveGlassTokens.recessedWellFill.opacity(0.65), in: RoundedRectangle(cornerRadius: TroveGlassTokens.controlRadius, style: .continuous))
+    }
+
+    private func toggleUnifiedHybridMode() {
+        let currentQuery = appState.searchText
+        if appState.searchMode == .semantic {
+            appState.searchMode = .keyword
+            if currentQuery.trimmingCharacters(in: .whitespaces).hasPrefix("~") {
+                appState.searchText = String(currentQuery.trimmingCharacters(in: .whitespaces).dropFirst())
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            appState.activeWhitelistIds = nil
+            appState.activeSimilarityBanner = nil
+            appState.runQueryAndLayout()
+        } else {
+            appState.searchMode = .semantic
+            if appState.scope == .people || appState.scope == .moodboards {
+                appState.setScope(.all)
+            }
+            triggerUnifiedQuery()
+        }
+    }
+
+    private func triggerUnifiedQuery() {
+        let decomp = Self.decomposeHybridQuery(appState.searchText)
+        if appState.isSemanticInputActive && (!decomp.freeText.isEmpty || appState.semanticReferenceItemIdx != nil) {
+            appState.runSemanticSearch()
+        } else {
+            appState.runQueryAndLayoutAsync()
+        }
+    }
+
     private func applyCompletion(_ token: String) {
         appState.searchText = AppState.applyingDSLToken(token, to: appState.searchText, replacingTrailingPartial: true)
-        appState.runQueryAndLayoutAsync()
+        triggerUnifiedQuery()
     }
 
     private func insertSnippet(_ token: String) {
         let shouldReplace = !trailingFragment.isEmpty && token.lowercased().hasPrefix(trailingFragment.lowercased())
         appState.searchText = AppState.applyingDSLToken(token, to: appState.searchText, replacingTrailingPartial: shouldReplace)
         if !token.hasSuffix(":") && token != "#" && token != "@" {
-            appState.runQueryAndLayoutAsync()
+            triggerUnifiedQuery()
         }
     }
 }
@@ -657,34 +869,70 @@ struct DSLAssistPopoverView: View {
 
 struct SearchDSLCapsuleStripView: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var searchDSL: SearchDSLStore
+    @ObservedObject private var aiModels: AIModelManager
+    @ObservedObject private var semanticEngine: SemanticSearchEngine
     let maxWidth: CGFloat
 
+    init(appState: AppState, maxWidth: CGFloat) {
+        self.appState = appState
+        self._searchDSL = ObservedObject(wrappedValue: appState.searchDSL)
+        self._aiModels = ObservedObject(wrappedValue: appState.aiModels)
+        self._semanticEngine = ObservedObject(wrappedValue: appState.semanticEngine)
+        self.maxWidth = maxWidth
+    }
+
+    private var hasLeadingTilde: Bool {
+        appState.searchText.trimmingCharacters(in: .whitespaces).hasPrefix("~")
+    }
+
+    private var normalizedSearchBody: String {
+        let trimmed = appState.searchText.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("~") {
+            return String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+        return appState.searchText
+    }
+
     private var activeDSLTokens: [AppState.SearchDSLChipToken] {
-        guard !appState.isSemanticInputActive else { return [] }
-        return AppState.parseSearchDSLTokens(appState.searchText)
+        // Unified Hybrid Search: never suppress structured DSL capsules when semantic search is active.
+        AppState.parseSearchDSLTokens(normalizedSearchBody)
             .filter(\.isStructuredOrNegated)
+    }
+
+    private var freeSemanticPhrase: String {
+        DSLAssistPopoverView.decomposeHybridQuery(appState.searchText).freeText
+    }
+
+    private var canUseSemanticFusion: Bool {
+        appState.aiModels.isSemanticReady && appState.semanticEngine.indexedCount >= 2
     }
 
     var body: some View {
         let tokens = activeDSLTokens
-        if !tokens.isEmpty {
+        let phrase = freeSemanticPhrase
+        let showSemanticChip = appState.isSemanticInputActive && !phrase.isEmpty
+
+        if !tokens.isEmpty || showSemanticChip {
             HStack(spacing: 6) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
+                        if showSemanticChip {
+                            semanticHybridChip(phrase: phrase)
+                        }
+
                         ForEach(tokens) { tok in
                             SearchDSLTokenCapsulePill(
                                 token: tok,
                                 onToggleNegation: {
-                                    let updated = AppState.togglingSearchToken(at: tok.index, in: appState.searchText)
-                                    appState.searchText = updated
-                                    appState.runQueryAndLayout()
-                                    appState.recordNavigationStateSnapshot(captureScrollAnchor: true)
+                                    let updatedBody = AppState.togglingSearchToken(at: tok.index, in: normalizedSearchBody)
+                                    appState.searchText = hasLeadingTilde ? "~\(updatedBody)" : updatedBody
+                                    reExecuteUnifiedSearch()
                                 },
                                 onRemove: {
-                                    let updated = AppState.removingSearchToken(at: tok.index, in: appState.searchText)
-                                    appState.searchText = updated
-                                    appState.runQueryAndLayout()
-                                    appState.recordNavigationStateSnapshot(captureScrollAnchor: true)
+                                    let updatedBody = AppState.removingSearchToken(at: tok.index, in: normalizedSearchBody)
+                                    appState.searchText = hasLeadingTilde && !updatedBody.isEmpty ? "~\(updatedBody)" : updatedBody
+                                    reExecuteUnifiedSearch()
                                 }
                             )
                             .equatable()
@@ -693,6 +941,10 @@ struct SearchDSLCapsuleStripView: View {
                     .padding(.vertical, 2)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity)
+
+                if canUseSemanticFusion && !tokens.isEmpty {
+                    hybridFusionTogglePill
+                }
 
                 Button {
                     appState.showDSLAssistPopover.toggle()
@@ -705,7 +957,6 @@ struct SearchDSLCapsuleStripView: View {
                         .background(TroveGlassTokens.recessedWellFill, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .fixedSize()
                 .help(TroveL10n.t("dsl.v095.syntax_btn_help", fallback: "展开或收起搜索语法引导卡"))
                 .accessibilityLabel(TroveL10n.t("dsl.v095.syntax_btn_help", fallback: "展开或收起搜索语法引导卡"))
@@ -715,6 +966,101 @@ struct SearchDSLCapsuleStripView: View {
             .frame(maxWidth: max(240.0, maxWidth), alignment: .leading)
             .troveGlassCapsule(interactive: false)
         }
+    }
+
+    private func semanticHybridChip(phrase: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "sparkles")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Color.purple)
+            Text(TroveL10n.f("dsl.v100.chip.semantic", fallback: "语义: %@", phrase))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Button {
+                // Switch back to pure symbolic DSL without deleting structured tokens
+                appState.searchMode = .keyword
+                if hasLeadingTilde {
+                    appState.searchText = normalizedSearchBody
+                }
+                appState.activeWhitelistIds = nil
+                appState.activeSimilarityBanner = nil
+                appState.runQueryAndLayout()
+                appState.recordNavigationStateSnapshot(captureScrollAnchor: true)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 14, height: 14)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(TroveL10n.t("dsl.v100.chip.exit_semantic_help", fallback: "切回纯精确词法（保留结构化 DSL 胶囊）"))
+            .accessibilityLabel(TroveL10n.t("dsl.v100.chip.exit_semantic_help", fallback: "切回纯精确词法（保留结构化 DSL 胶囊）"))
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .background(Color.purple.opacity(0.13), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.purple.opacity(0.28), lineWidth: 0.6)
+                .allowsHitTesting(false)
+        )
+    }
+
+    private var hybridFusionTogglePill: some View {
+        let isHybridOn = appState.isSemanticInputActive
+        return Button {
+            if isHybridOn {
+                appState.searchMode = .keyword
+                if hasLeadingTilde {
+                    appState.searchText = normalizedSearchBody
+                }
+                appState.activeWhitelistIds = nil
+                appState.activeSimilarityBanner = nil
+                appState.runQueryAndLayout()
+            } else {
+                appState.searchMode = .semantic
+                if appState.scope == .people || appState.scope == .moodboards {
+                    appState.setScope(.all)
+                }
+                reExecuteUnifiedSearch()
+            }
+        } label: {
+            Label(
+                isHybridOn
+                    ? TroveL10n.t("dsl.v100.hybrid.pill_on", fallback: "语义融合")
+                    : TroveL10n.t("dsl.v100.hybrid.pill_off", fallback: "叠加语义"),
+                systemImage: isHybridOn ? "sparkles" : "sparkle"
+            )
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(isHybridOn ? Color.purple : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                isHybridOn ? Color.purple.opacity(0.14) : TroveGlassTokens.recessedWellFill,
+                in: Capsule()
+            )
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(TroveL10n.t("dsl.v100.hybrid.toggle_help", fallback: "在保留所有结构化 DSL 约束的同时，开启或关闭语义向量融合排序"))
+        .accessibilityLabel(TroveL10n.t("dsl.v100.hybrid.toggle_help", fallback: "在保留所有结构化 DSL 约束的同时，开启或关闭语义向量融合排序"))
+    }
+
+    private func reExecuteUnifiedSearch() {
+        let decomp = DSLAssistPopoverView.decomposeHybridQuery(appState.searchText)
+        if appState.isSemanticInputActive && (!decomp.freeText.isEmpty || appState.semanticReferenceItemIdx != nil) {
+            appState.runSemanticSearch()
+        } else {
+            if appState.isSemanticInputActive && decomp.freeText.isEmpty && appState.semanticReferenceItemIdx == nil {
+                appState.activeWhitelistIds = nil
+                appState.activeSimilarityBanner = nil
+            }
+            appState.runQueryAndLayout()
+        }
+        appState.recordNavigationStateSnapshot(captureScrollAnchor: true)
     }
 }
 
@@ -743,7 +1089,6 @@ private struct SearchDSLTokenCapsulePill: View, Equatable {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .troveNoFocusRing()
             .help(TroveL10n.t("dsl.v095.chip.toggle_tip", fallback: "点按切换包含或排除（-）"))
             .accessibilityLabel(TroveL10n.f("dsl.v095.chip.toggle_a11y", fallback: "切换搜索条件 %@ 的包含或排除", token.displayLabel))
 
@@ -755,7 +1100,6 @@ private struct SearchDSLTokenCapsulePill: View, Equatable {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .troveNoFocusRing()
             .help(TroveL10n.t("dsl.v095.chip.remove_tip", fallback: "移除此搜索条件"))
             .accessibilityLabel(TroveL10n.f("dsl.v095.chip.remove_a11y", fallback: "移除搜索条件 %@", token.displayLabel))
         }

@@ -2509,7 +2509,10 @@ use trove_types::taxonomy::{trait_bits, AssetDomain, AssetSubtype, CardGrammar};
         assert_eq!(c2pa.claim_generator.as_deref(), Some("Leica M11-P 2.1"));
         assert_eq!(c2pa.actions, vec!["c2pa.created"]);
         assert_eq!(c2pa.signed_at.as_deref(), Some("2026-05-01T10:20:30Z"));
-        assert!(c2pa.verified_chain);
+        // P0-02: offline structural parse without Hard Binding / trusted-root crypto MUST NOT claim verified_chain=true!
+        assert!(!c2pa.verified_chain);
+        assert_eq!(c2pa.trust_status, "unverified");
+        assert!(c2pa.cose_summary.as_ref().is_some_and(|cs| cs.chain_structurally_valid));
         // Verify written into asset_domain_meta.meta_json["c2pa"]
         let dm_json: serde_json::Value = serde_json::from_str(
             p_jpg.domain_meta.as_ref().unwrap().meta_json.as_deref().unwrap(),
@@ -2518,7 +2521,8 @@ use trove_types::taxonomy::{trait_bits, AssetDomain, AssetSubtype, CardGrammar};
         assert_eq!(dm_json["c2pa"]["hasC2pa"], serde_json::json!(true));
         assert_eq!(dm_json["c2pa"]["digitalSourceType"], serde_json::json!("camera"));
         assert_eq!(dm_json["c2pa"]["issuer"], serde_json::json!("Leica Camera AG"));
-        assert_eq!(dm_json["c2pa"]["verifiedChain"], serde_json::json!(true));
+        assert_eq!(dm_json["c2pa"]["verifiedChain"], serde_json::json!(false));
+        assert_eq!(dm_json["c2pa"]["trustStatus"], serde_json::json!("unverified"));
 
         // 2. PNG `caBX` with trainedAlgorithmicMedia + single unchained cert => ai_generated, verifiedChain=false
         let ai_leaf = make_synthetic_x509(
@@ -2543,6 +2547,7 @@ use trove_types::taxonomy::{trait_bits, AssetDomain, AssetSubtype, CardGrammar};
         assert_eq!(c_ai.digital_source_type, "ai_generated");
         assert_eq!(c_ai.issuer.as_deref(), Some("OpenAI"));
         assert!(!c_ai.verified_chain, "single unchained cert must not claim verifiedChain=true");
+        assert_eq!(c_ai.trust_status, "unverified");
         assert_eq!(
             p_png.base.ai.as_ref().and_then(|a| a.generator.as_deref()),
             Some("OpenAI DALL-E 3")
@@ -2575,7 +2580,8 @@ use trove_types::taxonomy::{trait_bits, AssetDomain, AssetSubtype, CardGrammar};
         let c_ed = p_webp.base.c2pa.as_ref().unwrap();
         assert_eq!(c_ed.digital_source_type, "edited");
         assert_eq!(c_ed.claim_generator.as_deref(), Some("Adobe Photoshop 26.0"));
-        assert!(c_ed.verified_chain);
+        assert!(!c_ed.verified_chain);
+        assert_eq!(c_ed.trust_status, "unverified");
 
         // 4. MP4 top-level `uuid(C2PA_JUMBF_UUID)` box
         let mut mp4 = Vec::new();
@@ -2589,7 +2595,8 @@ use trove_types::taxonomy::{trait_bits, AssetDomain, AssetSubtype, CardGrammar};
         let c_mp4 = p_mp4.base.c2pa.as_ref().unwrap();
         assert_eq!(c_mp4.issuer.as_deref(), Some("Leica Camera AG"));
         assert_eq!(c_mp4.digital_source_type, "camera");
-        assert!(c_mp4.verified_chain);
+        assert!(!c_mp4.verified_chain);
+        assert_eq!(c_mp4.trust_status, "unverified");
 
         // 5. Malformed / overflow / deeply nested JUMBF & CBOR inputs must never panic
         assert!(super::parse_c2pa_jumbf(&[]).is_none());
@@ -2600,4 +2607,474 @@ use trove_types::taxonomy::{trait_bits, AssetDomain, AssetSubtype, CardGrammar};
         let parsed_bad = super::parse_c2pa_jumbf(&bad_box).unwrap();
         assert_eq!(parsed_bad.digital_source_type, "unknown");
         assert!(!parsed_bad.verified_chain);
+        assert_eq!(parsed_bad.trust_status, "unverified");
+    }
+
+    #[test]
+    fn p0_02_c2pa_hard_binding_tampered_shell_self_signed_bmff_and_ingredients() {
+        use sha2::{Digest, Sha256};
+
+        const UUID_STORE: [u8; 16] = [
+            0x63, 0x32, 0x70, 0x61, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
+        ];
+        const UUID_MANIFEST: [u8; 16] = [
+            0x63, 0x32, 0x6d, 0x61, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
+        ];
+        const UUID_CLAIM: [u8; 16] = [
+            0x63, 0x32, 0x63, 0x6c, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
+        ];
+        const UUID_SIG: [u8; 16] = [
+            0x63, 0x32, 0x63, 0x73, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
+        ];
+        const UUID_CBOR: [u8; 16] = [
+            0x63, 0x62, 0x6f, 0x72, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71,
+        ];
+
+        let build_manifest_with_assertions = |manifest_label: &str,
+                                              claim_gen: &str,
+                                              extra_assertion_boxes: &[Vec<u8>],
+                                              certs: &[Vec<u8>],
+                                              sig_len: usize|
+         -> Vec<u8> {
+            let mut claim_cbor = Vec::new();
+            cbor_enc_hdr(5, 1, &mut claim_cbor);
+            cbor_enc_text("claim_generator", &mut claim_cbor);
+            cbor_enc_text(claim_gen, &mut claim_cbor);
+            let mut claim_super = make_jumd_box(UUID_CLAIM, "c2pa.claim");
+            claim_super.extend_from_slice(&make_jumbf_box(b"cbor", &claim_cbor));
+            let claim_box = make_jumbf_box(b"jumb", &claim_super);
+
+            let mut prot = Vec::new();
+            cbor_enc_hdr(5, 2, &mut prot);
+            cbor_enc_hdr(0, 1, &mut prot);
+            cbor_enc_neg(-7, &mut prot); // ES256
+            cbor_enc_hdr(0, 33, &mut prot);
+            cbor_enc_hdr(4, certs.len() as u64, &mut prot);
+            for c in certs {
+                cbor_enc_bytes(c, &mut prot);
+            }
+            let mut cose = Vec::new();
+            cbor_enc_hdr(6, 18, &mut cose);
+            cbor_enc_hdr(4, 4, &mut cose);
+            cbor_enc_bytes(&prot, &mut cose);
+            cbor_enc_hdr(5, 0, &mut cose);
+            cose.push(0xF6);
+            cbor_enc_bytes(&vec![0x55u8; sig_len], &mut cose);
+            let mut sig_super = make_jumd_box(UUID_SIG, "c2pa.signature");
+            sig_super.extend_from_slice(&make_jumbf_box(b"cbor", &cose));
+            let sig_box = make_jumbf_box(b"jumb", &sig_super);
+
+            let mut mbody = make_jumd_box(UUID_MANIFEST, manifest_label);
+            for ab in extra_assertion_boxes {
+                mbody.extend_from_slice(ab);
+            }
+            mbody.extend_from_slice(&claim_box);
+            mbody.extend_from_slice(&sig_box);
+            make_jumbf_box(b"jumb", &mbody)
+        };
+
+        let self_signed = make_synthetic_x509(
+            "Indie Studio CA",
+            "Indie Studio",
+            "Indie Studio CA",
+            "Indie Studio",
+            b"240101000000Z",
+            b"350101000000Z",
+        );
+
+        // --- A. PNG with c2pa.hash.data Hard Binding + Ingredient lineage + prior manifest ---
+        // Build PNG skeleton where `caBX` chunk sits between IHDR and IDAT; compute exact SHA-256 of non-caBX bytes!
+        let parent_manifest = build_manifest_with_assertions(
+            "urn:uuid:parent-capture-1",
+            "Leica M11-P 2.0",
+            &[],
+            &[self_signed.clone()],
+            64,
+        );
+
+        // Ingredient CBOR referencing `parent-capture-1`
+        let mut ing_cbor = Vec::new();
+        cbor_enc_hdr(5, 5, &mut ing_cbor);
+        cbor_enc_text("dc:title", &mut ing_cbor);
+        cbor_enc_text("raw_capture.dng", &mut ing_cbor);
+        cbor_enc_text("dc:format", &mut ing_cbor);
+        cbor_enc_text("image/x-adobe-dng", &mut ing_cbor);
+        cbor_enc_text("relationship", &mut ing_cbor);
+        cbor_enc_text("parentOf", &mut ing_cbor);
+        cbor_enc_text("instanceID", &mut ing_cbor);
+        cbor_enc_text("xmp:iid:parent-001", &mut ing_cbor);
+        cbor_enc_text("c2pa_manifest", &mut ing_cbor);
+        cbor_enc_hdr(5, 1, &mut ing_cbor);
+        cbor_enc_text("url", &mut ing_cbor);
+        cbor_enc_text("self#jumbf=/c2pa/urn:uuid:parent-capture-1", &mut ing_cbor);
+        let mut ing_super = make_jumd_box(UUID_CBOR, "c2pa.ingredient.v2");
+        ing_super.extend_from_slice(&make_jumbf_box(b"cbor", &ing_cbor));
+        let ing_box = make_jumbf_box(b"jumb", &ing_super);
+
+        // Helper to build data hash box with fixed-length 32-byte hash and (start, length) exclusion
+        let make_data_hash_box = |excl_start: u64, excl_len: u64, digest: &[u8; 32]| -> Vec<u8> {
+            let mut dh = Vec::new();
+            cbor_enc_hdr(5, 3, &mut dh);
+            cbor_enc_text("alg", &mut dh);
+            cbor_enc_text("sha256", &mut dh);
+            cbor_enc_text("exclusions", &mut dh);
+            cbor_enc_hdr(4, 1, &mut dh);
+            cbor_enc_hdr(5, 2, &mut dh);
+            cbor_enc_text("start", &mut dh);
+            cbor_enc_hdr(0, excl_start, &mut dh);
+            cbor_enc_text("length", &mut dh);
+            cbor_enc_hdr(0, excl_len, &mut dh);
+            cbor_enc_text("hash", &mut dh);
+            cbor_enc_bytes(digest, &mut dh);
+            let mut sup = make_jumd_box(UUID_CBOR, "c2pa.hash.data");
+            sup.extend_from_slice(&make_jumbf_box(b"cbor", &dh));
+            make_jumbf_box(b"jumb", &sup)
+        };
+
+        // Pass 1: measure PNG prefix + caBX chunk span using placeholder digest
+        let idat_payload = b"REAL_ORIGINAL_PIXEL_DATA_1234567890_ABCDEF";
+        let build_png_with_hash = |excl_start: u64, excl_len: u64, digest: &[u8; 32], pixels: &[u8]| -> (Vec<u8>, Vec<u8>, u64, u64) {
+            let dh_box = make_data_hash_box(excl_start, excl_len, digest);
+            let active_manifest = build_manifest_with_assertions(
+                "urn:uuid:active-edit-2",
+                "Trove Editor 1.0",
+                &[ing_box.clone(), dh_box],
+                &[self_signed.clone()],
+                64,
+            );
+            let mut store_body = make_jumd_box(UUID_STORE, "c2pa");
+            store_body.extend_from_slice(&parent_manifest);
+            store_body.extend_from_slice(&active_manifest);
+            let jumbf = make_jumbf_box(b"jumb", &store_body);
+
+            let png = build_synthetic_png(&[(b"caBX", &jumbf), (b"IDAT", pixels)]);
+            // Locate exact caBX chunk start (8-byte PNG sig + 25-byte IHDR chunk = 33)
+            let cabx_start = 33u64;
+            let cabx_total_len = (12 + jumbf.len()) as u64;
+            (png, jumbf, cabx_start, cabx_total_len)
+        };
+
+        let (_png_draft, _, cabx_start, cabx_len) = build_png_with_hash(33, 1024, &[0u8; 32], idat_payload);
+        // Re-measure with exact length (since CBOR uint encoding of excl_len is now fixed)
+        let (png_sized, _, cabx_start2, cabx_len2) = build_png_with_hash(cabx_start, cabx_len, &[0u8; 32], idat_payload);
+        assert_eq!(cabx_start, cabx_start2);
+        let mut h = Sha256::new();
+        h.update(&png_sized[..cabx_start2 as usize]);
+        h.update(&png_sized[(cabx_start2 + cabx_len2) as usize..]);
+        let exact_digest: [u8; 32] = h.finalize().into();
+
+        let (valid_png, valid_jumbf, _, _) = build_png_with_hash(cabx_start2, cabx_len2, &exact_digest, idat_payload);
+        let probed_valid = probe_bytes_v3(&valid_png, "png");
+        let c_valid = probed_valid.base.c2pa.as_ref().expect("valid PNG C2PA");
+        assert_eq!(c_valid.hard_binding_status.as_deref(), Some("matched"));
+        assert_eq!(
+            c_valid.trust_status, "valid_untrusted_root",
+            "self-signed chain with intact Hard Binding MUST be valid_untrusted_root"
+        );
+        assert!(
+            !c_valid.verified_chain,
+            "self-signed / unanchored chain MUST NEVER claim verified_chain=true"
+        );
+        assert!(c_valid.cose_summary.as_ref().unwrap().root_is_self_signed);
+        assert!(c_valid.cose_summary.as_ref().unwrap().sig_structure_sha256.is_some());
+        // Ingredient lineage extracted and linked to parent manifest!
+        assert_eq!(c_valid.ingredients.len(), 1);
+        assert_eq!(c_valid.ingredients[0].title.as_deref(), Some("raw_capture.dng"));
+        assert_eq!(c_valid.ingredients[0].relationship, "parentOf");
+        assert_eq!(
+            c_valid.ingredients[0].claim_generator.as_deref(),
+            Some("Leica M11-P 2.0")
+        );
+
+        // --- B. Flip 1 byte in pixel payload => MUST detect `tampered`! ---
+        let mut tampered_png = valid_png.clone();
+        let pixel_pos = tampered_png.windows(4).position(|w| w == b"REAL").unwrap();
+        tampered_png[pixel_pos] ^= 0x01;
+        let c_tamp = probe_bytes_v3(&tampered_png, "png").base.c2pa.unwrap();
+        assert_eq!(c_tamp.hard_binding_status.as_deref(), Some("mismatch"));
+        assert_eq!(c_tamp.trust_status, "tampered");
+        assert!(!c_tamp.verified_chain);
+
+        // --- C. Transplant valid C2PA shell onto a completely different PNG => MUST detect `tampered`! ---
+        let fake_png = build_synthetic_png(&[(b"caBX", &valid_jumbf), (b"IDAT", b"DEEPFAKE_AI_PIXELS_TRANSPLANTED")]);
+        let c_trans = probe_bytes_v3(&fake_png, "png").base.c2pa.unwrap();
+        assert_eq!(c_trans.hard_binding_status.as_deref(), Some("mismatch"));
+        assert_eq!(c_trans.trust_status, "tampered");
+        assert!(!c_trans.verified_chain);
+
+        // --- D. Truncated 32-byte signature for ES256 (old fake threshold!) => MUST detect `tampered`! ---
+        let bad_sig_manifest = build_manifest_with_assertions(
+            "urn:uuid:short-sig",
+            "Forged Tool",
+            &[],
+            &[self_signed.clone()],
+            32, // invalid for ES256 (needs 64)
+        );
+        let mut bad_store = make_jumd_box(UUID_STORE, "c2pa");
+        bad_store.extend_from_slice(&bad_sig_manifest);
+        let bad_sig_jumbf = make_jumbf_box(b"jumb", &bad_store);
+        let c_bad_sig = super::parse_c2pa_jumbf(&bad_sig_jumbf).unwrap();
+        assert_eq!(c_bad_sig.trust_status, "tampered");
+        assert!(!c_bad_sig.verified_chain);
+
+        // --- E. BMFF v2 Hard Binding on MP4 (`ftyp` + `uuid(C2PA)` + `mdat`) ---
+        let ftyp_box = make_jumbf_box(b"ftyp", b"isom\0\0\x02\0isommp41");
+        let mdat_box = make_jumbf_box(b"mdat", b"VIDEO_FRAME_PAYLOAD_BYTES_001122334455");
+        let make_bmff_v2_mp4 = |digest: &[u8; 32], mdat: &[u8]| -> Vec<u8> {
+            let mut bmff_cbor = Vec::new();
+            cbor_enc_hdr(5, 3, &mut bmff_cbor);
+            cbor_enc_text("alg", &mut bmff_cbor);
+            cbor_enc_text("sha256", &mut bmff_cbor);
+            cbor_enc_text("exclusions", &mut bmff_cbor);
+            cbor_enc_hdr(4, 1, &mut bmff_cbor);
+            cbor_enc_hdr(5, 2, &mut bmff_cbor);
+            cbor_enc_text("xpath", &mut bmff_cbor);
+            cbor_enc_text("/uuid", &mut bmff_cbor);
+            cbor_enc_text("data", &mut bmff_cbor);
+            cbor_enc_hdr(4, 1, &mut bmff_cbor);
+            cbor_enc_hdr(5, 2, &mut bmff_cbor);
+            cbor_enc_text("offset", &mut bmff_cbor);
+            cbor_enc_hdr(0, 8, &mut bmff_cbor);
+            cbor_enc_text("value", &mut bmff_cbor);
+            cbor_enc_bytes(&super::isobmff::C2PA_JUMBF_UUID, &mut bmff_cbor);
+            cbor_enc_text("hash", &mut bmff_cbor);
+            cbor_enc_bytes(digest, &mut bmff_cbor);
+
+            let mut bh_sup = make_jumd_box(UUID_CBOR, "c2pa.hash.bmff.v2");
+            bh_sup.extend_from_slice(&make_jumbf_box(b"cbor", &bmff_cbor));
+            let bh_box = make_jumbf_box(b"jumb", &bh_sup);
+
+            let manifest = build_manifest_with_assertions(
+                "urn:uuid:mp4-v2",
+                "Sony FX3",
+                &[bh_box],
+                &[self_signed.clone()],
+                64,
+            );
+            let mut sb = make_jumd_box(UUID_STORE, "c2pa");
+            sb.extend_from_slice(&manifest);
+            let jumbf = make_jumbf_box(b"jumb", &sb);
+
+            let mut uuid_body = Vec::new();
+            uuid_body.extend_from_slice(&super::isobmff::C2PA_JUMBF_UUID);
+            uuid_body.extend_from_slice(&[0, 0, 0, 0]);
+            uuid_body.extend_from_slice(&jumbf);
+            let uuid_box = make_jumbf_box(b"uuid", &uuid_body);
+
+            let mut mp4 = Vec::new();
+            mp4.extend_from_slice(&ftyp_box);
+            mp4.extend_from_slice(&uuid_box);
+            mp4.extend_from_slice(mdat);
+            mp4
+        };
+        let draft_mp4 = make_bmff_v2_mp4(&[0u8; 32], &mdat_box);
+        let mdat_off = (draft_mp4.len() - mdat_box.len()) as u64;
+        let mut mh = Sha256::new();
+        mh.update(&0u64.to_be_bytes());
+        mh.update(&ftyp_box);
+        mh.update(&mdat_off.to_be_bytes());
+        mh.update(&mdat_box);
+        let mp4_digest: [u8; 32] = mh.finalize().into();
+
+        let valid_mp4 = make_bmff_v2_mp4(&mp4_digest, &mdat_box);
+        let c_mp4_ok = probe_bytes_v3(&valid_mp4, "mp4").base.c2pa.unwrap();
+        assert_eq!(c_mp4_ok.hard_binding_status.as_deref(), Some("matched"));
+        assert_eq!(c_mp4_ok.trust_status, "valid_untrusted_root");
+        assert!(!c_mp4_ok.verified_chain);
+
+        let mut tampered_mp4 = valid_mp4.clone();
+        *tampered_mp4.last_mut().unwrap() ^= 0xFF;
+        let c_mp4_bad = probe_bytes_v3(&tampered_mp4, "mp4").base.c2pa.unwrap();
+        assert_eq!(c_mp4_bad.hard_binding_status.as_deref(), Some("mismatch"));
+        assert_eq!(c_mp4_bad.trust_status, "tampered");
+        assert!(!c_mp4_bad.verified_chain);
+
+        // --- F. Upper-layer cryptographic verifier hook (`Security`/`CryptoKit` boundary) ---
+        struct MockVerifier(super::C2paCryptoOutcome);
+        impl super::C2paCryptoVerifier for MockVerifier {
+            fn verify_cose_and_chain(
+                &self,
+                material: &super::C2paVerificationMaterial,
+            ) -> super::C2paCryptoOutcome {
+                assert_eq!(material.alg_name, "ES256");
+                assert!(!material.sig_structure_tbs.is_empty());
+                assert_eq!(material.cert_chain_der.len(), 1);
+                self.0
+            }
+        }
+        let mat = super::extract_c2pa_verification_material(&valid_jumbf).expect("material");
+        let mut upgraded = c_valid.clone();
+        super::finalize_c2pa_trust_with_verifier(
+            &mut upgraded,
+            &mat,
+            &MockVerifier(super::C2paCryptoOutcome::VerifiedTrustedRoot),
+        );
+        assert_eq!(upgraded.trust_status, "verified");
+        assert!(upgraded.verified_chain);
+
+        // Tampered manifest can NEVER be upgraded even if crypto verifier says trusted root!
+        let mut still_tampered = c_tamp.clone();
+        super::finalize_c2pa_trust_with_verifier(
+            &mut still_tampered,
+            &mat,
+            &MockVerifier(super::C2paCryptoOutcome::VerifiedTrustedRoot),
+        );
+        assert_eq!(still_tampered.trust_status, "tampered");
+        assert!(!still_tampered.verified_chain);
+
+        // Invalid signature downgrades intact manifest to `tampered`
+        let mut downgraded = c_valid.clone();
+        super::finalize_c2pa_trust_with_verifier(
+            &mut downgraded,
+            &mat,
+            &MockVerifier(super::C2paCryptoOutcome::InvalidSignature),
+        );
+        assert_eq!(downgraded.trust_status, "tampered");
+        assert!(!downgraded.verified_chain);
+    }
+
+    #[test]
+    fn v101_webp_static_vs_animated_gif_mpeg_ts_and_modern_video_codecs() {
+        use trove_types::{classify_ext_v3, trait_bits, AssetDomain, AssetSubtype};
+
+        // 1. Default taxonomy for `.webp` must be static Visual2d (NOT MotionVideo + ANIMATED)
+        let webp_cls = classify_ext_v3("webp");
+        assert_eq!(webp_cls.domain, AssetDomain::Visual2d);
+        assert_eq!(webp_cls.subtype, AssetSubtype::RasterImage);
+        assert_eq!(webp_cls.default_traits & trait_bits::ANIMATED, 0);
+
+        // 2. VP8X with ANIM flag set but 0 ANMF frames must NOT falsely flag as animated
+        let mut fake_anim_webp = b"RIFF\x16\x00\x00\x00WEBP".to_vec();
+        fake_anim_webp.extend_from_slice(b"VP8X");
+        fake_anim_webp.extend_from_slice(&10u32.to_le_bytes());
+        fake_anim_webp.extend_from_slice(&[0x12, 0, 0, 0, 9, 0, 0, 9, 0, 0]);
+        let p_fake = probe_bytes_v3(&fake_anim_webp, "webp");
+        assert_eq!(p_fake.domain, AssetDomain::Visual2d);
+        assert_eq!(p_fake.traits & trait_bits::ANIMATED, 0);
+
+        // 3. True multi-frame animated WebP (2+ ANMF) upgrades cleanly to MotionVideo + ANIMATED
+        let mut anim_webp = b"RIFF\x00\x00\x00\x00WEBP".to_vec();
+        anim_webp.extend_from_slice(b"VP8X");
+        anim_webp.extend_from_slice(&10u32.to_le_bytes());
+        anim_webp.extend_from_slice(&[0x12, 0, 0, 0, 9, 0, 0, 9, 0, 0]);
+        anim_webp.extend_from_slice(b"ANIM");
+        anim_webp.extend_from_slice(&6u32.to_le_bytes());
+        anim_webp.extend_from_slice(&[0; 6]);
+        for _ in 0..2 {
+            anim_webp.extend_from_slice(b"ANMF");
+            anim_webp.extend_from_slice(&4u32.to_le_bytes());
+            anim_webp.extend_from_slice(&[0; 4]);
+        }
+        let riff_len = (anim_webp.len() - 8) as u32;
+        anim_webp[4..8].copy_from_slice(&riff_len.to_le_bytes());
+        let p_anim = probe_bytes_v3(&anim_webp, "webp");
+        assert_eq!(p_anim.domain, AssetDomain::MotionVideo);
+        assert_eq!(p_anim.subtype, AssetSubtype::AnimatedImage);
+        assert_ne!(p_anim.traits & trait_bits::ANIMATED, 0);
+
+        // 4. Single-frame static GIF demotes to Visual2d and clears ANIMATED
+        let static_gif: Vec<u8> = vec![
+            b'G', b'I', b'F', b'8', b'9', b'a',
+            1, 0, 1, 0, 0x00, 0, 0, // 1x1 logical screen, no GCT
+            0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, // single Image Descriptor
+            2, 2, 0x44, 0x01, 0, // LZW block + terminator
+            0x3B, // trailer
+        ];
+        let p_gif = probe_bytes_v3(&static_gif, "gif");
+        assert_eq!(p_gif.domain, AssetDomain::Visual2d);
+        assert_eq!(p_gif.traits & trait_bits::ANIMATED, 0);
+
+        // 5. `.ts` distinguishes TypeScript code from MPEG-TS transport streams (0x47 @ 0,188,376)
+        let ts_code = b"export const answer: number = 42;\n";
+        let p_ts_code = probe_bytes_v3(ts_code, "ts");
+        assert_eq!(p_ts_code.domain, AssetDomain::TextCode);
+        assert_ne!(p_ts_code.traits & trait_bits::CODE_SNIPPET, 0);
+
+        let mut mpeg_ts = vec![0u8; 188 * 3];
+        mpeg_ts[0] = 0x47;
+        mpeg_ts[188] = 0x47;
+        mpeg_ts[376] = 0x47;
+        let p_mpeg_ts = probe_bytes_v3(&mpeg_ts, "ts");
+        assert_eq!(p_mpeg_ts.domain, AssetDomain::MotionVideo);
+        assert_eq!(p_mpeg_ts.subtype, AssetSubtype::VideoClip);
+        assert_eq!(p_mpeg_ts.traits & trait_bits::CODE_SNIPPET, 0);
+
+        // 6. ISOBMFF hvcC 10-bit & av1C 10/12-bit off-by-one bit-depth regression tests + Dolby Vision & nclc
+        fn make_box(typ: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            let mut out = Vec::with_capacity(8 + body.len());
+            out.extend_from_slice(&((8 + body.len()) as u32).to_be_bytes());
+            out.extend_from_slice(typ);
+            out.extend_from_slice(body);
+            out
+        }
+        // Build minimal stsd with av01 + av1C (10-bit: byte 2 = 0x4C) + colr nclc (Rec.2020 + PQ)
+        let mut av1c = vec![0x81, 0x08, 0x4C, 0x00]; // version=1, profile=0/level=8, high_bitdepth=1(10-bit)
+        let av1c_box = make_box(b"av1C", &av1c);
+        let colr_nclc = make_box(b"colr", &[b'n', b'c', b'l', b'c', 0, 9, 0, 16, 0, 9]);
+        let mut entry = vec![0u8; 78];
+        entry.extend_from_slice(&av1c_box);
+        entry.extend_from_slice(&colr_nclc);
+        let sample_box = make_box(b"dav1", &entry);
+        let mut stsd_body = vec![0u8; 8];
+        stsd_body[4..8].copy_from_slice(&1u32.to_be_bytes());
+        stsd_body.extend_from_slice(&sample_box);
+        let stsd = make_box(b"stsd", &stsd_body);
+        let stbl = make_box(b"stbl", &stsd);
+        let minf = make_box(b"minf", &stbl);
+        let mdia = make_box(b"mdia", &minf);
+        let trak = make_box(b"trak", &mdia);
+        let moov = make_box(b"moov", &trak);
+        let ftyp = make_box(b"ftyp", b"isom\x00\x00\x02\x00isomav01");
+        let mut mp4_av1 = ftyp.clone();
+        mp4_av1.extend_from_slice(&moov);
+        let p_av1 = probe_bytes_v3(&mp4_av1, "mp4");
+        assert_eq!(p_av1.base.video_codec.as_deref(), Some("av1_dv"));
+        assert_eq!(p_av1.base.video_meta.as_ref().and_then(|v| v.bit_depth), Some(10));
+        assert_eq!(p_av1.base.color_profile.as_deref(), Some("Rec.2020"));
+        assert_ne!(p_av1.base.media_flags & MEDIA_FLAG_HDR, 0);
+
+        // Verify 12-bit AV1 (`0x6C`: high_bitdepth + twelve_bit)
+        av1c[2] = 0x6C;
+        let av1c_12 = make_box(b"av1C", &av1c);
+        let mut e12 = vec![0u8; 78];
+        e12.extend_from_slice(&av1c_12);
+        let mut stsd12 = vec![0u8; 8];
+        stsd12[4..8].copy_from_slice(&1u32.to_be_bytes());
+        stsd12.extend_from_slice(&make_box(b"av01", &e12));
+        let mut mp4_av1_12 = ftyp.clone();
+        mp4_av1_12.extend_from_slice(&make_box(b"moov", &make_box(b"trak", &make_box(b"mdia", &make_box(b"minf", &make_box(b"stbl", &make_box(b"stsd", &stsd12)))))));
+        let p_av1_12 = probe_bytes_v3(&mp4_av1_12, "mp4");
+        assert_eq!(p_av1_12.base.video_meta.as_ref().and_then(|v| v.bit_depth), Some(12));
+
+        // Verify hvcC 10-bit (byte 16=chromaFormat=1, byte 17=bitDepthLumaMinus8=2 -> 10-bit)
+        let mut hvcc_payload = vec![0u8; 23];
+        hvcc_payload[0] = 1; // configurationVersion
+        hvcc_payload[16] = 0xFC | 1; // chromaFormat = 4:2:0 (1 -> would wrongly read 9 if off-by-one!)
+        hvcc_payload[17] = 0xF8 | 2; // bitDepthLumaMinus8 = 2 -> 10-bit
+        let mut eh = vec![0u8; 78];
+        eh.extend_from_slice(&make_box(b"hvcC", &hvcc_payload));
+        let mut stsd_h = vec![0u8; 8];
+        stsd_h[4..8].copy_from_slice(&1u32.to_be_bytes());
+        stsd_h.extend_from_slice(&make_box(b"dvh1", &eh));
+        let mut mp4_hevc = ftyp;
+        mp4_hevc.extend_from_slice(&make_box(b"moov", &make_box(b"trak", &make_box(b"mdia", &make_box(b"minf", &make_box(b"stbl", &make_box(b"stsd", &stsd_h)))))));
+        let p_hevc = probe_bytes_v3(&mp4_hevc, "mp4");
+        assert_eq!(p_hevc.base.video_codec.as_deref(), Some("hevc_dv"));
+        assert_eq!(p_hevc.base.video_meta.as_ref().and_then(|v| v.bit_depth), Some(10));
+        assert_eq!(p_hevc.base.video_meta.as_ref().and_then(|v| v.hdr_transfer.as_deref()), Some("Dolby Vision"));
+
+        // 7. IVF elementary container (`DKIF` + `AV01`)
+        let mut ivf = vec![0u8; 32];
+        ivf[0..4].copy_from_slice(b"DKIF");
+        ivf[8..12].copy_from_slice(b"AV01");
+        ivf[12..14].copy_from_slice(&1920u16.to_le_bytes());
+        ivf[14..16].copy_from_slice(&1080u16.to_le_bytes());
+        ivf[16..20].copy_from_slice(&60u32.to_le_bytes());
+        ivf[20..24].copy_from_slice(&1u32.to_le_bytes());
+        ivf[24..28].copy_from_slice(&120u32.to_le_bytes());
+        let p_ivf = probe_bytes_v3(&ivf, "ivf");
+        assert_eq!(p_ivf.width, Some(1920));
+        assert_eq!(p_ivf.height, Some(1080));
+        assert_eq!(p_ivf.base.video_codec.as_deref(), Some("av1"));
+        assert_eq!(p_ivf.base.video_meta.as_ref().and_then(|v| v.fps), Some(60.0));
     }

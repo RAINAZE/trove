@@ -20,6 +20,9 @@ enum LightboxMediaProbe {
     @MainActor
     static func run(tempRoot: URL) async -> [E2ECaseResult] {
         [
+            await testFilmstripNavigation(),
+            await testLightboxHandoffAspect(tempRoot: tempRoot),
+            await testLightboxReviewKeys(tempRoot: tempRoot),
             await testAnimatedGIFClassificationAndDecode(tempRoot: tempRoot),
             await testAudioWAVWaveformExtraction(tempRoot: tempRoot),
             await testPDFMultiPageDocument(tempRoot: tempRoot),
@@ -28,6 +31,153 @@ enum LightboxMediaProbe {
             await testFullResolution5000x2500AndOneToOneMetrics(tempRoot: tempRoot),
             await testVideoMP4FrameCaptureAndLibraryImport(tempRoot: tempRoot),
         ]
+    }
+
+    @MainActor
+    private static func testLightboxHandoffAspect(tempRoot: URL) async -> E2ECaseResult {
+        await E2EProbeUtil.runCase(suite: "media", name: "media_lightbox_handoff_aspect") {
+            let dir = try E2EProbeUtil.makeTempDir("lightbox_aspect", under: tempRoot)
+            let controller = MetalMediaStageController()
+            let window = E2EProbeUtil.makeOffscreenWindow(width: 640, height: 480)
+            let stage = MetalMediaStageNSView(frame: window.contentLayoutRect, controller: controller)
+            let device = try E2EProbeUtil.unwrap(stage.device, "Metal unavailable")
+            window.contentView = stage
+            controller.attachStageView(stage)
+            window.orderBack(nil)
+            defer {
+                controller.suspendForBackgroundStage()
+                window.close()
+            }
+
+            // Start with a decoded landscape, then switch without yielding for the intervening decodes.
+            for index in 0..<4 {
+                let portrait = index % 2 == 1
+                let url = dir.appendingPathComponent("\(index).jpg")
+                try E2EProbeUtil.expect(E2EProbeUtil.writeSyntheticImage(
+                    to: url, width: 800, height: 400, r: 100, g: 60, b: 90, type: .jpeg, orientation: portrait ? 6 : 1
+                ), "JPEG fixture")
+                let image = try E2EProbeUtil.unwrap(MediaImageDecoder.loadCGImage(atPath: url.path, maxPixelSize: 200),
+                                                    "preview decode")
+                let preview = try E2EProbeUtil.unwrap(MetalMediaStageNSView.makeMetalTexture(
+                    device: device, commandQueue: stage.commandQueue, from: image, maxDimension: 200, asHDR: false
+                ), "preview texture")
+                controller.loadPrimary(path: url.path, initialTexture: preview)
+                let fitted = stage.currentScaleMetrics().fittedPointSize
+                let expected = portrait ? CGSize(width: 240, height: 480) : CGSize(width: 640, height: 320)
+                try E2EProbeUtil.expect(stage.primaryTexture === preview && fitted == expected,
+                                        "frame \(index) fitted to \(fitted), expected \(expected) before decode")
+                if index == 0 || index == 3 {
+                    let ready = await E2EProbeUtil.waitUntil(timeout: 5) { stage.primaryIsFullRes }
+                    let native = portrait ? CGSize(width: 400, height: 800) : CGSize(width: 800, height: 400)
+                    try E2EProbeUtil.expect(ready && controller.imagePixelSize == native
+                                            && stage.currentScaleMetrics().fittedPointSize == fitted,
+                                            "full resolution changed the fit or used stale dimensions")
+                }
+            }
+            controller.loadPrimary(path: dir.appendingPathComponent("0.jpg").path)
+            try E2EProbeUtil.expect(stage.primaryIsFullRes && stage.currentScaleMetrics().fittedPointSize == CGSize(width: 640, height: 320),
+                                    "cached landscape did not restore its fit immediately")
+            return ProbeCaseOutcome(passed: true, detail: "Landscape and EXIF portrait fit from preview to full resolution", metrics: [:])
+        }
+    }
+
+    @MainActor
+    private static func testLightboxReviewKeys(tempRoot: URL) async -> E2ECaseResult {
+        await E2EProbeUtil.runCase(suite: "media", name: "media_lightbox_review_keys") {
+            let dir = try E2EProbeUtil.makeTempDir("media_review_keys", under: tempRoot)
+            let (state, lib) = try await E2EProbeUtil.openManagedAppState(
+                at: dir.appendingPathComponent("Review.trovelib"), name: "Review"
+            )
+            defer { state.shutdownSession(synchronousCheckpoint: true) }
+            let paths = try (0..<3).map { n in
+                let url = dir.appendingPathComponent("frame-\(n).png")
+                try E2EProbeUtil.expect(E2EProbeUtil.writeSyntheticImage(
+                    to: url, width: 80 + n, height: 52, r: UInt8(50 * n), g: 60, b: 90, type: .png
+                ), "review frame")
+                return url.path
+            }
+            let ids = E2EProbeUtil.importFiles(paths, into: state)
+            let indices = ids.compactMap { state.itemIndex(forItemId: $0) }
+            try E2EProbeUtil.expect(indices.count == paths.count, "review import")
+            state.setSelection(Set(indices), primary: indices[0])
+            state.review.lightboxIDs = ids
+            state.openLightbox(itemIdx: indices[0])
+            let stage = StagePresentationContext(mode: .inline, appState: state)
+            // Intentionally do not yield for a SwiftUI render between review keystrokes.
+            for key in ["4", "p", "x", "3"] {
+                try E2EProbeUtil.expect(stage.applyLightboxReviewKey(key, autoAdvance: .flag), "unhandled review key")
+            }
+            let rated = await E2EProbeUtil.waitUntil(timeout: 5) { lib.itemBrief(itemIdx: indices[2])?.star == 3 }
+            let stars = indices.map { lib.itemBrief(itemIdx: $0)?.star ?? 0 }
+            let flags = ids.map { state.extendedMeta.triageFlag(for: $0) }
+            try E2EProbeUtil.expect(rated && stars == [4, 0, 3] && flags == [.pick, .reject, .none],
+                                    "rapid review applied to the preceding item or the full selection")
+            stage.stepLightbox(-1, from: indices[2])
+            try E2EProbeUtil.expect(stage.applyLightboxReviewKey("5", autoAdvance: .rating)
+                                    && stage.isCurrentLightboxItem(indices[2]), "rating-only advance did not move once")
+            return ProbeCaseOutcome(passed: true, detail: "Rating then pick stayed together, rating-only advanced once",
+                                    metrics: ["stars": stars])
+        }
+    }
+
+    @MainActor
+    private static func testFilmstripNavigation() async -> E2ECaseResult {
+        await E2EProbeUtil.runCase(suite: "media", name: "media_filmstrip_navigation") {
+            let firstLibrary = NSObject()
+            let secondLibrary = NSObject()
+            var reads: [UInt32] = []
+            func window(
+                _ previous: LightboxFilmstripWindow?, center: Int, library: NSObject,
+                revision: UInt64 = 0, vaultRevision: UInt64 = 0, ids: [String]? = nil
+            ) -> LightboxFilmstripWindow {
+                reads = []
+                let source = LightboxFilmstripWindow.Source(
+                    library: ObjectIdentifier(library), revision: revision, vaultRevision: vaultRevision,
+                    inTrash: false, isReview: ids != nil
+                )
+                return LightboxFilmstripWindow(
+                    source: source, previous: previous, center: center, total: ids?.count ?? 100,
+                    reviewIDs: ids, resolve: { pos in
+                        if let ids { return UInt32(ids[pos]) }
+                        return UInt32(pos)
+                    }
+                ) { idx in
+                    reads.append(idx)
+                    return LightboxFilmstripEntry(
+                        idx: idx, itemId: String(idx), path: nil, origPath: nil, ext: "png",
+                        domain: .unknown, isVirtual: false, virtualKind: nil, paletteHexes: []
+                    )
+                }
+            }
+            let first = window(nil, center: 40, library: firstLibrary)
+            let initialReads = reads.count
+            let moved = window(first, center: 41, library: firstLibrary)
+            let stepReads = reads.count
+            try E2EProbeUtil.expect(
+                moved.entries.dropLast().elementsEqual(first.entries.dropFirst())
+                    && reads.count == 1 && reads.first == moved.entries.last?.idx,
+                "stepping reread existing previews or lost their order"
+            )
+            let restored = window(moved, center: 40, library: firstLibrary)
+            try E2EProbeUtil.expect(restored == first && reads.count == 1 && reads.first == first.entries.first?.idx,
+                                    "reverse navigation")
+            _ = window(first, center: 40, library: secondLibrary)
+            try E2EProbeUtil.expect(reads.count == initialReads, "library switch retained stale previews")
+            _ = window(first, center: 40, library: firstLibrary, revision: 1)
+            try E2EProbeUtil.expect(reads.count == initialReads, "new revision retained stale previews")
+            _ = window(first, center: 40, library: firstLibrary, vaultRevision: 1)
+            try E2EProbeUtil.expect(reads.count == initialReads, "vault transition retained stale previews")
+            let review = window(first, center: 1, library: firstLibrary, ids: ["41", "missing", "37"])
+            let reordered = window(review, center: 0, library: firstLibrary, ids: ["37", "41", "55"])
+            try E2EProbeUtil.expect(
+                review.entries.map(\.idx) == [41, 37] && reordered.entries.map(\.idx) == [37, 41, 55]
+                    && reads == [55], "review order, removed entry or new preview"
+            )
+            return ProbeCaseOutcome(
+                passed: true, detail: "Window overlap reused in both directions, review order and vault invalidation verified",
+                metrics: ["initial_metadata_reads": initialReads, "step_metadata_reads": stepReads]
+            )
+        }
     }
 
     // MARK: - 1. Animated GIF (3 frames)
@@ -50,6 +200,19 @@ enum LightboxMediaProbe {
             let animKind = LightboxMediaKind.classify(ext: "gif", filePath: animURL.path)
             let staticKind = LightboxMediaKind.classify(ext: "gif", filePath: staticURL.path)
             let seq = MediaImageDecoder.decodeAnimatedImage(atPath: animURL.path)
+            let player = LightboxAnimatedController()
+            defer { player.teardown() }
+            var fallback: String?
+            player.onSingleFrameStaticFallback = { fallback = $0 }
+            player.load(path: animURL.path)
+            player.load(path: staticURL.path)
+            let switched = await E2EProbeUtil.waitUntil(timeout: 5) { !player.isLoading }
+            try E2EProbeUtil.expect(switched && fallback == staticURL.path && player.currentFrameImage == nil,
+                                    "previous animation replaced the static GIF")
+            player.load(path: animURL.path)
+            let ready = await E2EProbeUtil.waitUntil(timeout: 5) { !player.isLoading }
+            try E2EProbeUtil.expect(ready && player.totalFrameCount == 3 && player.currentFrameImage != nil,
+                                    "streaming GIF did not resume after a rapid switch")
 
             let frameCountOk = seq?.frames.count == 3 && seq?.totalFrameCount == 3
             let delaysOk = seq?.frames.allSatisfy { $0.duration >= 0.05 && $0.duration <= 1.0 } == true
@@ -122,6 +285,22 @@ enum LightboxMediaProbe {
 
             let kind = LightboxMediaKind.classify(ext: "pdf", filePath: pdfURL.path)
             let pageCount = PDFDocument(url: pdfURL)?.pageCount ?? 0
+            let replacement = dir.appendingPathComponent("next.pdf")
+            try E2EProbeUtil.expect(writeSyntheticPDF(to: replacement, pageCount: 1), "failed to synthesize replacement")
+            let viewer = PDFView(frame: NSRect(x: 0, y: 0, width: 600, height: 480))
+            let controller = LightboxPDFController()
+            controller.attach(pdfView: viewer, thumbnailView: PDFThumbnailView())
+            defer { controller.teardown() }
+            controller.load(url: pdfURL)
+            let opened = await E2EProbeUtil.waitUntil(timeout: 5) { !controller.isLoading }
+            try E2EProbeUtil.expect(opened && controller.pageCount == 3, "PDF controller did not open the initial document")
+            controller.load(url: replacement)
+            try E2EProbeUtil.expect(viewer.document == nil && controller.pageCount == 0, "old PDF visible during navigation")
+            controller.load(url: pdfURL)
+            controller.load(url: replacement)
+            let settled = await E2EProbeUtil.waitUntil(timeout: 5) { !controller.isLoading }
+            try E2EProbeUtil.expect(settled && viewer.document?.pageCount == 1 && controller.pageCount == 1,
+                                    "stale PDF replaced the latest document")
             let passed = kind == .pdf && pageCount == 3
 
             return ProbeCaseOutcome(

@@ -114,7 +114,8 @@ extension AppState {
     func mountInPlaceFolder(
         path: String,
         name: String? = nil,
-        ignoreGlobs: [String] = InPlaceMountOptions.defaultIgnoreGlobs
+        ignoreGlobs: [String] = InPlaceMountOptions.defaultIgnoreGlobs,
+        netProfile: NetworkVolumeProfileMode? = nil
     ) async -> Result<InPlaceMountResult, LibraryOperationError> {
         let normalizedPath: String
         switch Self.validateInPlaceMountPath(path) {
@@ -124,7 +125,7 @@ extension AppState {
             showToast(msg)
             return .failure(.forbiddenSystemDirectory(msg))
         case .existingLibrary(let kind, _):
-            let msg = "所选目录是 \(kind.displayName)，请直接打开或迁移"
+            let msg = TroveL10n.f("inplace.mount.existing_lib_fmt", fallback: "所选目录是 %@，请直接打开或迁移", kind.displayName)
             showToast(msg)
             return .failure(.mountFailed(msg))
         case .invalid(let msg):
@@ -186,9 +187,9 @@ extension AppState {
             let baseName = URL(fileURLWithPath: normalizedPath).lastPathComponent
             let msg: String
             if let detail = openOutcome.lastErr?.displayText, !detail.isEmpty {
-                msg = "挂载本地文件夹失败（\(baseName)）：\(detail)"
+                msg = TroveL10n.f("inplace.mount.failed_detail_fmt", fallback: "挂载本地文件夹失败（%@）：%@", baseName, detail)
             } else {
-                msg = "挂载本地文件夹失败：\(baseName)"
+                msg = TroveL10n.f("inplace.mount.failed_fmt", fallback: "挂载本地文件夹失败：%@", baseName)
             }
             showToast(msg, severity: .error)
             return .failure(.mountFailed(msg))
@@ -231,7 +232,7 @@ extension AppState {
         let previousLib = libHandle
         let previousKind = libraryKind
         let previousPath = libraryPath
-        let wasPreviousICloud = isICloudLibrary
+        let wasPreviousSoftLease = supportsCloudSoftLease
         let wq = writeQueue
         let provider = cloudProvider
         let leaseMgr = cloudSoftLease
@@ -267,7 +268,7 @@ extension AppState {
                 }
             }
         }
-        if !previousPath.isEmpty && previousKind == .troveManaged && wasPreviousICloud {
+        if !previousPath.isEmpty && wasPreviousSoftLease {
             leaseMgr.release(libraryURL: URL(fileURLWithPath: previousPath))
         }
 
@@ -302,6 +303,11 @@ extension AppState {
             elapsedMs: openOutcome.elapsedMs,
             offlineReadOnly: isInPlaceOfflineReadOnly
         )
+        let pendingProfile = netProfile ?? NetworkVolumeCoordinator.shared.consumePendingMountNetProfile(forPath: normalizedPath)
+        if pendingProfile != .auto {
+            _ = await setNetworkVolumeProfileAsync(pendingProfile, silent: true)
+        }
+
         return .success(result)
     }
 
@@ -328,7 +334,17 @@ extension AppState {
             return
         }
         if isInPlaceOfflineReadOnly {
-            showToast("原位目录当前处于离线只读状态，接入磁盘后可重新扫描")
+            if let reason = networkVolumeReadOnlyReason, reason.supportsNetworkReconnect {
+                showToast(
+                    reason.localizedMessage,
+                    severity: .warning,
+                    viewActionTitle: reason.networkReconnectActionTitle
+                ) { @MainActor [weak self] in
+                    self?.reconnectActiveNetworkVolume()
+                }
+            } else {
+                showToast(TroveL10n.t("inplace.rescan.offline_readonly", fallback: "原位目录当前处于离线只读状态，接入磁盘后可重新扫描"))
+            }
             return
         }
         let paths: [String]
@@ -356,7 +372,7 @@ extension AppState {
         let pathSnap = libraryPath
         let savedSelectedIds = selectedItemIds()
         let savedPrimaryId = primarySelectedIndex.flatMap { lib.itemId(itemIdx: $0) }
-        let savedAnchor = wallView?.captureScrollAnchor()
+        let savedAnchor = captureActiveScrollAnchor()
 
         let reconcileTaskId = "reconcile.inplace.\(String(windowSessionId.uuidString.prefix(8)))"
         isReconcilingInPlace = true
@@ -411,16 +427,28 @@ extension AppState {
 
         if let rep = outcome.report, !silent {
             if rep.offlineReadOnly {
-                showToast("原位目录所在磁盘离线，已保留只读预览索引")
+                if let reason = networkVolumeReadOnlyReason, reason.supportsNetworkReconnect {
+                    showToast(
+                        TroveL10n.t("netvol.toast.offline_prompt_reconnect", fallback: "网络卷当前已断开，已保留只读预览索引；点按「重新连接网络卷」可恢复挂载"),
+                        severity: .warning,
+                        viewActionTitle: reason.networkReconnectActionTitle
+                    ) { @MainActor [weak self] in
+                        self?.reconnectActiveNetworkVolume()
+                    }
+                } else {
+                    showToast(TroveL10n.t("inplace.reconcile.offline_kept", fallback: "原位目录所在磁盘离线，已保留只读预览索引"))
+                }
             } else {
                 var parts: [String] = []
-                if rep.added > 0 { parts.append("新增 \(rep.added)") }
-                if rep.updated > 0 { parts.append("更新 \(rep.updated)") }
-                if rep.moved > 0 { parts.append("移动 \(rep.moved)") }
-                if rep.restored > 0 { parts.append("重连 \(rep.restored)") }
-                if rep.missing > 0 { parts.append("缺失 \(rep.missing)") }
-                let detail = parts.isEmpty ? "目录已是最新" : parts.joined(separator: " · ")
-                showToast(String(format: "对账完成：%@（%.1f ms）", detail, rep.elapsedMs))
+                if rep.added > 0 { parts.append(TroveL10n.f("inplace.reconcile.part_added", fallback: "新增 %d", rep.added)) }
+                if rep.updated > 0 { parts.append(TroveL10n.f("inplace.reconcile.part_updated", fallback: "更新 %d", rep.updated)) }
+                if rep.moved > 0 { parts.append(TroveL10n.f("inplace.reconcile.part_moved", fallback: "移动 %d", rep.moved)) }
+                if rep.restored > 0 { parts.append(TroveL10n.f("inplace.reconcile.part_restored", fallback: "重连 %d", rep.restored)) }
+                if rep.missing > 0 { parts.append(TroveL10n.f("inplace.reconcile.part_missing", fallback: "缺失 %d", rep.missing)) }
+                let detail = parts.isEmpty
+                    ? TroveL10n.t("inplace.reconcile.up_to_date", fallback: "目录已是最新")
+                    : parts.joined(separator: " · ")
+                showToast(TroveL10n.f("inplace.reconcile.done_fmt", fallback: "对账完成：%@（%.1f ms）", detail, rep.elapsedMs))
             }
         }
         return outcome.report
@@ -431,20 +459,29 @@ extension AppState {
     /// Primary default In-Place delete action: marks `assets.is_deleted = 1` via Rust `trash.move`.
     /// Never touches disk files; hidden items stay suppressed across full rescans and can be restored
     /// from the sidebar "已隐藏" scope or undone with `⌘Z`.
-    func hideInPlaceSelectedItems() {
-        guard libHandle != nil, libraryKind == .inPlaceFolder else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        let items = pendingInPlaceDeleteItems
-        guard !items.isEmpty else { return }
-        let ids = items.map(\.id)
-        let onConfirmed = pendingInPlaceDeleteOnConfirmed
-        let pathSnap = libraryPath
+    func hideInPlaceSelectedItems(rememberSkipConfirm: Bool = false) {
+        guard performInPlaceHide(items: pendingInPlaceDeleteItems, onConfirmed: pendingInPlaceDeleteOnConfirmed) else { return }
+        if rememberSkipConfirm {
+            setSkipInPlaceHideConfirm(true)
+        }
 
         pendingInPlaceDeleteItems = []
         pendingInPlaceDeleteOnConfirmed = nil
         inPlaceDeleteErrorMessage = nil
+    }
 
-        performSerializedWrite(
+    /// Executes non-destructive index-only hiding (`assets.is_deleted = 1`) for explicit In-Place targets.
+    /// Used both after confirming in `InPlaceDeleteConfirmSheet` and immediately when `skipInPlaceHideConfirm` is enabled.
+    @discardableResult
+    func performInPlaceHide(
+        items: [InPlaceDeleteItem],
+        onConfirmed: (@MainActor () -> Void)? = nil
+    ) -> Bool {
+        guard libraryKind == .inPlaceFolder, !items.isEmpty else { return false }
+        let ids = items.map(\.id)
+        let pathSnap = libraryPath
+
+        return performSerializedWrite(
             operation: { handle, jdir in
                 handle.runAction(
                     name: "trash.move",
@@ -461,13 +498,28 @@ extension AppState {
                         st.refreshSummary()
                     }
                     st.clearSelection()
-                    st.pendingScrollAnchor = st.wallView?.captureScrollAnchor()
+                    st.pendingScrollAnchor = st.captureActiveScrollAnchor()
                     st.runQueryAndLayout()
                     st.loadPrimaryInspector()
                     onConfirmed?()
-                    st.showToast("已从 Trove 隐藏 \(ids.count) 项（磁盘原文件未改动，可用 ⌘Z 撤销）")
+                    st.showToast(
+                        TroveL10n.f(
+                            "toast.inplace.hidden_fmt",
+                            fallback: "已从 Trove 隐藏 %d 项（磁盘原文件未改动）",
+                            ids.count
+                        ),
+                        severity: .info,
+                        undoable: st.canUndo,
+                        viewActionTitle: TroveL10n.t("toast.action.view_hidden", fallback: "查看隐藏项"),
+                        onView: { @MainActor [weak st] in
+                            st?.setScope(.trash)
+                        }
+                    )
                 } else {
-                    st.showToast((res?["message"] as? String) ?? "隐藏素材失败")
+                    st.showToast(
+                        (res?["message"] as? String)
+                            ?? TroveL10n.t("inplace.del.toast_hide_failed", fallback: "隐藏素材失败")
+                    )
                 }
             }
         )
@@ -600,7 +652,7 @@ extension AppState {
                 } else {
                     self.refreshSummary()
                 }
-                self.pendingScrollAnchor = self.wallView?.captureScrollAnchor()
+                self.pendingScrollAnchor = self.captureActiveScrollAnchor()
                 self.runQueryAndLayout()
                 self.loadPrimaryInspector()
             }
@@ -608,10 +660,26 @@ extension AppState {
             if let failed = outcome.failedItem {
                 let trashedSet = Set(outcome.trashedIds)
                 self.pendingInPlaceDeleteItems = items.filter { !trashedSet.contains($0.id) }
-                let partialPrefix = outcome.trashedIds.isEmpty ? "" : "已移入废纸篓 \(outcome.trashedIds.count) 项，但"
-                let errMsg = "\(partialPrefix)无法将「\(failed.name)」移至 macOS 系统废纸篓（当前卷可能不支持系统废纸篓或权限不足：\(outcome.failureReason ?? "未知错误")）。已立刻中止，未执行永久删除。"
+                let reason = outcome.failureReason ?? TroveL10n.t("common.unknown_error", fallback: "未知错误")
+                let errMsg: String
+                if outcome.trashedIds.isEmpty {
+                    errMsg = TroveL10n.f(
+                        "inplace.trash.failed_single_fmt",
+                        fallback: "无法将「%@」移至 macOS 系统废纸篓（当前卷可能不支持系统废纸篓或权限不足：%@）。已立刻中止，未执行永久删除。",
+                        failed.name,
+                        reason
+                    )
+                } else {
+                    errMsg = TroveL10n.f(
+                        "inplace.trash.failed_partial_fmt",
+                        fallback: "已移入废纸篓 %lld 项，但无法将「%@」移至 macOS 系统废纸篓（%@）。已立刻中止，未执行永久删除。",
+                        outcome.trashedIds.count,
+                        failed.name,
+                        reason
+                    )
+                }
                 self.inPlaceDeleteErrorMessage = errMsg
-                self.showToast(errMsg)
+                self.showToast(errMsg, severity: .warning)
                 return
             }
 
@@ -626,7 +694,9 @@ extension AppState {
             self.inPlaceDeleteErrorMessage = nil
             self.clearSelection()
             onConfirmed?()
-            self.showToast("已将 \(outcome.trashedIds.count) 项移至 macOS 系统废纸篓")
+            self.showToast(
+                TroveL10n.f("inplace.trash.done_fmt", fallback: "已将 %lld 项移至 macOS 系统废纸篓", outcome.trashedIds.count)
+            )
         }
     }
 
@@ -728,9 +798,8 @@ extension AppState {
         cloudAiAllowed: Bool? = nil
     ) {
         guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else { return }
         if libraryKind == .eagleLegacy {
-            showToast("Eagle 兼容库不支持文件夹隐私边界（升级为 .trovelib 或使用原位模式后可用）")
+            showToast(TroveL10n.t("folder.privacy.eagle_unsupported", fallback: "Eagle 兼容库不支持文件夹隐私边界（升级为 .trovelib 或使用原位模式后可用）"))
             return
         }
         let effCloud = cloudAiAllowed ?? folderPrivacyState(for: folderId).cloudAiAllowed
@@ -759,11 +828,21 @@ extension AppState {
                     }
                     st.loadPrimaryInspector()
                     var notes: [String] = []
-                    notes.append(aiIndexingAllowed ? "允许 AI 索引" : "禁止 AI 索引")
-                    notes.append(mcpVisible ? "MCP 可见" : "MCP 隐藏")
-                    st.showToast("已更新文件夹隐私边界：\(notes.joined(separator: " · "))")
+                    notes.append(
+                        aiIndexingAllowed
+                            ? TroveL10n.t("folder.privacy.ai_allowed", fallback: "允许 AI 索引")
+                            : TroveL10n.t("folder.privacy.ai_blocked", fallback: "禁止 AI 索引")
+                    )
+                    notes.append(
+                        mcpVisible
+                            ? TroveL10n.t("folder.privacy.mcp_visible", fallback: "MCP 可见")
+                            : TroveL10n.t("folder.privacy.mcp_hidden", fallback: "MCP 隐藏")
+                    )
+                    st.showToast(
+                        TroveL10n.f("folder.privacy.updated_fmt", fallback: "已更新文件夹隐私边界：%@", notes.joined(separator: " · "))
+                    )
                 } else {
-                    st.showToast((res?["message"] as? String) ?? "更新文件夹隐私设置失败")
+                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("folder.privacy.update_failed", fallback: "更新文件夹隐私设置失败"))
                 }
             }
         )
@@ -805,7 +884,7 @@ extension AppState {
     func clearRememberedInPlaceIngestDirectory() {
         guard libraryKind == .inPlaceFolder, !libraryPath.isEmpty else { return }
         setRememberedInPlaceIngestDirectory(nil)
-        showToast("已清除原位默认落盘目录设置，下次粘贴或采集时将重新询问")
+        showToast(TroveL10n.t("inplace.toast.cleared_ingest_dir", fallback: "已清除原位默认落盘目录设置，下次粘贴或采集时将重新询问"))
     }
 
     nonisolated static func isPath(_ candidatePath: String, insideInPlaceRoot rootPath: String) -> Bool {
@@ -1167,7 +1246,8 @@ extension AppState {
             source: source,
             importedCount: max(1, matchedIds.count),
             skippedCount: 0,
-            message: msg
+            message: msg,
+            importedIds: matchedIds
         )
     }
 

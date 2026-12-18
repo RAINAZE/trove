@@ -105,8 +105,8 @@ if [ "$HAS_ICON" -eq 1 ]; then
 else
   "$PB" -c "Delete :CFBundleIconFile" "$PLIST" >/dev/null 2>&1 || true
 fi
-plist CFBundleShortVersionString string 0.9.5
-plist CFBundleVersion string 0.9.5
+plist CFBundleShortVersionString string 1.0.0
+plist CFBundleVersion string 1.0.0
 plist LSMinimumSystemVersion string 13.0
 plist NSHighResolutionCapable bool true
 plist LSApplicationCategoryType string public.app-category.graphics-design

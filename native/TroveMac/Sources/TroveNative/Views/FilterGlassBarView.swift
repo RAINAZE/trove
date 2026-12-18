@@ -5,45 +5,108 @@ import SwiftUI
 
 struct CollapsibleFilterGlassBar: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var searchDSL: SearchDSLStore
+    @ObservedObject private var cloudSync: CloudSyncStore
+    @ObservedObject private var fontLensState: FontLensState
+    @ObservedObject private var scentStore: FilterScentAndMUSStore
+    @ObservedObject private var aiModels: AIModelManager
+    @ObservedObject private var semanticEngine: SemanticSearchEngine
     let availableWidth: CGFloat
     @Binding var showSaveSmartFolderSheet: Bool
     @Binding var smartFolderDraftName: String
 
+    init(
+        appState: AppState,
+        availableWidth: CGFloat,
+        showSaveSmartFolderSheet: Binding<Bool>,
+        smartFolderDraftName: Binding<String>
+    ) {
+        self.appState = appState
+        self._searchDSL = ObservedObject(wrappedValue: appState.searchDSL)
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
+        self._fontLensState = ObservedObject(wrappedValue: appState.fontLensState)
+        self._scentStore = ObservedObject(wrappedValue: appState.filterScent)
+        self._aiModels = ObservedObject(wrappedValue: appState.aiModels)
+        self._semanticEngine = ObservedObject(wrappedValue: appState.semanticEngine)
+        self.availableWidth = availableWidth
+        self._showSaveSmartFolderSheet = showSaveSmartFolderSheet
+        self._smartFolderDraftName = smartFolderDraftName
+    }
+
+    enum ActiveFilterPopover: Equatable {
+        case rating
+        case shape
+        case format
+        case resolution
+        case date
+        case triage
+        case exclude
+        case color
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var reqTagDraft: String = ""
-    @ViewState private var showColorPopover: Bool = false
+    @ViewState private var exclTagDraft: String = ""
+    @ViewState private var semanticExcludeDraft: String = ""
+    @ViewState private var openPopover: ActiveFilterPopover? = nil
+    @ViewState private var lastDismissedPopover: ActiveFilterPopover? = nil
+    @ViewState private var lastPopoverDismissTime: CFAbsoluteTime = 0
+    private static let drawerLimit: CGFloat = 280
+    @ViewState private var drawerHeight: CGFloat = CollapsibleFilterGlassBar.drawerLimit
     @ViewState private var cameraDraft: String = ""
     @ViewState private var lensDraft: String = ""
     @ViewState private var aiModelDraft: String = ""
     @ViewState private var aiLoraDraft: String = ""
     @ViewState private var textFilterDebounceTask: Task<Void, Never>? = nil
 
-    private enum CriteriaDensity {
-        case full      // rating, shape, format, resolution, date, triage, exclude, advanced
-        case standard  // rating, shape, format, date, more(resolution/triage/exclude), advanced
-        case compact   // rating, format, more(shape/resolution/date/triage/exclude), advanced
-        case minimal   // more(rating/shape/format/resolution/date/triage/exclude), advanced
+    func popoverBinding(for target: ActiveFilterPopover) -> Binding<Bool> {
+        Binding(
+            get: { openPopover == target },
+            set: { isOpen in
+                if isOpen {
+                    openPopover = target
+                } else if openPopover == target {
+                    lastDismissedPopover = target
+                    lastPopoverDismissTime = CFAbsoluteTimeGetCurrent()
+                    openPopover = nil
+                }
+            }
+        )
     }
 
-    private enum ActionPillDensity {
-        case full      // "存为智能文件夹" + "清除"
-        case short     // "存为智能" + "清除"
-        case iconOnly  // icons only (full tooltips preserved)
+    func togglePopover(_ target: ActiveFilterPopover) {
+        if openPopover == target {
+            lastDismissedPopover = target
+            lastPopoverDismissTime = CFAbsoluteTimeGetCurrent()
+            openPopover = nil
+        } else {
+            // If AppKit's transient NSPopover just dismissed on the same click's mouseDown,
+            // treat this mouseUp as a clean close instead of immediately re-opening.
+            if lastDismissedPopover == target && (CFAbsoluteTimeGetCurrent() - lastPopoverDismissTime) < 0.22 {
+                lastDismissedPopover = nil
+                return
+            }
+            if target == .exclude {
+                semanticExcludeDraft = appState.semanticNegativeQuery
+            }
+            openPopover = target
+        }
     }
 
-    private var activeFormats: [FormatStat] {
+    var activeFormats: [FormatStat] {
         let f = appState.currentFacets.formatCounts
         return f.isEmpty ? appState.formatCounts : f
     }
 
-    private var safeWidth: CGFloat {
+    var safeWidth: CGFloat {
         max(320.0, availableWidth)
     }
 
-    private var hasCustomColorSwatch: Bool {
-        guard let customHex = appState.filters.colorHex else { return false }
-        return !PaletteFilterPreset.presets.contains(where: { $0.hex == customHex })
-            && TroveFormat.colorFromName(customHex) != nil
+    private var customExcludedColorHexes: [String] {
+        appState.filters.excludedColorHexes.filter { hex in
+            !PaletteFilterPreset.presets.contains(where: { $0.hex.caseInsensitiveCompare(hex) == .orderedSame })
+                && TroveFormat.colorFromName(hex) != nil
+        }
     }
 
     private var isVideoLensFilterEffective: Bool {
@@ -54,117 +117,89 @@ struct CollapsibleFilterGlassBar: View {
         appState.lensState.resolvedLens == .fontTryoutWall && appState.fontLensState.hasActiveFontFilters
     }
 
-    private var hasAnyActiveFilter: Bool {
+    private func hasAnyActiveFilter(domainTokenCount: Int) -> Bool {
         appState.filters.isActive
+            || appState.hasActiveSemanticExclusion
             || appState.cloudFilterMode != .all
-            || activeDomainSearchTokenCount > 0
+            || domainTokenCount > 0
             || isVideoLensFilterEffective
             || isFontLensFilterEffective
     }
 
-    private var showInlinePalette: Bool {
-        safeWidth >= (hasAnyActiveFilter ? 650.0 : 540.0)
+    private var shouldShowActiveExclusionsStrip: Bool {
+        appState.filters.hasAnyExclusion || appState.hasActiveSemanticExclusion
     }
 
-    private var actionPillDensity: ActionPillDensity {
-        if safeWidth >= 1080.0 { return .full }
-        if safeWidth >= 740.0 { return .short }
-        return .iconOnly
-    }
+    // Keep the advanced control and the actions outside the fitting group. Only the
+    // criteria fold into More as swatches, localized labels and active counts vary.
+    private func criteriaCapsule(advancedCount: Int, showTitles: Bool) -> some View {
+        let facets = appState.currentFacets
+        let showFormat = shouldShowFormatMenu
+        let rating = ratingMenu(facets: facets)
+        let shape = shapeMenu(facets: facets)
+        let format = formatMenu()
+        let date = dateMenu()
 
-    private var criteriaDensity: CriteriaDensity {
-        let isActive = hasAnyActiveFilter
-        let pill2Est: CGFloat = showInlinePalette ? (hasCustomColorSwatch ? 246.0 : 226.0) : 100.0
-        let pill3Est: CGFloat = {
-            guard isActive else { return 0.0 }
-            switch actionPillDensity {
-            case .full: return 214.0
-            case .short: return 154.0
-            case .iconOnly: return 74.0
+        return HStack(spacing: 3) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 2) {
+                    rating
+                    shape
+                    if showFormat { format }
+                    resolutionMenu(facets: facets)
+                    date
+                    stripDivider
+                    triageMenu()
+                    excludeMenu()
+                    if appState.supportsCloudHydration { cloudStatusMenu() }
+                }
+                HStack(spacing: 2) {
+                    rating
+                    shape
+                    if showFormat { format }
+                    date
+                    overflowMoreMenu(facets: facets, includeRating: false, includeShape: false, includeFormat: false, includeDate: false)
+                }
+                HStack(spacing: 2) {
+                    rating
+                    if showFormat { format }
+                    overflowMoreMenu(facets: facets, includeRating: false, includeShape: true, includeFormat: false, includeDate: true)
+                }
+                overflowMoreMenu(facets: facets, includeRating: true, includeShape: true, includeFormat: showFormat, includeDate: true)
             }
-        }()
-        let spacingEst: CGFloat = isActive ? 16.0 : 8.0
-        let cloudMenuExtra: CGFloat = appState.isICloudLibrary ? 64.0 : 0.0
-        let pill1Budget = safeWidth - pill2Est - pill3Est - spacingEst
-        if pill1Budget >= 630.0 + cloudMenuExtra { return .full }
-        if pill1Budget >= 475.0 { return .standard }
-        if pill1Budget >= 335.0 { return .compact }
-        return .minimal
+            stripDivider
+            advancedDrawerToggleButton(advCount: advancedCount, showTitle: showTitles)
+        }
+        .padding(.horizontal, 6)
+        .frame(height: TroveGlassTokens.toolbarPillHeight)
+        .troveFilterBarGlassCapsule(interactive: true)
     }
 
     var body: some View {
-        let facets = appState.currentFacets
-        let density = criteriaDensity
-        let actDensity = actionPillDensity
+        let domainTokenCount = Self.countDomainSearchTokens(in: appState.searchText)
+        let anyFilterActive = hasAnyActiveFilter(domainTokenCount: domainTokenCount)
+        let showMUS = shouldShowMUSRelaxationStrip(anyFilterActive: anyFilterActive)
+        let showTitles = safeWidth >= (anyFilterActive ? 560 : 420)
         let animOn = appState.displayOptions.enableAnimations
-        let showFormatMenu = shouldShowFormatMenu
-        let anyFilterActive = hasAnyActiveFilter
 
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                // Pill 1: Filter criteria glass capsule (exact 34pt height, preserves LiveUITest NSGlassEffectView gate)
-                HStack(spacing: 2) {
-                    switch density {
-                    case .full:
-                        ratingMenu(facets: facets)
-                        stripDivider
-                        shapeMenu(facets: facets)
-                        if showFormatMenu {
-                            stripDivider
-                            formatMenu()
-                        }
-                        stripDivider
-                        resolutionMenu(facets: facets)
-                        stripDivider
-                        dateMenu()
-                        stripDivider
-                        triageMenu()
-                        stripDivider
-                        excludeMenu()
-                        if appState.isICloudLibrary {
-                            stripDivider
-                            cloudStatusMenu()
-                        }
-                    case .standard:
-                        ratingMenu(facets: facets)
-                        stripDivider
-                        shapeMenu(facets: facets)
-                        if showFormatMenu {
-                            stripDivider
-                            formatMenu()
-                        }
-                        stripDivider
-                        dateMenu()
-                        stripDivider
-                        overflowMoreMenu(facets: facets, includeRating: false, includeShape: false, includeFormat: false, includeDate: false)
-                    case .compact:
-                        ratingMenu(facets: facets)
-                        if showFormatMenu {
-                            stripDivider
-                            formatMenu()
-                        }
-                        stripDivider
-                        overflowMoreMenu(facets: facets, includeRating: false, includeShape: true, includeFormat: false, includeDate: true)
-                    case .minimal:
-                        overflowMoreMenu(facets: facets, includeRating: true, includeShape: true, includeFormat: showFormatMenu, includeDate: true)
-                    }
-                    stripDivider
-                    advancedDrawerToggleButton
-                }
-                .padding(.horizontal, 6)
-                .frame(height: TroveGlassTokens.toolbarPillHeight)
-                .troveFilterBarGlassCapsule(interactive: true)
+                criteriaCapsule(
+                    advancedCount: appState.filters.advancedFilterCount + domainTokenCount,
+                    showTitles: showTitles
+                )
 
-                // Pill 2: Paired optical Glass palette capsule + NSColorSampler screen eyedropper
-                if showInlinePalette {
+                if safeWidth >= (anyFilterActive ? 900 : 720) {
                     inlinePaletteCapsule(animOn: animOn)
+                        .fixedSize()
                 } else {
-                    compactPaletteCapsule(animOn: animOn)
+                    compactPaletteCapsule(animOn: animOn, showTitle: showTitles)
+                        .fixedSize()
                 }
 
-                // Pill 3: Active filter actions capsule (responsive density — never truncates or pushes sidebars)
                 if anyFilterActive {
-                    activeActionsCapsule(density: actDensity)
+                    activeActionsCapsule
+                        .fixedSize()
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
@@ -175,6 +210,18 @@ struct CollapsibleFilterGlassBar: View {
                 enabled: animOn,
                 reduceMotion: reduceMotion
             )
+
+            if shouldShowActiveExclusionsStrip {
+                activeExclusionsSummaryStrip
+                    .frame(maxWidth: min(safeWidth, 980.0), alignment: .center)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if showMUS {
+                musRelaxationStrip
+                    .frame(maxWidth: min(safeWidth, 980.0), alignment: .center)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
 
             if appState.showAdvancedFilterDrawer {
                 advancedFilterDrawer
@@ -189,8 +236,26 @@ struct CollapsibleFilterGlassBar: View {
             enabled: animOn,
             reduceMotion: reduceMotion
         )
+        .troveAnimation(
+            TroveMotion.subtleState,
+            value: shouldShowActiveExclusionsStrip,
+            enabled: animOn,
+            reduceMotion: reduceMotion
+        )
+        .troveAnimation(
+            TroveMotion.subtleState,
+            value: showMUS,
+            enabled: animOn,
+            reduceMotion: reduceMotion
+        )
         .onAppear {
             syncTextDraftsFromFilters()
+            scentStore.refreshScentIfNeeded(appState: appState)
+            scentStore.refreshMUSIfNeeded(appState: appState)
+        }
+        .troveOnChange(of: scentTriggerFingerprint) { _, _ in
+            scentStore.refreshScentIfNeeded(appState: appState)
+            scentStore.refreshMUSIfNeeded(appState: appState)
         }
         .troveOnChange(of: appState.filters.cameraFilter) { _, next in
             if cameraDraft != next { cameraDraft = next }
@@ -275,75 +340,791 @@ struct CollapsibleFilterGlassBar: View {
         }
     }
 
+    // MARK: - Scented Bar & <1 ms MUS Counterfactual Relaxation Strip
+
+    private func shouldShowMUSRelaxationStrip(anyFilterActive: Bool) -> Bool {
+        appState.matchedTotal == 0
+            && !appState.isLoadingLibrary
+            && !appState.isSemanticSearching
+            && !appState.isSemanticExcluding
+            && (anyFilterActive || !appState.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private var scentTriggerFingerprint: String {
+        let f = appState.filters
+        var parts: [String] = []
+        parts.reserveCapacity(22)
+        parts.append(appState.libraryPath)
+        parts.append(String(describing: appState.scope))
+        parts.append(appState.searchText)
+        parts.append("\(appState.matchedTotal):\(appState.totalItems)")
+        parts.append("\(f.minRating ?? -1):\(f.exactRating ?? -1)")
+        parts.append(f.formatKey ?? "")
+        parts.append(f.domain?.wireKey ?? "")
+        parts.append(f.representation?.wireKey ?? "")
+        parts.append(f.colorHex ?? "")
+        parts.append(f.shape?.rawValue ?? "")
+        parts.append(f.resolution?.rawValue ?? "")
+        parts.append(f.dateRange?.rawValue ?? "")
+        parts.append(f.triageFilter.map { String(describing: $0) } ?? "")
+        parts.append("\(f.cameraFilter)|\(f.lensFilter)|\(f.aiGenerator)|\(f.aiModel)|\(f.aiLora)|\(f.hasAIPromptOnly)|\(f.excludeAIPrompt)")
+        parts.append("\(f.excludedTags.count):\(f.excludedExts.count):\(f.excludedShapes.count):\(f.excludedRatings.count):\(f.excludedDomains.count):\(f.excludedRepresentations.count):\(f.excludedFormatKeys.count):\(f.excludedResolutions.count):\(f.excludedDateRanges.count):\(f.excludedTriageFlags.count):\(f.excludedColorHexes.count):\(f.excludedTraits.count):\(f.excludedAIGenerators.count)")
+        parts.append("\(appState.semanticNegativeQuery):\(appState.semanticExcludedIds.count):\(appState.semanticSensitivity.rawValue)")
+        parts.append(appState.cloudFilterMode.rawValue)
+        return parts.joined(separator: "|")
+    }
+
+    private var musRelaxationStrip: some View {
+        let suggestions = scentStore.musSuggestions
+
+        return HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: "wand.and.stars")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.orange)
+                Text(TroveL10n.t("filterbar.v100.mus.title_plain", fallback: "试试放宽一项条件"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.primary)
+            }
+            .fixedSize()
+
+            if suggestions.isEmpty {
+                if scentStore.isProbingMUS {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Text(TroveL10n.t("filterbar.v100.mus.multi_conflict", fallback: "多重条件同时冲突，可一键重置当前筛选"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button {
+                        scentStore.apply(
+                            FilterMUSRelaxation(
+                                id: "reset_all",
+                                label: TroveL10n.t("filterbar.v100.mus.reset_all", fallback: "重置筛选"),
+                                detail: "",
+                                icon: "arrow.counterclockwise",
+                                projectedCount: appState.totalItems,
+                                isThresholdRelax: false,
+                                actionKind: .clearAllFilters
+                            ),
+                            appState: appState
+                        )
+                    } label: {
+                        Label(
+                            TroveL10n.t("filterbar.v100.mus.reset_all", fallback: "重置筛选"),
+                            systemImage: "arrow.counterclockwise"
+                        )
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.accentColor.opacity(0.13), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(suggestions) { suggestion in
+                            Button {
+                                scentStore.apply(suggestion, appState: appState)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: suggestion.icon)
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(suggestion.isThresholdRelax ? Color.accentColor : Color.orange)
+                                    Text(suggestion.label)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text("+\(TroveFormat.count(suggestion.projectedCount))")
+                                        .font(.caption2.monospacedDigit().weight(.semibold))
+                                        .foregroundStyle(Color.green)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Color.green.opacity(0.14), in: Capsule())
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(TroveGlassTokens.recessedWellFill, in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            (suggestion.isThresholdRelax ? Color.accentColor : Color.orange).opacity(0.28),
+                                            lineWidth: 0.6
+                                        )
+                                        .allowsHitTesting(false)
+                                )
+                            }
+                            .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
+                            .help(suggestion.detail.isEmpty ? suggestion.label : suggestion.detail)
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+                .frame(minWidth: 0, maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .troveFilterBarGlassCapsule()
+    }
+
+    // MARK: - Active Exclusions & Library-Wide Semantic Exclusion Summary Strip
+
+    private struct ActiveExclusionChipItem: Identifiable {
+        let id: String
+        let icon: String
+        let swatchColor: Color?
+        let label: String
+        let canInvert: Bool
+        let onInvert: (() -> Void)?
+        let onRemove: () -> Void
+    }
+
+    private func colorDisplayName(for hex: String) -> String {
+        if let preset = PaletteFilterPreset.presets.first(where: { $0.hex.caseInsensitiveCompare(hex) == .orderedSame }) {
+            return preset.label
+        }
+        return hex.uppercased()
+    }
+
+    func ratingDisplayLabel(for star: Int) -> String {
+        star == 0 ? TroveL10n.t("filterbar.rating.unrated", fallback: "未评分") : "★\(star)"
+    }
+
+    func triageDisplayLabel(for tf: TriageFlag) -> String {
+        switch tf {
+        case .pick: return TroveL10n.t("inspector.triage.pick", fallback: "精选")
+        case .reject: return TroveL10n.t("inspector.triage.reject", fallback: "淘汰")
+        case .none: return TroveL10n.t("filterbar.triage.unflagged", fallback: "未标记")
+        }
+    }
+
+    private var activeExclusionChipItems: [ActiveExclusionChipItem] {
+        var items: [ActiveExclusionChipItem] = []
+        let f = appState.filters
+
+        for hex in f.excludedColorHexes {
+            let preset = PaletteFilterPreset.presets.first(where: { $0.hex.caseInsensitiveCompare(hex) == .orderedSame })
+            let col = preset?.color ?? TroveFormat.colorFromName(hex) ?? .orange
+            items.append(ActiveExclusionChipItem(
+                id: "ex.col.\(hex)",
+                icon: "paintpalette",
+                swatchColor: col,
+                label: colorDisplayName(for: hex),
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeColor(hex)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeColor(hex)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for r in f.excludedRatings {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.rat.\(r)",
+                icon: "star.slash",
+                swatchColor: nil,
+                label: ratingDisplayLabel(for: r),
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeExactRating(r)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeRating(r)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for sh in f.excludedShapes {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.shp.\(sh.rawValue)",
+                icon: "aspectratio",
+                swatchColor: nil,
+                label: sh.label,
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeShape(sh)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeShape(sh)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for dom in f.excludedDomains where dom != .unknown {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.dom.\(dom.wireKey)",
+                icon: dom.sfSymbol,
+                swatchColor: nil,
+                label: dom.displayName,
+                canInvert: pinnedScopeDomain == nil,
+                onInvert: pinnedScopeDomain == nil ? {
+                    appState.filters.toggleIncludeDomain(dom)
+                    appState.runQueryAndLayout()
+                } : nil,
+                onRemove: {
+                    appState.filters.toggleExcludeDomain(dom)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for rep in f.excludedRepresentations {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.rep.\(rep.wireKey)",
+                icon: rep.sfSymbol,
+                swatchColor: nil,
+                label: rep.displayName,
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeRepresentation(rep)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeRepresentation(rep)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for fk in f.excludedFormatKeys {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.fmt.\(fk)",
+                icon: "square.stack.3d.up",
+                swatchColor: nil,
+                label: formatBucketLabel(for: fk),
+                canInvert: pinnedScopeFormatKey == nil,
+                onInvert: pinnedScopeFormatKey == nil ? {
+                    appState.filters.toggleIncludeFormatKey(fk)
+                    appState.runQueryAndLayout()
+                } : nil,
+                onRemove: {
+                    appState.filters.toggleExcludeFormatKey(fk)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for ext in f.excludedExts {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.ext.\(ext)",
+                icon: "doc",
+                swatchColor: nil,
+                label: ".\(ext.uppercased())",
+                canInvert: false,
+                onInvert: nil,
+                onRemove: {
+                    appState.filters.toggleExcludeExt(ext)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for res in f.excludedResolutions {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.res.\(res.rawValue)",
+                icon: "viewfinder",
+                swatchColor: nil,
+                label: res.label,
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeResolution(res)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeResolution(res)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for dr in f.excludedDateRanges {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.dt.\(dr.rawValue)",
+                icon: "calendar",
+                swatchColor: nil,
+                label: dr.label,
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeDateRange(dr)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeDateRange(dr)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for tf in f.excludedTriageFlags {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.tri.\(tf.rawValue)",
+                icon: "checklist",
+                swatchColor: nil,
+                label: triageDisplayLabel(for: tf),
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeTriage(tf)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeTriage(tf)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for tag in f.excludedTags {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.tag.\(tag)",
+                icon: "number",
+                swatchColor: nil,
+                label: "#\(tag)",
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeTag(tag)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeTag(tag)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for tr in f.excludedTraits {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.tr.\(tr)",
+                icon: "sparkle",
+                swatchColor: nil,
+                label: tr,
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeTrait(tr)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeTrait(tr)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        for gen in f.excludedAIGenerators {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.aig.\(gen)",
+                icon: "wand.and.stars",
+                swatchColor: nil,
+                label: gen,
+                canInvert: true,
+                onInvert: {
+                    appState.filters.toggleIncludeAIGenerator(gen)
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.toggleExcludeAIGenerator(gen)
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        if f.excludeAIPrompt {
+            items.append(ActiveExclusionChipItem(
+                id: "ex.aiprompt",
+                icon: "text.badge.minus",
+                swatchColor: nil,
+                label: TroveL10n.t("filterbar.has_prompt", fallback: "含 Prompt"),
+                canInvert: true,
+                onInvert: {
+                    appState.filters.excludeAIPrompt = false
+                    appState.filters.hasAIPromptOnly = true
+                    appState.runQueryAndLayout()
+                },
+                onRemove: {
+                    appState.filters.excludeAIPrompt = false
+                    appState.runQueryAndLayout()
+                }
+            ))
+        }
+
+        return items
+    }
+
+    private var activeExclusionsSummaryStrip: some View {
+        let chips = activeExclusionChipItems
+        let semActive = appState.hasActiveSemanticExclusion
+        let totalChips = chips.count + (semActive ? 1 : 0)
+
+        return HStack(spacing: 6) {
+            HStack(spacing: 4) {
+                Image(systemName: "minus.circle.fill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.orange)
+                Text(TroveL10n.t("filterbar.excl.strip_title", fallback: "已排除"))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .fixedSize()
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    if semActive {
+                        semanticExclusionSummaryChip
+                    }
+
+                    ForEach(chips) { chip in
+                        HStack(spacing: 4) {
+                            Button {
+                                if let invert = chip.onInvert {
+                                    invert()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    if let sc = chip.swatchColor {
+                                        Circle()
+                                            .fill(sc)
+                                            .frame(width: 9, height: 9)
+                                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5))
+                                    } else {
+                                        Image(systemName: chip.icon)
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(Color.orange)
+                                    }
+                                    Text("− \(chip.label)")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                }
+                                .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!chip.canInvert)
+                            .help(
+                                chip.canInvert
+                                    ? TroveL10n.f("filterbar.excl.chip_invert_help", fallback: "点按切换为仅包含「%@」", chip.label)
+                                    : TroveL10n.f("filterbar.excl.item_fmt", fallback: "排除 %@", chip.label)
+                            )
+
+                            Button(action: chip.onRemove) {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20, height: 20)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(TroveL10n.f("filterbar.excl.chip_remove_help", fallback: "取消排除「%@」", chip.label))
+                            .accessibilityLabel(TroveL10n.f("filterbar.excl.chip_remove_help", fallback: "取消排除「%@」", chip.label))
+                        }
+                        .padding(.leading, 7)
+                        .padding(.trailing, 5)
+                        .padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.12), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.orange.opacity(0.26), lineWidth: 0.6)
+                                .allowsHitTesting(false)
+                        )
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity)
+
+            if totalChips >= 2 {
+                Button(TroveL10n.t("filterbar.excl.clear_short", fallback: "清空排除")) {
+                    appState.filters.clearAllExclusions()
+                    if appState.hasActiveSemanticExclusion {
+                        appState.clearSemanticExclusion(runQuery: false)
+                    }
+                    appState.runQueryAndLayout()
+                }
+                .buttonStyle(.plain)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(Color.orange)
+                .fixedSize()
+                .help(TroveL10n.t("filterbar.excl.clear_all_help", fallback: "清除全部结构化与语义排除条件"))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .troveFilterBarGlassCapsule()
+    }
+
+    private var semanticExclusionSummaryChip: some View {
+        let neg = appState.semanticNegativeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let excludedCnt = appState.semanticExcludedIds.count
+        let isBusy = appState.isSemanticExcluding
+        let statusMsg = appState.semanticExclusionStatusMessage
+        let isTrunc = searchDSL.isSemanticExclusionTruncated
+
+        return HStack(spacing: 4) {
+            Button {
+                semanticExcludeDraft = appState.semanticNegativeQuery
+                openPopover = .exclude
+            } label: {
+                HStack(spacing: 4) {
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .frame(width: 11, height: 11)
+                    } else {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.orange)
+                    }
+                    Text(TroveL10n.f("filterbar.sem_excl.chip_fmt", fallback: "语义排除: %@", neg))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: 168)
+                    if !isBusy {
+                        if let statusMsg, !statusMsg.isEmpty {
+                            Text(statusMsg)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else {
+                            Text(
+                                isTrunc
+                                    ? "−\(TroveFormat.count(excludedCnt))+"
+                                    : "−\(TroveFormat.count(excludedCnt))"
+                            )
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(Color.orange)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 0.5)
+                            .background(Color.orange.opacity(0.16), in: Capsule())
+                        }
+                    }
+                }
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(TroveL10n.t("filterbar.sem_excl.chip_edit_help", fallback: "点按编辑全库语义排除词或调整排除强度"))
+
+            Button {
+                appState.clearSemanticExclusion()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 14, height: 14)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(TroveL10n.t("filterbar.sem_excl.clear_help", fallback: "清除语义排除"))
+            .accessibilityLabel(TroveL10n.t("filterbar.sem_excl.clear_help", fallback: "清除语义排除"))
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 5)
+        .padding(.vertical, 3)
+        .background(Color.orange.opacity(0.15), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.orange.opacity(0.34), lineWidth: 0.7)
+                .allowsHitTesting(false)
+        )
+    }
+
     // MARK: - Pill 2: Inline & Compact Palette Capsules
 
     private func inlinePaletteCapsule(animOn: Bool) -> some View {
-        HStack(spacing: 2) {
+        let maxColor = max(1, scentStore.maxColorCount)
+        return HStack(spacing: 0) {
             ForEach(PaletteFilterPreset.presets) { preset in
                 let isSel = appState.filters.colorHex == preset.hex
+                let isExcl = appState.filters.excludedColorHexes.contains(where: { $0.caseInsensitiveCompare(preset.hex) == .orderedSame })
+                let cnt = scentStore.colorCounts[preset.hex]
+                let ratio: Double? = cnt.map { min(1.0, Double($0) / Double(maxColor)) }
+                let helpLabel: String = {
+                    if isExcl {
+                        return TroveL10n.f("filterbar.color.excluded_help_fmt", fallback: "已排除 %@（右键 / ⌥点按取消排除）", preset.label)
+                    }
+                    if let cnt {
+                        return TroveL10n.f("filterbar.v100.scent.color_help_dual", fallback: "%@ · %@ 项（点按筛选 · 右键 / ⌥ 排除）", preset.label, TroveFormat.count(cnt))
+                    }
+                    return TroveL10n.f("filterbar.color.help_dual", fallback: "%@（点按筛选 · 右键 / ⌥ 排除）", preset.label)
+                }()
                 FilterColorSwatchButton(
                     color: preset.color,
                     isSelected: isSel,
+                    isExcluded: isExcl,
                     useDarkCheckmark: preset.id == "yellow",
                     animationsEnabled: animOn,
-                    accessibilityLabelText: TroveL10n.f("filterbar.color.a11y_fmt", fallback: "按色彩筛选：%@", preset.label),
-                    helpText: preset.label
-                ) {
-                    appState.filters.colorHex = isSel ? nil : preset.hex
-                    appState.runQueryAndLayout()
-                }
+                    scentRatio: ratio,
+                    scentCount: cnt,
+                    accessibilityLabelText: isExcl
+                        ? TroveL10n.f("filterbar.color.excluded_a11y_fmt", fallback: "已排除色彩：%@", preset.label)
+                        : TroveL10n.f("filterbar.color.a11y_fmt", fallback: "按色彩筛选：%@", preset.label),
+                    helpText: helpLabel,
+                    onInclude: {
+                        if NSEvent.modifierFlags.contains(.shift), appState.filters.colorHex != nil {
+                            appState.searchDSL.toggleHarmonyColor(preset.hex, primaryHex: appState.filters.colorHex)
+                        } else {
+                            appState.filters.toggleIncludeColor(preset.hex)
+                            if appState.filters.colorHex == nil {
+                                appState.searchDSL.clearHarmonyColors()
+                            } else {
+                                appState.searchDSL.removeHarmonyColor(preset.hex)
+                            }
+                        }
+                        appState.runQueryAndLayout()
+                    },
+                    onExclude: {
+                        TroveHaptics.perform(.cullDecision)
+                        appState.filters.toggleExcludeColor(preset.hex)
+                        appState.runQueryAndLayout()
+                    }
+                )
                 .accessibilityAddTraits(isSel ? .isSelected : [])
             }
 
             if let customHex = appState.filters.colorHex,
-               !PaletteFilterPreset.presets.contains(where: { $0.hex == customHex }),
+               !PaletteFilterPreset.presets.contains(where: { $0.hex.caseInsensitiveCompare(customHex) == .orderedSame }),
                let customColor = TroveFormat.colorFromName(customHex)
             {
                 let clearCustomLabel = TroveL10n.f("filterbar.color.clear_custom_fmt", fallback: "清除自定义吸色 %@", customHex)
                 FilterColorSwatchButton(
                     color: customColor,
                     isSelected: true,
+                    isExcluded: false,
                     useDarkCheckmark: false,
                     animationsEnabled: animOn,
+                    scentRatio: nil,
+                    scentCount: nil,
                     accessibilityLabelText: clearCustomLabel,
-                    helpText: clearCustomLabel
-                ) {
-                    appState.filters.colorHex = nil
-                    appState.runQueryAndLayout()
+                    helpText: clearCustomLabel,
+                    onInclude: {
+                        appState.filters.colorHex = nil
+                        appState.runQueryAndLayout()
+                    },
+                    onExclude: {
+                        TroveHaptics.perform(.cullDecision)
+                        appState.filters.toggleExcludeColor(customHex)
+                        appState.runQueryAndLayout()
+                    }
+                )
+            }
+
+            ForEach(customExcludedColorHexes.prefix(2), id: \.self) { exHex in
+                if let exColor = TroveFormat.colorFromName(exHex) {
+                    let clearExLabel = TroveL10n.f("filterbar.color.clear_custom_excl_fmt", fallback: "取消排除自定义吸色 %@", exHex)
+                    FilterColorSwatchButton(
+                        color: exColor,
+                        isSelected: false,
+                        isExcluded: true,
+                        useDarkCheckmark: false,
+                        animationsEnabled: animOn,
+                        scentRatio: nil,
+                        scentCount: nil,
+                        accessibilityLabelText: clearExLabel,
+                        helpText: clearExLabel,
+                        onInclude: {
+                            appState.filters.toggleIncludeColor(exHex)
+                            appState.runQueryAndLayout()
+                        },
+                        onExclude: {
+                            TroveHaptics.perform(.cullDecision)
+                            appState.filters.toggleExcludeColor(exHex)
+                            appState.runQueryAndLayout()
+                        }
+                    )
                 }
             }
 
             stripDivider
                 .padding(.horizontal, 2)
 
-            TroveGlassIconButton(
-                systemImage: "eyedropper",
-                size: 24,
-                iconSize: 11.5,
-                isCircular: true
-            ) {
-                pickColorWithEyedropper()
+            let toneActive = appState.filters.toneOptics.isActive
+            let toneBadge = appState.filters.toneOptics.toneSummaryLabel
+                ?? appState.filters.toneOptics.opticsColorSummaryLabel
+                ?? TroveL10n.t("tone.pill.label", fallback: "影调")
+            Button {
+                togglePopover(.color)
+            } label: {
+                HStack(spacing: 4) {
+                    if let swCol = appState.filters.toneOptics.activeOpticsSwatchColor {
+                        Circle()
+                            .fill(swCol)
+                            .frame(width: 9.5, height: 9.5)
+                            .overlay(Circle().strokeBorder(Color.primary.opacity(0.22), lineWidth: 0.6))
+                    } else {
+                        Image(systemName: "circle.lefthalf.filled")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    Text(toneBadge)
+                        .font(.system(size: 11, weight: toneActive ? .semibold : .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(toneActive ? Color.accentColor : Color.primary)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 3.5)
+                .background(
+                    toneActive ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05),
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
             }
-            .help(TroveL10n.t("filterbar.color.eyedropper", fallback: "屏幕吸色筛图"))
-            .accessibilityLabel(TroveL10n.t("filterbar.color.eyedropper", fallback: "屏幕吸色筛图"))
+            .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
+            .help(TroveL10n.t("tone.pill.help", fallback: "摄影影调矩阵与 OKLCH 矢量示波器筛选"))
+            .accessibilityLabel(TroveL10n.t("tone.pill.help", fallback: "摄影影调矩阵与 OKLCH 矢量示波器筛选"))
+            .popover(isPresented: popoverBinding(for: .color), arrowEdge: .bottom) {
+                compactColorPopover(animOn: animOn)
+            }
+
+            stripDivider
+                .padding(.horizontal, 2)
+
+            eyedropperButton
         }
         .padding(.horizontal, 8)
         .frame(height: TroveGlassTokens.toolbarPillHeight)
         .troveFilterBarGlassCapsule(interactive: true)
     }
 
-    private func compactPaletteCapsule(animOn: Bool) -> some View {
+    private func compactPaletteCapsule(animOn: Bool, showTitle: Bool) -> some View {
         let activeColor: Color? = {
-            guard let hex = appState.filters.colorHex else { return nil }
-            if let preset = PaletteFilterPreset.presets.first(where: { $0.hex == hex }) {
-                return preset.color
+            if let hex = appState.filters.colorHex {
+                if let preset = PaletteFilterPreset.presets.first(where: { $0.hex.caseInsensitiveCompare(hex) == .orderedSame }) {
+                    return preset.color
+                }
+                return TroveFormat.colorFromName(hex)
             }
-            return TroveFormat.colorFromName(hex)
+            return appState.filters.toneOptics.activeOpticsSwatchColor
+        }()
+        let toneOpticsActive = appState.filters.toneOptics.isActive
+        let excludedCount = appState.filters.excludedColorHexes.count
+        let hasColorActivity = activeColor != nil || toneOpticsActive || excludedCount > 0
+        let warningOnly = activeColor == nil && !toneOpticsActive && excludedCount > 0
+        let pillLabel: String = {
+            if warningOnly {
+                return TroveL10n.f("filterbar.color.excl_n", fallback: "排色 %d", excludedCount)
+            }
+            if let t = appState.filters.toneOptics.toneSummaryLabel {
+                return t
+            }
+            if let c = appState.filters.toneOptics.opticsColorSummaryLabel {
+                return c
+            }
+            return TroveL10n.t("tone.pill.combined_label", fallback: "光影 / 色彩")
         }()
 
         return HStack(spacing: 3) {
             Button {
-                showColorPopover.toggle()
+                togglePopover(.color)
             } label: {
                 HStack(spacing: 4.5) {
                     if let activeColor {
@@ -351,179 +1132,169 @@ struct CollapsibleFilterGlassBar: View {
                             .fill(activeColor)
                             .frame(width: 11, height: 11)
                             .overlay(Circle().strokeBorder(Color.primary.opacity(0.22), lineWidth: 0.6))
+                    } else if toneOpticsActive {
+                        Image(systemName: "circle.lefthalf.filled")
+                            .font(.system(size: 11.5, weight: .medium))
                     } else {
-                        Image(systemName: "paintpalette")
+                        Image(systemName: warningOnly ? "minus.circle" : "paintpalette")
                             .font(.system(size: 11.5, weight: .medium))
                     }
-                    Text(TroveL10n.t("filterbar.color.label", fallback: "色彩"))
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
+                    if showTitle {
+                        Text(pillLabel)
+                            .font(.system(size: 12, weight: .medium))
+                            .lineLimit(1)
+                            .frame(maxWidth: 108)
+                        if (activeColor != nil || toneOpticsActive) && excludedCount > 0 {
+                            Text("−\(excludedCount)")
+                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(Color.orange)
+                        }
+                    }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
-                .foregroundStyle(activeColor != nil ? Color.accentColor : Color.primary)
+                .foregroundStyle(warningOnly ? Color.orange : ((activeColor != nil || toneOpticsActive) ? Color.accentColor : Color.primary))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
                 .background(
-                    activeColor != nil ? Color.accentColor.opacity(0.14) : Color.clear,
+                    warningOnly
+                        ? Color.orange.opacity(0.14)
+                        : ((activeColor != nil || toneOpticsActive) ? Color.accentColor.opacity(0.14) : Color.clear),
                     in: Capsule()
                 )
                 .contentShape(Capsule())
             }
             .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-            .troveNoFocusRing()
-            .help(TroveL10n.t("filterbar.color.filter_a11y", fallback: "按色彩筛选"))
-            .accessibilityLabel(TroveL10n.t("filterbar.color.filter_a11y", fallback: "按色彩筛选"))
-            .popover(isPresented: $showColorPopover, arrowEdge: .bottom) {
+            .help(TroveL10n.t("tone.pill.help", fallback: "摄影影调矩阵与 OKLCH 矢量示波器筛选"))
+            .accessibilityLabel(TroveL10n.t("tone.pill.help", fallback: "摄影影调矩阵与 OKLCH 矢量示波器筛选"))
+            .popover(isPresented: popoverBinding(for: .color), arrowEdge: .bottom) {
                 compactColorPopover(animOn: animOn)
+            }
+            .accessibilityValue(hasColorActivity ? pillLabel : "")
+            .contextMenu {
+                if let hex = appState.filters.colorHex {
+                    Button(TroveL10n.f("filterbar.excl.invert_to_excl", fallback: "改为排除「%@」", colorDisplayName(for: hex))) {
+                        appState.filters.toggleExcludeColor(hex)
+                        appState.runQueryAndLayout()
+                    }
+                }
+                if hasColorActivity {
+                    Button(TroveL10n.t("filterbar.color.clear_all", fallback: "清除色彩筛选与排除")) {
+                        appState.filters.colorHex = nil
+                        appState.filters.toneOptics.clearAll()
+                        appState.filters.excludedColorHexes.removeAll()
+                        appState.runQueryAndLayout()
+                    }
+                } else {
+                    ForEach(PaletteFilterPreset.presets) { preset in
+                        Button(TroveL10n.f("filterbar.excl.item_fmt", fallback: "排除 %@", preset.label)) {
+                            appState.filters.toggleExcludeColor(preset.hex)
+                            appState.runQueryAndLayout()
+                        }
+                    }
+                }
             }
 
             stripDivider
 
-            TroveGlassIconButton(
-                systemImage: "eyedropper",
-                size: 24,
-                iconSize: 11.5,
-                isCircular: true
-            ) {
-                pickColorWithEyedropper()
-            }
-            .help(TroveL10n.t("filterbar.color.eyedropper", fallback: "屏幕吸色筛图"))
-            .accessibilityLabel(TroveL10n.t("filterbar.color.eyedropper", fallback: "屏幕吸色筛图"))
+            eyedropperButton
         }
         .padding(.horizontal, 7)
         .frame(height: TroveGlassTokens.toolbarPillHeight)
         .troveFilterBarGlassCapsule(interactive: true)
     }
 
-    private func compactColorPopover(animOn: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(TroveL10n.t("filterbar.color.popover_title", fallback: "色彩筛选"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if appState.filters.colorHex != nil {
-                    Button(TroveL10n.t("action.clear", fallback: "清除")) {
-                        appState.filters.colorHex = nil
-                        appState.runQueryAndLayout()
-                        showColorPopover = false
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption)
-                    .foregroundStyle(Color.accentColor)
-                    .troveNoFocusRing()
-                }
+    private var eyedropperButton: some View {
+        TroveGlassIconButton(
+            systemImage: "eyedropper",
+            size: 24,
+            iconSize: 11.5,
+            isCircular: true
+        ) {
+            let excludeMode = NSEvent.modifierFlags.contains(.option)
+            pickColorWithEyedropper(exclude: excludeMode)
+        }
+        .overlay(
+            FilterSecondaryClickOverlay {
+                pickColorWithEyedropper(exclude: true)
             }
+        )
+        .help(TroveL10n.t("filterbar.color.eyedropper_dual", fallback: "屏幕吸色筛图（右键 / ⌥点按吸色排除）"))
+        .accessibilityLabel(TroveL10n.t("filterbar.color.eyedropper", fallback: "屏幕吸色筛图"))
+    }
 
-            HStack(spacing: 4) {
-                ForEach(PaletteFilterPreset.presets) { preset in
-                    let isSel = appState.filters.colorHex == preset.hex
-                    FilterColorSwatchButton(
-                        color: preset.color,
-                        isSelected: isSel,
-                        useDarkCheckmark: preset.id == "yellow",
-                        animationsEnabled: animOn,
-                        accessibilityLabelText: TroveL10n.f("filterbar.color.a11y_fmt", fallback: "按色彩筛选：%@", preset.label),
-                        helpText: preset.label
-                    ) {
-                        appState.filters.colorHex = isSel ? nil : preset.hex
-                        appState.runQueryAndLayout()
+    private func compactColorPopover(animOn: Bool) -> some View {
+        ToneOpticsFilterPopoverView(
+            appState: appState,
+            searchDSL: searchDSL,
+            scentStore: scentStore,
+            animationsEnabled: animOn,
+            onExtractFromItem: { idx in
+                extractPaletteHarmonyFromItem(itemIdx: idx)
+            },
+            onDismiss: {
+                openPopover = nil
+            }
+        )
+    }
+
+    private func extractPaletteHarmonyFromItem(itemIdx: UInt32) {
+        guard let lib = appState.libHandle,
+              let detail = lib.itemDetailDict(itemIdx: itemIdx)
+        else { return }
+        var hexes: [String] = []
+        if let palettes = detail["palettes"] as? [[String: Any]] {
+            for p in palettes.prefix(3) {
+                if let rgb = p["color"] as? [Any], rgb.count >= 3,
+                   let r = (rgb[0] as? NSNumber)?.intValue,
+                   let g = (rgb[1] as? NSNumber)?.intValue,
+                   let b = (rgb[2] as? NSNumber)?.intValue
+                {
+                    let rr = max(0, min(255, r))
+                    let gg = max(0, min(255, g))
+                    let bb = max(0, min(255, b))
+                    let hex = String(format: "#%02X%02X%02X", rr, gg, bb)
+                    if !hexes.contains(hex) {
+                        hexes.append(hex)
                     }
                 }
             }
         }
-        .padding(12)
-        .troveGlassPanel(edge: .floating)
+        guard let first = hexes.first else {
+            appState.showToast(TroveL10n.t("filterbar.color.no_palette_toast", fallback: "该素材暂无可提取的主色调信息"), severity: .info)
+            return
+        }
+        appState.filters.colorHex = first
+        appState.searchDSL.harmonyColorHexes = Array(hexes.dropFirst().prefix(2))
+        appState.runQueryAndLayout()
     }
 
     // MARK: - Pill 3: Active Filter Actions Capsule
 
-    private var unsupportedSmartFolderCriteriaLabels: [String] {
-        var labels: [String] = []
-        if appState.cloudFilterMode != .all {
-            labels.append(TroveL10n.t("filterbar.cloud.status", fallback: "云端状态"))
-        }
-        if activeDomainSearchTokenCount > 0 {
-            labels.append(TroveL10n.t("filterbar.smart.unsup_dsl", fallback: "搜索栏域语法词"))
-        }
-        return labels
-    }
-
-    private func activeActionsCapsule(density: ActionPillDensity) -> some View {
-        let saveTitle: String? = {
-            switch density {
-            case .full: return TroveL10n.t("filterbar.save_smart", fallback: "存为智能文件夹")
-            case .short: return TroveL10n.t("filter.save_smart_short", fallback: "存为智能")
-            case .iconOnly: return nil
-            }
-        }()
-        let clearTitle: String? = (density == .iconOnly) ? nil : TroveL10n.t("action.clear", fallback: "清除")
-        let canSaveConditions = (appState.filters.buildExpandedSmartFolderConditionsJSON(
-            activeVideoLens: isVideoLensFilterEffective ? appState.videoLensState : nil,
-            activeFontLens: isFontLensFilterEffective ? appState.fontLensState : nil
-        ) != nil)
-        let unsupportedCriteria = unsupportedSmartFolderCriteriaLabels
-        let unsupportedSummary = unsupportedCriteria.joined(separator: TroveL10n.t("filterbar.list_sep", fallback: "、"))
-        let saveDisabled = !appState.isWritable || !canSaveConditions
-        let saveHelp: String = {
-            if !appState.isWritable {
-                return appState.readOnlyReasonMessage
-            }
-            if !canSaveConditions {
-                return TroveL10n.f(
-                    "filterbar.save_smart.none_help",
-                    fallback: "当前仅包含暂不支持保存为智能文件夹的筛选（%@）。",
-                    unsupportedSummary
-                )
-            }
-            if !unsupportedCriteria.isEmpty {
-                return TroveL10n.f(
-                    "filterbar.save_smart.partial_help",
-                    fallback: "将保存全部支持的结构化筛选条件；不包含：%@",
-                    unsupportedSummary
-                )
-            }
-            return TroveL10n.t("filterbar.save_smart.help", fallback: "将当前筛选保存为智能文件夹")
-        }()
-        let saveForeground: Color = {
-            if saveDisabled { return Color.secondary.opacity(0.45) }
-            if !unsupportedCriteria.isEmpty { return Color.orange }
-            return Color.primary
-        }()
+    private var activeActionsCapsule: some View {
+        let saveTitle = WorkText.t("save")
+        let clearHelp = TroveL10n.t("filterbar.clear_all", fallback: "清除全部筛选条件")
 
         return HStack(spacing: 2) {
             FilterActionCapsuleButton(
-                title: saveTitle,
-                systemImage: "sparkles.rectangle.stack",
-                foreground: saveForeground,
-                isDisabled: saveDisabled
+                title: safeWidth >= 800 ? saveTitle : nil,
+                systemImage: "bookmark",
+                isDisabled: appState.queryHandle == nil
             ) {
                 commitTextDraftsNow()
-                if !unsupportedCriteria.isEmpty {
-                    appState.showToast(
-                        TroveL10n.f(
-                            "filterbar.save_smart.partial_toast",
-                            fallback: "保存时将仅保留智能文件夹支持的结构化条件（不含：%@）",
-                            unsupportedSummary
-                        ),
-                        severity: .info
-                    )
-                }
                 smartFolderDraftName = ""
                 showSaveSmartFolderSheet = true
             }
-            .help(saveHelp)
-            .accessibilityLabel(TroveL10n.t("filterbar.save_smart", fallback: "存为智能文件夹"))
+            .help(WorkText.t("saveHelp"))
+            .accessibilityLabel(saveTitle)
+            .accessibilityIdentifier("trove.filter.save")
 
             stripDivider
 
             FilterActionCapsuleButton(
-                title: clearTitle,
-                systemImage: "xmark.circle.fill",
-                foreground: .red,
-                hoverTint: Color.red.opacity(0.11),
+                title: safeWidth >= 400 ? TroveL10n.t("action.clear", fallback: "清除") : nil,
+                systemImage: "xmark.circle",
                 isDisabled: false
             ) {
                 textFilterDebounceTask?.cancel()
@@ -532,23 +1303,13 @@ struct CollapsibleFilterGlassBar: View {
                 lensDraft = ""
                 aiModelDraft = ""
                 aiLoraDraft = ""
-                appState.filters.clear()
+                appState.resetActiveFilters()
                 stripDomainSearchTokens()
-                appState.fontLensState.resetFilters()
-                if appState.videoLensState.isAnyFilterActive {
-                    let savedCb = appState.videoLensState.onFiltersChanged
-                    appState.videoLensState.onFiltersChanged = nil
-                    appState.videoLensState.resetFilters()
-                    appState.videoLensState.onFiltersChanged = savedCb
-                }
-                if appState.cloudFilterMode != .all {
-                    appState.setCloudFilterMode(.all)
-                } else {
-                    appState.runQueryAndLayout()
-                }
+                appState.runQueryAndLayout()
             }
-            .help(TroveL10n.t("filterbar.clear_all", fallback: "清除全部筛选条件"))
-            .accessibilityLabel(TroveL10n.t("filterbar.clear_all", fallback: "清除全部筛选条件"))
+            .help(clearHelp)
+            .accessibilityLabel(clearHelp)
+            .accessibilityIdentifier("trove.filter.clear")
         }
         .padding(.horizontal, 4)
         .frame(height: TroveGlassTokens.toolbarPillHeight)
@@ -592,10 +1353,6 @@ struct CollapsibleFilterGlassBar: View {
             .count
     }
 
-    private var activeDomainSearchTokenCount: Int {
-        Self.countDomainSearchTokens(in: appState.searchText)
-    }
-
     private func stripDomainSearchTokens() {
         let trimmed = appState.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -617,24 +1374,23 @@ struct CollapsibleFilterGlassBar: View {
 
     // MARK: - Advanced Filter Drawer Toggle & Responsive Wrapping Drawer
 
-    private var advancedDrawerToggleButton: some View {
-        let advCount = appState.filters.advancedFilterCount + activeDomainSearchTokenCount
+    private func advancedDrawerToggleButton(advCount: Int, showTitle: Bool) -> some View {
         let isOpen = appState.showAdvancedFilterDrawer
         return Button {
             appState.showAdvancedFilterDrawer.toggle()
         } label: {
             FilterChipVisual(
-                title: advCount > 0
+                title: showTitle ? (advCount > 0
                     ? TroveL10n.f("filterbar.adv_count", fallback: "高级 %d", advCount)
-                    : TroveL10n.t("filterbar.adv", fallback: "高级"),
-                systemImage: "slider.horizontal.below.square.filled.and.square",
+                    : TroveL10n.t("filterbar.adv", fallback: "高级")) : nil,
+                systemImage: "slider.horizontal.3",
                 chevronImage: isOpen ? "chevron.up" : "chevron.down",
                 isActive: isOpen || advCount > 0
             )
         }
         .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-        .troveNoFocusRing()
         .fixedSize()
+        .accessibilityIdentifier("trove.filter.advanced")
         .help(TroveL10n.t("filterbar.adv.help", fallback: "展开或收起高级筛选（EXIF / AIGC / 视频时长 / 日期区间 / 多标签）"))
         .accessibilityLabel(TroveL10n.t("filterbar.adv.a11y", fallback: "高级筛选抽屉"))
         .accessibilityValue(isOpen
@@ -644,20 +1400,24 @@ struct CollapsibleFilterGlassBar: View {
 
     private var advancedFilterDrawer: some View {
         let animOn = appState.displayOptions.enableAnimations
-        return VStack(alignment: .leading, spacing: 9) {
-            advancedDrawerExifAIGCSection
-            TroveGlassDivider()
-            advancedDrawerDurationDateTagSection(animOn: animOn)
-            TroveGlassDivider()
-            advancedDrawerAudioMotionSection
-            TroveGlassDivider()
-            advancedDrawerDomainDSLSection
+        return ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 9) {
+                advancedDrawerExifAIGCSection
+                TroveGlassDivider()
+                advancedDrawerDurationDateTagSection(animOn: animOn)
+                TroveGlassDivider()
+                advancedDrawerAudioMotionSection
+                TroveGlassDivider()
+                advancedDrawerDomainDSLSection
+            }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                min(Self.drawerLimit, ceil(proxy.size.height))
+            } action: { drawerHeight = $0 }
         }
+        .frame(maxWidth: .infinity, maxHeight: drawerHeight, alignment: .topLeading)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .troveGlassRoundedRect(cornerRadius: TroveGlassTokens.popoverRadius, interactive: true)
-        .shadow(color: TroveGlassTokens.panelShadow, radius: 10, y: 3)
+        .trovePaletteSurface()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(TroveL10n.t("filterbar.adv.a11y", fallback: "高级筛选抽屉"))
     }
@@ -726,8 +1486,6 @@ struct CollapsibleFilterGlassBar: View {
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
-                .fixedSize()
 
                 Menu {
                     Button(TroveL10n.t("filterbar.aperture.any", fallback: "不限光圈")) {
@@ -750,8 +1508,6 @@ struct CollapsibleFilterGlassBar: View {
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
-                .fixedSize()
             }
 
             HStack(spacing: 5) {
@@ -763,28 +1519,71 @@ struct CollapsibleFilterGlassBar: View {
                 Menu {
                     Button(TroveL10n.t("filterbar.ai_gen.all", fallback: "全部生成器")) {
                         appState.filters.aiGenerator = ""
+                        appState.filters.excludedAIGenerators.removeAll()
                         appState.runQueryAndLayout()
                     }
+                    Divider()
                     ForEach(["ComfyUI", "Automatic1111", "Midjourney", "NovelAI", "Draw Things", "InvokeAI"], id: \.self) { g in
-                        Button(g) {
-                            appState.filters.aiGenerator = g
+                        let isInc = appState.filters.aiGenerator.caseInsensitiveCompare(g) == .orderedSame
+                        let isEx = appState.filters.excludedAIGenerators.contains(where: { $0.caseInsensitiveCompare(g) == .orderedSame })
+                        Button {
+                            if NSEvent.modifierFlags.contains(.option) {
+                                TroveHaptics.perform(.cullDecision)
+                                appState.filters.toggleExcludeAIGenerator(g)
+                            } else {
+                                appState.filters.toggleIncludeAIGenerator(g)
+                            }
                             appState.runQueryAndLayout()
+                        } label: {
+                            if isInc {
+                                Label(g, systemImage: "checkmark")
+                            } else if isEx {
+                                Label(TroveL10n.f("filterbar.excl.excluded_fmt", fallback: "✓ 已排除 %@", g), systemImage: "minus.circle.fill")
+                            } else {
+                                Text(g)
+                            }
+                        }
+                    }
+                    Divider()
+                    Menu(TroveL10n.t("filterbar.ai_gen.exclude_sub", fallback: "排除 AI 生成器")) {
+                        ForEach(["ComfyUI", "Automatic1111", "Midjourney", "NovelAI", "Draw Things", "InvokeAI"], id: \.self) { g in
+                            let isEx = appState.filters.excludedAIGenerators.contains(where: { $0.caseInsensitiveCompare(g) == .orderedSame })
+                            Button(
+                                isEx
+                                    ? TroveL10n.f("filterbar.excl.excluded_fmt", fallback: "✓ 已排除 %@", g)
+                                    : TroveL10n.f("filterbar.excl.item_fmt", fallback: "排除 %@", g)
+                            ) {
+                                appState.filters.toggleExcludeAIGenerator(g)
+                                appState.runQueryAndLayout()
+                            }
                         }
                     }
                 } label: {
+                    let hasInc = !appState.filters.aiGenerator.isEmpty
+                    let exCnt = appState.filters.excludedAIGenerators.count
+                    let genLabel: String = {
+                        if hasInc { return appState.filters.aiGenerator }
+                        if exCnt == 1, let first = appState.filters.excludedAIGenerators.first {
+                            return "− \(first)"
+                        }
+                        if exCnt > 1 {
+                            return TroveL10n.f("filterbar.excl_n", fallback: "排除 %d", exCnt)
+                        }
+                        return TroveL10n.t("filterbar.ai_gen", fallback: "AI 工具")
+                    }()
                     drawerMenuChip(
-                        appState.filters.aiGenerator.isEmpty
-                            ? TroveL10n.t("filterbar.ai_gen", fallback: "AI 工具")
-                            : appState.filters.aiGenerator,
-                        isActive: !appState.filters.aiGenerator.isEmpty
+                        genLabel,
+                        isActive: hasInc || exCnt > 0,
+                        isWarning: !hasInc && exCnt > 0
                     )
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
-                .fixedSize()
+                .help(TroveL10n.t("filterbar.ai_gen.help_dual", fallback: "按 AI 生成器筛选（按住 ⌥ 点按选项可直接排除）"))
+            }
 
+            HStack(spacing: 5) {
                 TroveGlassTextField(
                     placeholder: TroveL10n.t("filterbar.ai_model", fallback: "模型/Checkpoint"),
                     text: $aiModelDraft,
@@ -808,19 +1607,9 @@ struct CollapsibleFilterGlassBar: View {
                 )
                 .frame(width: 96)
                 .troveOnChange(of: aiLoraDraft) { _, _ in scheduleTextDraftsCommit() }
-
-                Toggle(TroveL10n.t("filterbar.has_prompt", fallback: "含 Prompt"), isOn: Binding(
-                    get: { appState.filters.hasAIPromptOnly },
-                    set: { next in
-                        appState.filters.hasAIPromptOnly = next
-                        appState.runQueryAndLayout()
-                    }
-                ))
-                .toggleStyle(.checkbox)
-                .controlSize(.small)
-                .font(.caption)
-                .troveNoFocusRing()
             }
+
+            drawerPromptTriStateChip
 
             TroveGlassPillButton(
                 title: TroveL10n.t("common.apply", fallback: "应用"),
@@ -876,8 +1665,6 @@ struct CollapsibleFilterGlassBar: View {
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
-                .fixedSize()
             }
 
             // Custom Date Range
@@ -892,7 +1679,6 @@ struct CollapsibleFilterGlassBar: View {
                 .toggleStyle(.checkbox)
                 .controlSize(.mini)
                 .font(.caption)
-                .troveNoFocusRing()
 
                 if let from = appState.filters.customDateFrom {
                     DatePicker(
@@ -909,7 +1695,6 @@ struct CollapsibleFilterGlassBar: View {
                     .labelsHidden()
                     .controlSize(.mini)
                     .frame(width: 92)
-                    .troveNoFocusRing()
                 }
 
                 Toggle(TroveL10n.t("filterbar.date.to", fallback: "止"), isOn: Binding(
@@ -922,7 +1707,6 @@ struct CollapsibleFilterGlassBar: View {
                 .toggleStyle(.checkbox)
                 .controlSize(.mini)
                 .font(.caption)
-                .troveNoFocusRing()
 
                 if let to = appState.filters.customDateTo {
                     DatePicker(
@@ -939,7 +1723,6 @@ struct CollapsibleFilterGlassBar: View {
                     .labelsHidden()
                     .controlSize(.mini)
                     .frame(width: 92)
-                    .troveNoFocusRing()
                 }
             }
 
@@ -960,29 +1743,47 @@ struct CollapsibleFilterGlassBar: View {
                 )
 
                 TroveGlassTextField(
-                    placeholder: TroveL10n.t("filterbar.req_tag.ph", fallback: "+必需标签 (回车)"),
+                    placeholder: TroveL10n.t("filterbar.req_tag.ph_dual", fallback: "+标签 / -排除标签 (回车)"),
                     text: $reqTagDraft,
                     font: .caption,
                     paddingH: 7,
                     paddingV: 4,
                     accessibilityLabelText: TroveL10n.t("filterbar.req_tag.a11y", fallback: "添加必需标签"),
                     onSubmit: {
-                        let clean = reqTagDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !clean.isEmpty && !appState.filters.requiredTags.contains(clean) {
-                            appState.filters.requiredTags.append(clean)
-                            appState.runQueryAndLayout()
+                        let raw = reqTagDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if raw.hasPrefix("-") {
+                            let clean = String(raw.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !clean.isEmpty {
+                                appState.filters.toggleExcludeTag(clean)
+                                appState.runQueryAndLayout()
+                            }
+                        } else if !raw.isEmpty {
+                            let clean = raw.hasPrefix("#") ? String(raw.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines) : raw
+                            if !clean.isEmpty && !appState.filters.requiredTags.contains(clean) {
+                                appState.filters.excludedTags.removeAll { $0 == clean }
+                                appState.filters.requiredTags.append(clean)
+                                appState.runQueryAndLayout()
+                            }
                         }
                         reqTagDraft = ""
                     }
                 )
-                .frame(width: 122)
+                .frame(width: 148)
             }
 
             ForEach(appState.filters.requiredTags, id: \.self) { t in
                 HStack(spacing: 4) {
-                    Text("#\(t)")
-                        .font(.caption2.weight(.medium))
-                        .lineLimit(1)
+                    Button {
+                        appState.filters.toggleExcludeTag(t)
+                        appState.runQueryAndLayout()
+                    } label: {
+                        Text("#\(t)")
+                            .font(.caption2.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .help(TroveL10n.f("filterbar.excl.invert_to_excl", fallback: "改为排除「%@」", "#\(t)"))
+
                     Button {
                         appState.filters.requiredTags.removeAll { $0 == t }
                         appState.runQueryAndLayout()
@@ -992,13 +1793,50 @@ struct CollapsibleFilterGlassBar: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .troveNoFocusRing()
-                    .accessibilityLabel("移除标签 \(t)")
-                    .help("移除标签 \(t)")
+                    .accessibilityLabel(TroveL10n.f("filterbar.tag.remove_a11y", fallback: "移除标签 %@", t))
+                    .help(TroveL10n.f("filterbar.tag.remove_a11y", fallback: "移除标签 %@", t))
                 }
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(TroveGlassTokens.rowSelectedFill, in: Capsule())
+                .overlay(
+                    FilterSecondaryClickOverlay {
+                        TroveHaptics.perform(.cullDecision)
+                        appState.filters.toggleExcludeTag(t)
+                        appState.runQueryAndLayout()
+                    }
+                )
+            }
+
+            ForEach(appState.filters.excludedTags, id: \.self) { t in
+                HStack(spacing: 4) {
+                    Button {
+                        appState.filters.toggleIncludeTag(t)
+                        appState.runQueryAndLayout()
+                    } label: {
+                        Text("−#\(t)")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Color.orange)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .help(TroveL10n.f("filterbar.excl.chip_invert_help", fallback: "点按切换为仅包含「%@」", "#\(t)"))
+
+                    Button {
+                        appState.filters.excludedTags.removeAll { $0 == t }
+                        appState.runQueryAndLayout()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(TroveL10n.f("filterbar.excl.chip_remove_help", fallback: "取消排除「%@」", "#\(t)"))
+                    .help(TroveL10n.f("filterbar.excl.chip_remove_help", fallback: "取消排除「%@」", "#\(t)"))
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color.orange.opacity(0.14), in: Capsule())
             }
         }
     }
@@ -1034,14 +1872,14 @@ struct CollapsibleFilterGlassBar: View {
                     let bpmActive = hasSearchToken(prefix: "bpm")
                     drawerMenuChip(
                         bpmActive ? activeSearchTokenSummary(prefix: "bpm", fallback: "BPM") : "BPM",
-                        isActive: bpmActive
+                        isActive: bpmActive,
+                        isWarning: hasNegatedSearchToken(prefix: "bpm")
                     )
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
-                .fixedSize()
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "bpm") })
 
                 Menu {
                     Button(TroveL10n.t("filter.audio.key_all", fallback: "不限调性")) {
@@ -1066,15 +1904,17 @@ struct CollapsibleFilterGlassBar: View {
                     let keyActive = hasSearchToken(prefix: "key")
                     drawerMenuChip(
                         keyActive ? activeSearchTokenSummary(prefix: "key", fallback: TroveL10n.t("audio.strip.col.key", fallback: "调性")) : TroveL10n.t("audio.strip.col.key", fallback: "调性"),
-                        isActive: keyActive
+                        isActive: keyActive,
+                        isWarning: hasNegatedSearchToken(prefix: "key")
                     )
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
-                .fixedSize()
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "key") })
+            }
 
+            HStack(spacing: 5) {
                 Menu {
                     Button(TroveL10n.t("filter.audio.lufs_all", fallback: "不限响度")) {
                         replaceSearchTokens(prefixes: ["lufs"], with: [])
@@ -1092,14 +1932,14 @@ struct CollapsibleFilterGlassBar: View {
                     let lufsActive = hasSearchToken(prefix: "lufs")
                     drawerMenuChip(
                         lufsActive ? activeSearchTokenSummary(prefix: "lufs", fallback: "LUFS") : "LUFS",
-                        isActive: lufsActive
+                        isActive: lufsActive,
+                        isWarning: hasNegatedSearchToken(prefix: "lufs")
                     )
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
-                .fixedSize()
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "lufs") })
 
                 Menu {
                     Button(TroveL10n.t("filter.audio.ucs_all", fallback: "不限 UCS 分类")) {
@@ -1115,14 +1955,14 @@ struct CollapsibleFilterGlassBar: View {
                     let ucsActive = hasSearchToken(prefix: "ucs")
                     drawerMenuChip(
                         ucsActive ? activeSearchTokenSummary(prefix: "ucs", fallback: "UCS") : "UCS",
-                        isActive: ucsActive
+                        isActive: ucsActive,
+                        isWarning: hasNegatedSearchToken(prefix: "ucs")
                     )
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
-                .fixedSize()
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "ucs") })
 
                 drawerTraitToggleChip(title: TroveL10n.t("filter.audio.stems", fallback: "Stems"), traitKey: "audio_stems")
             }
@@ -1135,6 +1975,9 @@ struct CollapsibleFilterGlassBar: View {
 
                 drawerTraitToggleChip(title: TroveL10n.t("filter.motion.sequence", fallback: "图像序列"), traitKey: "image_sequence")
                 drawerTraitToggleChip(title: TroveL10n.t("compound.kind.live_photo", fallback: "实况照片"), traitKey: "live_photo")
+            }
+
+            HStack(spacing: 5) {
                 drawerTraitToggleChip(title: "VFX", traitKey: "vfx_overlay")
                 drawerTraitToggleChip(title: "Log", traitKey: "log_color_space")
                 drawerTraitToggleChip(title: "Lottie / Rive", traitKey: "interactive_motion")
@@ -1159,9 +2002,10 @@ struct CollapsibleFilterGlassBar: View {
                     Button("≥ 100k") { replaceSearchTokens(prefixes: ["tris"], with: ["tris>=100000"]) }
                 } label: {
                     let on = hasSearchToken(prefix: "tris")
-                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "tris", fallback: "Tris") : TroveL10n.t("filter.spatial3d.tris", fallback: "面数"), isActive: on)
+                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "tris", fallback: "Tris") : TroveL10n.t("filter.spatial3d.tris", fallback: "面数"), isActive: on, isWarning: hasNegatedSearchToken(prefix: "tris"))
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).troveNoFocusRing().fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "tris") })
 
                 Menu {
                     Button(TroveL10n.t("filter.spatial3d.pbr_all", fallback: "不限 PBR 槽位")) {
@@ -1172,9 +2016,10 @@ struct CollapsibleFilterGlassBar: View {
                     }
                 } label: {
                     let on = hasSearchToken(prefix: "pbr")
-                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "pbr", fallback: "PBR") : "PBR", isActive: on)
+                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "pbr", fallback: "PBR") : "PBR", isActive: on, isWarning: hasNegatedSearchToken(prefix: "pbr"))
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).troveNoFocusRing().fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "pbr") })
 
                 drawerTraitToggleChip(title: "HDRI", traitKey: "hdri_360")
             }
@@ -1189,9 +2034,10 @@ struct CollapsibleFilterGlassBar: View {
                     }
                 } label: {
                     let on = hasSearchToken(prefix: "arch")
-                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "arch", fallback: "Arch") : TroveL10n.t("filter.tools.arch", fallback: "基模"), isActive: on)
+                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "arch", fallback: "Arch") : TroveL10n.t("filter.tools.arch", fallback: "基模"), isActive: on, isWarning: hasNegatedSearchToken(prefix: "arch"))
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).troveNoFocusRing().fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "arch") })
 
                 drawerTraitToggleChip(title: "3D LUT", traitKey: "lut_3d")
                 drawerTraitToggleChip(title: "Shader", traitKey: "shader_live")
@@ -1207,9 +2053,10 @@ struct CollapsibleFilterGlassBar: View {
                     }
                 } label: {
                     let on = hasSearchToken(prefix: "lang")
-                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "lang", fallback: "Lang") : TroveL10n.t("filter.textdoc.lang", fallback: "语言"), isActive: on)
+                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "lang", fallback: "Lang") : TroveL10n.t("filter.textdoc.lang", fallback: "语言"), isActive: on, isWarning: hasNegatedSearchToken(prefix: "lang"))
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).troveNoFocusRing().fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "lang") })
 
                 Menu {
                     Button(TroveL10n.t("filter.textdoc.pages_all", fallback: "不限页数")) {
@@ -1220,10 +2067,13 @@ struct CollapsibleFilterGlassBar: View {
                     Button(TroveL10n.t("filterbar.pages.ge100", fallback: "≥ 100 页")) { replaceSearchTokens(prefixes: ["pages"], with: ["pages>=100"]) }
                 } label: {
                     let on = hasSearchToken(prefix: "pages")
-                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "pages", fallback: "Pages") : TroveL10n.t("filter.textdoc.pages", fallback: "页数"), isActive: on)
+                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "pages", fallback: "Pages") : TroveL10n.t("filter.textdoc.pages", fallback: "页数"), isActive: on, isWarning: hasNegatedSearchToken(prefix: "pages"))
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).troveNoFocusRing().fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "pages") })
+            }
 
+            HStack(spacing: 5) {
                 Menu {
                     Button(TroveL10n.t("filter.webarchive.site_all", fallback: "不限来源站点")) {
                         replaceSearchTokens(prefixes: ["site"], with: [])
@@ -1233,43 +2083,112 @@ struct CollapsibleFilterGlassBar: View {
                     }
                 } label: {
                     let on = hasSearchToken(prefix: "site")
-                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "site", fallback: "Site") : TroveL10n.t("filter.webarchive.site", fallback: "站点"), isActive: on)
+                    drawerMenuChip(on ? activeSearchTokenSummary(prefix: "site", fallback: "Site") : TroveL10n.t("filter.webarchive.site", fallback: "站点"), isActive: on, isWarning: hasNegatedSearchToken(prefix: "site"))
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).troveNoFocusRing().fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .overlay(FilterSecondaryClickOverlay { invertSearchTokens(prefix: "site") })
 
                 drawerTraitToggleChip(title: TroveL10n.t("filter.webarchive.archive", fallback: "归档"), traitKey: "archive_inspectable")
             }
         }
     }
 
-    private func drawerTraitToggleChip(title: String, traitKey: String) -> some View {
-        let isOn = appState.filters.requiredTraits.contains(traitKey)
+    private var drawerPromptTriStateChip: some View {
+        let isInc = appState.filters.hasAIPromptOnly
+        let isEx = appState.filters.excludeAIPrompt
+        let title: String = {
+            if isEx { return TroveL10n.t("filterbar.no_prompt", fallback: "排除 Prompt") }
+            return TroveL10n.t("filterbar.has_prompt", fallback: "含 Prompt")
+        }()
         return Button {
-            if isOn {
-                appState.filters.requiredTraits.removeAll { $0 == traitKey }
+            if NSEvent.modifierFlags.contains(.option) {
+                TroveHaptics.perform(.cullDecision)
+                appState.filters.excludeAIPrompt.toggle()
+                if appState.filters.excludeAIPrompt { appState.filters.hasAIPromptOnly = false }
             } else {
-                appState.filters.requiredTraits.append(traitKey)
+                appState.filters.hasAIPromptOnly.toggle()
+                if appState.filters.hasAIPromptOnly { appState.filters.excludeAIPrompt = false }
             }
             appState.runQueryAndLayout()
         } label: {
-            Text(title)
-                .font(.caption.weight(isOn ? .semibold : .medium))
-                .lineLimit(1)
-                .foregroundStyle(isOn ? Color.accentColor : Color.primary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    isOn ? TroveGlassTokens.rowSelectedFill : TroveGlassTokens.recessedWellFill,
-                    in: Capsule()
-                )
+            HStack(spacing: 3.5) {
+                Image(systemName: isEx ? "minus.circle.fill" : (isInc ? "checkmark.circle.fill" : "text.quote"))
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(title)
+                    .font(.caption.weight((isInc || isEx) ? .semibold : .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isEx ? Color.orange : (isInc ? Color.accentColor : Color.primary))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                isEx
+                    ? Color.orange.opacity(0.15)
+                    : (isInc ? TroveGlassTokens.rowSelectedFill : TroveGlassTokens.recessedWellFill),
+                in: Capsule()
+            )
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .troveNoFocusRing()
         .fixedSize()
+        .overlay(
+            FilterSecondaryClickOverlay {
+                TroveHaptics.perform(.cullDecision)
+                appState.filters.excludeAIPrompt.toggle()
+                if appState.filters.excludeAIPrompt { appState.filters.hasAIPromptOnly = false }
+                appState.runQueryAndLayout()
+            }
+        )
+        .help(TroveL10n.t("filterbar.has_prompt.help_dual", fallback: "点按筛选含 AI 提示词素材 · 右键 / ⌥点按排除含提示词素材"))
+    }
+
+    private func drawerTraitToggleChip(title: String, traitKey: String) -> some View {
+        let isOn = appState.filters.requiredTraits.contains(traitKey)
+        let isEx = appState.filters.excludedTraits.contains(traitKey)
+        return Button {
+            if NSEvent.modifierFlags.contains(.option) {
+                TroveHaptics.perform(.cullDecision)
+                appState.filters.toggleExcludeTrait(traitKey)
+            } else {
+                appState.filters.toggleIncludeTrait(traitKey)
+            }
+            appState.runQueryAndLayout()
+        } label: {
+            HStack(spacing: 3) {
+                if isEx {
+                    Image(systemName: "minus")
+                        .font(.system(size: 8.5, weight: .bold))
+                }
+                Text(title)
+                    .font(.caption.weight((isOn || isEx) ? .semibold : .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isEx ? Color.orange : (isOn ? Color.accentColor : Color.primary))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                isEx
+                    ? Color.orange.opacity(0.15)
+                    : (isOn ? TroveGlassTokens.rowSelectedFill : TroveGlassTokens.recessedWellFill),
+                in: Capsule()
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .overlay(
+            FilterSecondaryClickOverlay {
+                TroveHaptics.perform(.cullDecision)
+                appState.filters.toggleExcludeTrait(traitKey)
+                appState.runQueryAndLayout()
+            }
+        )
+        .help(TroveL10n.f("filterbar.trait.help_dual", fallback: "点按筛选「%@」· 右键 / ⌥点按排除", title))
     }
 
     private func tokenMatchesPrefix(_ token: String, prefix: String) -> Bool {
-        let lower = token.lowercased()
+        var lower = token.lowercased()
+        if lower.hasPrefix("-") { lower.removeFirst() }
         guard lower.hasPrefix(prefix) else { return false }
         let rest = lower.dropFirst(prefix.count)
         return rest.hasPrefix(":") || rest.hasPrefix("=") || rest.hasPrefix(">") || rest.hasPrefix("<") || rest.hasPrefix("!")
@@ -1279,6 +2198,15 @@ struct CollapsibleFilterGlassBar: View {
         appState.searchText
             .split(whereSeparator: \.isWhitespace)
             .contains { tokenMatchesPrefix(String($0), prefix: prefix) }
+    }
+
+    private func hasNegatedSearchToken(prefix: String) -> Bool {
+        appState.searchText
+            .split(whereSeparator: \.isWhitespace)
+            .contains { tok in
+                let s = String(tok)
+                return s.hasPrefix("-") && tokenMatchesPrefix(s, prefix: prefix)
+            }
     }
 
     private func activeSearchTokenSummary(prefix: String, fallback: String) -> String {
@@ -1294,17 +2222,41 @@ struct CollapsibleFilterGlassBar: View {
     }
 
     private func replaceSearchTokens(prefixes: [String], with replacements: [String]) {
+        let negateByOption = !replacements.isEmpty && NSEvent.modifierFlags.contains(.option)
+        let effectiveReplacements: [String] = negateByOption
+            ? replacements.map { $0.hasPrefix("-") ? $0 : "-\($0)" }
+            : replacements
         var kept = appState.searchText
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
             .filter { tok in !prefixes.contains { tokenMatchesPrefix(tok, prefix: $0) } }
-        kept.append(contentsOf: replacements)
+        kept.append(contentsOf: effectiveReplacements)
         appState.searchText = kept.joined(separator: " ")
         appState.runQueryAndLayout()
     }
 
-    private func drawerMenuChip(_ title: String, isActive: Bool) -> some View {
-        HStack(spacing: 3) {
+    private func invertSearchTokens(prefix: String) {
+        var updated = appState.searchText
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        var changed = false
+        for i in updated.indices where tokenMatchesPrefix(updated[i], prefix: prefix) {
+            if updated[i].hasPrefix("-") {
+                updated[i].removeFirst()
+            } else {
+                updated[i] = "-\(updated[i])"
+            }
+            changed = true
+        }
+        guard changed else { return }
+        TroveHaptics.perform(.cullDecision)
+        appState.searchText = updated.joined(separator: " ")
+        appState.runQueryAndLayout()
+    }
+
+    private func drawerMenuChip(_ title: String, isActive: Bool, isWarning: Bool = false) -> some View {
+        let tint: Color = isWarning ? .orange : .accentColor
+        return HStack(spacing: 3) {
             Text(title)
                 .font(.caption.weight(isActive ? .semibold : .medium))
                 .lineLimit(1)
@@ -1312,14 +2264,17 @@ struct CollapsibleFilterGlassBar: View {
                 .font(.system(size: 7.5, weight: .semibold))
                 .foregroundStyle(.tertiary)
         }
-        .foregroundStyle(isActive ? Color.accentColor : Color.primary)
+        .foregroundStyle(isActive ? tint : Color.primary)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(
-            isActive ? TroveGlassTokens.rowSelectedFill : TroveGlassTokens.recessedWellFill,
+            isActive
+                ? (isWarning ? Color.orange.opacity(0.15) : TroveGlassTokens.rowSelectedFill)
+                : TroveGlassTokens.recessedWellFill,
             in: Capsule()
         )
         .contentShape(Capsule())
+        .help(title)
     }
 
     private var isoChipLabel: String {
@@ -1340,7 +2295,7 @@ struct CollapsibleFilterGlassBar: View {
         }
     }
 
-    private func pickColorWithEyedropper() {
+    private func pickColorWithEyedropper(exclude: Bool = false) {
         let sampler = NSColorSampler()
         sampler.show { picked in
             guard let srgb = picked?.usingColorSpace(.sRGB) else { return }
@@ -1349,9 +2304,15 @@ struct CollapsibleFilterGlassBar: View {
             let b = Int(round(max(0, min(1, srgb.blueComponent)) * 255.0))
             let hex = String(format: "#%02X%02X%02X", r, g, b)
             Task { @MainActor in
-                appState.filters.colorHex = hex
-                appState.runQueryAndLayout()
-                appState.showToast(TroveL10n.f("filterbar.color.sampled_toast", fallback: "已按吸色 %@ 筛选相近色调", hex))
+                if exclude {
+                    appState.filters.toggleExcludeColor(hex)
+                    appState.runQueryAndLayout()
+                    appState.showToast(TroveL10n.f("filterbar.color.sampled_excl_toast", fallback: "已排除吸色 %@ 相近色调", hex))
+                } else {
+                    appState.filters.toggleIncludeColor(hex)
+                    appState.runQueryAndLayout()
+                    appState.showToast(TroveL10n.f("filterbar.color.sampled_toast", fallback: "已按吸色 %@ 筛选相近色调", hex))
+                }
             }
         }
     }
@@ -1363,484 +2324,375 @@ struct CollapsibleFilterGlassBar: View {
             .accessibilityHidden(true)
     }
 
-    // MARK: - Filter Criteria Menus
-
-    private func ratingMenu(facets: QueryFacets) -> some View {
-        let ratingActive = appState.filters.minRating != nil || appState.filters.exactRating != nil
-        let label: String = {
-            if let e = appState.filters.exactRating {
-                return e == 0 ? TroveL10n.t("filterbar.rating.unrated", fallback: "未评分") : "★\(e)"
-            }
-            if let m = appState.filters.minRating {
-                return "≥★\(m)"
-            }
-            return TroveL10n.t("filterbar.rating", fallback: "评分")
-        }()
-        return Menu {
-            ratingMenuItems(facets: facets)
-        } label: {
-            FilterChipVisual(
-                title: label,
-                systemImage: ratingActive ? "star.fill" : "star",
-                isActive: ratingActive
-            )
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
-        .fixedSize()
-    }
-
-    @ViewBuilder
-    private func ratingMenuItems(facets: QueryFacets) -> some View {
-        Button(TroveL10n.t("filterbar.rating.all", fallback: "全部评分")) {
-            appState.filters.minRating = nil
-            appState.filters.exactRating = nil
-            appState.runQueryAndLayout()
-        }
-        let unratedCnt = facets.starCounts.first ?? 0
-        Button(TroveL10n.f("filterbar.rating.unrated_n", fallback: "未评分 (%d)", unratedCnt)) {
-            appState.filters.minRating = nil
-            appState.filters.exactRating = 0
-            appState.runQueryAndLayout()
-        }
-        Divider()
-        ForEach([5, 4, 3, 2, 1] as [Int], id: \.self) { (n: Int) in
-            let atLeast = (n..<facets.starCounts.count).reduce(0) { $0 + facets.starCounts[$1] }
-            Button("≥ \(String(repeating: "★", count: n)) (\(atLeast))") {
-                appState.filters.exactRating = nil
-                appState.filters.minRating = n
-                appState.runQueryAndLayout()
-            }
-        }
-    }
-
-    private func shapeMenu(facets: QueryFacets) -> some View {
-        let shapeActive = appState.filters.shape != nil
-        return Menu {
-            shapeMenuItems(facets: facets)
-        } label: {
-            FilterChipVisual(
-                title: appState.filters.shape?.label ?? TroveL10n.t("filterbar.shape", fallback: "比例"),
-                systemImage: "aspectratio",
-                isActive: shapeActive
-            )
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
-        .fixedSize()
-    }
-
-    @ViewBuilder
-    private func shapeMenuItems(facets: QueryFacets) -> some View {
-        Button(TroveL10n.t("filterbar.shape.all", fallback: "全部比例")) {
-            appState.filters.shape = nil
-            appState.runQueryAndLayout()
-        }
-        Divider()
-        ForEach(ShapeFilter.allCases) { sh in
-            let cnt = facets.shapeCounts.first(where: { $0.key == sh.rawValue })?.count ?? 0
-            Button("\(sh.label) (\(cnt))") {
-                appState.filters.shape = sh
-                appState.runQueryAndLayout()
-            }
-        }
-    }
-
-    private var activeDomains: [DomainStat] {
-        let d = appState.currentFacets.domainCounts.filter { $0.count > 0 }
-        return d.isEmpty ? appState.domainCounts.filter { $0.count > 0 } : d
-    }
-
-    private var pinnedScopeDomain: AssetDomain? {
-        if case .domain(let d) = appState.scope { return d }
-        return nil
-    }
-
-    private var pinnedScopeFormatKey: String? {
-        if case .format(let fk) = appState.scope { return fk }
-        return nil
-    }
-
-    private func formatBucketLabel(for key: String) -> String {
-        activeFormats.first(where: { $0.key == key })?.label
-            ?? appState.formatCounts.first(where: { $0.key == key })?.label
-            ?? key.uppercased()
-    }
-
-    private func formatMenu() -> some View {
-        let pinnedDom = pinnedScopeDomain
-        let pinnedFmt = pinnedScopeFormatKey
-        let filterDom = (pinnedDom == nil) ? appState.filters.domain.flatMap { $0 == .unknown ? nil : $0 } : nil
-        let filterFmt = (pinnedFmt == nil) ? appState.filters.formatKey : nil
-        let filterRep = appState.filters.representation
-        let fmtActive = (filterDom != nil || filterFmt != nil || filterRep != nil)
-
-        let fLabel: String = {
-            if let dom = filterDom, let rep = filterRep {
-                return "\(dom.displayName) · \(rep.displayName)"
-            }
-            if let dom = filterDom {
-                return dom.displayName
-            }
-            if let fk = filterFmt {
-                return formatBucketLabel(for: fk)
-            }
-            if let rep = filterRep {
-                return rep.displayName
-            }
-            if let pinnedDom {
-                return pinnedDom.displayName
-            }
-            if let pinnedFmt {
-                return formatBucketLabel(for: pinnedFmt)
-            }
-            return TroveL10n.t("filter.domain_or_format", fallback: "域 / 格式")
-        }()
-
-        let chipIcon: String = {
-            if let dom = filterDom ?? pinnedDom {
-                return dom.sfSymbol
-            }
-            if let rep = filterRep {
-                return rep.sfSymbol
-            }
-            return "square.stack.3d.up"
-        }()
-
-        let chipHelp: String = {
-            if let pinnedDom {
-                return TroveL10n.f(
-                    "filterbar.fmt.pinned_dom_help",
-                    fallback: "侧边栏已固定资产域「%@」，可继续按载体形态或格式桶细分",
-                    pinnedDom.displayName
-                )
-            }
-            if let pinnedFmt {
-                return TroveL10n.f(
-                    "filterbar.fmt.pinned_fmt_help",
-                    fallback: "侧边栏已固定格式「%@」，可继续按资产域或载体形态细分",
-                    formatBucketLabel(for: pinnedFmt)
-                )
-            }
-            return TroveL10n.t("filterbar.fmt.help", fallback: "按资产域、载体形态或格式桶筛选")
-        }()
-
-        return Menu {
-            formatMenuItems()
-        } label: {
-            FilterChipVisual(
-                title: fLabel,
-                systemImage: chipIcon,
-                isActive: fmtActive
-            )
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
-        .fixedSize()
-        .help(chipHelp)
-    }
-
-    @ViewBuilder
-    private func formatMenuItems() -> some View {
-        let pinnedDom = pinnedScopeDomain
-        let pinnedFmt = pinnedScopeFormatKey
-        let hasFilterSelection = (appState.filters.formatKey != nil
-            || appState.filters.domain != nil
-            || appState.filters.representation != nil)
-
-        if let pinnedDom {
-            Button {} label: {
-                Label(
-                    TroveL10n.f("filterbar.fmt.pinned_fmt", fallback: "侧边栏已固定：%@", pinnedDom.displayName),
-                    systemImage: "pin.fill"
-                )
-            }
-            .disabled(true)
-            Divider()
-        } else if let pinnedFmt {
-            Button {} label: {
-                Label(
-                    TroveL10n.f("filterbar.fmt.pinned_fmt", fallback: "侧边栏已固定：%@", formatBucketLabel(for: pinnedFmt)),
-                    systemImage: "pin.fill"
-                )
-            }
-            .disabled(true)
-            Divider()
-        }
-
-        Button {
-            appState.filters.formatKey = nil
-            appState.filters.domain = nil
-            appState.filters.representation = nil
-            appState.runQueryAndLayout()
-        } label: {
-            let allTitle = TroveL10n.t("filter.all_domains_formats", fallback: "全部域与格式")
-            if !hasFilterSelection {
-                Label(allTitle, systemImage: "checkmark")
-            } else {
-                Text(allTitle)
-            }
-        }
-
-        if !activeDomains.isEmpty {
-            Divider()
-            Section(TroveL10n.t("sidebar.section.domains", fallback: "资产域")) {
-                ForEach(activeDomains) { stat in
-                    let isPinned = (pinnedDom == stat.domain)
-                    let isSelected = isPinned || (pinnedDom == nil && appState.filters.domain == stat.domain)
-                    Button {
-                        if appState.filters.domain == stat.domain {
-                            appState.filters.domain = nil
-                        } else {
-                            appState.filters.domain = stat.domain
-                            appState.filters.formatKey = nil
-                        }
-                        appState.runQueryAndLayout()
-                    } label: {
-                        let title = "\(stat.label) (\(stat.count))"
-                        if isSelected {
-                            Label(title, systemImage: "checkmark")
-                        } else {
-                            Label(title, systemImage: stat.sfSymbol)
-                        }
-                    }
-                    .disabled(pinnedDom != nil)
-                }
-            }
-        }
-        Divider()
-        Section(TroveL10n.t("groupby.representation", fallback: "载体形态")) {
-            ForEach(AssetRepresentation.allCases) { rep in
-                let isSelected = (appState.filters.representation == rep)
-                Button {
-                    if isSelected {
-                        appState.filters.representation = nil
-                    } else {
-                        appState.filters.representation = rep
-                        appState.filters.formatKey = nil
-                    }
-                    appState.runQueryAndLayout()
-                } label: {
-                    if isSelected {
-                        Label(rep.displayName, systemImage: "checkmark")
-                    } else {
-                        Label(rep.displayName, systemImage: rep.sfSymbol)
-                    }
-                }
-            }
-        }
-        if !activeFormats.isEmpty {
-            Divider()
-            Section(TroveL10n.t("filter.formats", fallback: "格式桶")) {
-                ForEach(activeFormats) { fmt in
-                    let isPinned = (pinnedFmt == fmt.key)
-                    let isSelected = isPinned || (pinnedFmt == nil && appState.filters.formatKey == fmt.key)
-                    Button {
-                        if appState.filters.formatKey == fmt.key {
-                            appState.filters.formatKey = nil
-                        } else {
-                            appState.filters.formatKey = fmt.key
-                            appState.filters.domain = nil
-                            appState.filters.representation = nil
-                        }
-                        appState.runQueryAndLayout()
-                    } label: {
-                        let title = "\(fmt.label) (\(fmt.count))"
-                        if isSelected {
-                            Label(title, systemImage: "checkmark")
-                        } else {
-                            Text(title)
-                        }
-                    }
-                    .disabled(pinnedFmt != nil)
-                }
-            }
-        }
-    }
-
-    private func resolutionMenu(facets: QueryFacets) -> some View {
-        let resActive = appState.filters.resolution != nil
-        return Menu {
-            resolutionMenuItems(facets: facets)
-        } label: {
-            FilterChipVisual(
-                title: appState.filters.resolution?.label ?? TroveL10n.t("inspector.motion.resolution", fallback: "分辨率"),
-                systemImage: "viewfinder",
-                isActive: resActive
-            )
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
-        .fixedSize()
-    }
-
-    @ViewBuilder
-    private func resolutionMenuItems(facets: QueryFacets) -> some View {
-        Button(TroveL10n.t("filterbar.res.all", fallback: "全部分辨率")) {
-            appState.filters.resolution = nil
-            appState.runQueryAndLayout()
-        }
-        Divider()
-        Button("4K+ (\(facets.uhdCount))") {
-            appState.filters.resolution = .uhd
-            appState.runQueryAndLayout()
-        }
-        Button("HD+ (\(facets.hdCount))") {
-            appState.filters.resolution = .hd
-            appState.runQueryAndLayout()
-        }
-        Button(TroveL10n.f("filterbar.res.small_n", fallback: "小图 <1280 (%d)", facets.smallCount)) {
-            appState.filters.resolution = .small
-            appState.runQueryAndLayout()
-        }
-    }
-
-    private func dateMenu() -> some View {
-        let dateActive = appState.filters.dateRange != nil
-        return Menu {
-            dateMenuItems()
-        } label: {
-            FilterChipVisual(
-                title: appState.filters.dateRange?.label ?? TroveL10n.t("filterbar.date", fallback: "时间"),
-                systemImage: "calendar",
-                isActive: dateActive
-            )
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
-        .fixedSize()
-    }
-
-    @ViewBuilder
-    private func dateMenuItems() -> some View {
-        Button(TroveL10n.t("filterbar.date.all", fallback: "全部时间")) {
-            appState.filters.dateRange = nil
-            appState.runQueryAndLayout()
-        }
-        Divider()
-        ForEach(DateRangeFilter.allCases) { dr in
-            Button(dr.label) {
-                appState.filters.dateRange = dr
-                appState.runQueryAndLayout()
-            }
-        }
-    }
-
-    private func cloudStatusMenu() -> some View {
-        let active = appState.cloudFilterMode != .all
-        return Menu {
-            ForEach(CloudFilterMode.allCases) { mode in
-                Button {
-                    appState.setCloudFilterMode(mode)
-                } label: {
-                    if appState.cloudFilterMode == mode {
-                        Label(mode.label, systemImage: "checkmark")
-                    } else {
-                        Label(mode.label, systemImage: mode.sfSymbol)
-                    }
-                }
-            }
-        } label: {
-            FilterChipVisual(
-                title: active ? appState.cloudFilterMode.label : TroveL10n.t("filterbar.cloud", fallback: "云端"),
-                systemImage: appState.cloudFilterMode.sfSymbol,
-                isActive: active
-            )
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
-        .fixedSize()
-        .help(TroveL10n.t("filterbar.cloud.help", fallback: "按 iCloud 本地/云端驻留状态筛选"))
-    }
-
-    private func triageMenu() -> some View {
-        let tf = appState.filters.triageFilter
-        let triageTitle: String = {
-            switch tf {
-            case .pick: return TroveL10n.t("inspector.triage.pick", fallback: "精选")
-            case .reject: return TroveL10n.t("inspector.triage.reject", fallback: "淘汰")
-            case .none?: return TroveL10n.t("filterbar.triage.unflagged", fallback: "未标记")
-            case nil: return TroveL10n.t("filterbar.triage", fallback: "审片")
-            }
-        }()
-        return Menu {
-            triageMenuItems()
-        } label: {
-            FilterChipVisual(
-                title: triageTitle,
-                systemImage: tf == .pick ? "checkmark.circle.fill" : "checklist",
-                isActive: tf != nil
-            )
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
-        .fixedSize()
-    }
-
-    @ViewBuilder
-    private func triageMenuItems() -> some View {
-        Button(TroveL10n.t("filterbar.triage.all", fallback: "全部审片状态")) {
-            appState.filters.triageFilter = nil
-            appState.runQueryAndLayout()
-        }
-        Divider()
-        Button(TroveL10n.f("filterbar.triage.pick_n", fallback: "仅精选 (%d)", appState.extendedMeta.triagePickIds.count)) {
-            appState.filters.triageFilter = .pick
-            appState.runQueryAndLayout()
-        }
-        Button(TroveL10n.f("filterbar.triage.reject_n", fallback: "仅淘汰 (%d)", appState.extendedMeta.triageRejectIds.count)) {
-            appState.filters.triageFilter = .reject
-            appState.runQueryAndLayout()
-        }
-        Button(TroveL10n.t("filterbar.triage.unflagged_only", fallback: "仅未标记")) {
-            appState.filters.triageFilter = TriageFlag.none
-            appState.runQueryAndLayout()
-        }
-    }
+    // MARK: - Exclusion Menu
 
     private func excludeMenu() -> some View {
-        let exCnt = appState.filters.excludedShapes.count + appState.filters.excludedTags.count + appState.filters.excludedExts.count
-        return Menu {
-            excludeMenuItems()
+        let structCnt = appState.filters.totalExclusionCount
+        let semActive = appState.hasActiveSemanticExclusion
+        let totalCnt = structCnt + (semActive ? max(1, appState.semanticNegativeTerms.count) : 0)
+        let title: String = {
+            if semActive && structCnt == 0 {
+                return TroveL10n.t("filterbar.sem_excl.pill_short", fallback: "语义排除")
+            }
+            if totalCnt > 0 {
+                return TroveL10n.f("filterbar.excl_n", fallback: "排除 %d", totalCnt)
+            }
+            return TroveL10n.t("filterbar.excl", fallback: "排除")
+        }()
+        return Button {
+            togglePopover(.exclude)
         } label: {
             FilterChipVisual(
-                title: exCnt > 0
-                    ? TroveL10n.f("filterbar.excl_n", fallback: "排除 %d", exCnt)
-                    : TroveL10n.t("filterbar.excl", fallback: "排除"),
-                systemImage: "minus.circle",
-                isActive: exCnt > 0,
+                title: title,
+                systemImage: semActive ? "sparkles" : "minus.circle",
+                isActive: totalCnt > 0,
                 warningTint: true
             )
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
+        .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
         .fixedSize()
+        .help(TroveL10n.t("filterbar.excl.hub_help", fallback: "全库语义排除、标签/扩展名排除及全部排除项管理"))
+        .popover(isPresented: popoverBinding(for: .exclude), arrowEdge: .bottom) {
+            excludeHubPopover()
+        }
+        .contextMenu {
+            if semActive {
+                Button(TroveL10n.t("filterbar.sem_excl.clear_help", fallback: "清除语义排除")) {
+                    appState.clearSemanticExclusion()
+                }
+            }
+            if totalCnt > 0 {
+                Button(TroveL10n.f("filterbar.excl.clear_n", fallback: "清除全部排除项 (%d)", totalCnt)) {
+                    appState.filters.clearAllExclusions()
+                    if appState.hasActiveSemanticExclusion {
+                        appState.clearSemanticExclusion(runQuery: false)
+                    }
+                    appState.runQueryAndLayout()
+                }
+                Divider()
+            }
+            Button(
+                appState.filters.excludedTriageFlags.contains(.reject)
+                    ? TroveL10n.t("filterbar.triage.unexcl_reject", fallback: "✓ 已隐藏淘汰项")
+                    : TroveL10n.t("filterbar.triage.excl_reject", fallback: "排除已淘汰素材")
+            ) {
+                appState.filters.toggleExcludeTriage(.reject)
+                appState.runQueryAndLayout()
+            }
+            Button(
+                appState.filters.excludedResolutions.contains(.small)
+                    ? TroveL10n.f("filterbar.excl.excluded_fmt", fallback: "✓ 已排除 %@", ResolutionFilter.small.label)
+                    : TroveL10n.f("filterbar.excl.item_fmt", fallback: "排除 %@", ResolutionFilter.small.label)
+            ) {
+                appState.filters.toggleExcludeResolution(.small)
+                appState.runQueryAndLayout()
+            }
+            Button(
+                appState.filters.excludedColorHexes.contains("grayscale")
+                    ? TroveL10n.f("filterbar.excl.excluded_fmt", fallback: "✓ 已排除 %@", TroveL10n.t("model.color.gray", fallback: "黑白灰"))
+                    : TroveL10n.f("filterbar.excl.item_fmt", fallback: "排除 %@", TroveL10n.t("model.color.gray", fallback: "黑白灰"))
+            ) {
+                appState.filters.toggleExcludeColor("grayscale")
+                appState.runQueryAndLayout()
+            }
+        }
+    }
+
+    func excludeHubPopover() -> some View {
+        let totalStruct = appState.filters.totalExclusionCount
+        let semActive = appState.hasActiveSemanticExclusion
+        let hasSemanticReady = aiModels.isSemanticReady && (semanticEngine.indexedCount > 0 || semanticEngine.indexedVideoKeyframeCount > 0)
+        let hasVLM = appState.localVLM.enrichedCount > 0
+        let canRunSemanticExclusion = hasSemanticReady || hasVLM
+        let negTerms = appState.semanticNegativeTerms
+        let tagCandidates: [String] = {
+            var list = appState.tags.prefix(12).map(\.name)
+            for ex in appState.filters.excludedTags where !list.contains(ex) {
+                list.insert(ex, at: 0)
+            }
+            return list
+        }()
+        let extCandidates: [String] = {
+            var list = appState.exts.prefix(10).map(\.ext)
+            for ex in appState.filters.excludedExts where !list.contains(ex) {
+                list.insert(ex, at: 0)
+            }
+            return list
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
+            FilterPopoverHeader(
+                title: TroveL10n.t("filterbar.excl.hub_title", fallback: "排除与全库语义过滤"),
+                canClear: totalStruct > 0 || semActive
+            ) {
+                semanticExcludeDraft = ""
+                appState.filters.clearAllExclusions()
+                if appState.hasActiveSemanticExclusion {
+                    appState.clearSemanticExclusion(runQuery: false)
+                }
+                appState.runQueryAndLayout()
+            }
+
+            // Section 1: Library-Wide Semantic Exclusion (works WITHOUT any positive semantic search!)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.orange)
+                    Text(TroveL10n.t("filterbar.sem_excl.section_title", fallback: "全库语义排除画面内容"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    if appState.isSemanticExcluding {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else if semActive && appState.semanticExclusionStatusMessage == nil {
+                        Text(
+                            searchDSL.isSemanticExclusionTruncated
+                                ? TroveL10n.f("filterbar.sem_excl.count_trunc_fmt", fallback: "已排 %@+", TroveFormat.count(appState.semanticExcludedIds.count))
+                                : TroveL10n.f("filterbar.sem_excl.count_fmt", fallback: "已排 %@", TroveFormat.count(appState.semanticExcludedIds.count))
+                        )
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(Color.orange)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.orange.opacity(0.14), in: Capsule())
+                    }
+                }
+
+                Text(TroveL10n.t("filterbar.sem_excl.section_desc", fallback: "无需输入语义搜索词，可直接对全库或当前筛选生效；多词用逗号或顿号分隔（如：文字、水印、黑白）"))
+                    .font(.caption2)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if canRunSemanticExclusion {
+                    HStack(spacing: 6) {
+                        TroveGlassTextField(
+                            placeholder: TroveL10n.t("hud.sem.excl_ph", fallback: "输入排除词…"),
+                            text: $semanticExcludeDraft,
+                            leadingIcon: "minus.circle",
+                            font: .caption,
+                            showsClearButton: true,
+                            paddingH: 8,
+                            paddingV: 5,
+                            accessibilityLabelText: TroveL10n.t("filterbar.sem_excl.input_a11y", fallback: "全库语义排除输入框"),
+                            onSubmit: {
+                                appState.applySemanticNegativeQuery(semanticExcludeDraft)
+                            }
+                        )
+
+                        TroveGlassPillButton(
+                            title: TroveL10n.t("common.apply", fallback: "应用"),
+                            style: .accent,
+                            compact: true
+                        ) {
+                            appState.applySemanticNegativeQuery(semanticExcludeDraft)
+                        }
+                    }
+
+                    if !negTerms.isEmpty {
+                        FlowLayout(spacing: 5, lineSpacing: 5) {
+                            ForEach(negTerms, id: \.self) { term in
+                                HStack(spacing: 4) {
+                                    Text("− \(term)")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(Color.orange)
+                                    Button {
+                                        appState.removeSemanticNegativeTerm(term)
+                                        semanticExcludeDraft = appState.semanticNegativeQuery
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 8, weight: .bold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(TroveL10n.f("filterbar.excl.chip_remove_help", fallback: "取消排除「%@」", term))
+                                    .help(TroveL10n.f("filterbar.excl.chip_remove_help", fallback: "取消排除「%@」", term))
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Color.orange.opacity(0.14), in: Capsule())
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        Text(TroveL10n.t("filterbar.sem_excl.strength", fallback: "排除强度"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        TroveGlassSegmentedControl(
+                            options: SemanticSensitivity.allCases,
+                            selection: Binding(
+                                get: { appState.semanticSensitivity },
+                                set: { next in
+                                    appState.semanticSensitivity = next
+                                    appState.refreshActiveSemanticSearch()
+                                }
+                            ),
+                            title: { $0.label },
+                            compact: true,
+                            animationsEnabled: appState.displayOptions.enableAnimations
+                        )
+                    }
+
+                    if let statusMsg = appState.semanticExclusionStatusMessage, !statusMsg.isEmpty {
+                        Text(statusMsg)
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        Text(
+                            !aiModels.isSemanticReady
+                                ? TroveL10n.t("filterbar.sem_excl.need_model", fallback: "安装本地语义模型后即可开启全库语义排除")
+                                : TroveL10n.t("filterbar.sem_excl.need_index", fallback: "建立语义索引后即可全库排除指定画面内容")
+                        )
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        if !aiModels.isSemanticReady {
+                            TroveGlassPillButton(
+                                title: TroveL10n.t("hud.sem.install_model", fallback: "安装模型…"),
+                                style: .accent,
+                                compact: true
+                            ) {
+                                openPopover = nil
+                                appState.openAIStudio(tab: .models)
+                            }
+                        } else if !semanticEngine.isBuilding {
+                            TroveGlassPillButton(
+                                title: TroveL10n.t("hud.sem.start_index", fallback: "开始分析"),
+                                style: .accent,
+                                compact: true
+                            ) {
+                                semanticEngine.buildIndex(appState: appState, packId: aiModels.activeSemanticPackId)
+                            }
+                        } else {
+                            ProgressView()
+                                .controlSize(.mini)
+                        }
+                    }
+                    .padding(8)
+                    .background(TroveGlassTokens.recessedWellFill, in: RoundedRectangle(cornerRadius: TroveGlassTokens.controlRadius, style: .continuous))
+                }
+            }
+
+            TroveGlassDivider()
+
+            // Section 2: Quick Tag & Extension Exclusions
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text(TroveL10n.t("filterbar.excl.tags", fallback: "排除标签"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    TroveGlassTextField(
+                        placeholder: TroveL10n.t("filterbar.excl.tag_input_ph", fallback: "输入标签回车…"),
+                        text: $exclTagDraft,
+                        font: .caption2,
+                        paddingH: 7,
+                        paddingV: 3,
+                        accessibilityLabelText: TroveL10n.t("filterbar.excl.tags", fallback: "排除标签"),
+                        onSubmit: {
+                            let clean = exclTagDraft
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                                .trimmingCharacters(in: CharacterSet(charactersIn: "#-"))
+                            if !clean.isEmpty {
+                                appState.filters.toggleExcludeTag(clean)
+                                appState.runQueryAndLayout()
+                            }
+                            exclTagDraft = ""
+                        }
+                    )
+                    .frame(width: 120)
+                }
+
+                if !tagCandidates.isEmpty {
+                    FlowLayout(spacing: 5, lineSpacing: 5) {
+                        ForEach(tagCandidates, id: \.self) { tag in
+                            let ex = appState.filters.excludedTags.contains(tag)
+                            Button {
+                                TroveHaptics.perform(.cullDecision)
+                                appState.filters.toggleExcludeTag(tag)
+                                appState.runQueryAndLayout()
+                            } label: {
+                                Text(ex ? "−#\(tag)" : "#\(tag)")
+                                    .font(.caption2.weight(ex ? .semibold : .medium))
+                                    .foregroundStyle(ex ? Color.orange : Color.primary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        ex ? Color.orange.opacity(0.16) : TroveGlassTokens.recessedWellFill,
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            if !extCandidates.isEmpty {
+                TroveGlassDivider()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(TroveL10n.t("filterbar.excl.exts", fallback: "排除扩展名"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    FlowLayout(spacing: 5, lineSpacing: 5) {
+                        ForEach(extCandidates, id: \.self) { ext in
+                            let ex = appState.filters.excludedExts.contains(where: { $0.caseInsensitiveCompare(ext) == .orderedSame })
+                            Button {
+                                TroveHaptics.perform(.cullDecision)
+                                appState.filters.toggleExcludeExt(ext)
+                                appState.runQueryAndLayout()
+                            } label: {
+                                Text(ex ? "−.\(ext.uppercased())" : ".\(ext.uppercased())")
+                                    .font(.caption2.weight(ex ? .semibold : .medium).monospaced())
+                                    .foregroundStyle(ex ? Color.orange : Color.primary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        ex ? Color.orange.opacity(0.16) : TroveGlassTokens.recessedWellFill,
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 316)
+        .troveGlassPanel(edge: .floating)
     }
 
     @ViewBuilder
-    private func excludeMenuItems() -> some View {
-        let totalEx = appState.filters.excludedShapes.count + appState.filters.excludedTags.count + appState.filters.excludedExts.count
+    func excludeMenuItems() -> some View {
+        let totalEx = appState.filters.totalExclusionCount + (appState.hasActiveSemanticExclusion ? 1 : 0)
+        Button {
+            semanticExcludeDraft = appState.semanticNegativeQuery
+            // Defer popover presentation one runloop tick so NSMenu teardown never swallows it.
+            DispatchQueue.main.async {
+                openPopover = .exclude
+            }
+        } label: {
+            Label(
+                appState.hasActiveSemanticExclusion
+                    ? TroveL10n.f("filterbar.sem_excl.chip_fmt", fallback: "语义排除: %@", appState.semanticNegativeQuery)
+                    : TroveL10n.t("filterbar.sem_excl.open_menu", fallback: "全库语义排除画面内容…"),
+                systemImage: "sparkles"
+            )
+        }
+        Divider()
         if totalEx > 0 {
             Button(TroveL10n.f("filterbar.excl.clear_n", fallback: "清除全部排除项 (%d)", totalEx)) {
-                appState.filters.excludedShapes.removeAll()
-                appState.filters.excludedTags.removeAll()
-                appState.filters.excludedExts.removeAll()
+                appState.filters.clearAllExclusions()
+                if appState.hasActiveSemanticExclusion {
+                    appState.clearSemanticExclusion(runQuery: false)
+                }
                 appState.runQueryAndLayout()
             }
             Divider()
@@ -1849,10 +2701,7 @@ struct CollapsibleFilterGlassBar: View {
         Menu(TroveL10n.t("filterbar.excl.shapes", fallback: "排除版式")) {
             if let curShape = appState.filters.shape {
                 Button(TroveL10n.f("filterbar.excl.switch_shape", fallback: "改为排除「%@」", curShape.label)) {
-                    appState.filters.shape = nil
-                    if !appState.filters.excludedShapes.contains(curShape) {
-                        appState.filters.excludedShapes.append(curShape)
-                    }
+                    appState.filters.toggleExcludeShape(curShape)
                     appState.runQueryAndLayout()
                 }
                 Divider()
@@ -1864,11 +2713,7 @@ struct CollapsibleFilterGlassBar: View {
                         ? TroveL10n.f("filterbar.excl.excluded_fmt", fallback: "✓ 已排除 %@", sh.label)
                         : TroveL10n.f("filterbar.excl.item_fmt", fallback: "排除 %@", sh.label)
                 ) {
-                    if ex {
-                        appState.filters.excludedShapes.removeAll { $0 == sh }
-                    } else {
-                        appState.filters.excludedShapes.append(sh)
-                    }
+                    appState.filters.toggleExcludeShape(sh)
                     appState.runQueryAndLayout()
                 }
             }
@@ -1886,18 +2731,14 @@ struct CollapsibleFilterGlassBar: View {
                 Text(TroveL10n.t("filterbar.excl.no_exts", fallback: "暂无可用扩展名"))
             } else {
                 ForEach(extCandidates, id: \.self) { ext in
-                    let ex = appState.filters.excludedExts.contains(ext)
+                    let ex = appState.filters.excludedExts.contains(where: { $0.caseInsensitiveCompare(ext) == .orderedSame })
                     let extTok = ".\(ext.uppercased())"
                     Button(
                         ex
                             ? TroveL10n.f("filterbar.excl.excluded_fmt", fallback: "✓ 已排除 %@", extTok)
                             : TroveL10n.f("filterbar.excl.item_fmt", fallback: "排除 %@", extTok)
                     ) {
-                        if ex {
-                            appState.filters.excludedExts.removeAll { $0 == ext }
-                        } else {
-                            appState.filters.excludedExts.append(ext)
-                        }
+                        appState.filters.toggleExcludeExt(ext)
                         appState.runQueryAndLayout()
                     }
                 }
@@ -1923,528 +2764,11 @@ struct CollapsibleFilterGlassBar: View {
                             ? TroveL10n.f("filterbar.excl.excluded_fmt", fallback: "✓ 已排除 %@", tagTok)
                             : TroveL10n.f("filterbar.excl.item_fmt", fallback: "排除 %@", tagTok)
                     ) {
-                        if ex {
-                            appState.filters.excludedTags.removeAll { $0 == tag }
-                        } else {
-                            appState.filters.excludedTags.append(tag)
-                        }
+                        appState.filters.toggleExcludeTag(tag)
                         appState.runQueryAndLayout()
                     }
                 }
             }
         }
-    }
-
-    private func overflowMoreMenu(
-        facets: QueryFacets,
-        includeRating: Bool,
-        includeShape: Bool,
-        includeFormat: Bool,
-        includeDate: Bool
-    ) -> some View {
-        let exCnt = appState.filters.excludedShapes.count + appState.filters.excludedTags.count + appState.filters.excludedExts.count
-        var overflowActiveCount = 0
-        if includeRating && (appState.filters.minRating != nil || appState.filters.exactRating != nil) { overflowActiveCount += 1 }
-        if includeShape && appState.filters.shape != nil { overflowActiveCount += 1 }
-        if includeFormat && (appState.filters.formatKey != nil || appState.filters.domain != nil || appState.filters.representation != nil) { overflowActiveCount += 1 }
-        if includeDate && appState.filters.dateRange != nil { overflowActiveCount += 1 }
-        if appState.filters.resolution != nil { overflowActiveCount += 1 }
-        if appState.filters.triageFilter != nil { overflowActiveCount += 1 }
-        if exCnt > 0 { overflowActiveCount += 1 }
-        if appState.isICloudLibrary && appState.cloudFilterMode != .all { overflowActiveCount += 1 }
-
-        let baseTitle = includeRating
-            ? TroveL10n.t("filterbar.criteria", fallback: "条件")
-            : TroveL10n.t("filterbar.more", fallback: "更多")
-        let title = overflowActiveCount > 0 ? "\(baseTitle) \(overflowActiveCount)" : baseTitle
-
-        return Menu {
-            if includeRating {
-                Menu(TroveL10n.t("filterbar.rating", fallback: "评分")) {
-                    ratingMenuItems(facets: facets)
-                }
-            }
-            if includeShape {
-                Menu(TroveL10n.t("filterbar.shape", fallback: "比例")) {
-                    shapeMenuItems(facets: facets)
-                }
-            }
-            if includeFormat {
-                Menu(TroveL10n.t("filter.domain_or_format", fallback: "域 / 格式")) {
-                    formatMenuItems()
-                }
-            }
-            Menu(TroveL10n.t("inspector.motion.resolution", fallback: "分辨率")) {
-                resolutionMenuItems(facets: facets)
-            }
-            if includeDate {
-                Menu(TroveL10n.t("filterbar.date", fallback: "时间")) {
-                    dateMenuItems()
-                }
-            }
-            Menu(TroveL10n.t("filterbar.triage", fallback: "审片")) {
-                triageMenuItems()
-            }
-            Menu(TroveL10n.t("filterbar.excl", fallback: "排除")) {
-                excludeMenuItems()
-            }
-            if appState.isICloudLibrary {
-                Menu(TroveL10n.t("filterbar.cloud.status", fallback: "云端状态")) {
-                    ForEach(CloudFilterMode.allCases) { mode in
-                        Button {
-                            appState.setCloudFilterMode(mode)
-                        } label: {
-                            if appState.cloudFilterMode == mode {
-                                Label(mode.label, systemImage: "checkmark")
-                            } else {
-                                Label(mode.label, systemImage: mode.sfSymbol)
-                            }
-                        }
-                    }
-                }
-            }
-        } label: {
-            FilterChipVisual(
-                title: title,
-                systemImage: includeRating ? "line.3.horizontal.decrease" : "ellipsis.circle",
-                isActive: overflowActiveCount > 0
-            )
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .troveNoFocusRing()
-        .fixedSize()
-    }
-}
-
-// MARK: - Filter Bar Micro-Components (Hover-Aware, Zero Focus Ring, Fixed Hit Slots)
-
-private struct FilterChipVisual: View {
-    let title: String
-    let systemImage: String
-    var chevronImage: String = "chevron.down"
-    let isActive: Bool
-    var warningTint: Bool = false
-
-    @ViewState private var isHovered: Bool = false
-
-    private var activeTint: Color {
-        warningTint ? Color.orange : Color.accentColor
-    }
-
-    var body: some View {
-        HStack(spacing: 3.5) {
-            Image(systemName: systemImage)
-                .font(.system(size: 11.5, weight: .medium))
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-            Image(systemName: chevronImage)
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.tertiary)
-        }
-        .foregroundStyle(isActive ? activeTint : Color.primary)
-        .padding(.horizontal, 6.5)
-        .padding(.vertical, 4)
-        .background(
-            isActive
-                ? activeTint.opacity(isHovered ? 0.20 : 0.14)
-                : (isHovered ? TroveGlassTokens.rowHoverFill : Color.clear),
-            in: Capsule()
-        )
-        .contentShape(Capsule())
-        .onHover { isHovered = $0 }
-        .troveMotion(TroveMotion.hover, value: isHovered)
-    }
-}
-
-private struct FilterActionCapsuleButton: View {
-    let title: String?
-    let systemImage: String
-    let foreground: Color
-    var hoverTint: Color = TroveGlassTokens.rowHoverFill
-    let isDisabled: Bool
-    let action: () -> Void
-
-    @ViewState private var isHovered: Bool = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 12, weight: .medium))
-                if let title {
-                    Text(title)
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                }
-            }
-            .foregroundStyle(foreground)
-            .padding(.horizontal, title == nil ? 7 : 8.5)
-            .padding(.vertical, 4)
-            .background(
-                (isHovered && !isDisabled) ? hoverTint : Color.clear,
-                in: Capsule()
-            )
-            .contentShape(Capsule())
-        }
-        .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-        .troveNoFocusRing()
-        .disabled(isDisabled)
-        .fixedSize()
-        .onHover { isHovered = $0 }
-        .troveMotion(TroveMotion.hover, value: isHovered)
-    }
-}
-
-private struct FilterColorSwatchButton: View {
-    let color: Color
-    let isSelected: Bool
-    let useDarkCheckmark: Bool
-    let animationsEnabled: Bool
-    let accessibilityLabelText: String
-    let helpText: String
-    let action: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var isHovered: Bool = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                if isSelected {
-                    Circle()
-                        .strokeBorder(Color.accentColor, lineWidth: 1.5)
-                        .frame(width: 17.5, height: 17.5)
-                }
-
-                Circle()
-                    .fill(color)
-                    .frame(width: 13, height: 13)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(Color.primary.opacity(isHovered ? 0.28 : 0.16), lineWidth: 0.6)
-                    )
-                    .overlay(
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(useDarkCheckmark ? Color.black.opacity(0.85) : Color.white)
-                            .opacity(isSelected ? 1 : 0)
-                    )
-                    .scaleEffect((isHovered && !reduceMotion && animationsEnabled) ? 1.12 : 1.0)
-            }
-            .frame(width: 18, height: 18)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .troveNoFocusRing()
-        .accessibilityLabel(accessibilityLabelText)
-        .help(helpText)
-        .onHover { isHovered = $0 }
-        .troveMotion(TroveMotion.hover, value: isHovered, enabled: animationsEnabled)
-        .troveMotion(TroveMotion.subtleState, value: isSelected, enabled: animationsEnabled)
-    }
-}
-
-// MARK: - Expanded Smart Folder Condition Serialization (Preserves Triage, Taxonomy, EXIF, AI & Exclusions)
-
-extension ActiveFilters {
-    /// Serializes ALL Rust-supported `ActiveFilters` criteria (plus active Video/Font Workspace Lens filters)
-    /// into a canonical `trove-conditions` JSON array, extending `buildConditionsJSON()` with triage, domain,
-    /// representation, traits, person, camera, lens, AI generator/model/LoRA/prompt, excluded tags/extensions,
-    /// and Video/Font lens rules so saving a Smart Folder never silently drops them.
-    @MainActor
-    func buildExpandedSmartFolderConditionsJSON(
-        extraSmartFolderConditions: [[String: Any]]? = nil,
-        activeVideoLens: VideoLensState? = nil,
-        activeFontLens: FontLensState? = nil
-    ) -> String? {
-        var groups: [[String: Any]] = []
-        if let baseStr = buildConditionsJSON(extraSmartFolderConditions: extraSmartFolderConditions),
-           let baseData = baseStr.data(using: .utf8),
-           let baseGroups = try? JSONSerialization.jsonObject(with: baseData) as? [[String: Any]]
-        {
-            groups.append(contentsOf: baseGroups)
-        } else if let extra = extraSmartFolderConditions {
-            groups.append(contentsOf: extra)
-        }
-
-        var extraRules: [[String: Any]] = []
-        var mergedTraits = requiredTraits
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        var effectiveDomain = (domain != nil && domain != .unknown) ? domain : nil
-
-        if let tf = triageFilter {
-            let val: String = {
-                switch tf {
-                case .pick: return "pick"
-                case .reject: return "reject"
-                case .none: return "none"
-                }
-            }()
-            extraRules.append([
-                "property": "triage",
-                "method": "equal",
-                "value": val,
-            ])
-        }
-
-        if let vl = activeVideoLens, vl.isAnyFilterActive {
-            if effectiveDomain == nil {
-                effectiveDomain = .motionVideo
-            }
-            if vl.aspectRatio != .all {
-                extraRules.append([
-                    "property": "aspectRatio",
-                    "method": "equal",
-                    "value": vl.aspectRatio.rawValue,
-                ])
-            }
-            switch vl.duration {
-            case .all: break
-            case .micro:
-                extraRules.append(["property": "duration", "method": "<", "value": [5, 0], "unit": "s"])
-            case .short:
-                extraRules.append(["property": "duration", "method": "between", "value": [5, 15], "unit": "s"])
-            case .medium:
-                extraRules.append(["property": "duration", "method": "between", "value": [15, 60], "unit": "s"])
-            case .long:
-                extraRules.append(["property": "duration", "method": "between", "value": [60, 300], "unit": "s"])
-            case .extended:
-                extraRules.append(["property": "duration", "method": ">=", "value": [300, 0], "unit": "s"])
-            }
-            switch vl.fps {
-            case .all: break
-            case .cinema24:
-                extraRules.append(["property": "fps", "method": "between", "value": [23.5, 24.5]])
-            case .pal25:
-                extraRules.append(["property": "fps", "method": "between", "value": [24.5, 25.5]])
-            case .ntsc30:
-                extraRules.append(["property": "fps", "method": "between", "value": [29.5, 30.5]])
-            case .smooth50_60:
-                extraRules.append(["property": "fps", "method": "between", "value": [49.5, 60.5]])
-            case .highFrame120Plus:
-                extraRules.append(["property": "fps", "method": ">=", "value": [119, 0]])
-            }
-            switch vl.resolution {
-            case .all: break
-            case .uhd8k, .uhd4k, .qhd2k, .fhd1080p:
-                extraRules.append(["property": "resolutionTier", "method": "equal", "value": vl.resolution.rawValue])
-            case .hd720OrLess:
-                extraRules.append(["property": "height", "method": "<=", "value": [720, 0]])
-            }
-            if vl.codec != .all {
-                extraRules.append(["property": "videoCodec", "method": "contain", "value": vl.codec.rawValue])
-            }
-            switch vl.audioPresence {
-            case .all: break
-            case .withAudio:
-                extraRules.append(["property": "hasAudio", "method": "equal", "value": "true"])
-            case .silent:
-                extraRules.append(["property": "hasAudio", "method": "equal", "value": "false"])
-            }
-            switch vl.watchStatus {
-            case .all: break
-            case .unwatched:
-                extraRules.append(["property": "playCount", "method": "=", "value": [0, 0]])
-            case .watched:
-                extraRules.append(["property": "playCount", "method": ">=", "value": [1, 0]])
-            case .frequent:
-                extraRules.append(["property": "playCount", "method": ">=", "value": [3, 0]])
-            case .stale30d:
-                extraRules.append(["property": "lastViewedDays", "method": ">=", "value": [30, 0]])
-            }
-            if vl.requireHDR && !mergedTraits.contains("hdr") {
-                mergedTraits.append("hdr")
-            }
-            if vl.requireAlpha && !mergedTraits.contains("has_alpha") {
-                mergedTraits.append("has_alpha")
-            }
-            if vl.requireTranscript && !mergedTraits.contains("has_transcript") {
-                mergedTraits.append("has_transcript")
-            }
-            if vl.requireLog {
-                extraRules.append(["property": "logProfile", "method": "not-empty"])
-            }
-            if vl.requireBookmarks {
-                extraRules.append(["property": "videoBookmarks", "method": ">=", "value": [1, 0]])
-            }
-        }
-
-        if let fl = activeFontLens, fl.hasActiveFontFilters {
-            if effectiveDomain == nil {
-                effectiveDomain = .typography
-            }
-            if fl.cjkFilter != .all {
-                extraRules.append(["property": "fontCjk", "method": "equal", "value": fl.cjkFilter.rawValue])
-            }
-            if fl.commercialOnly {
-                extraRules.append(["property": "fontLicense", "method": "contain", "value": "commercial"])
-            }
-            if fl.styleFilter != .all {
-                extraRules.append(["property": "fontStyle", "method": "equal", "value": fl.styleFilter.rawValue])
-            }
-        }
-
-        if let dom = effectiveDomain, dom != .unknown {
-            extraRules.append([
-                "property": "domain",
-                "method": "equal",
-                "value": dom.wireKey,
-            ])
-        }
-
-        if let rep = representation {
-            extraRules.append([
-                "property": "representation",
-                "method": "equal",
-                "value": rep.wireKey,
-            ])
-        }
-
-        if !mergedTraits.isEmpty {
-            extraRules.append([
-                "property": "traits",
-                "method": "intersection",
-                "value": mergedTraits,
-            ])
-        }
-
-        if let p = person?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty {
-            extraRules.append([
-                "property": "person",
-                "method": "union",
-                "value": [p],
-            ])
-        }
-
-        let cam = cameraFilter.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cam.isEmpty {
-            extraRules.append([
-                "property": "camera",
-                "method": "contain",
-                "value": cam,
-            ])
-        }
-
-        let lens = lensFilter.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !lens.isEmpty {
-            extraRules.append([
-                "property": "lens",
-                "method": "contain",
-                "value": lens,
-            ])
-        }
-
-        let gen = aiGenerator.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !gen.isEmpty {
-            extraRules.append([
-                "property": "generator",
-                "method": "contain",
-                "value": gen,
-            ])
-        }
-
-        let mdl = aiModel.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !mdl.isEmpty {
-            extraRules.append([
-                "property": "model",
-                "method": "contain",
-                "value": mdl,
-            ])
-        }
-
-        if hasAIPromptOnly {
-            extraRules.append([
-                "property": "prompt",
-                "method": "not-empty",
-            ])
-        }
-
-        let lora = aiLora.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !lora.isEmpty {
-            groups.append([
-                "match": "OR",
-                "rules": [
-                    ["property": "lora", "method": "union", "value": [lora]],
-                    ["property": "prompt", "method": "contain", "value": lora],
-                ],
-            ])
-        }
-
-        let cleanExclTags = excludedTags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        if !cleanExclTags.isEmpty {
-            extraRules.append([
-                "property": "tags",
-                "method": "identity",
-                "value": cleanExclTags,
-            ])
-        }
-
-        for exExt in excludedExts {
-            let cleanExt = exExt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard !cleanExt.isEmpty else { continue }
-            extraRules.append([
-                "property": "type",
-                "method": "unequal",
-                "value": cleanExt,
-            ])
-        }
-
-        if !extraRules.isEmpty {
-            groups.append(["match": "AND", "rules": extraRules])
-        }
-
-        guard !groups.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: groups),
-              let str = String(data: data, encoding: .utf8)
-        else { return nil }
-        return str
-    }
-}
-
-extension AppState {
-    func saveCurrentFilterAsSmartFolderExpanded(name: String) {
-        guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else { return }
-        let activeVideoLens: VideoLensState? = (lensState.resolvedLens == .videoWall && videoLensState.isAnyFilterActive)
-            ? videoLensState
-            : nil
-        let activeFontLens: FontLensState? = (lensState.resolvedLens == .fontTryoutWall && fontLensState.hasActiveFontFilters)
-            ? fontLensState
-            : nil
-        guard let condStr = filters.buildExpandedSmartFolderConditionsJSON(
-            activeVideoLens: activeVideoLens,
-            activeFontLens: activeFontLens
-        ),
-              let data = condStr.data(using: .utf8),
-              let conds = try? JSONSerialization.jsonObject(with: data)
-        else {
-            showToast(TroveL10n.t("filterbar.save_smart.need_condition", fallback: "请先开启至少一个结构化筛选条件"))
-            return
-        }
-        let pathSnap = libraryPath
-        let params: [String: Any] = ["name": cleanName, "conditions": conds]
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.runAction(name: "smartfolder.create", params: params, dryRun: false, journalDir: jdir)
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok {
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.showToast(TroveL10n.f("filterbar.save_smart.saved_toast", fallback: "已保存为智能文件夹「%@」", cleanName))
-                } else {
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("filterbar.save_smart.failed_toast", fallback: "保存智能文件夹失败"))
-                }
-            }
-        )
     }
 }

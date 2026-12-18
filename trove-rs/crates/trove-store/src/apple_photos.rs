@@ -166,6 +166,27 @@ struct ApplePhotosCloudUpdateInput {
     size_bytes: Option<i64>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApplePhotosPaletteSwatchInput {
+    color: [u8; 3],
+    #[serde(default)]
+    ratio: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApplePhotosPaletteUpdateInput {
+    #[serde(alias = "itemId", alias = "assetId", alias = "item_id", alias = "asset_id")]
+    id: String,
+    #[serde(default, alias = "dominant_rgb")]
+    dominant_rgb: Option<i64>,
+    #[serde(default)]
+    palettes: Option<Vec<ApplePhotosPaletteSwatchInput>>,
+    #[serde(default, alias = "palettes_json")]
+    palettes_json: Option<String>,
+}
+
 fn kv_upsert(tx: &Transaction<'_>, section: &str, key: &str, val: &Value, now: i64) -> StoreResult<()> {
     tx.execute(
         "INSERT INTO workflow_kv(section, key, value_json, updated_at_ms)
@@ -781,12 +802,12 @@ impl Store {
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6,
                     ?7, ?8, ?9, ?10,
-                    ?11, ?12, 0,
+                    ?11, ?12, ?13,
                     0, 0, 0, NULL, 0,
                     '', '', NULL, NULL,
-                    NULL, 0, 0, ?13,
-                    ?14, ?15, ?16, ?17,
-                    ?18, ?19, 0, 0
+                    NULL, 0, 0, ?14,
+                    ?15, ?16, ?17, ?18,
+                    ?19, ?20, 0, 0
                 )
                 ON CONFLICT(id) DO UPDATE SET
                     root_id = excluded.root_id,
@@ -800,7 +821,10 @@ impl Store {
                     duration_sec = COALESCE(excluded.duration_sec, assets.duration_sec),
                     btime_ms = excluded.btime_ms,
                     mtime_ms = excluded.mtime_ms,
+                    file_mtime_ns = excluded.file_mtime_ns,
                     is_missing = 0,
+                    dominant_rgb = CASE WHEN excluded.mtime_ms IS NOT assets.mtime_ms THEN NULL ELSE assets.dominant_rgb END,
+                    palettes_json = CASE WHEN excluded.mtime_ms IS NOT assets.mtime_ms THEN NULL ELSE assets.palettes_json END,
                     extra_json = excluded.extra_json,
                     domain = excluded.domain,
                     representation = excluded.representation,
@@ -852,6 +876,7 @@ impl Store {
                     .or_else(|| Some(trove_types::ext_to_mime(&ext_final).to_string()));
                 let btime = item.btime_ms.unwrap_or(now);
                 let mtime = item.mtime_ms.unwrap_or(btime);
+                let file_mtime_ns = mtime.saturating_mul(1_000_000);
                 let size_bytes = item.size_bytes.unwrap_or(0).max(0);
 
                 let (domain, repr, subtype, grammar, traits, ckind) = classify_apple_photos_item(item);
@@ -888,6 +913,7 @@ impl Store {
                     item.duration_sec,
                     btime,
                     mtime,
+                    file_mtime_ns,
                     merged_extra,
                     domain as i64,
                     repr as i64,
@@ -1182,6 +1208,180 @@ impl Store {
             touched_folder_ids: Vec::new(),
             history: self.history_state()?,
         })
+    }
+
+    /// Batch-persist extracted color palettes (`dominant_rgb` + `palettes_json`) for Apple Photos
+    /// assets in a single `Immediate` transaction, returning `touched_asset_ids` so FFI callers
+    /// immediately update in-memory `ItemRecord.{palettes, first_palette_color}` via delta sync.
+    pub fn apple_photos_set_palettes(
+        &mut self,
+        obj: &Map<String, Value>,
+    ) -> StoreResult<MutationReport> {
+        self.ensure_not_conflicted()?;
+        let updates: Vec<ApplePhotosPaletteUpdateInput> = obj
+            .get("items")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default();
+        if updates.is_empty() {
+            return Ok(MutationReport {
+                seq: 0,
+                op: "apple_photos.set_palettes".into(),
+                label: "写入 Apple 照片色彩调色板".into(),
+                touched_asset_ids: Vec::new(),
+                touched_folder_ids: Vec::new(),
+                history: self.history_state()?,
+            });
+        }
+
+        let now = now_ms();
+        let mut touched: Vec<String> = Vec::with_capacity(updates.len());
+        let mut seen: HashSet<String> = HashSet::with_capacity(updates.len());
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut upd = tx.prepare_cached(
+                "UPDATE assets
+                 SET dominant_rgb = ?2, palettes_json = ?3
+                 WHERE id = ?1 AND root_id = ?4",
+            )?;
+            for item in &updates {
+                let id = item.id.trim();
+                if id.is_empty() {
+                    continue;
+                }
+                let explicit_dom = item
+                    .dominant_rgb
+                    .filter(|&v| (0..=0xFF_FFFF).contains(&v));
+
+                let (dom_rgb, pal_json): (Option<i64>, Option<String>) =
+                    if let Some(ref swatches) = item.palettes {
+                        if !swatches.is_empty() {
+                            let arr: Vec<Value> = swatches
+                                .iter()
+                                .take(8)
+                                .map(|sw| {
+                                    let ratio = if sw.ratio.is_finite() {
+                                        ((sw.ratio.clamp(0.0, 100.0)) * 100.0).round() / 100.0
+                                    } else {
+                                        0.0
+                                    };
+                                    json!({
+                                        "color": [sw.color[0], sw.color[1], sw.color[2]],
+                                        "ratio": ratio,
+                                    })
+                                })
+                                .collect();
+                            let c0 = swatches[0].color;
+                            let dom = explicit_dom.unwrap_or_else(|| {
+                                ((c0[0] as i64) << 16) | ((c0[1] as i64) << 8) | (c0[2] as i64)
+                            });
+                            (Some(dom), Some(Value::Array(arr).to_string()))
+                        } else if let Some(dom) = explicit_dom {
+                            let r = ((dom >> 16) & 0xFF) as u8;
+                            let g = ((dom >> 8) & 0xFF) as u8;
+                            let b = (dom & 0xFF) as u8;
+                            (
+                                Some(dom),
+                                Some(json!([{"color": [r, g, b], "ratio": 100.0}]).to_string()),
+                            )
+                        } else {
+                            (None, None)
+                        }
+                    } else if let Some(raw_json) = item
+                        .palettes_json
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && *s != "[]")
+                    {
+                        if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(raw_json) {
+                            let derived_dom = arr.first().and_then(|e| {
+                                e.get("color").and_then(trove_types::value_to_rgb).map(|c| {
+                                    ((c[0] as i64) << 16) | ((c[1] as i64) << 8) | (c[2] as i64)
+                                })
+                            });
+                            let dom = explicit_dom.or(derived_dom);
+                            if dom.is_some() && !arr.is_empty() {
+                                (dom, Some(Value::Array(arr).to_string()))
+                            } else {
+                                (None, None)
+                            }
+                        } else {
+                            (None, None)
+                        }
+                    } else if let Some(dom) = explicit_dom {
+                        let r = ((dom >> 16) & 0xFF) as u8;
+                        let g = ((dom >> 8) & 0xFF) as u8;
+                        let b = (dom & 0xFF) as u8;
+                        (
+                            Some(dom),
+                            Some(json!([{"color": [r, g, b], "ratio": 100.0}]).to_string()),
+                        )
+                    } else {
+                        (None, None)
+                    };
+
+                let (Some(dom), Some(pjson)) = (dom_rgb, pal_json) else {
+                    continue;
+                };
+                let changed = upd.execute(params![id, dom, pjson, APPLE_PHOTOS_ROOT_ID])?;
+                if changed > 0 && seen.insert(id.to_string()) {
+                    touched.push(id.to_string());
+                }
+            }
+        }
+        if !touched.is_empty() {
+            set_library_meta_in_tx(&tx, "updated_at_ms", &now.to_string())?;
+        }
+        tx.commit()?;
+
+        Ok(MutationReport {
+            seq: 0,
+            op: "apple_photos.set_palettes".into(),
+            label: "写入 Apple 照片色彩调色板".into(),
+            touched_asset_ids: touched,
+            touched_folder_ids: Vec::new(),
+            history: self.history_state()?,
+        })
+    }
+
+    /// Return total count and up to `limit` IDs of non-deleted, non-missing Apple Photos assets
+    /// that have not yet had color palettes persisted (`dominant_rgb IS NULL` or empty `palettes_json`).
+    pub fn apple_photos_missing_palettes_json(&self, limit: usize) -> StoreResult<Value> {
+        let eff_limit = limit.clamp(1, 10_000) as i64;
+        let missing_count: i64 = self.conn.query_row(
+            "SELECT COUNT(*)
+             FROM assets
+             WHERE root_id = ?1
+               AND is_deleted = 0
+               AND is_missing = 0
+               AND (dominant_rgb IS NULL OR palettes_json IS NULL OR palettes_json = '' OR palettes_json = '[]')",
+            params![APPLE_PHOTOS_ROOT_ID],
+            |r| r.get(0),
+        )?;
+        let mut item_ids: Vec<String> = Vec::new();
+        {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT id
+                 FROM assets
+                 WHERE root_id = ?1
+                   AND is_deleted = 0
+                   AND is_missing = 0
+                   AND (dominant_rgb IS NULL OR palettes_json IS NULL OR palettes_json = '' OR palettes_json = '[]')
+                 ORDER BY btime_ms DESC, id ASC
+                 LIMIT ?2",
+            )?;
+            let mut rows = stmt.query(params![APPLE_PHOTOS_ROOT_ID, eff_limit])?;
+            while let Some(r) = rows.next()? {
+                item_ids.push(r.get::<_, String>(0)?);
+            }
+        }
+        Ok(json!({
+            "missingCount": missing_count.max(0) as usize,
+            "itemIds": item_ids,
+        }))
     }
 }
 
@@ -1768,6 +1968,185 @@ mod tests {
         let st3 = store.workflow_get_json("apple_photos_state").unwrap();
         assert!(st3["syncState"].get("changeTokenBase64").is_none());
         assert_eq!(st3["syncState"]["totalCount"], json!(3));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn apple_photos_palettes_persist_missing_query_and_mtime_invalidation() {
+        let base = temp_dir("palettes");
+        let sentinel = base.join("apple-photos-root");
+        let state_dir = base.join("state");
+        std::fs::create_dir_all(&sentinel).unwrap();
+
+        let opts = InPlaceOpenOptions {
+            name: Some("Apple 照片".into()),
+            ignore_globs: Some(vec!["**".into()]),
+            initial_scan: Some(false),
+            ..Default::default()
+        };
+        let mut store = Store::open_inplace_in_state_dir(&sentinel, &state_dir, &opts).unwrap();
+        store
+            .workflow_mutate_json("apple_photos.configure", r#"{"name":"Apple 照片"}"#)
+            .unwrap();
+
+        let mtime1: i64 = 1_700_000_010_000;
+        let mtime2: i64 = 1_700_000_020_000;
+        store
+            .workflow_mutate_json(
+                "apple_photos.sync_batch",
+                &json!({
+                    "items": [
+                        {
+                            "id": "ap_red",
+                            "localId": "UUID-RED/L0/001",
+                            "name": "Sunset",
+                            "ext": "heic",
+                            "btimeMs": mtime1,
+                            "mtimeMs": mtime1
+                        },
+                        {
+                            "id": "ap_blue",
+                            "localId": "UUID-BLUE/L0/001",
+                            "name": "Ocean",
+                            "ext": "heic",
+                            "btimeMs": mtime2,
+                            "mtimeMs": mtime2
+                        }
+                    ]
+                })
+                .to_string(),
+            )
+            .unwrap();
+
+        // 1. Verify file_mtime_ns is persisted as mtime_ms * 1_000_000 (non-zero!)
+        let ns1: i64 = store
+            .conn()
+            .query_row("SELECT file_mtime_ns FROM assets WHERE id = 'ap_red'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ns1, mtime1 * 1_000_000);
+
+        // 2. Both assets initially lack palettes; limit=1 respects limit while reporting missingCount=2
+        let miss_lim = store
+            .workflow_get_json("apple_photos_missing_palettes:1")
+            .unwrap();
+        assert_eq!(miss_lim["missingCount"], json!(2));
+        assert_eq!(miss_lim["itemIds"], json!(["ap_blue"]));
+
+        let miss_all = store
+            .workflow_get_json("apple_photos_missing_palettes")
+            .unwrap();
+        assert_eq!(miss_all["missingCount"], json!(2));
+        assert_eq!(miss_all["itemIds"], json!(["ap_blue", "ap_red"]));
+
+        // 3. Batch-persist palettes (auto-deriving dominantRgb for ap_red and using explicit for ap_blue)
+        let pal_rep = store
+            .workflow_mutate_json(
+                "apple_photos.set_palettes",
+                &json!({
+                    "items": [
+                        {
+                            "id": "ap_red",
+                            "palettes": [
+                                { "color": [235, 35, 35], "ratio": 72.5 },
+                                { "color": [250, 180, 40], "ratio": 27.5 }
+                            ]
+                        },
+                        {
+                            "id": "ap_blue",
+                            "dominantRgb": (25_i64 << 16) | (90_i64 << 8) | 235_i64,
+                            "palettes": [
+                                { "color": [25, 90, 235], "ratio": 80.0 }
+                            ]
+                        },
+                        {
+                            "id": "nonexistent_id",
+                            "palettes": [
+                                { "color": [0, 0, 0], "ratio": 100.0 }
+                            ]
+                        }
+                    ]
+                })
+                .to_string(),
+            )
+            .unwrap();
+        assert_eq!(
+            pal_rep.touched_asset_ids,
+            vec!["ap_red".to_string(), "ap_blue".to_string()]
+        );
+
+        let (dom_red, json_red): (Option<i64>, Option<String>) = store
+            .conn()
+            .query_row(
+                "SELECT dominant_rgb, palettes_json FROM assets WHERE id = 'ap_red'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(dom_red, Some((235 << 16) | (35 << 8) | 35));
+        assert!(json_red.as_deref().unwrap().contains("[235,35,35]"));
+
+        // 4. Missing palettes count shrinks to 0
+        let miss_after = store
+            .workflow_get_json("apple_photos_missing_palettes")
+            .unwrap();
+        assert_eq!(miss_after["missingCount"], json!(0));
+        assert_eq!(miss_after["itemIds"], json!([]));
+
+        // 5. Re-syncing ap_red with UNCHANGED mtimeMs preserves its palette;
+        //    re-syncing ap_blue with CHANGED mtimeMs updates file_mtime_ns and resets its stale palette!
+        let mtime2_edited = mtime2 + 5_000;
+        store
+            .workflow_mutate_json(
+                "apple_photos.sync_batch",
+                &json!({
+                    "items": [
+                        {
+                            "id": "ap_red",
+                            "localId": "UUID-RED/L0/001",
+                            "name": "Sunset",
+                            "ext": "heic",
+                            "btimeMs": mtime1,
+                            "mtimeMs": mtime1
+                        },
+                        {
+                            "id": "ap_blue",
+                            "localId": "UUID-BLUE/L0/001",
+                            "name": "Ocean (Edited)",
+                            "ext": "heic",
+                            "btimeMs": mtime2,
+                            "mtimeMs": mtime2_edited,
+                            "hasAdjustments": true
+                        }
+                    ]
+                })
+                .to_string(),
+            )
+            .unwrap();
+
+        let (red_dom_after, blue_dom_after, blue_ns_after): (Option<i64>, Option<i64>, i64) = (
+            store
+                .conn()
+                .query_row("SELECT dominant_rgb FROM assets WHERE id = 'ap_red'", [], |r| r.get(0))
+                .unwrap(),
+            store
+                .conn()
+                .query_row("SELECT dominant_rgb FROM assets WHERE id = 'ap_blue'", [], |r| r.get(0))
+                .unwrap(),
+            store
+                .conn()
+                .query_row("SELECT file_mtime_ns FROM assets WHERE id = 'ap_blue'", [], |r| r.get(0))
+                .unwrap(),
+        );
+        assert_eq!(red_dom_after, Some((235 << 16) | (35 << 8) | 35));
+        assert_eq!(blue_dom_after, None, "edited photo must clear stale palette");
+        assert_eq!(blue_ns_after, mtime2_edited * 1_000_000);
+
+        let miss_edited = store
+            .workflow_get_json("apple_photos_missing_palettes")
+            .unwrap();
+        assert_eq!(miss_edited["missingCount"], json!(1));
+        assert_eq!(miss_edited["itemIds"], json!(["ap_blue"]));
 
         let _ = std::fs::remove_dir_all(&base);
     }

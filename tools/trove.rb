@@ -1,9 +1,9 @@
 cask "trove" do
   # Stamped by tools/release_mac_dmg.sh
-  version "0.9.5"
+  version "1.0.0"
 
   on_arm do
-    sha256 "601d476f02445fd75f189c38484b5dcf9e6d5a4b1518a8fbb51cd9c7f83db0eb"
+    sha256 "303b4c751b96d5367cd2f73d5f7b5cccee11344720a2ddfc64a85b491ce062f8"
     depends_on macos: ">= :sequoia"
 
     url "https://github.com/RAINAZE/trove/releases/download/v#{version}/Trove-#{version}-arm64.dmg"
@@ -17,7 +17,7 @@ cask "trove" do
   end
 
   on_intel do
-    sha256 "e427db25aba92f1cf5bdd1607e76cce875e8a84b691e93eb1f5a5d7f2b515e55"
+    sha256 "8536097c32f8fec9356cd5affccf2598925c5794f3d422a7ccfdfcad9676d87a"
     depends_on macos: ">= :ventura"
 
     url "https://github.com/RAINAZE/trove/releases/download/v#{version}/Trove-#{version}-x86_64.dmg"

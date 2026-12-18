@@ -106,6 +106,7 @@ struct FacePersonRecord: Codable, Identifiable, Hashable, Sendable {
 
 struct FaceIndexMeta: Codable, Sendable {
     var v: Int = 2
+    var cropVersion: Int? = nil
     var library: String
     var modelId: String
     var dim: Int
@@ -137,6 +138,7 @@ enum FaceRenameOutcome: Equatable, Sendable {
 
 struct FaceOverlayInfo: Identifiable, Hashable, Sendable {
     var id: Int { row }
+    let stableID: String
     let row: Int
     let itemId: String
     let normRect: CGRect // top-left normalized [0..1]
@@ -160,8 +162,10 @@ struct FaceOverlayInfo: Identifiable, Hashable, Sendable {
         ignored: Bool,
         pinned: Bool,
         cropPath: String?,
+        stableID: String? = nil,
         centroidSimilarity: Float? = nil
     ) {
+        self.stableID = stableID ?? "legacy:\(itemId):\(row)"
         self.row = row
         self.itemId = itemId
         self.normRect = normRect
@@ -178,6 +182,7 @@ struct FaceOverlayInfo: Identifiable, Hashable, Sendable {
 
 @MainActor
 final class FaceRecognitionEngine: ObservableObject {
+    @Published private(set) var catalogRevision: UInt64 = 0
     @Published var people: [FacePersonRecord] = []
     @Published var totalFaces: Int = 0
     @Published var ignoredFacesCount: Int = 0
@@ -195,13 +200,20 @@ final class FaceRecognitionEngine: ObservableObject {
     @Published var isLoaded: Bool = false
     @Published var isRustFaceVecIndexActive: Bool = false
 
+    @Published var recentEdits: [FaceEditRecord] = []
+    @Published var correctionLog: FaceCorrectionLog?
+    @Published var recovery: AIIndexReceipt?
+    var undoableMerge: FaceMergeSnapshot?
+    var editingDirectory: URL? { lock.withLock { cacheDir } }
+    func withFaceMetadata<T>(_ read: (FaceIndexMeta?) -> T) -> T { lock.withLock { read(meta) } }
+
     let runtime = FaceCoreMLRuntime()
-    private let lock = NSLock()
+    let lock = NSLock()
     private let persistQueue = DispatchQueue(label: "com.trove.face.persist", qos: .utility)
-    private var cacheDir: URL?
-    private var cacheGeneration: UInt64 = 0
-    private var libraryPath: String = ""
-    private var meta: FaceIndexMeta? {
+    var cacheDir: URL?
+    var cacheGeneration: UInt64 = 0
+    var libraryPath: String = ""
+    var meta: FaceIndexMeta? {
         didSet {
             cachedPeopleById.removeAll(keepingCapacity: true)
             cachedCropExistsByRow.removeAll(keepingCapacity: true)
@@ -211,9 +223,10 @@ final class FaceRecognitionEngine: ObservableObject {
     private var cachedCropExistsByRow: [Int: Bool] = [:]
     /// Partitioned Rust mmap `VecIndex` (`STATE_DIR/facecache/<libKey>/vec/`, UID = `TroveVecIndexHandle.faceUid`).
     /// When active, `embsMatrix` stays empty (`[]`) to eliminate 500k Swift heap RAM pressure.
-    private var faceVecIndex: TroveVecIndexHandle?
-    private var embsMatrix: [Float] = [] // legacy fallback only when `faceVecIndex == nil`
-    private var scanTask: Task<Void, Never>?
+    var faceVecIndex: TroveVecIndexHandle?
+    var embsMatrix: [Float] = [] // legacy fallback only when `faceVecIndex == nil`
+    var scanTask: Task<Void, Never>?
+    var cropRefreshTask: Task<Void, Never>?
     private var mergeSuggestionTask: Task<Void, Never>?
     private var mergeSuggestionGeneration: UInt64 = 0
 
@@ -268,9 +281,11 @@ final class FaceRecognitionEngine: ObservableObject {
         people.filter { !($0.hidden ?? false) && $0.isNamed }.count
     }
 
-    nonisolated static func cacheDirectory(for libraryURL: URL) -> URL {
+    nonisolated static func cacheDirectory(for libraryURL: URL, packId: String = AIModelManager.selectedFaceId) -> URL {
         let key = TrovePaths.libraryKey(for: libraryURL)
-        return TrovePaths.faceCacheDir().appendingPathComponent(key, isDirectory: true)
+        let root = TrovePaths.faceCacheDir().appendingPathComponent(key, isDirectory: true)
+        let base = packId == AIModelManager.faceKPRPEId ? root.appendingPathComponent(packId, isDirectory: true) : root
+        return AIIndexStore(base).current
     }
 
     nonisolated static func vecDirectory(for faceCacheDir: URL) -> URL {
@@ -286,106 +301,6 @@ final class FaceRecognitionEngine: ObservableObject {
         "\(itemId)_\(UUID().uuidString.prefix(8))"
     }
 
-    /// Reads face + person centroid vectors into a flat `[(F + P) * dim]` matrix on demand from
-    /// partitioned Rust `mmap VecIndex` (used only transiently off-MainActor during full reclustering).
-    nonisolated private static func materializeMatrixFromVecIndex(
-        meta: FaceIndexMeta,
-        vecIndex: TroveVecIndexHandle,
-        includeCentroids: Bool = true
-    ) -> [Float] {
-        let dim = meta.dim
-        let fCount = meta.faces.count
-        let pCount = includeCentroids ? meta.people.count : 0
-        guard dim > 0, (fCount + pCount) > 0 else { return [] }
-
-        var uids: [UInt64] = []
-        uids.reserveCapacity(fCount + pCount)
-        for (r, f) in meta.faces.enumerated() {
-            uids.append(f.vecUid(row: r))
-        }
-        if includeCentroids {
-            for p in meta.people {
-                uids.append(Self.centroidUid(forPersonId: p.id))
-            }
-        }
-        let fetched = vecIndex.getVectorsBatch(uids: uids)
-        var out = [Float](repeating: 0, count: (fCount + pCount) * dim)
-        for (r, f) in meta.faces.enumerated() {
-            if let v = fetched[f.vecUid(row: r)], v.count == dim {
-                let dst = r * dim
-                for k in 0..<dim { out[dst + k] = v[k] }
-            }
-        }
-        if includeCentroids {
-            for (pi, p) in meta.people.enumerated() {
-                if let v = fetched[Self.centroidUid(forPersonId: p.id)], v.count == dim {
-                    let dst = (fCount + pi) * dim
-                    for k in 0..<dim { out[dst + k] = v[k] }
-                }
-            }
-        }
-        return out
-    }
-
-    /// Batch-upserts all face vectors and person centroid vectors from `matrix` into partitioned `vecIndex`.
-    nonisolated private static func upsertFullMatrixToVecIndex(
-        meta: FaceIndexMeta,
-        matrix: [Float],
-        vecIndex: TroveVecIndexHandle,
-        compact: Bool = true
-    ) {
-        let dim = meta.dim
-        guard dim > 0 else { return }
-        let chunkSize = 2048
-
-        let fCount = meta.faces.count
-        var offset = 0
-        while offset < fCount {
-            let end = min(fCount, offset + chunkSize)
-            var uids: [UInt64] = []
-            var flat: [Float] = []
-            uids.reserveCapacity(end - offset)
-            flat.reserveCapacity((end - offset) * dim)
-            for r in offset..<end {
-                let s = r * dim
-                guard s + dim <= matrix.count else { continue }
-                uids.append(meta.faces[r].vecUid(row: r))
-                flat.append(contentsOf: matrix[s..<(s + dim)])
-            }
-            if !uids.isEmpty {
-                _ = vecIndex.upsertBatch(itemUids: uids, vectorsFlat: flat)
-            }
-            offset = end
-        }
-
-        let pCount = meta.people.count
-        if pCount > 0 {
-            var pOffset = 0
-            while pOffset < pCount {
-                let end = min(pCount, pOffset + chunkSize)
-                var uids: [UInt64] = []
-                var flat: [Float] = []
-                uids.reserveCapacity(end - pOffset)
-                flat.reserveCapacity((end - pOffset) * dim)
-                for pi in pOffset..<end {
-                    let p = meta.people[pi]
-                    let s = p.row * dim
-                    guard s >= 0, s + dim <= matrix.count else { continue }
-                    uids.append(Self.centroidUid(forPersonId: p.id))
-                    flat.append(contentsOf: matrix[s..<(s + dim)])
-                }
-                if !uids.isEmpty {
-                    _ = vecIndex.upsertBatch(itemUids: uids, vectorsFlat: flat)
-                }
-                pOffset = end
-            }
-        }
-
-        if compact {
-            _ = vecIndex.compact()
-        }
-    }
-
     func invalidateRuntime() {
         runtime.reset()
     }
@@ -396,54 +311,64 @@ final class FaceRecognitionEngine: ObservableObject {
     }
 
     func loadForLibrary(_ libraryURL: URL?, appState: AppState? = nil) {
+        undoableMerge = nil
+        correctionLog = nil
+        recovery = nil
+        recentEdits = []
         flushPendingIncrementalPersistence(sync: false)
         resetIncrementalTracking()
         scanTask?.cancel()
         scanTask = nil
+        cropRefreshTask?.cancel()
+        cropRefreshTask = nil
         mergeSuggestionTask?.cancel()
         mergeSuggestionTask = nil
         isScanning = false
         TroveBackgroundScheduler.shared.finishTask(id: "ai.face.scan")
 
-        guard let libraryURL else {
-            lock.withLock {
-                cacheGeneration &+= 1
-                cacheDir = nil
-                libraryPath = ""
-                meta = nil
-                faceVecIndex?.close()
-                faceVecIndex = nil
-                embsMatrix = []
-            }
-            people = []
-            totalFaces = 0
-            ignoredFacesCount = 0
-            imagesWithFace = 0
-            scannedItemsCount = 0
-            lastScannedAt = nil
-            mergeSuggestions = []
-            isLoaded = false
-            isRustFaceVecIndexActive = false
-            return
-        }
-
-        let primaryDir = Self.cacheDirectory(for: libraryURL)
-        let loadGen: UInt64 = lock.withLock {
+        // Drop the previous catalog before crossing an async boundary. Person IDs can
+        // be reused by a different library or face model.
+        let packId = appState?.aiModels.activeFacePackId ?? AIModelManager.selectedFaceId
+        let primary = libraryURL.map { Self.cacheDirectory(for: $0, packId: packId) }
+        let loadGen = lock.withLock {
             cacheGeneration &+= 1
-            cacheDir = primaryDir
-            libraryPath = libraryURL.path
+            cacheDir = primary
+            libraryPath = libraryURL?.path ?? ""
+            meta = nil
+            faceVecIndex?.close()
+            faceVecIndex = nil
+            embsMatrix = []
             return cacheGeneration
+        }
+        catalogRevision &+= 1
+        people = []
+        totalFaces = 0
+        ignoredFacesCount = 0
+        imagesWithFace = 0
+        scannedItemsCount = 0
+        lastScannedAt = nil
+        mergeSuggestions = []
+        isLoaded = false
+        isRustFaceVecIndexActive = false
+        guard let primaryDir = primary else { return }
+        activeModelId = packId
+        if let appState, appState.filters.peopleQuery != nil {
+            appState.runQueryAndLayout()
         }
 
         Task { @MainActor [weak self, weak appState] in
-            let resolved = await Task.detached(priority: .userInitiated) {
-                Self.loadOrMigrateV2FromDisk(dir: primaryDir)
+            let loaded = await Task.detached(priority: .userInitiated) {
+                let index = Self.loadOrMigrateV2FromDisk(dir: primaryDir)
+                let history = index.map { FaceCorrectionLog.load(primaryDir, stamp: $0.meta.updatedAt) }
+                return (index, history, AIIndexStore(primaryDir).load())
             }.value
             guard let self else { return }
             let isStillCurrent = self.lock.withLock { self.cacheDir == primaryDir && self.cacheGeneration == loadGen }
             guard isStillCurrent else { return }
 
-            if let resolved {
+            self.recovery = loaded.2
+            self.correctionLog = loaded.1
+            if let resolved = loaded.0 {
                 self.lock.withLock {
                     self.meta = resolved.meta
                     self.faceVecIndex = resolved.vecIndex
@@ -451,21 +376,309 @@ final class FaceRecognitionEngine: ObservableObject {
                 }
                 self.isRustFaceVecIndexActive = (resolved.vecIndex != nil)
                 self.publishMeta(resolved.meta, appState: appState)
-            } else {
-                self.lock.withLock {
-                    self.meta = nil
-                    self.faceVecIndex = nil
-                    self.embsMatrix = []
+                if let appState, let history = loaded.1, !appState.visiblePeopleCatalog.locked {
+                    self.recentEdits = history.changes.reversed().map {
+                        FaceEditRecord(date: $0.date, kind: $0.kind, revision: self.catalogRevision, vault: appState.privacyVault.stateRevision)
+                    }
                 }
-                self.people = []
-                self.totalFaces = 0
-                self.ignoredFacesCount = 0
-                self.imagesWithFace = 0
-                self.scannedItemsCount = 0
-                self.lastScannedAt = nil
-                self.mergeSuggestions = []
+                self.schedulePortraitCropMigrationIfNeeded(appState: appState)
+            } else {
                 self.isLoaded = true
-                self.isRustFaceVecIndexActive = false
+            }
+        }
+    }
+
+    /// Retries pending portrait crop migration if an earlier launch skipped it (for example while
+    /// waiting for macOS Photos TCC authorization or initial library hydration).
+    func retryPendingPortraitCropMigrationIfNeeded(appState: AppState) {
+        schedulePortraitCropMigrationIfNeeded(appState: appState)
+    }
+
+    /// Seamlessly upgrades legacy edge-stretched portrait crops (`cropVersion < portraitCropVersion`)
+    /// in the background using stored face bounding boxes — no Vision/CoreML re-inference needed.
+    func schedulePortraitCropMigrationIfNeeded(appState: AppState?) {
+        guard !isScanning, cropRefreshTask == nil, let appState, let lib = appState.libHandle else { return }
+
+        // For Apple Photos libraries, wait until Photos TCC read access is granted;
+        // otherwise PhotoKit decodes return nil and would stall or prematurely stamp cropVersion.
+        if appState.isApplePhotosLibrary && !ApplePhotosBridge.shared.currentAuthState(forceRefresh: true).canReadLibrary {
+            return
+        }
+
+        let snapshot: (dir: URL, gen: UInt64, libPath: String, meta: FaceIndexMeta)? = lock.withLock {
+            guard let dir = cacheDir,
+                  let m = meta,
+                  (m.cropVersion ?? 1) < FaceDetectionAligner.portraitCropVersion
+            else { return nil }
+            return (dir, cacheGeneration, libraryPath, m)
+        }
+        guard let snapshot else { return }
+
+        func stampCurrentCropVersion() {
+            let updated: (dir: URL, meta: FaceIndexMeta, matrix: [Float])? = lock.withLock {
+                guard self.cacheDir == snapshot.dir,
+                      self.cacheGeneration == snapshot.gen,
+                      var cur = self.meta
+                else { return nil }
+                cur.cropVersion = FaceDetectionAligner.portraitCropVersion
+                self.meta = cur
+                return (snapshot.dir, cur, self.embsMatrix)
+            }
+            if let updated {
+                enqueuePersist(
+                    dir: updated.dir,
+                    meta: updated.meta,
+                    matrix: updated.matrix,
+                    writeEmbeddings: false
+                )
+            }
+        }
+
+        if snapshot.meta.faces.isEmpty {
+            stampCurrentCropVersion()
+            return
+        }
+
+        // Wait until the library catalog actually has items loaded before attempting migration.
+        guard lib.itemCount > 0 else { return }
+
+        struct CropRefreshFace: Sendable {
+            let row: Int
+            let fid: String
+            let bn: [Float]?
+            let b: [Float]
+        }
+
+        var coverRowToPids: [Int: [String]] = [:]
+        for p in snapshot.meta.people {
+            if p.cover >= 0 && p.cover < snapshot.meta.faces.count {
+                coverRowToPids[p.cover, default: []].append(p.id)
+            }
+        }
+
+        var facesByItem: [String: [CropRefreshFace]] = [:]
+        var priorityItems: Set<String> = []
+        for (row, face) in snapshot.meta.faces.enumerated() {
+            guard FaceDetectionAligner.legacyPortraitCropMayExceedBounds(face: face) else { continue }
+            let entry = CropRefreshFace(
+                row: row,
+                fid: face.resolvedFaceId(row: row),
+                bn: face.bn,
+                b: face.b
+            )
+            facesByItem[face.i, default: []].append(entry)
+            if coverRowToPids[row] != nil {
+                priorityItems.insert(face.i)
+            }
+        }
+
+        if facesByItem.isEmpty {
+            stampCurrentCropVersion()
+            return
+        }
+
+        let rawExts = Self.rawImageExts
+        let targetItemIds = Set(facesByItem.keys)
+        let dir = snapshot.dir
+        let gen = snapshot.gen
+        let libPathSnap = snapshot.libPath
+        let coverLookup = coverRowToPids
+        let facesMap = facesByItem
+        let prioritySet = priorityItems
+
+        struct CropMigrationOutcome: Sendable {
+            let completed: Bool
+            let jobsCount: Int
+            let vaultSkippedItems: Int
+            let decodedJobs: Int
+            let writtenFaces: Int
+            let writtenCovers: Int
+            let failedDecodeJobs: Int
+        }
+
+        cropRefreshTask = Task { @MainActor [weak self, weak appState] in
+            defer {
+                if let self {
+                    self.cropRefreshTask = nil
+                }
+            }
+
+            let worker = Task.detached(priority: .utility) { () -> CropMigrationOutcome in
+                let cropsDir = TrovePaths.ensureDirectory(dir.appendingPathComponent("crops", isDirectory: true))
+                let faceCropsDir = TrovePaths.ensureDirectory(dir.appendingPathComponent("face_crops", isDirectory: true))
+
+                struct RefreshJob: Sendable {
+                    let itemId: String
+                    let path: String
+                    let faces: [CropRefreshFace]
+                    let isPriority: Bool
+                }
+
+                var jobs: [RefreshJob] = []
+                var vaultSkippedItems = 0
+                jobs.reserveCapacity(targetItemIds.count)
+                let totalItems = lib.itemCount
+                for i in 0..<totalItems {
+                    if Task.isCancelled {
+                        return CropMigrationOutcome(
+                            completed: false, jobsCount: jobs.count, vaultSkippedItems: vaultSkippedItems,
+                            decodedJobs: 0, writtenFaces: 0, writtenCovers: 0, failedDecodeJobs: 0
+                        )
+                    }
+                    let idx = UInt32(i)
+                    guard let id = lib.itemId(itemIdx: idx), targetItemIds.contains(id),
+                          let targetFaces = facesMap[id], !targetFaces.isEmpty
+                    else { continue }
+                    if VaultCacheGate.shared.isVaultAsset(itemIdx: idx, itemId: id, lib: lib, libraryPath: libPathSnap) {
+                        vaultSkippedItems += 1
+                        continue
+                    }
+                    let extLower = AICoreMLSupport.normalizedExtension(lib.itemBrief(itemIdx: idx)?.ext ?? "")
+                    let path: String? = rawExts.contains(extLower)
+                        ? AICoreMLSupport.preferredLocalAssetPath(primary: lib.thumbPath(itemIdx: idx), fallback: lib.originalPath(itemIdx: idx))
+                        : AICoreMLSupport.preferredLocalAssetPath(primary: lib.originalPath(itemIdx: idx), fallback: lib.thumbPath(itemIdx: idx))
+                    guard let path else { continue }
+                    jobs.append(RefreshJob(
+                        itemId: id,
+                        path: path,
+                        faces: targetFaces,
+                        isPriority: prioritySet.contains(id)
+                    ))
+                    if jobs.count + vaultSkippedItems >= targetItemIds.count { break }
+                }
+
+                // Regenerate person cover portraits first so the People grid updates almost immediately.
+                jobs.sort { a, b in
+                    if a.isPriority != b.isPriority { return a.isPriority }
+                    return a.itemId < b.itemId
+                }
+
+                var pendingInvalidations: Set<String> = []
+                var coversUpdatedSinceFlush = 0
+                var decodedJobs = 0
+                var writtenFaces = 0
+                var writtenCovers = 0
+                var failedDecodeJobs = 0
+
+                func flushInvalidations() {
+                    guard !pendingInvalidations.isEmpty else { return }
+                    let batch = pendingInvalidations
+                    pendingInvalidations.removeAll(keepingCapacity: true)
+                    coversUpdatedSinceFlush = 0
+                    PersonAvatarCache.shared.invalidateBatch(paths: batch)
+                }
+
+                for job in jobs {
+                    if Task.isCancelled {
+                        flushInvalidations()
+                        return CropMigrationOutcome(
+                            completed: false, jobsCount: jobs.count, vaultSkippedItems: vaultSkippedItems,
+                            decodedJobs: decodedJobs, writtenFaces: writtenFaces,
+                            writtenCovers: writtenCovers, failedDecodeJobs: failedDecodeJobs
+                        )
+                    }
+                    let rendered = FaceDetectionAligner.regeneratePortraitCropsSync(
+                        imagePath: job.path,
+                        faces: job.faces.map { ($0.row, $0.bn, $0.b) }
+                    )
+                    guard !rendered.isEmpty else {
+                        failedDecodeJobs += 1
+                        continue
+                    }
+                    decodedJobs += 1
+
+                    let fidByRow = Dictionary(uniqueKeysWithValues: job.faces.map { ($0.row, $0.fid) })
+                    let verifiedTargets: [Int: [String]]? = await MainActor.run { [weak self] () -> [Int: [String]]? in
+                        guard let self else { return nil }
+                        return self.lock.withLock {
+                            guard self.cacheDir == dir,
+                                  self.cacheGeneration == gen,
+                                  let cur = self.meta
+                            else { return nil }
+                            var allowed: [Int: [String]] = [:]
+                            for (row, _) in rendered {
+                                guard row >= 0, row < cur.faces.count,
+                                      cur.faces[row].resolvedFaceId(row: row) == fidByRow[row]
+                                else { continue }
+                                if let candidatePids = coverLookup[row], !candidatePids.isEmpty {
+                                    allowed[row] = candidatePids.filter { pid in
+                                        cur.people.first(where: { $0.id == pid })?.cover == row
+                                    }
+                                } else {
+                                    allowed[row] = []
+                                }
+                            }
+                            return allowed
+                        }
+                    }
+                    guard let verifiedTargets else {
+                        flushInvalidations()
+                        return CropMigrationOutcome(
+                            completed: false, jobsCount: jobs.count, vaultSkippedItems: vaultSkippedItems,
+                            decodedJobs: decodedJobs, writtenFaces: writtenFaces,
+                            writtenCovers: writtenCovers, failedDecodeJobs: failedDecodeJobs
+                        )
+                    }
+
+                    for (row, jpegData) in rendered {
+                        if Task.isCancelled {
+                            flushInvalidations()
+                            return CropMigrationOutcome(
+                                completed: false, jobsCount: jobs.count, vaultSkippedItems: vaultSkippedItems,
+                                decodedJobs: decodedJobs, writtenFaces: writtenFaces,
+                                writtenCovers: writtenCovers, failedDecodeJobs: failedDecodeJobs
+                            )
+                        }
+                        guard let coverPids = verifiedTargets[row] else { continue }
+
+                        let faceCropURL = faceCropsDir.appendingPathComponent("\(row).jpg")
+                        if (try? jpegData.write(to: faceCropURL, options: .atomic)) != nil {
+                            pendingInvalidations.insert(faceCropURL.path)
+                            writtenFaces += 1
+                        }
+                        for pid in coverPids {
+                            let coverURL = cropsDir.appendingPathComponent("\(pid).jpg")
+                            if (try? jpegData.write(to: coverURL, options: .atomic)) != nil {
+                                pendingInvalidations.insert(coverURL.path)
+                                coversUpdatedSinceFlush += 1
+                                writtenCovers += 1
+                            }
+                        }
+                    }
+
+                    if coversUpdatedSinceFlush >= 8 {
+                        flushInvalidations()
+                    }
+                }
+
+                flushInvalidations()
+                return CropMigrationOutcome(
+                    completed: !Task.isCancelled,
+                    jobsCount: jobs.count,
+                    vaultSkippedItems: vaultSkippedItems,
+                    decodedJobs: decodedJobs,
+                    writtenFaces: writtenFaces,
+                    writtenCovers: writtenCovers,
+                    failedDecodeJobs: failedDecodeJobs
+                )
+            }
+
+            let outcome = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+
+            guard let self, !self.isScanning, appState?.libHandle === lib else { return }
+            let allVaultOnly = (outcome.jobsCount == 0 && outcome.vaultSkippedItems >= targetItemIds.count)
+            let materiallySucceeded = (outcome.jobsCount > 0 && outcome.decodedJobs > 0 && outcome.writtenFaces > 0)
+            let shouldStamp = outcome.completed && (allVaultOnly || materiallySucceeded)
+            fputs(
+                "[FaceRecognitionEngine] portrait crop migration v\(FaceDetectionAligner.portraitCropVersion): targets=\(targetItemIds.count) jobs=\(outcome.jobsCount) vaultSkipped=\(outcome.vaultSkippedItems) decoded=\(outcome.decodedJobs) failed=\(outcome.failedDecodeJobs) writtenFaces=\(outcome.writtenFaces) writtenCovers=\(outcome.writtenCovers) stamped=\(shouldStamp)\n",
+                stderr
+            )
+            if shouldStamp {
+                stampCurrentCropVersion()
             }
         }
     }
@@ -597,7 +810,7 @@ final class FaceRecognitionEngine: ObservableObject {
                 itemId: f.i,
                 normRect: rect,
                 personId: f.p,
-                personLabel: p?.displayLabel ?? "未命名",
+                personLabel: p?.displayLabel ?? TroveL10n.t("people.tab.unnamed", fallback: "未命名"),
                 isNamed: p?.isNamed ?? false,
                 quality: f.q,
                 ignored: f.ignored ?? false,
@@ -654,6 +867,7 @@ final class FaceRecognitionEngine: ObservableObject {
                 ignored: false,
                 pinned: f.pinned ?? false,
                 cropPath: crop,
+                stableID: f.resolvedFaceId(row: r),
                 centroidSimilarity: snapshot.sims[r]
             )
         }
@@ -702,7 +916,7 @@ final class FaceRecognitionEngine: ObservableObject {
                 itemId: f.i,
                 normRect: rect,
                 personId: "",
-                personLabel: "已忽略",
+                personLabel: TroveL10n.t("people.face.ignored", fallback: "已忽略"),
                 isNamed: false,
                 quality: f.q,
                 ignored: true,
@@ -714,450 +928,14 @@ final class FaceRecognitionEngine: ObservableObject {
         return out
     }
 
-    // MARK: - Resumable 500-Item / 30s Checkpointed Face Scan (with RAW Support & Thermal Governance)
-
-    func scanLibrary(appState: AppState, forceRescan: Bool = false, limit: Int = 0) {
-        guard !isScanning, let lib = appState.libHandle, let dir = lock.withLock({ cacheDir }) else { return }
-        let packSpec = appState.aiModels.activeFaceSpec
-        guard AIModelManager.isPackReady(packSpec.id) else {
-            appState.showToast("请先在智能中心安装人物识别模型")
-            appState.openAIStudio(tab: .models)
-            return
-        }
-
-        let (libPathSnap, prevMeta, prevEmbs, prevVecIndex, capturedGen) = lock.withLock {
-            let oldVec = forceRescan ? nil : faceVecIndex
-            if forceRescan {
-                faceVecIndex?.close()
-                faceVecIndex = nil
-            }
-            return (libraryPath, meta, embsMatrix, oldVec, cacheGeneration)
-        }
-        resetIncrementalTracking()
-        let restrictedAIFolders = appState.restrictedAIFolderIds()
-        let th = clusterThreshold
-        let minQ = minQuality
-        let minW: Float = 32.0
-
-        isScanning = true
-        scanProgress = 0
-        scannedCount = 0
-        totalCandidates = 0
-
-        let taskId = "ai.face.scan"
-        let scheduler = TroveBackgroundScheduler.shared
-        scheduler.registerTask(
-            id: taskId,
-            kind: .faceScan,
-            title: "人物检测与聚类",
-            detail: "正在扫描图片与 RAW 素材…",
-            total: 0
-        ) { [weak self] in
-            self?.cancelScan()
-        }
-
-        let rt = self.runtime
-        let onTotals: @MainActor @Sendable (Int, Int, Double) -> Void = { [weak self] total, done, prog in
-            guard let self, self.lock.withLock({ self.cacheDir == dir }) else { return }
-            self.totalCandidates = total
-            self.scannedCount = done
-            self.scanProgress = prog
-            TroveBackgroundScheduler.shared.updateTask(
-                id: taskId,
-                detail: "\(done) / \(total) 项",
-                processed: done,
-                total: total,
-                progress: prog
-            )
-        }
-        let onProgress: @MainActor @Sendable (Int, Double) -> Void = { [weak self] count, prog in
-            guard let self, self.lock.withLock({ self.cacheDir == dir }) else { return }
-            self.scannedCount = count
-            self.scanProgress = prog
-            TroveBackgroundScheduler.shared.updateTask(
-                id: taskId,
-                detail: "\(count) / \(self.totalCandidates) 项",
-                processed: count,
-                total: self.totalCandidates,
-                progress: prog
-            )
-        }
-
-        struct ScanResult: Sendable {
-            let meta: FaceIndexMeta
-            let matrix: [Float]
-            let vecIndex: TroveVecIndexHandle?
-            let elapsed: Double
-            let skippedPrivacyCount: Int
-            let newlyScanned: Int
-            let cancelled: Bool
-            let embedError: String?
-        }
-
-        scanTask = Task { @MainActor [weak self, weak appState] in
-            defer {
-                TroveBackgroundScheduler.shared.finishTask(id: taskId)
-            }
-            let worker = Task.detached(priority: .utility) { () -> ScanResult? in
-                let t0 = CFAbsoluteTimeGetCurrent()
-
-                struct ScanJob: Sendable {
-                    let id: String
-                    let path: String
-                    let size: Int64
-                    let mtime: Int64
-                }
-
-                let imageExts = Self.supportedFaceExts
-                let rawExts = Self.rawImageExts
-                let totalItems = lib.itemCount
-                var jobs: [ScanJob] = []
-                var skippedPrivacyCount = 0
-                jobs.reserveCapacity(limit > 0 ? min(limit, totalItems) : totalItems)
-                for i in 0..<totalItems {
-                    if Task.isCancelled { return nil }
-                    if limit > 0 && jobs.count >= limit { break }
-                    let idx = UInt32(i)
-                    guard let brief = lib.itemBrief(itemIdx: idx), brief.isDeleted != true else { continue }
-                    let extLower = AICoreMLSupport.normalizedExtension(brief.ext)
-                    guard imageExts.contains(extLower) else { continue }
-                    guard AppState.isAIIndexingAllowed(brief: brief, restrictedAIFolderIds: restrictedAIFolders) else {
-                        skippedPrivacyCount += 1
-                        continue
-                    }
-                    // For RAW formats, prefer thumbnail first (fast embedded JPEG preview), else original via ImageIO.
-                    // Download-storm Gate 6: skip SF_DATALESS cloud-only files in background face scan.
-                    let path: String? = rawExts.contains(extLower)
-                        ? AICoreMLSupport.preferredLocalAssetPath(primary: lib.thumbPath(itemIdx: idx), fallback: lib.originalPath(itemIdx: idx))
-                        : AICoreMLSupport.preferredLocalAssetPath(primary: lib.originalPath(itemIdx: idx), fallback: lib.thumbPath(itemIdx: idx))
-                    guard let path else { continue }
-                    let mtime = lib.itemMediaInfo(itemIdx: idx)?.mtimeNs ?? (brief.mtime ?? 0)
-                    jobs.append(ScanJob(id: brief.id, path: path, size: brief.size ?? 0, mtime: mtime))
-                }
-
-                let vecDir = Self.vecDirectory(for: dir)
-                let sameModelAndDim = !forceRescan
-                    && prevMeta != nil
-                    && prevMeta?.modelId == packSpec.id
-                    && prevMeta?.dim == packSpec.dim
-
-                let activeVec: TroveVecIndexHandle?
-                if forceRescan || (prevMeta != nil && !sameModelAndDim) {
-                    try? FileManager.default.removeItem(at: vecDir)
-                    try? FileManager.default.removeItem(at: dir.appendingPathComponent("embs.bin"))
-                    _ = TrovePaths.ensureDirectory(vecDir)
-                    activeVec = TroveVecIndexHandle(indexDir: vecDir.path, dim: UInt32(packSpec.dim))
-                } else if let prevVecIndex, (prevVecIndex.stats()?.dim ?? 0) == packSpec.dim {
-                    activeVec = prevVecIndex
-                } else {
-                    _ = TrovePaths.ensureDirectory(vecDir)
-                    activeVec = TroveVecIndexHandle(indexDir: vecDir.path, dim: UInt32(packSpec.dim))
-                }
-
-                // Materialize reusable face vectors transiently from Rust VecIndex (or legacy prevEmbs)
-                let prevEmbsForReuse: [Float]
-                if sameModelAndDim, let pm = prevMeta {
-                    if !prevEmbs.isEmpty {
-                        prevEmbsForReuse = prevEmbs
-                    } else if let vh = activeVec, (vh.stats()?.aliveCount ?? 0) > 0 {
-                        prevEmbsForReuse = Self.materializeMatrixFromVecIndex(meta: pm, vecIndex: vh, includeCentroids: true)
-                    } else {
-                        prevEmbsForReuse = []
-                    }
-                } else {
-                    prevEmbsForReuse = []
-                }
-
-                let canReuse = sameModelAndDim && !prevEmbsForReuse.isEmpty
-
-                let cropsDir = TrovePaths.ensureDirectory(dir.appendingPathComponent("crops", isDirectory: true))
-                let faceCropsDir = TrovePaths.ensureDirectory(dir.appendingPathComponent("face_crops", isDirectory: true))
-
-                var allFaces: [FaceRecord] = []
-                var allFaceEmbs: [Float] = []
-                var itemMap: [String: FaceItemRecord] = [:]
-                var pendingThumbJPEGs: [Int: Data] = [:]
-                var todo: [ScanJob] = []
-
-                let fm = FileManager.default
-                let prevFaceCount = prevMeta?.faces.count ?? 0
-                for j in jobs {
-                    if canReuse,
-                       let pm = prevMeta,
-                       let irec = pm.items[j.id],
-                       irec.s == j.size,
-                       irec.m == j.mtime,
-                       irec.r.allSatisfy({ $0 >= 0 && $0 < prevFaceCount && ($0 + 1) * packSpec.dim <= prevEmbsForReuse.count })
-                    {
-                        var newRows: [Int] = []
-                        for oldRow in irec.r {
-                            let newRow = allFaces.count
-                            var f = pm.faces[oldRow]
-                            if f.fid == nil || f.fid?.isEmpty == true {
-                                f.fid = f.resolvedFaceId(row: oldRow)
-                            }
-                            f.cover = nil
-                            allFaces.append(f)
-                            let s = oldRow * packSpec.dim
-                            allFaceEmbs.append(contentsOf: prevEmbsForReuse[s..<(s + packSpec.dim)])
-                            let oldCrop = faceCropsDir.appendingPathComponent("\(oldRow).jpg")
-                            if oldRow != newRow, fm.fileExists(atPath: oldCrop.path),
-                               let d = try? Data(contentsOf: oldCrop)
-                            {
-                                pendingThumbJPEGs[newRow] = d
-                            }
-                            newRows.append(newRow)
-                        }
-                        itemMap[j.id] = FaceItemRecord(m: j.mtime, s: j.size, r: newRows)
-                    } else {
-                        todo.append(j)
-                    }
-                }
-
-                for (r, data) in pendingThumbJPEGs {
-                    try? data.write(to: faceCropsDir.appendingPathComponent("\(r).jpg"), options: .atomic)
-                }
-                pendingThumbJPEGs.removeAll()
-
-                var done = jobs.count - todo.count
-                let total = jobs.count
-                await onTotals(total, done, total > 0 ? Double(done) / Double(total) : 1.0)
-
-                var pendingWalUids: [UInt64] = []
-                var pendingWalVecs: [Float] = []
-                pendingWalUids.reserveCapacity(128)
-                pendingWalVecs.reserveCapacity(128 * packSpec.dim)
-
-                func flushFaceWalBatch() {
-                    guard let activeVec, !pendingWalUids.isEmpty else { return }
-                    _ = activeVec.upsertBatch(itemUids: pendingWalUids, vectorsFlat: pendingWalVecs)
-                    pendingWalUids.removeAll(keepingCapacity: true)
-                    pendingWalVecs.removeAll(keepingCapacity: true)
-                }
-
-                func persistCheckpointSync() {
-                    flushFaceWalBatch()
-                    let partialPeople = prevMeta?.people ?? []
-                    let checkpointMeta = FaceIndexMeta(
-                        v: 2,
-                        library: libPathSnap,
-                        modelId: packSpec.id,
-                        dim: packSpec.dim,
-                        clusterThreshold: th,
-                        minQuality: minQ,
-                        minWidth: minW,
-                        items: itemMap,
-                        faces: allFaces,
-                        people: partialPeople,
-                        assign: FaceClustering.buildAssignMap(items: itemMap, faces: allFaces),
-                        dismissedMerges: prevMeta?.dismissedMerges,
-                        updatedAt: Date().timeIntervalSince1970
-                    )
-                    do {
-                        if activeVec != nil {
-                            try Self.writeMetaOnlyToDisk(dir: dir, meta: checkpointMeta)
-                        } else {
-                            try Self.writeFullToDisk(dir: dir, meta: checkpointMeta, matrix: allFaceEmbs)
-                        }
-                    } catch {
-                        fputs("[FaceRecognitionEngine] checkpoint write failed: \(error.localizedDescription)\n", stderr)
-                    }
-                }
-
-                var firstEmbedError: String? = nil
-                var newlyScanned = 0
-                var lastCheckpointCount = 0
-                var lastCheckpointTime = t0
-
-                await scheduler.runAdaptiveBatch(
-                    items: todo,
-                    baseConcurrency: 2,
-                    kind: .faceScan,
-                    work: { job -> FaceDetectionAligner.DetectOutcome in
-                        FaceDetectionAligner.detectAlignAndEmbedSync(
-                            itemId: job.id,
-                            imagePath: job.path,
-                            minQuality: minQ,
-                            minWidth: minW,
-                            runtime: rt,
-                            spec: packSpec
-                        )
-                    },
-                    onResult: { job, outcome in
-                        if firstEmbedError == nil, let err = outcome.embedError {
-                            firstEmbedError = err
-                        }
-                        var rows: [Int] = []
-                        for (rawFace, emb, jpegData) in outcome.faces {
-                            let r = allFaces.count
-                            var fRec = rawFace
-                            if fRec.fid == nil || fRec.fid?.isEmpty == true {
-                                fRec.fid = Self.makeStableFaceId(itemId: job.id)
-                            }
-                            allFaces.append(fRec)
-                            allFaceEmbs.append(contentsOf: emb)
-                            if activeVec != nil && emb.count == packSpec.dim {
-                                pendingWalUids.append(fRec.vecUid(row: r))
-                                pendingWalVecs.append(contentsOf: emb)
-                                if pendingWalUids.count >= 128 {
-                                    flushFaceWalBatch()
-                                }
-                            }
-                            rows.append(r)
-                            if let jpegData {
-                                try? jpegData.write(to: faceCropsDir.appendingPathComponent("\(r).jpg"), options: .atomic)
-                            }
-                        }
-                        itemMap[job.id] = FaceItemRecord(m: job.mtime, s: job.size, r: rows)
-                        done += 1
-                        newlyScanned += 1
-
-                        // Checkpoint every 500 newly scanned images OR every 30s so cancel/crash never loses work.
-                        let now = CFAbsoluteTimeGetCurrent()
-                        if newlyScanned - lastCheckpointCount >= 500
-                            || (newlyScanned > lastCheckpointCount && now - lastCheckpointTime >= 30.0)
-                        {
-                            lastCheckpointCount = newlyScanned
-                            lastCheckpointTime = now
-                            persistCheckpointSync()
-                        }
-
-                        if done % 10 == 0 || done == total {
-                            await onProgress(done, total > 0 ? Double(done) / Double(total) : 1.0)
-                        }
-                    }
-                )
-
-                flushFaceWalBatch()
-                let wasCancelled = Task.isCancelled
-                // On cancellation, still cluster & save all checkpointed progress so nothing is wasted!
-                if wasCancelled && newlyScanned == 0 && prevMeta != nil {
-                    return nil
-                }
-
-                let clustered = FaceClustering.clusterAndBuildMeta(
-                    libraryPath: libPathSnap,
-                    modelId: packSpec.id,
-                    dim: packSpec.dim,
-                    threshold: th,
-                    minQuality: minQ,
-                    minWidth: minW,
-                    items: itemMap,
-                    faces: allFaces,
-                    faceEmbs: allFaceEmbs,
-                    prevMeta: prevMeta,
-                    prevEmbs: prevEmbsForReuse,
-                    cropsDir: cropsDir,
-                    faceCropsDir: faceCropsDir
-                )
-
-                Self.cleanupOrphanFaceCrops(in: faceCropsDir, validFaceCount: clustered.meta.faces.count)
-                Self.cleanupOrphanPersonCrops(in: cropsDir, validPersonIds: Set(clustered.meta.people.map(\.id)))
-
-                let stillValidToPersist = await MainActor.run { [weak self] () -> Bool in
-                    guard let self else { return false }
-                    return self.lock.withLock { self.cacheDir == dir && self.cacheGeneration == capturedGen }
-                }
-                if stillValidToPersist {
-                    do {
-                        if let activeVec {
-                            // Remove stale face/centroid UIDs from previous scan before upserting final state.
-                            if let pm = prevMeta {
-                                let newFaceUids = Set(clustered.meta.faces.enumerated().map { $0.element.vecUid(row: $0.offset) })
-                                let newCentUids = Set(clustered.meta.people.map { Self.centroidUid(forPersonId: $0.id) })
-                                var staleUids: [UInt64] = []
-                                for (r, f) in pm.faces.enumerated() {
-                                    let u = f.vecUid(row: r)
-                                    if !newFaceUids.contains(u) { staleUids.append(u) }
-                                }
-                                for p in pm.people {
-                                    let u = Self.centroidUid(forPersonId: p.id)
-                                    if !newCentUids.contains(u) { staleUids.append(u) }
-                                }
-                                if !staleUids.isEmpty {
-                                    _ = activeVec.removeBatch(itemUids: staleUids)
-                                }
-                            }
-                            Self.upsertFullMatrixToVecIndex(
-                                meta: clustered.meta,
-                                matrix: clustered.matrix,
-                                vecIndex: activeVec,
-                                compact: true
-                            )
-                            try Self.writeMetaOnlyToDisk(dir: dir, meta: clustered.meta)
-                            try? FileManager.default.removeItem(at: dir.appendingPathComponent("embs.bin"))
-                        } else {
-                            try Self.writeFullToDisk(dir: dir, meta: clustered.meta, matrix: clustered.matrix)
-                        }
-                    } catch {
-                        fputs("[FaceRecognitionEngine] scan write failed: \(error.localizedDescription)\n", stderr)
-                    }
-                }
-                let dt = CFAbsoluteTimeGetCurrent() - t0
-                return ScanResult(
-                    meta: clustered.meta,
-                    matrix: activeVec != nil ? [] : clustered.matrix,
-                    vecIndex: activeVec,
-                    elapsed: dt,
-                    skippedPrivacyCount: skippedPrivacyCount,
-                    newlyScanned: newlyScanned,
-                    cancelled: wasCancelled,
-                    embedError: firstEmbedError
-                )
-            }
-            let result = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
-
-            guard let self else { return }
-            guard let res = result else {
-                self.isScanning = false
-                appState?.showToast("已暂停人物扫描")
-                return
-            }
-            let stillCurrent: Bool = self.lock.withLock {
-                guard self.cacheDir == dir && self.cacheGeneration == capturedGen else { return false }
-                self.meta = res.meta
-                self.faceVecIndex = res.vecIndex
-                self.embsMatrix = res.matrix
-                return true
-            }
-            guard stillCurrent else { return }
-
-            self.isRustFaceVecIndexActive = (res.vecIndex != nil)
-            self.isScanning = false
-            self.scanProgress = res.cancelled
-                ? (self.totalCandidates > 0 ? Double(self.scannedCount) / Double(self.totalCandidates) : 0.0)
-                : 1.0
-            self.publishMeta(res.meta, appState: appState)
-            let privacySuffix = res.skippedPrivacyCount > 0
-                ? "（已按隐私规则跳过 \(res.skippedPrivacyCount) 项）"
-                : ""
-            if res.cancelled {
-                appState?.showToast("已暂停人物扫描（已保存 \(res.meta.items.count) 项进度与 \(res.meta.people.count) 位人物，下次自动续扫）\(privacySuffix)")
-            } else if res.meta.faces.isEmpty, let err = res.embedError {
-                appState?.showToast("人脸识别模型推理失败：\(err)\(privacySuffix)")
-            } else if res.meta.items.isEmpty && res.skippedPrivacyCount > 0 {
-                appState?.showToast("已按隐私规则跳过全部 \(res.skippedPrivacyCount) 项素材，未执行人脸扫描")
-            } else {
-                appState?.showToast(
-                    String(
-                        format: "人脸聚类完成：%d 张人脸 · %d 位人物 (%.1fs)%@",
-                        res.meta.faces.count,
-                        res.meta.people.count,
-                        res.elapsed,
-                        privacySuffix
-                    )
-                )
-            }
-        }
+    enum SilentIndexOutcome: Equatable, Sendable {
+        case indexed
+        case skipped
+        case deferredNotReady
     }
 
-    func cancelScan() {
-        scanTask?.cancel()
-        scanTask = nil
+    private final class DeferFlagBox {
+        var isDeferred: Bool = false
     }
 
     /// Silently scans and incrementally integrates a single asset into the face index when the
@@ -1169,17 +947,36 @@ final class FaceRecognitionEngine: ObservableObject {
     /// - Coalesces `embs.bin` + `index.json` disk writes across rapid import bursts via debounced
     ///   batching, and only triggers a throttled full recluster once `>= 24` unmatched new faces accumulate.
     func indexSingleItemSilently(itemIdx: UInt32, appState: AppState) async -> Bool {
+        await indexSingleItemSilentlyWithOutcome(itemIdx: itemIdx, appState: appState) == .indexed
+    }
+
+    func indexSingleItemSilentlyWithOutcome(itemIdx: UInt32, appState: AppState) async -> SilentIndexOutcome {
+        let box = DeferFlagBox()
+        let ok = await indexSingleItemSilentlyImpl(itemIdx: itemIdx, appState: appState, deferFlag: box)
+        if box.isDeferred {
+            return .deferredNotReady
+        }
+        return ok ? .indexed : .skipped
+    }
+
+    private func indexSingleItemSilentlyImpl(
+        itemIdx: UInt32,
+        appState: AppState,
+        deferFlag: DeferFlagBox
+    ) async -> Bool {
         guard !isScanning,
               let lib = appState.libHandle,
               let dir = lock.withLock({ cacheDir })
         else { return false }
 
+        let generation = cacheGeneration
         let packSpec = appState.aiModels.activeFaceSpec
         guard AIModelManager.isPackReady(packSpec.id) else { return false }
         guard appState.isAIIndexingAllowed(itemIdx: itemIdx),
               let brief = lib.itemBrief(itemIdx: itemIdx),
               brief.isDeleted != true,
               !brief.id.isEmpty,
+              !VaultCacheGate.shared.isVaultAsset(itemIdx: itemIdx, itemId: brief.id, lib: lib, libraryPath: appState.libraryPath),
               Self.isFaceSupportedExtension(brief.ext)
         else { return false }
 
@@ -1231,601 +1028,162 @@ final class FaceRecognitionEngine: ObservableObject {
         guard !Task.isCancelled,
               let outcome,
               !isScanning,
-              appState.libHandle === lib,
-              appState.isAIIndexingAllowed(itemIdx: itemIdx)
+              appState.libHandle === lib, self.cacheGeneration == generation,
+              appState.isAIIndexingAllowed(itemIdx: itemIdx),
+              !VaultCacheGate.shared.isVaultAsset(itemIdx: itemIdx, itemId: itemId, lib: lib, libraryPath: appState.libraryPath)
         else { return false }
+
+        // Prevent cache poisoning on newly synced iCloud/PhotoKit photos whose local preview
+        // is not ready yet or returned only a degraded low-res placeholder with 0 faces.
+        if !outcome.canIndex {
+            if outcome.embedError == nil && ApplePhotosURI.isApplePhotosPath(path) {
+                deferFlag.isDeferred = true
+            }
+            return false
+        }
 
         let dim = packSpec.dim
-        let cropsDir = dir.appendingPathComponent("crops", isDirectory: true)
-        let faceCropsDir = dir.appendingPathComponent("face_crops", isDirectory: true)
+        // Capture user edits after detection. Planning reads vectors but does not
+        // replace rows, thumbnails or centroids until the revision is checked.
+        let revision = catalogRevision
+        let (previous, matrix, currentIndex) = lock.withLock { (meta, embsMatrix, faceVecIndex) }
+        let source = previous ?? FaceIndexMeta(
+            cropVersion: FaceDetectionAligner.portraitCropVersion,
+            library: libPathSnap, modelId: packSpec.id, dim: dim, clusterThreshold: th,
+            minQuality: minQ, minWidth: minW, items: [:], faces: [], people: [],
+            assign: [:], dismissedMerges: nil, updatedAt: 0)
+        guard source.modelId == packSpec.id, source.dim == dim else { return false }
+        if let old = source.items[itemId], old.m == mtime && old.s == size { return false }
 
-        // Step 2: Re-read latest in-memory state under lock so concurrent user curation is never overwritten.
-        let latestState: (meta: FaceIndexMeta?, embs: [Float], vecIndex: TroveVecIndexHandle?)? = lock.withLock {
-            guard self.cacheDir == dir else { return nil }
-            if let cur = self.meta {
-                if cur.modelId != packSpec.id || cur.dim != dim {
-                    return nil
-                }
-                if let existing = cur.items[itemId], existing.s == size, existing.m == mtime {
-                    return nil
-                }
+        if outcome.faces.isEmpty && (source.items[itemId]?.r.isEmpty ?? true) {
+            // A negative detection changes coverage only. Avoid refreshing all
+            // people, facets and merge suggestions for an unchanged assignment.
+            lock.withLock {
+                if meta == nil { meta = source }
+                meta?.items[itemId] = FaceItemRecord(m: mtime, s: size, r: [])
+                meta?.updatedAt = Date().timeIntervalSince1970
             }
-            return (self.meta, self.embsMatrix, self.faceVecIndex)
-        }
-        guard let latest = latestState else { return false }
-
-        let prevMeta = latest.meta
-        let prevEmbs = latest.embs
-        let oldRows = prevMeta?.items[itemId]?.r ?? []
-
-        // Fast path A: 0 faces detected and item previously had no faces -> record stamp only (no embs rewrite).
-        if outcome.faces.isEmpty && oldRows.isEmpty {
-            let updatedMeta: FaceIndexMeta? = lock.withLock {
-                guard self.cacheDir == dir else { return nil }
-                var nextMeta = self.meta ?? FaceIndexMeta(
-                    v: 2,
-                    library: libPathSnap,
-                    modelId: packSpec.id,
-                    dim: dim,
-                    clusterThreshold: th,
-                    minQuality: minQ,
-                    minWidth: minW,
-                    items: [:],
-                    faces: [],
-                    people: [],
-                    assign: [:],
-                    dismissedMerges: nil,
-                    updatedAt: Date().timeIntervalSince1970
-                )
-                nextMeta.items[itemId] = FaceItemRecord(m: mtime, s: size, r: [])
-                nextMeta.updatedAt = Date().timeIntervalSince1970
-                self.meta = nextMeta
-                return nextMeta
-            }
-            guard let updatedMeta else { return false }
+            scannedItemsCount = meta?.items.count ?? 0
+            lastScannedAt = meta?.updatedAt
             scheduleDebouncedIncrementalPersist(dir: dir, writeEmbeddings: false)
-            publishMeta(updatedMeta, appState: appState)
             return true
         }
 
-        // Fast path B: Incremental append + O(P) centroid match via Rust VecIndex (zero full-library matrix copy!).
-        let validNewFaces: [(FaceRecord, [Float], Data?)] = outcome.faces.compactMap { (rawFace, emb, jpegData) in
-            guard emb.count == dim else { return nil }
-            var f = rawFace
-            if f.fid == nil || f.fid?.isEmpty == true {
-                f.fid = Self.makeStableFaceId(itemId: itemId)
+        let prepared = await Task.detached(priority: .background) {
+            var index = currentIndex
+            if index == nil && source.faces.isEmpty {
+                let vecDir = TrovePaths.ensureDirectory(Self.vecDirectory(for: dir))
+                index = TroveVecIndexHandle(indexDir: vecDir.path, dim: UInt32(dim))
             }
-            return (f, AICoreMLSupport.l2Normalize(emb), jpegData)
-        }
+            let update = FaceIncrementalUpdate.prepare(
+                previous: source, matrix: matrix, index: index, dir: dir, itemID: itemId,
+                mtime: mtime, size: size, detections: outcome.faces, threshold: th)
+            return (update, index)
+        }.value
 
-        var activeVec = latest.vecIndex
-        if activeVec == nil && oldRows.isEmpty && (prevMeta == nil || prevMeta?.faces.isEmpty == true) {
-            let vecDir = Self.vecDirectory(for: dir)
-            activeVec = await Task.detached(priority: .utility) {
-                _ = TrovePaths.ensureDirectory(vecDir)
-                return TroveVecIndexHandle(indexDir: vecDir.path, dim: UInt32(dim))
-            }.value
-        }
-
-        if oldRows.isEmpty, !validNewFaces.isEmpty, let vh = activeVec {
-            // Load ONLY active person centroids via Rust VecIndex (O(P) instead of O(F)).
-            let activePeopleForMatch = (prevMeta?.people ?? []).filter { !($0.hidden ?? false) && $0.n > 0 }
-            let centroidMap: [UInt64: [Float]] = await Task.detached(priority: .background) {
-                guard !activePeopleForMatch.isEmpty else { return [:] }
-                return vh.getVectorsBatch(uids: activePeopleForMatch.map { Self.centroidUid(forPersonId: $0.id) })
-            }.value
-
-            guard !Task.isCancelled, !isScanning, appState.libHandle === lib else { return false }
-
-            struct VecIncrementalCommit: Sendable {
-                let meta: FaceIndexMeta
-                let newFaceUids: [UInt64]
-                let newFaceFlat: [Float]
-                let touchedPids: Set<String>
-                let faceCrops: [(row: Int, data: Data)]
-                let personCovers: [(pid: String, data: Data)]
-                let unmatchedAdded: Int
-            }
-
-            let vecCommit: VecIncrementalCommit? = lock.withLock {
-                guard self.cacheDir == dir else { return nil }
-                if self.faceVecIndex == nil {
-                    self.faceVecIndex = vh
-                }
-                var m = self.meta ?? FaceIndexMeta(
-                    v: 2,
-                    library: libPathSnap,
-                    modelId: packSpec.id,
-                    dim: dim,
-                    clusterThreshold: th,
-                    minQuality: minQ,
-                    minWidth: minW,
-                    items: [:],
-                    faces: [],
-                    people: [],
-                    assign: [:],
-                    dismissedMerges: nil,
-                    updatedAt: Date().timeIntervalSince1970
-                )
-                var centroidsByPid: [String: [Float]] = [:]
-                for p in m.people {
-                    if let c = centroidMap[Self.centroidUid(forPersonId: p.id)], c.count == dim {
-                        centroidsByPid[p.id] = c
-                    }
-                }
-                var nextNum = (m.people.compactMap { p -> Int? in
-                    p.id.hasPrefix("p") ? Int(p.id.dropFirst()) : nil
-                }.max() ?? 0) + 1
-                var nextSeq = (m.people.map(\.seq).max() ?? 0) + 1
-
-                var addedRows: [Int] = []
-                var assignedPids: [String] = []
-                var newFaceUids: [UInt64] = []
-                var newFaceFlat: [Float] = []
-                var touchedPids = Set<String>()
-                var faceCrops: [(row: Int, data: Data)] = []
-                var personCovers: [(pid: String, data: Data)] = []
-                var unmatchedAdded = 0
-
-                for (rawFace, normEmb, jpegData) in validNewFaces {
-                    var bestIdx: Int? = nil
-                    var bestSim: Float = th
-                    for (pIdx, person) in m.people.enumerated() where !(person.hidden ?? false) && person.n > 0 {
-                        guard let cVec = centroidsByPid[person.id], cVec.count == dim else { continue }
-                        var dot: Float = 0
-                        vDSP_dotpr(normEmb, 1, cVec, 1, &dot, vDSP_Length(dim))
-                        if dot >= bestSim {
-                            bestSim = dot
-                            bestIdx = pIdx
-                        }
-                    }
-
-                    let newRow = m.faces.count
-                    addedRows.append(newRow)
-                    newFaceUids.append(rawFace.vecUid(row: newRow))
-                    newFaceFlat.append(contentsOf: normEmb)
-                    if let jpegData {
-                        faceCrops.append((newRow, jpegData))
-                    }
-
-                    if let matchIdx = bestIdx {
-                        let pid = m.people[matchIdx].id
-                        var fRec = rawFace
-                        fRec.p = pid
-                        fRec.cover = nil
-                        m.faces.append(fRec)
-                        m.people[matchIdx].n += 1
-                        touchedPids.insert(pid)
-                        if !assignedPids.contains(pid) { assignedPids.append(pid) }
-                    } else {
-                        let newPid = "p\(nextNum)"
-                        nextNum += 1
-                        let seq = nextSeq
-                        nextSeq += 1
-                        var fRec = rawFace
-                        fRec.p = newPid
-                        fRec.cover = true
-                        m.faces.append(fRec)
-                        m.people.append(FacePersonRecord(
-                            id: newPid,
-                            name: "",
-                            seq: seq,
-                            n: 1,
-                            row: 0,
-                            cover: newRow,
-                            favorite: false,
-                            hidden: false
-                        ))
-                        centroidsByPid[newPid] = normEmb
-                        touchedPids.insert(newPid)
-                        unmatchedAdded += 1
-                        if let jpegData {
-                            personCovers.append((newPid, jpegData))
-                        }
-                        if !assignedPids.contains(newPid) { assignedPids.append(newPid) }
-                    }
-                }
-
-                let finalF = m.faces.count
-                for idx in m.people.indices {
-                    m.people[idx].row = finalF + idx
-                }
-                m.items[itemId] = FaceItemRecord(m: mtime, s: size, r: addedRows)
-                m.assign[itemId] = assignedPids
-                m.updatedAt = Date().timeIntervalSince1970
-
-                self.meta = m
-                self.embsMatrix = []
-                return VecIncrementalCommit(
-                    meta: m,
-                    newFaceUids: newFaceUids,
-                    newFaceFlat: newFaceFlat,
-                    touchedPids: touchedPids,
-                    faceCrops: faceCrops,
-                    personCovers: personCovers,
-                    unmatchedAdded: unmatchedAdded
-                )
-            }
-
-            if let committed = vecCommit {
-                // Upsert new face vectors + recompute ONLY touched person centroids in Rust VecIndex off-main.
-                var metaSnapshot = committed.meta
-                let touched = committed.touchedPids
-                await Task.detached(priority: .utility) {
-                    _ = vh.upsertBatch(itemUids: committed.newFaceUids, vectorsFlat: committed.newFaceFlat)
-                    FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &metaSnapshot, vecIndex: vh, touchedPids: touched)
-                    _ = TrovePaths.ensureDirectory(cropsDir)
-                    _ = TrovePaths.ensureDirectory(faceCropsDir)
-                    for (r, d) in committed.faceCrops {
-                        try? d.write(to: faceCropsDir.appendingPathComponent("\(r).jpg"), options: .atomic)
-                    }
-                    for (pid, d) in committed.personCovers {
-                        try? d.write(to: cropsDir.appendingPathComponent("\(pid).jpg"), options: .atomic)
-                    }
-                }.value
-
-                guard !Task.isCancelled, appState.libHandle === lib else { return false }
-                self.isRustFaceVecIndexActive = true
-                pendingUnmatchedIncrementalFaces += committed.unmatchedAdded
-
-                // Throttled full recluster: only run once >= 24 unmatched new faces have accumulated.
-                if pendingUnmatchedIncrementalFaces >= Self.incrementalReclusterThreshold {
-                    pendingUnmatchedIncrementalFaces = 0
-                    let reclusterMeta: FaceIndexMeta? = lock.withLock {
-                        guard self.cacheDir == dir else { return nil }
-                        return self.meta
-                    }
-                    if let snapMeta = reclusterMeta, !snapMeta.faces.isEmpty {
-                        let rebuilt = await Task.detached(priority: .background) { () -> FaceIndexMeta in
-                            let prevFull = Self.materializeMatrixFromVecIndex(meta: snapMeta, vecIndex: vh, includeCentroids: true)
-                            let faceEmbsOnly = Array(prevFull.prefix(snapMeta.faces.count * dim))
-                            let res = FaceClustering.clusterAndBuildMeta(
-                                libraryPath: snapMeta.library,
-                                modelId: snapMeta.modelId,
-                                dim: dim,
-                                threshold: th,
-                                minQuality: snapMeta.minQuality,
-                                minWidth: snapMeta.minWidth,
-                                items: snapMeta.items,
-                                faces: snapMeta.faces,
-                                faceEmbs: faceEmbsOnly,
-                                prevMeta: snapMeta,
-                                prevEmbs: prevFull,
-                                cropsDir: cropsDir,
-                                faceCropsDir: faceCropsDir
-                            )
-                            let oldCentUids = Set(snapMeta.people.map { Self.centroidUid(forPersonId: $0.id) })
-                            let newCentUids = Set(res.meta.people.map { Self.centroidUid(forPersonId: $0.id) })
-                            let removedCents = Array(oldCentUids.subtracting(newCentUids))
-                            if !removedCents.isEmpty {
-                                _ = vh.removeBatch(itemUids: removedCents)
-                            }
-                            Self.upsertFullMatrixToVecIndex(meta: res.meta, matrix: res.matrix, vecIndex: vh, compact: true)
-                            Self.cleanupOrphanFaceCrops(in: faceCropsDir, validFaceCount: res.meta.faces.count)
-                            Self.cleanupOrphanPersonCrops(in: cropsDir, validPersonIds: Set(res.meta.people.map(\.id)))
-                            return res.meta
-                        }.value
-                        let applied: Bool = lock.withLock {
-                            guard self.cacheDir == dir, !self.isScanning else { return false }
-                            self.meta = rebuilt
-                            self.embsMatrix = []
-                            return true
-                        }
-                        if applied {
-                            cancelPendingIncrementalPersistTimer()
-                            enqueuePersist(dir: dir, meta: rebuilt, matrix: [], writeEmbeddings: false)
-                            publishMeta(rebuilt, appState: appState)
-                            return true
-                        }
-                    }
-                }
-
-                scheduleDebouncedIncrementalPersist(dir: dir, writeEmbeddings: false)
-                publishMeta(committed.meta, appState: appState)
-                return true
-            }
-        }
-
-        // Legacy in-memory Fast Path B (only if Rust VecIndex could not be opened).
-        let fOld = prevMeta?.faces.count ?? 0
-        let pOld = prevMeta?.people.count ?? 0
-        let embsConsistent = (fOld == 0 && pOld == 0) || prevEmbs.count >= (fOld + pOld) * dim
-
-        if activeVec == nil && oldRows.isEmpty && !validNewFaces.isEmpty && embsConsistent {
-            struct IncrementalCommitResult: Sendable {
-                let meta: FaceIndexMeta
-                let matrix: [Float]
-                let faceCrops: [(row: Int, data: Data)]
-                let personCovers: [(pid: String, data: Data)]
-                let unmatchedAdded: Int
-            }
-
-            let commitResult: IncrementalCommitResult? = lock.withLock {
-                guard self.cacheDir == dir else { return nil }
-                var m = self.meta ?? FaceIndexMeta(
-                    v: 2,
-                    library: libPathSnap,
-                    modelId: packSpec.id,
-                    dim: dim,
-                    clusterThreshold: th,
-                    minQuality: minQ,
-                    minWidth: minW,
-                    items: [:],
-                    faces: [],
-                    people: [],
-                    assign: [:],
-                    dismissedMerges: nil,
-                    updatedAt: Date().timeIntervalSince1970
-                )
-                let curF = m.faces.count
-                let curP = m.people.count
-                guard (curF == 0 && curP == 0) || self.embsMatrix.count >= (curF + curP) * dim else {
-                    return nil
-                }
-
-                var faceEmbs: [Float] = curF > 0 ? Array(self.embsMatrix[0..<(curF * dim)]) : []
-                faceEmbs.reserveCapacity((curF + validNewFaces.count) * dim)
-
-                var centroids: [[Float]] = []
-                centroids.reserveCapacity(curP + validNewFaces.count)
-                for p in m.people {
-                    let off = p.row * dim
-                    if off >= 0 && off + dim <= self.embsMatrix.count {
-                        centroids.append(Array(self.embsMatrix[off..<(off + dim)]))
-                    } else {
-                        let rowsForP = m.faces.indices.filter { m.faces[$0].p == p.id && !(m.faces[$0].ignored ?? false) }
-                        centroids.append(FaceClustering.weightedCentroid(rows: rowsForP, faces: m.faces, embs: faceEmbs, dim: dim))
-                    }
-                }
-
-                var nextNum = (m.people.compactMap { p -> Int? in
-                    p.id.hasPrefix("p") ? Int(p.id.dropFirst()) : nil
-                }.max() ?? 0) + 1
-                var nextSeq = (m.people.map(\.seq).max() ?? 0) + 1
-
-                var addedRows: [Int] = []
-                var assignedPids: [String] = []
-                var faceCrops: [(row: Int, data: Data)] = []
-                var personCovers: [(pid: String, data: Data)] = []
-                var unmatchedAdded = 0
-
-                for (rawFace, normEmb, jpegData) in validNewFaces {
-                    var bestIdx: Int? = nil
-                    var bestSim: Float = th
-
-                    for (pIdx, person) in m.people.enumerated() where !(person.hidden ?? false) && person.n > 0 {
-                        var dot: Float = 0
-                        vDSP_dotpr(normEmb, 1, centroids[pIdx], 1, &dot, vDSP_Length(dim))
-                        if dot >= bestSim {
-                            bestSim = dot
-                            bestIdx = pIdx
-                        }
-                    }
-
-                    let newRow = m.faces.count
-                    faceEmbs.append(contentsOf: normEmb)
-                    addedRows.append(newRow)
-                    if let jpegData {
-                        faceCrops.append((newRow, jpegData))
-                    }
-
-                    if let matchIdx = bestIdx {
-                        let pid = m.people[matchIdx].id
-                        var fRec = rawFace
-                        fRec.p = pid
-                        fRec.cover = nil
-                        m.faces.append(fRec)
-                        m.people[matchIdx].n += 1
-                        let rowsForP = m.faces.indices.filter { m.faces[$0].p == pid && !(m.faces[$0].ignored ?? false) }
-                        centroids[matchIdx] = FaceClustering.weightedCentroid(rows: rowsForP, faces: m.faces, embs: faceEmbs, dim: dim)
-                        if !assignedPids.contains(pid) { assignedPids.append(pid) }
-                    } else {
-                        let newPid = "p\(nextNum)"
-                        nextNum += 1
-                        let seq = nextSeq
-                        nextSeq += 1
-                        var fRec = rawFace
-                        fRec.p = newPid
-                        fRec.cover = true
-                        m.faces.append(fRec)
-                        m.people.append(FacePersonRecord(
-                            id: newPid,
-                            name: "",
-                            seq: seq,
-                            n: 1,
-                            row: 0,
-                            cover: newRow,
-                            favorite: false,
-                            hidden: false
-                        ))
-                        centroids.append(normEmb)
-                        unmatchedAdded += 1
-                        if let jpegData {
-                            personCovers.append((newPid, jpegData))
-                        }
-                        if !assignedPids.contains(newPid) { assignedPids.append(newPid) }
-                    }
-                }
-
-                let finalF = m.faces.count
-                for idx in m.people.indices {
-                    m.people[idx].row = finalF + idx
-                }
-                m.items[itemId] = FaceItemRecord(m: mtime, s: size, r: addedRows)
-                m.assign[itemId] = assignedPids
-                m.updatedAt = Date().timeIntervalSince1970
-
-                var nextMatrix = [Float]()
-                nextMatrix.reserveCapacity((finalF + m.people.count) * dim)
-                nextMatrix.append(contentsOf: faceEmbs)
-                for c in centroids {
-                    nextMatrix.append(contentsOf: c)
-                }
-
-                self.meta = m
-                self.embsMatrix = nextMatrix
-                return IncrementalCommitResult(
-                    meta: m,
-                    matrix: nextMatrix,
-                    faceCrops: faceCrops,
-                    personCovers: personCovers,
-                    unmatchedAdded: unmatchedAdded
-                )
-            }
-
-            if let committed = commitResult {
-                await Task.detached(priority: .utility) {
-                    _ = TrovePaths.ensureDirectory(cropsDir)
-                    _ = TrovePaths.ensureDirectory(faceCropsDir)
-                    for (r, d) in committed.faceCrops {
-                        try? d.write(to: faceCropsDir.appendingPathComponent("\(r).jpg"), options: .atomic)
-                    }
-                    for (pid, d) in committed.personCovers {
-                        try? d.write(to: cropsDir.appendingPathComponent("\(pid).jpg"), options: .atomic)
-                    }
-                }.value
-
-                guard !Task.isCancelled, appState.libHandle === lib else { return false }
-                pendingUnmatchedIncrementalFaces += committed.unmatchedAdded
-                scheduleDebouncedIncrementalPersist(dir: dir, writeEmbeddings: true)
-                publishMeta(committed.meta, appState: appState)
-                return true
-            }
-        }
-
-        // Slow/Compaction path C: Re-indexing an item that previously had face rows (or repairing inconsistent state).
-        let compactVec = activeVec
-        let compactWorker = Task.detached(priority: .background) { () -> (meta: FaceIndexMeta, matrix: [Float], vecIndex: TroveVecIndexHandle?)? in
-            if Task.isCancelled { return nil }
-            _ = TrovePaths.ensureDirectory(cropsDir)
-            _ = TrovePaths.ensureDirectory(faceCropsDir)
-
-            let oldFaces = prevMeta?.faces ?? []
-            let oldItems = prevMeta?.items ?? [:]
-            let fm = FileManager.default
-
-            let prevEmbsResolved: [Float]
-            if !prevEmbs.isEmpty {
-                prevEmbsResolved = prevEmbs
-            } else if let pm = prevMeta, let vh = compactVec {
-                prevEmbsResolved = Self.materializeMatrixFromVecIndex(meta: pm, vecIndex: vh, includeCentroids: true)
-            } else {
-                prevEmbsResolved = []
-            }
-
-            var nextFaces: [FaceRecord] = []
-            var nextFaceEmbs: [Float] = []
-            var nextItems: [String: FaceItemRecord] = [:]
-            var pendingThumbJPEGs: [Int: Data] = [:]
-
-            for (otherId, irec) in oldItems where otherId != itemId {
-                var newRows: [Int] = []
-                for oldRow in irec.r where oldRow >= 0 && oldRow < oldFaces.count && (oldRow + 1) * dim <= prevEmbsResolved.count {
-                    let newRow = nextFaces.count
-                    var f = oldFaces[oldRow]
-                    if f.fid == nil || f.fid?.isEmpty == true {
-                        f.fid = f.resolvedFaceId(row: oldRow)
-                    }
-                    f.cover = nil
-                    nextFaces.append(f)
-                    let s = oldRow * dim
-                    nextFaceEmbs.append(contentsOf: prevEmbsResolved[s..<(s + dim)])
-                    if oldRow != newRow {
-                        let oldCrop = faceCropsDir.appendingPathComponent("\(oldRow).jpg")
-                        if fm.fileExists(atPath: oldCrop.path), let d = try? Data(contentsOf: oldCrop) {
-                            pendingThumbJPEGs[newRow] = d
-                        }
-                    }
-                    newRows.append(newRow)
-                }
-                nextItems[otherId] = FaceItemRecord(m: irec.m, s: irec.s, r: newRows)
-            }
-            for (r, d) in pendingThumbJPEGs {
-                try? d.write(to: faceCropsDir.appendingPathComponent("\(r).jpg"), options: .atomic)
-            }
-
-            var addedRows: [Int] = []
-            for (fRec, emb, jpegData) in validNewFaces {
-                let r = nextFaces.count
-                nextFaces.append(fRec)
-                nextFaceEmbs.append(contentsOf: emb)
-                addedRows.append(r)
-                if let jpegData {
-                    try? jpegData.write(to: faceCropsDir.appendingPathComponent("\(r).jpg"), options: .atomic)
-                }
-            }
-            nextItems[itemId] = FaceItemRecord(m: mtime, s: size, r: addedRows)
-
-            let clustered = FaceClustering.clusterAndBuildMeta(
-                libraryPath: libPathSnap,
-                modelId: packSpec.id,
-                dim: dim,
-                threshold: th,
-                minQuality: minQ,
-                minWidth: minW,
-                items: nextItems,
-                faces: nextFaces,
-                faceEmbs: nextFaceEmbs,
-                prevMeta: prevMeta,
-                prevEmbs: prevEmbsResolved,
-                cropsDir: cropsDir,
-                faceCropsDir: faceCropsDir
-            )
-            Self.cleanupOrphanFaceCrops(in: faceCropsDir, validFaceCount: clustered.meta.faces.count)
-            Self.cleanupOrphanPersonCrops(in: cropsDir, validPersonIds: Set(clustered.meta.people.map(\.id)))
-
-            if let vh = compactVec {
-                var staleUids: [UInt64] = []
-                for oldRow in oldRows where oldRow >= 0 && oldRow < oldFaces.count {
-                    staleUids.append(oldFaces[oldRow].vecUid(row: oldRow))
-                }
-                if let pm = prevMeta {
-                    let newPids = Set(clustered.meta.people.map(\.id))
-                    for p in pm.people where !newPids.contains(p.id) {
-                        staleUids.append(Self.centroidUid(forPersonId: p.id))
-                    }
-                }
-                if !staleUids.isEmpty {
-                    _ = vh.removeBatch(itemUids: staleUids)
-                }
-                Self.upsertFullMatrixToVecIndex(meta: clustered.meta, matrix: clustered.matrix, vecIndex: vh, compact: true)
-                return (clustered.meta, [], vh)
-            }
-            return (clustered.meta, clustered.matrix, nil)
-        }
-
-        let updated = await withTaskCancellationHandler {
-            await compactWorker.value
-        } onCancel: {
-            compactWorker.cancel()
-        }
-
-        guard !Task.isCancelled,
-              let updated,
-              !isScanning,
-              appState.libHandle === lib,
-              appState.isAIIndexingAllowed(itemIdx: itemIdx)
+        guard let update = prepared.0, !Task.isCancelled, !isScanning,
+              generation == cacheGeneration, revision == catalogRevision,
+              appState.libHandle === lib, lib.itemId(itemIdx: itemIdx) == itemId,
+              appState.isAIIndexingAllowed(itemIdx: itemIdx),
+              !VaultCacheGate.shared.isVaultAsset(itemIdx: itemIdx, itemId: itemId, lib: lib, libraryPath: appState.libraryPath)
         else { return false }
-
-        let committed: Bool = lock.withLock {
-            guard self.cacheDir == dir else { return false }
-            self.meta = updated.meta
-            self.faceVecIndex = updated.vecIndex ?? self.faceVecIndex
-            self.embsMatrix = updated.matrix
+        if update.stampOnly {
+            lock.withLock { meta = update.meta }
+            lastScannedAt = update.meta.updatedAt
+            scheduleDebouncedIncrementalPersist(dir: dir, writeEmbeddings: false)
             return true
         }
-        guard committed else { return false }
-
-        self.isRustFaceVecIndexActive = (updated.vecIndex != nil || self.faceVecIndex != nil)
-        resetIncrementalTracking()
-        enqueuePersist(dir: dir, meta: updated.meta, matrix: updated.matrix, writeEmbeddings: updated.vecIndex == nil)
-        publishMeta(updated.meta, appState: appState)
+        let index = prepared.1
+        if let index {
+            let written = await Task.detached(priority: .background) { update.writeVectors(to: index) }.value
+            guard generation == cacheGeneration, revision == catalogRevision,
+                  appState.libHandle === lib, !isScanning else { return false }
+            guard written else {
+                appState.showToast(TroveL10n.t("people.index.write_failed", fallback: "未能保存人脸向量，请检查可用磁盘空间。"), severity: .warning)
+                return false
+            }
+        }
+        await applySilentUpdate(update, dir: dir, index: index, appState: appState, itemID: itemId,
+                                assignmentsChanged: source.assign[itemId] != update.meta.assign[itemId])
         return true
+    }
+
+    private func applySilentUpdate(_ update: FaceIncrementalUpdate, dir: URL, index: TroveVecIndexHandle?,
+                                   appState: AppState, itemID: String?, assignmentsChanged: Bool) async {
+        let generation = cacheGeneration
+        lock.withLock {
+            meta = update.meta
+            faceVecIndex = index
+            embsMatrix = update.matrix
+        }
+        if isRustFaceVecIndexActive != (index != nil) { isRustFaceVecIndexActive = index != nil }
+        pendingUnmatchedIncrementalFaces += update.unmatched
+        // Serialize row reuse with the preceding crop writes. The main actor
+        // stays free while the worker waits for the small file delta.
+        let failure: String? = await withCheckedContinuation { done in
+            persistQueue.async {
+                do {
+                    try update.finish(in: dir, index: index)
+                    done.resume(returning: nil)
+                } catch { done.resume(returning: error.localizedDescription) }
+            }
+            if itemID != nil {
+                scheduleDebouncedIncrementalPersist(dir: dir, writeEmbeddings: index == nil)
+            } else {
+                enqueuePersist(dir: dir, meta: update.meta, matrix: [], writeEmbeddings: false, reportingTo: appState)
+            }
+            publishMeta(update.meta, appState: appState, incrementalItemID: itemID, assignmentsChanged: assignmentsChanged)
+        }
+        if let failure, generation == cacheGeneration {
+            appState.showToast(TroveL10n.f("people.save.error", fallback: "人物更改未能保存到磁盘。%@", failure), severity: .warning)
+        }
+    }
+
+    /// Reconsider new groups once per drained queue, not once per re-indexed
+    /// photograph. Rust handles WAL compaction between these consolidation passes.
+    func finishSilentIndexing(appState: AppState) async {
+        flushPendingIncrementalPersistence()
+        guard pendingUnmatchedIncrementalFaces >= Self.incrementalReclusterThreshold,
+              !isScanning, let lib = appState.libHandle, let dir = cacheDir,
+              let snapshot = meta, !snapshot.faces.isEmpty, let index = faceVecIndex else { return }
+        let generation = cacheGeneration, revision = catalogRevision
+        do { try await TroveBackgroundScheduler.shared.waitForComputeSlot(kind: .silentIncremental) }
+        catch { return }
+        guard generation == cacheGeneration, revision == catalogRevision,
+              !isScanning, appState.libHandle === lib, !appState.isSafeModeActive else { return }
+        let rebuilt = await Task.detached(priority: .background) {
+            let full = Self.materializeMatrixFromVecIndex(meta: snapshot, vecIndex: index, includeCentroids: true)
+            return FaceClustering.clusterAndBuildMeta(
+                libraryPath: snapshot.library, modelId: snapshot.modelId, dim: snapshot.dim,
+                threshold: snapshot.clusterThreshold, minQuality: snapshot.minQuality, minWidth: snapshot.minWidth,
+                items: snapshot.items, faces: snapshot.faces,
+                faceEmbs: Array(full.prefix(snapshot.faces.count * snapshot.dim)),
+                prevMeta: snapshot, prevEmbs: full, cropsDir: dir.appendingPathComponent("crops"),
+                faceCropsDir: dir.appendingPathComponent("face_crops"), writeCovers: false)
+        }.value
+        guard !Task.isCancelled, generation == cacheGeneration, revision == catalogRevision,
+              !isScanning, appState.libHandle === lib else { return }
+        let update = await Task.detached(priority: .background) { () -> FaceIncrementalUpdate? in
+            guard Self.upsertFullMatrixToVecIndex(meta: rebuilt.meta, matrix: rebuilt.matrix, vecIndex: index,
+                                                  compact: false, retainedFaceCount: snapshot.faces.count) else { return nil }
+            return .reclustered(previous: snapshot, current: rebuilt.meta)
+        }.value
+        guard generation == cacheGeneration, revision == catalogRevision,
+              !isScanning, appState.libHandle === lib else { return }
+        guard let update else {
+            appState.showToast(TroveL10n.t("people.index.write_failed", fallback: "未能保存人脸向量，请检查可用磁盘空间。"), severity: .warning)
+            return
+        }
+        pendingUnmatchedIncrementalFaces = 0
+        await applySilentUpdate(update, dir: dir, index: index, appState: appState, itemID: nil, assignmentsChanged: true)
     }
 
     // MARK: - Recluster (Zero Re-scan, Transient VecIndex Materialization)
 
     func recluster(threshold: Float, appState: AppState) {
+        guard !isScanning else { return }
+        let generation = cacheGeneration
+        let revision = catalogRevision
         clusterThreshold = threshold
         let snap: (dir: URL, curMeta: FaceIndexMeta, prevEmbs: [Float], vecIndex: TroveVecIndexHandle?)? = lock.withLock {
             guard let d = cacheDir, let m = meta, (!embsMatrix.isEmpty || faceVecIndex != nil) else { return nil }
@@ -1886,7 +1244,7 @@ final class FaceRecognitionEngine: ObservableObject {
                 }
                 return res
             }.value
-            guard let self else { return }
+            guard let self, self.cacheGeneration == generation, self.catalogRevision == revision, !self.isScanning else { return }
             let stillCurrent: Bool = self.lock.withLock {
                 guard self.cacheDir == dir else { return false }
                 self.meta = rebuilt.meta
@@ -1905,468 +1263,178 @@ final class FaceRecognitionEngine: ObservableObject {
         }
     }
 
-    // MARK: - Person & Face Curation Operations
-
-    /// Checks whether another person already owns `name` (case-insensitive) so callers can avoid silent merges.
-    func existingPerson(matchingName name: String, excludingPid pid: String? = nil) -> FacePersonRecord? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return people.first {
-            $0.id != pid && $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
-        }
-    }
-
-    /// Renames `pid` to `newName`. By default (`allowMergeOnCollision == false`), refuses accidental silent
-    /// merges when another person already has the same name, surfacing an actionable warning toast with an
-    /// explicit one-click merge button instead of silently fusing two identities.
-    @discardableResult
-    func renamePerson(
-        pid: String,
-        newName: String,
-        appState: AppState,
-        allowMergeOnCollision: Bool = false,
-        showCollisionToast: Bool = true
-    ) -> FaceRenameOutcome {
-        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .unchanged }
-        if let cur = people.first(where: { $0.id == pid }), cur.name.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
-            return .unchanged
-        }
-
-        if let existing = existingPerson(matchingName: trimmed, excludingPid: pid) {
-            if allowMergeOnCollision {
-                mergePeople(sourcePids: [pid], targetPid: existing.id, appState: appState)
-                return .mergedInto(targetPid: existing.id, name: existing.displayLabel)
+    /// P0-03: Immediately purges any Private Vault faces, crops, and vectors from RAM, `faceVecIndex`, and disk.
+    func purgeVaultAssets(itemIds: Set<String>) {
+        guard !itemIds.isEmpty else { return }
+        if let dir = cacheDir {
+            if isScanning {
+                cacheGeneration &+= 1
+                isScanning = false
+                TroveBackgroundScheduler.shared.finishTask(id: "ai.face.scan")
             }
-            if showCollisionToast {
-                appState.showToast(
-                    TroveL10n.f(
-                        "people.toast.name_collision",
-                        fallback: "已存在名为「%@」的人物（%d 张），未自动合并；如需合并请点击右侧按钮或使用「合并」功能",
-                        existing.displayLabel,
-                        existing.n
-                    ),
-                    severity: .warning,
-                    viewActionTitle: TroveL10n.t("people.merge.action", fallback: "合并到此人")
-                ) { [weak self, weak appState] in
-                    guard let self, let appState else { return }
-                    self.mergePeople(sourcePids: [pid], targetPid: existing.id, appState: appState)
-                }
-            }
-            return .nameCollision(
-                existingPid: existing.id,
-                existingName: existing.displayLabel,
-                existingFaceCount: existing.n
-            )
-        }
-
-        let oldLabel = people.first(where: { $0.id == pid })?.displayLabel
-        let remap: [String: String] = (oldLabel != nil && oldLabel != trimmed) ? [oldLabel!: trimmed] : [:]
-
-        mutateAndPersist(appState: appState, writeEmbeddings: false, scopeRemap: remap) { m, _ in
-            guard let idx = m.people.firstIndex(where: { $0.id == pid }) else { return }
-            m.people[idx].name = trimmed
-            for fIdx in m.faces.indices where m.faces[fIdx].p == pid && !(m.faces[fIdx].ignored ?? false) {
-                m.faces[fIdx].pinned = true
+            cancelScan()
+            correctionLog = nil
+            let old = recovery
+            recovery = nil
+            persistQueue.async {
+                AIIndexStore(dir).discard(old)
+                try? FileManager.default.removeItem(at: FaceCorrectionLog.file(dir))
+                try? FileManager.default.removeItem(at: FaceManualArchive.file(dir))
             }
         }
-        appState.showToast(TroveL10n.f("people.toast.renamed", fallback: "已将人物命名为「%@」", trimmed))
-        return .renamed(pid: pid, name: trimmed)
-    }
-
-    /// Clears a named person's custom name back to its unnamed fallback label (`人物 <seq>`),
-    /// keeping `.person(...)` scope and navigation history in sync.
-    @discardableResult
-    func clearPersonName(pid: String, appState: AppState) -> FaceRenameOutcome {
-        guard let current = people.first(where: { $0.id == pid }), current.isNamed else {
-            return .unchanged
-        }
-        let oldLabel = current.displayLabel
-        var updated = current
-        updated.name = ""
-        let fallbackLabel = updated.displayLabel
-
-        let remap: [String: String] = (oldLabel != fallbackLabel) ? [oldLabel: fallbackLabel] : [:]
-        mutateAndPersist(appState: appState, writeEmbeddings: false, scopeRemap: remap) { m, _ in
-            guard let idx = m.people.firstIndex(where: { $0.id == pid }) else { return }
-            m.people[idx].name = ""
-        }
-        appState.showToast(TroveL10n.f("people.toast.name_cleared", fallback: "已清除「%@」的姓名", oldLabel))
-        return .cleared(pid: pid, fallbackLabel: fallbackLabel)
-    }
-
-    func mergePeople(sourcePids: [String], targetPid: String, appState: AppState) {
-        let srcSet = Set(sourcePids).subtracting([targetPid])
-        guard !srcSet.isEmpty else { return }
-
-        var remap: [String: String] = [:]
-        if let targetLabel = people.first(where: { $0.id == targetPid })?.displayLabel {
-            for p in people where srcSet.contains(p.id) {
-                remap[p.displayLabel] = targetLabel
+        undoableMerge = nil
+        recentEdits = []
+        cropRefreshTask?.cancel()
+        cropRefreshTask = nil
+        let work: (
+            dir: URL?,
+            updatedMeta: FaceIndexMeta?,
+            updatedEmbs: [Float],
+            vec: TroveVecIndexHandle?,
+            removedUids: [UInt64],
+            oldToNewRow: [Int: Int]
+        ) = lock.withLock {
+            guard var cur = meta else {
+                return (nil, nil, [], nil, [], [:])
             }
-        }
-
-        mutateAndPersist(appState: appState, writeEmbeddings: true, scopeRemap: remap) { m, embs, vh in
-            guard m.people.contains(where: { $0.id == targetPid }) else { return }
-            for idx in m.faces.indices where srcSet.contains(m.faces[idx].p) {
-                m.faces[idx].p = targetPid
-                m.faces[idx].pinned = true
-            }
-            if let vh {
-                FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, vecIndex: vh, touchedPids: srcSet.union([targetPid]))
-            } else {
-                FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, embs: &embs)
-            }
-        }
-        appState.showToast("已合并 \(srcSet.count) 位人物")
-    }
-
-    func splitFaces(fromPid: String, faceRows: [Int], newName: String = "", appState: AppState) {
-        let rowSet = Set(faceRows)
-        guard !rowSet.isEmpty else { return }
-        var createdPid = ""
-        let trimmedName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        mutateAndPersist(appState: appState, writeEmbeddings: true, fallbackRemovedPersonScope: true) { m, embs, vh in
-            let nextNum = (m.people.compactMap { p -> Int? in
-                p.id.hasPrefix("p") ? Int(p.id.dropFirst()) : nil
-            }.max() ?? 0) + 1
-            let nextSeq = (m.people.map(\.seq).max() ?? 0) + 1
-            createdPid = "p\(nextNum)"
-
-            var validRows: [Int] = []
-            for r in rowSet where r >= 0 && r < m.faces.count && m.faces[r].p == fromPid {
-                m.faces[r].p = createdPid
-                // Always pin manually split faces (even when unnamed) so the next recluster never sucks them back.
-                m.faces[r].pinned = true
-                validRows.append(r)
-            }
-            guard !validRows.isEmpty else {
-                createdPid = ""
-                return
+            let hasAny = cur.items.keys.contains(where: { itemIds.contains($0) })
+                || cur.faces.contains(where: { itemIds.contains($0.i) })
+            guard hasAny else {
+                return (nil, nil, [], nil, [], [:])
             }
 
-            let cover = validRows.max { FaceClustering.coverScore(for: m.faces[$0]) < FaceClustering.coverScore(for: m.faces[$1]) } ?? validRows[0]
-            m.people.append(FacePersonRecord(
-                id: createdPid,
-                name: trimmedName,
-                seq: nextSeq,
-                n: validRows.count,
-                row: m.faces.count + m.people.count,
-                cover: cover,
-                favorite: false,
-                hidden: false
-            ))
-            if !fromPid.isEmpty {
-                let pairKey = fromPid < createdPid ? "\(fromPid)|\(createdPid)" : "\(createdPid)|\(fromPid)"
-                var dismissed = m.dismissedMerges ?? []
-                if !dismissed.contains(pairKey) {
-                    dismissed.append(pairKey)
-                }
-                m.dismissedMerges = dismissed
-            }
-            if let vh {
-                FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, vecIndex: vh, touchedPids: [fromPid, createdPid])
-            } else {
-                FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, embs: &embs)
-            }
-        }
-        if !createdPid.isEmpty, let dir = lock.withLock({ cacheDir }) {
-            ensureCoverCrop(pid: createdPid, dir: dir)
-            appState.showToast("已拆分出新人物")
-        }
-    }
+            let d = cur.dim
+            let hasLegacyEmbs = (!embsMatrix.isEmpty && d > 0 && embsMatrix.count >= cur.faces.count * d)
+            var removedUids: [UInt64] = []
+            var nextFaces: [FaceRecord] = []
+            var nextEmbs: [Float] = []
+            var oldToNewRow: [Int: Int] = [:]
+            nextFaces.reserveCapacity(cur.faces.count)
+            if hasLegacyEmbs { nextEmbs.reserveCapacity(embsMatrix.count) }
 
-    func moveFaces(fromPid: String, faceRows: [Int], toPid: String, appState: AppState) {
-        let rowSet = Set(faceRows)
-        guard !rowSet.isEmpty, fromPid != toPid else { return }
-        mutateAndPersist(appState: appState, writeEmbeddings: true, fallbackRemovedPersonScope: true) { m, embs, vh in
-            let targetIsNamed = m.people.first(where: { $0.id == toPid })?.isNamed ?? false
-            var touched: Set<String> = [fromPid, toPid]
-            for r in rowSet where r >= 0 && r < m.faces.count {
-                if !m.faces[r].p.isEmpty { touched.insert(m.faces[r].p) }
-                m.faces[r].ignored = false
-                m.faces[r].p = toPid
-                if targetIsNamed { m.faces[r].pinned = true }
-            }
-            if let vh {
-                FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, vecIndex: vh, touchedPids: touched)
-            } else {
-                FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, embs: &embs)
-            }
-        }
-        appState.showToast("已移动 \(rowSet.count) 张人脸")
-    }
-
-    func assignFace(faceRow: Int, toNameOrExistingPid: String, appState: AppState) {
-        let trimmed = toNameOrExistingPid.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        if let match = people.first(where: { $0.id == trimmed || $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
-            let curPid = lock.withLock { () -> String? in
-                guard let m = meta, faceRow >= 0 && faceRow < m.faces.count else { return nil }
-                return m.faces[faceRow].p
-            }
-            if curPid == match.id { return }
-            moveFaces(fromPid: curPid ?? "", faceRows: [faceRow], toPid: match.id, appState: appState)
-            return
-        }
-
-        let (curPid, curCount) = lock.withLock { () -> (String, Int) in
-            guard let m = meta, faceRow >= 0 && faceRow < m.faces.count else { return ("", 0) }
-            let pid = m.faces[faceRow].p
-            let pCount = m.people.first(where: { $0.id == pid })?.n ?? 0
-            return (pid, pCount)
-        }
-        if curCount <= 1, !curPid.isEmpty {
-            renamePerson(pid: curPid, newName: trimmed, appState: appState)
-        } else {
-            splitFaces(fromPid: curPid, faceRows: [faceRow], newName: trimmed, appState: appState)
-        }
-    }
-
-    func ignoreFaces(faceRows: [Int], appState: AppState) {
-        let rowSet = Set(faceRows)
-        guard !rowSet.isEmpty else { return }
-        mutateAndPersist(appState: appState, writeEmbeddings: true, fallbackRemovedPersonScope: true) { m, embs, vh in
-            var touched = Set<String>()
-            for r in rowSet where r >= 0 && r < m.faces.count {
-                if !m.faces[r].p.isEmpty { touched.insert(m.faces[r].p) }
-                m.faces[r].ignored = true
-                m.faces[r].p = ""
-                m.faces[r].pinned = false
-            }
-            if let vh {
-                FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, vecIndex: vh, touchedPids: touched)
-            } else {
-                FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, embs: &embs)
-            }
-        }
-        appState.showToast("已忽略 \(rowSet.count) 张人脸（可在已忽略回收站随时恢复）")
-    }
-
-    /// Restores ignored faces either into `targetPid` or by matching to the closest person centroid
-    /// (creating a new unnamed person when no centroid exceeds the clustering threshold).
-    func restoreIgnoredFaces(faceRows: [Int], targetPid: String? = nil, appState: AppState) {
-        let rowSet = Set(faceRows)
-        guard !rowSet.isEmpty else { return }
-        var createdPids: [String] = []
-        var restoredCount = 0
-
-        mutateAndPersist(appState: appState, writeEmbeddings: true) { m, embs, vh in
-            var nextNum = (m.people.compactMap { p -> Int? in
-                p.id.hasPrefix("p") ? Int(p.id.dropFirst()) : nil
-            }.max() ?? 0) + 1
-            var nextSeq = (m.people.map(\.seq).max() ?? 0) + 1
-            let dim = m.dim
-            let hasEmbs = dim > 0 && embs.count >= (m.faces.count + m.people.count) * dim
-
-            // When Rust VecIndex is active, batch-fetch ONLY the restored face vectors + active person centroids.
-            var vecMap: [UInt64: [Float]] = [:]
-            if let vh, dim > 0 {
-                var needUids: [UInt64] = []
-                for r in rowSet where r >= 0 && r < m.faces.count {
-                    needUids.append(m.faces[r].vecUid(row: r))
-                }
-                for p in m.people where !(p.hidden ?? false) {
-                    needUids.append(Self.centroidUid(forPersonId: p.id))
-                }
-                vecMap = vh.getVectorsBatch(uids: needUids)
-            }
-            var touched = Set<String>()
-
-            for r in rowSet.sorted() where r >= 0 && r < m.faces.count && (m.faces[r].ignored ?? false) {
-                m.faces[r].ignored = false
-                if let explicit = targetPid, m.people.contains(where: { $0.id == explicit }) {
-                    m.faces[r].p = explicit
-                    m.faces[r].pinned = true
-                    touched.insert(explicit)
-                    restoredCount += 1
+            for (oldRow, face) in cur.faces.enumerated() {
+                if itemIds.contains(face.i) {
+                    removedUids.append(face.vecUid(row: oldRow))
                     continue
                 }
-
-                // Auto-match to closest existing person centroid if >= clusterThreshold.
-                var bestPid: String?
-                var bestSim: Float = m.clusterThreshold
-                if let vh, dim > 0 {
-                    _ = vh
-                    if let fVec = vecMap[m.faces[r].vecUid(row: r)], fVec.count == dim {
-                        for p in m.people where !(p.hidden ?? false) {
-                            guard let pVec = vecMap[Self.centroidUid(forPersonId: p.id)], pVec.count == dim else { continue }
-                            var dot: Float = 0
-                            vDSP_dotpr(fVec, 1, pVec, 1, &dot, vDSP_Length(dim))
-                            if dot >= bestSim {
-                                bestSim = dot
-                                bestPid = p.id
-                            }
-                        }
-                    }
-                } else if hasEmbs {
-                    let fOff = r * dim
-                    embs.withUnsafeBufferPointer { ep in
-                        guard let base = ep.baseAddress else { return }
-                        for p in m.people where !(p.hidden ?? false) {
-                            let pOff = p.row * dim
-                            guard pOff + dim <= embs.count else { continue }
-                            var dot: Float = 0
-                            vDSP_dotpr(base.advanced(by: fOff), 1, base.advanced(by: pOff), 1, &dot, vDSP_Length(dim))
-                            if dot >= bestSim {
-                                bestSim = dot
-                                bestPid = p.id
-                            }
-                        }
-                    }
-                }
-
-                if let matched = bestPid {
-                    m.faces[r].p = matched
-                    touched.insert(matched)
-                } else {
-                    let newPid = "p\(nextNum)"
-                    nextNum += 1
-                    m.faces[r].p = newPid
-                    m.people.append(FacePersonRecord(
-                        id: newPid,
-                        name: "",
-                        seq: nextSeq,
-                        n: 1,
-                        row: m.faces.count + m.people.count,
-                        cover: r,
-                        favorite: false,
-                        hidden: false
-                    ))
-                    nextSeq += 1
-                    createdPids.append(newPid)
-                    touched.insert(newPid)
-                }
-                restoredCount += 1
-            }
-
-            if restoredCount > 0 {
-                if let vh {
-                    FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, vecIndex: vh, touchedPids: touched)
-                } else {
-                    FaceClustering.rebuildPeopleAndCentroidsInPlace(meta: &m, embs: &embs)
+                let newRow = nextFaces.count
+                oldToNewRow[oldRow] = newRow
+                nextFaces.append(face)
+                if hasLegacyEmbs {
+                    let s = oldRow * d
+                    nextEmbs.append(contentsOf: embsMatrix[s..<(s + d)])
                 }
             }
+
+            var nextItems: [String: FaceItemRecord] = [:]
+            nextItems.reserveCapacity(cur.items.count)
+            for (iid, rec) in cur.items where !itemIds.contains(iid) {
+                let mappedRows = rec.r.compactMap { oldToNewRow[$0] }
+                nextItems[iid] = FaceItemRecord(m: rec.m, s: rec.s, r: mappedRows)
+            }
+
+            var rowsByPerson: [String: [Int]] = [:]
+            for (newRow, f) in nextFaces.enumerated() where f.ignored != true && !f.p.isEmpty {
+                rowsByPerson[f.p, default: []].append(newRow)
+            }
+
+            var nextPeople: [FacePersonRecord] = []
+            for p in cur.people {
+                guard let rows = rowsByPerson[p.id], !rows.isEmpty else {
+                    removedUids.append(Self.centroidUid(forPersonId: p.id))
+                    continue
+                }
+                let nextCover = oldToNewRow[p.cover] ?? rows[0]
+                let nextRow = nextPeople.count
+                var copy = p
+                copy.n = rows.count
+                copy.cover = nextCover
+                copy.row = nextRow
+                nextPeople.append(copy)
+            }
+
+            var nextAssign: [String: [String]] = [:]
+            for (iid, pids) in cur.assign where !itemIds.contains(iid) {
+                let live = pids.filter { rowsByPerson[$0] != nil }
+                if !live.isEmpty { nextAssign[iid] = live }
+            }
+
+            cur.items = nextItems
+            cur.faces = nextFaces
+            cur.people = nextPeople
+            cur.assign = nextAssign
+            cur.updatedAt = Date().timeIntervalSince1970
+
+            self.meta = cur
+            if hasLegacyEmbs {
+                self.embsMatrix = nextEmbs
+            }
+            return (cacheDir, cur, nextEmbs, faceVecIndex, removedUids, oldToNewRow)
         }
 
-        if let dir = lock.withLock({ cacheDir }) {
-            for pid in createdPids {
-                ensureCoverCrop(pid: pid, dir: dir)
+        guard let updatedMeta = work.updatedMeta else { return }
+        catalogRevision &+= 1
+        self.people = updatedMeta.people
+        self.totalFaces = updatedMeta.faces.filter { $0.ignored != true }.count
+        self.ignoredFacesCount = updatedMeta.faces.filter { $0.ignored == true }.count
+        self.imagesWithFace = updatedMeta.assign.count
+        self.scannedItemsCount = updatedMeta.items.count
+
+        if !work.removedUids.isEmpty, let vec = work.vec {
+            let uids = work.removedUids
+            persistQueue.async {
+                _ = vec.removeBatch(itemUids: uids)
             }
         }
-        if restoredCount > 0 {
-            appState.showToast("已恢复 \(restoredCount) 张人脸")
-        }
-    }
-
-    func setCoverFace(pid: String, faceRow: Int, appState: AppState) {
-        let canSetCover: Bool = lock.withLock {
-            guard let m = meta,
-                  m.people.contains(where: { $0.id == pid }),
-                  faceRow >= 0 && faceRow < m.faces.count,
-                  m.faces[faceRow].p == pid
-            else { return false }
-            return true
-        }
-        guard canSetCover else { return }
-
-        // Write updated cover crop and bust avatar cache BEFORE publishMeta triggers SwiftUI reload,
-        // preventing stale-image / missing-file races.
-        if let dir = lock.withLock({ cacheDir }) {
+        if let dir = work.dir {
             let cropsDir = dir.appendingPathComponent("crops", isDirectory: true)
-            _ = TrovePaths.ensureDirectory(cropsDir)
-            let src = dir.appendingPathComponent("face_crops/\(faceRow).jpg")
-            let dst = cropsDir.appendingPathComponent("\(pid).jpg")
-            if let data = try? Data(contentsOf: src) {
-                try? data.write(to: dst, options: .atomic)
-                PersonAvatarCache.shared.invalidate(path: dst.path)
+            let faceCropsDir = dir.appendingPathComponent("face_crops", isDirectory: true)
+            let rowMap = work.oldToNewRow
+            let nextPeopleSnap = updatedMeta.people
+            let validFaceCount = updatedMeta.faces.count
+            persistQueue.async {
+                let fm = FileManager.default
+                // Remap kept face crops in ascending new-row order so no vault crop file survives on disk.
+                var keptBytes: [(Int, Data)] = []
+                keptBytes.reserveCapacity(rowMap.count)
+                for (oldRow, newRow) in rowMap {
+                    let src = faceCropsDir.appendingPathComponent("\(oldRow).jpg")
+                    if let data = try? Data(contentsOf: src) {
+                        keptBytes.append((newRow, data))
+                    }
+                }
+                if let existing = try? fm.contentsOfDirectory(at: faceCropsDir, includingPropertiesForKeys: nil) {
+                    for f in existing where f.pathExtension.lowercased() == "jpg" {
+                        try? fm.removeItem(at: f)
+                    }
+                }
+                for (newRow, data) in keptBytes {
+                    try? data.write(to: faceCropsDir.appendingPathComponent("\(newRow).jpg"), options: .atomic)
+                }
+                Self.cleanupOrphanFaceCrops(in: faceCropsDir, validFaceCount: validFaceCount)
+                for p in nextPeopleSnap {
+                    let coverSrc = faceCropsDir.appendingPathComponent("\(p.cover).jpg")
+                    if let d = try? Data(contentsOf: coverSrc) {
+                        try? d.write(to: cropsDir.appendingPathComponent("\(p.id).jpg"), options: .atomic)
+                    }
+                }
+                Self.cleanupOrphanPersonCrops(in: cropsDir, validPersonIds: Set(nextPeopleSnap.map(\.id)))
             }
+            enqueuePersist(dir: dir, meta: updatedMeta, matrix: work.updatedEmbs, writeEmbeddings: work.vec == nil)
         }
-
-        mutateAndPersist(appState: appState, writeEmbeddings: false) { m, _ in
-            guard let pIdx = m.people.firstIndex(where: { $0.id == pid }),
-                  faceRow >= 0 && faceRow < m.faces.count,
-                  m.faces[faceRow].p == pid
-            else { return }
-            for i in m.faces.indices where m.faces[i].p == pid {
-                m.faces[i].cover = (i == faceRow) ? true : nil
-            }
-            m.people[pIdx].cover = faceRow
-        }
-        appState.showToast("已更新人物封面头像")
-    }
-
-    func toggleFavorite(pid: String, appState: AppState) {
-        mutateAndPersist(appState: appState, writeEmbeddings: false) { m, _ in
-            guard let idx = m.people.firstIndex(where: { $0.id == pid }) else { return }
-            m.people[idx].favorite = !(m.people[idx].favorite ?? false)
-        }
-    }
-
-    func toggleHidden(pid: String, appState: AppState) {
-        var didToggle = false
-        var nowHidden = false
-        var personLabel = ""
-        mutateAndPersist(appState: appState, writeEmbeddings: false) { m, _ in
-            guard let idx = m.people.firstIndex(where: { $0.id == pid }) else { return }
-            nowHidden = !(m.people[idx].hidden ?? false)
-            m.people[idx].hidden = nowHidden
-            personLabel = m.people[idx].displayLabel
-            didToggle = true
-        }
-        guard didToggle else { return }
-        if nowHidden {
-            appState.showToast(
-                TroveL10n.f("people.toast.hidden_one", fallback: "已隐藏「%@」（可在「⋯ → 查看已隐藏人物」中恢复）", personLabel)
-            )
-        } else {
-            appState.showToast(
-                TroveL10n.f("people.toast.unhidden_one", fallback: "已恢复显示「%@」", personLabel)
-            )
-        }
-    }
-
-    /// Single-transaction batch hide/unhide across multiple selected people (eliminates N disk writes & N UI refreshes).
-    func setHiddenBatch(pids: [String], hidden: Bool? = nil, appState: AppState) {
-        let pidSet = Set(pids)
-        guard !pidSet.isEmpty else { return }
-        var targetState = hidden ?? true
-
-        mutateAndPersist(appState: appState, writeEmbeddings: false) { m, _ in
-            if hidden == nil {
-                let anyVisible = m.people.contains { pidSet.contains($0.id) && !($0.hidden ?? false) }
-                targetState = anyVisible
-            }
-            for idx in m.people.indices where pidSet.contains(m.people[idx].id) {
-                m.people[idx].hidden = targetState
-            }
-        }
-        appState.showToast(targetState ? "已隐藏 \(pidSet.count) 位人物" : "已恢复显示 \(pidSet.count) 位人物")
-    }
-
-    func dismissMergeSuggestion(pidA: String, pidB: String, appState: AppState) {
-        let key = pidA < pidB ? "\(pidA)|\(pidB)" : "\(pidB)|\(pidA)"
-        mutateAndPersist(appState: appState, writeEmbeddings: false) { m, _ in
-            var arr = m.dismissedMerges ?? []
-            if !arr.contains(key) {
-                arr.append(key)
-            }
-            m.dismissedMerges = arr
-        }
-    }
-
-    func writePersonTagToLibrary(pid: String, appState: AppState) {
-        guard let person = people.first(where: { $0.id == pid }) else { return }
-        let ids = itemIds(forPersonId: pid).filter { !appState.isItemHiddenInLockedVault(itemId: $0) }
-        guard !ids.isEmpty else { return }
-        appState.appendTags([person.displayLabel], toItemIds: ids)
     }
 
     func clearCache(appState: AppState) {
+        if let cacheDir { AIIndexStore(cacheDir).discard(recovery) }
+        correctionLog = nil
+        recovery = nil
+        undoableMerge = nil
+        recentEdits = []
         resetIncrementalTracking()
         scanTask?.cancel()
         scanTask = nil
+        cropRefreshTask?.cancel()
+        cropRefreshTask = nil
         mergeSuggestionTask?.cancel()
         mergeSuggestionTask = nil
         isScanning = false
@@ -2387,8 +1455,11 @@ final class FaceRecognitionEngine: ObservableObject {
                 try? fm.removeItem(at: Self.vecDirectory(for: dir))
                 try? fm.removeItem(at: dir.appendingPathComponent("crops"))
                 try? fm.removeItem(at: dir.appendingPathComponent("face_crops"))
+                try? fm.removeItem(at: FaceCorrectionLog.file(dir))
+                try? fm.removeItem(at: FaceManualArchive.file(dir))
             }
         }
+        catalogRevision &+= 1
         people = []
         totalFaces = 0
         ignoredFacesCount = 0
@@ -2447,31 +1518,38 @@ final class FaceRecognitionEngine: ObservableObject {
         self.isRustFaceVecIndexActive = (openedVec != nil)
     }
 
-    private func mutateAndPersist(
+    func mutateAndPersist(
         appState: AppState,
         writeEmbeddings: Bool,
         scopeRemap: [String: String] = [:],
         fallbackRemovedPersonScope: Bool = false,
+        edit: FaceEditKind? = nil,
+        merge: FaceMergeSnapshot? = nil,
         _ transform: (inout FaceIndexMeta, inout [Float]) -> Void
     ) {
         mutateAndPersist(
             appState: appState,
             writeEmbeddings: writeEmbeddings,
             scopeRemap: scopeRemap,
-            fallbackRemovedPersonScope: fallbackRemovedPersonScope
+            fallbackRemovedPersonScope: fallbackRemovedPersonScope,
+            edit: edit, merge: merge
         ) { m, embs, _ in
             transform(&m, &embs)
         }
     }
 
-    private func mutateAndPersist(
+    func mutateAndPersist(
         appState: AppState,
         writeEmbeddings: Bool,
         scopeRemap: [String: String] = [:],
         fallbackRemovedPersonScope: Bool = false,
+        edit: FaceEditKind? = nil,
+        merge: FaceMergeSnapshot? = nil,
+        afterSave: (@MainActor @Sendable (AppState) -> Void)? = nil,
         _ transform: (inout FaceIndexMeta, inout [Float], TroveVecIndexHandle?) -> Void
     ) {
         guard let dir = lock.withLock({ cacheDir }) else { return }
+        let prior = edit == nil ? nil : withFaceMetadata { $0 }
         let effectiveWriteEmbeddings = writeEmbeddings || pendingIncrementalPersistNeedsEmbs
         cancelPendingIncrementalPersistTimer()
         var didChange = false
@@ -2504,10 +1582,12 @@ final class FaceRecognitionEngine: ObservableObject {
             appState.fallbackFromRemovedPersonScope(validLabels: validLabels)
         }
         publishMeta(finalMeta, appState: appState)
-        enqueuePersist(dir: dir, meta: finalMeta, matrix: snapMatrix, writeEmbeddings: effectiveWriteEmbeddings && !hasVecIndex)
+        let record = edit.map { FaceEditRecord(kind: $0, revision: catalogRevision, vault: appState.privacyVault.stateRevision) }
+        enqueuePersist(dir: dir, meta: finalMeta, matrix: snapMatrix, writeEmbeddings: effectiveWriteEmbeddings && !hasVecIndex,
+                       reportingTo: appState, edit: record, merge: merge, prior: prior, afterSave: afterSave)
     }
 
-    private func resetIncrementalTracking() {
+    func resetIncrementalTracking() {
         pendingUnmatchedIncrementalFaces = 0
         cancelPendingIncrementalPersistTimer()
     }
@@ -2573,54 +1653,44 @@ final class FaceRecognitionEngine: ObservableObject {
     }
 
     /// Removes orphaned `face_crops/<row>.jpg` thumbnails left behind after row compaction or deletion.
-    nonisolated private static func cleanupOrphanFaceCrops(in faceCropsDir: URL, validFaceCount: Int) {
-        let fm = FileManager.default
-        guard let urls = try? fm.contentsOfDirectory(
-            at: faceCropsDir,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else { return }
-        for url in urls where url.pathExtension.lowercased() == "jpg" {
-            let stem = url.deletingPathExtension().lastPathComponent
-            if let rowIdx = Int(stem), rowIdx < 0 || rowIdx >= validFaceCount {
-                try? fm.removeItem(at: url)
-            }
-        }
-    }
-
-    /// Removes orphaned `crops/<pid>.jpg` person cover thumbnails for person IDs no longer in `meta.people`.
-    nonisolated private static func cleanupOrphanPersonCrops(in cropsDir: URL, validPersonIds: Set<String>) {
-        let fm = FileManager.default
-        guard let urls = try? fm.contentsOfDirectory(
-            at: cropsDir,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else { return }
-        for url in urls {
-            let ext = url.pathExtension.lowercased()
-            guard ext == "jpg" || ext == "webp" || ext == "png" else { continue }
-            let pid = url.deletingPathExtension().lastPathComponent
-            if !validPersonIds.contains(pid) {
-                try? fm.removeItem(at: url)
-            }
-        }
-    }
-
-    private func enqueuePersist(dir: URL, meta: FaceIndexMeta, matrix: [Float], writeEmbeddings: Bool) {
-        persistQueue.async {
+    private func enqueuePersist(dir: URL, meta: FaceIndexMeta, matrix: [Float], writeEmbeddings: Bool,
+                                reportingTo state: AppState? = nil, edit: FaceEditRecord? = nil, merge: FaceMergeSnapshot? = nil,
+                                prior: FaceIndexMeta? = nil,
+                                afterSave: (@MainActor @Sendable (AppState) -> Void)? = nil) {
+        let generation = cacheGeneration
+        persistQueue.async { [weak self, weak state] in
             do {
                 if writeEmbeddings {
                     try Self.writeFullToDisk(dir: dir, meta: meta, matrix: matrix)
                 } else {
                     try Self.writeMetaOnlyToDisk(dir: dir, meta: meta)
                 }
+                if let edit, let prior {
+                    try FaceManualArchive(meta).save(dir)
+                    let history = try FaceCorrectionLog.record(dir: dir, old: prior, new: meta, edit: edit)
+                    Task { @MainActor [weak self, weak state] in
+                        guard let self, let state, self.cacheGeneration == generation,
+                              state.privacyVault.stateRevision == edit.vault else { return }
+                        self.correctionLog = history
+                        self.didSaveFaceEdit(edit, merge: merge, appState: state)
+                        if self.catalogRevision == edit.revision { afterSave?(state) }
+                    }
+                }
             } catch {
-                fputs("[FaceRecognitionEngine] persist failed: \(error.localizedDescription)\n", stderr)
+                let reason = error.localizedDescription
+                fputs("[FaceRecognitionEngine] persist failed: \(reason)\n", stderr)
+                Task { @MainActor [weak self, weak state] in
+                    guard let self, let state, self.cacheGeneration == generation else { return }
+                    state.showToast(TroveL10n.f("people.save.error", fallback: "人物更改未能保存到磁盘。%@", reason), severity: .warning)
+                }
             }
         }
     }
 
-    private func publishMeta(_ m: FaceIndexMeta, appState: AppState?) {
+    func publishMeta(_ m: FaceIndexMeta, appState: AppState?, incrementalItemID: String? = nil,
+                     assignmentsChanged: Bool = true) {
+        undoableMerge = nil
+        catalogRevision &+= 1
         people = m.people.sorted {
             if $0.n != $1.n { return $0.n > $1.n }
             return $0.seq < $1.seq
@@ -2644,19 +1714,23 @@ final class FaceRecognitionEngine: ObservableObject {
         mergeSuggestionGeneration &+= 1
         let gen = mergeSuggestionGeneration
         let (em, vh) = lock.withLock { (embsMatrix, faceVecIndex) }
-        let visiblePersonIds: Set<String>? = appState.map { st in
-            Set(visiblePeople(excludingHiddenItem: { st.isItemHiddenInLockedVault(itemId: $0) }).map(\.id))
-        }
         mergeSuggestionTask?.cancel()
-        mergeSuggestionTask = Task { @MainActor [weak self] in
-            let computed = await Task.detached(priority: .utility) { () -> [FaceMergeSuggestion] in
+        mergeSuggestionTask = Task { @MainActor [weak self, weak appState] in
+            if incrementalItemID != nil {
+                do {
+                    try await Task.sleep(nanoseconds: Self.incrementalPersistDebounceNs)
+                    try await TroveBackgroundScheduler.shared.waitForComputeSlot(kind: .silentIncremental)
+                } catch { return }
+            }
+            let computed = await Task.detached(priority: .background) { () -> [FaceMergeSuggestion] in
                 if let vh {
                     return FaceClustering.computeMergeSuggestions(meta: m, vecIndex: vh)
                 }
                 return FaceClustering.computeMergeSuggestions(meta: m, embs: em)
             }.value
             guard !Task.isCancelled, let self, self.mergeSuggestionGeneration == gen else { return }
-            if let visiblePersonIds {
+            if let appState {
+                let visiblePersonIds = appState.visiblePeopleCatalog.byID.keys
                 self.mergeSuggestions = computed.filter {
                     visiblePersonIds.contains($0.pidA) && visiblePersonIds.contains($0.pidB)
                 }
@@ -2665,10 +1739,16 @@ final class FaceRecognitionEngine: ObservableObject {
             }
         }
 
-        if let appState, let lib = appState.libHandle {
-            let rawMap = FaceClustering.buildLibraryPeopleMap(meta: m)
-            let pMap = rawMap.filter { !appState.isItemHiddenInLockedVault(itemId: $0.key) }
-            _ = lib.replacePeopleMap(pMap)
+        if assignmentsChanged, let appState, let lib = appState.libHandle {
+            let rawMap = FaceClustering.buildLibraryPeopleMap(meta: m, itemID: incrementalItemID)
+            if let incrementalItemID {
+                lib.updatePeopleMap(appState.isItemHiddenInLockedVault(itemId: incrementalItemID)
+                    ? [incrementalItemID: []] : rawMap)
+            } else {
+                let locked = appState.privacyVault.hiddenFolderIds(folderTree: appState.folderTree,
+                                                                  libraryKey: appState.currentVaultLibraryKey)
+                lib.replacePeopleMap(locked.isEmpty ? rawMap : rawMap.filter { !appState.isItemHiddenInLockedVault(itemId: $0.key) })
+            }
             if let qh = appState.queryHandle, let fDict = lib.queryFacetsDict(query: qh) {
                 appState.currentFacets = QueryFacets(dict: fDict)
             }
@@ -2676,11 +1756,13 @@ final class FaceRecognitionEngine: ObservableObject {
                 appState.runQueryAndLayout()
             } else if appState.scope == .people {
                 appState.objectWillChange.send()
+            } else if appState.filters.peopleQuery != nil {
+                appState.runQueryAndLayout()
             }
         }
     }
 
-    private func ensureCoverCrop(pid: String, dir: URL) {
+    func ensureCoverCrop(pid: String, dir: URL) {
         let p = lock.withLock { meta?.people.first { $0.id == pid } }
         guard let p else { return }
         let cropsDir = dir.appendingPathComponent("crops", isDirectory: true)
@@ -2693,84 +1775,5 @@ final class FaceRecognitionEngine: ObservableObject {
         }
     }
 
-    // MARK: - Disk I/O & Smooth Rust mmap VecIndex Migration
 
-    /// Loads `index.json` + partitioned Rust mmap `TroveVecIndexHandle` (`STATE_DIR/facecache/<libKey>/vec/`),
-    /// seamlessly migrating legacy float32 `embs.bin` on first open and dropping 500k Swift heap matrices.
-    nonisolated static func loadOrMigrateV2FromDisk(
-        dir: URL
-    ) -> (meta: FaceIndexMeta, matrix: [Float], vecIndex: TroveVecIndexHandle?)? {
-        let idxURL = dir.appendingPathComponent("index.json")
-        let binURL = dir.appendingPathComponent("embs.bin")
-        guard let data = try? Data(contentsOf: idxURL),
-              var meta = try? JSONDecoder().decode(FaceIndexMeta.self, from: data),
-              meta.v >= 2,
-              meta.dim > 0
-        else { return nil }
-
-        var assignedMissingFids = false
-        for idx in meta.faces.indices {
-            if meta.faces[idx].fid == nil || meta.faces[idx].fid?.isEmpty == true {
-                meta.faces[idx].fid = meta.faces[idx].resolvedFaceId(row: idx)
-                assignedMissingFids = true
-            }
-        }
-
-        let vecDir = TrovePaths.ensureDirectory(Self.vecDirectory(for: dir))
-        if let vh = TroveVecIndexHandle(indexDir: vecDir.path, dim: UInt32(meta.dim)) {
-            let alive = vh.stats()?.aliveCount ?? 0
-            if alive > 0 || meta.faces.isEmpty {
-                if assignedMissingFids {
-                    try? Self.writeMetaOnlyToDisk(dir: dir, meta: meta)
-                }
-                return (meta, [], vh)
-            }
-            // One-time smooth migration from legacy float32 `embs.bin` into partitioned Rust mmap VecIndex.
-            let totalRows = meta.faces.count + meta.people.count
-            if totalRows > 0,
-               let legacyMat = AICoreMLSupport.readEmbeddingMatrix(from: binURL, expectedFloats: totalRows * meta.dim)
-            {
-                Self.upsertFullMatrixToVecIndex(meta: meta, matrix: legacyMat, vecIndex: vh, compact: true)
-                if (vh.stats()?.aliveCount ?? 0) > 0 {
-                    try? Self.writeMetaOnlyToDisk(dir: dir, meta: meta)
-                    try? FileManager.default.removeItem(at: binURL)
-                    return (meta, [], vh)
-                }
-                return (meta, legacyMat, nil)
-            }
-            return (meta, [], vh)
-        }
-
-        // Legacy fallback when Rust VecIndex cannot be opened.
-        guard let legacy = readV2FromDisk(dir: dir) else { return nil }
-        return (legacy.meta, legacy.matrix, nil)
-    }
-
-    nonisolated static func readV2FromDisk(dir: URL) -> (meta: FaceIndexMeta, matrix: [Float])? {
-        let idxURL = dir.appendingPathComponent("index.json")
-        let binURL = dir.appendingPathComponent("embs.bin")
-        guard let data = try? Data(contentsOf: idxURL),
-              let meta = try? JSONDecoder().decode(FaceIndexMeta.self, from: data),
-              meta.v >= 2,
-              meta.dim > 0
-        else { return nil }
-
-        let totalRows = meta.faces.count + meta.people.count
-        let mat: [Float]
-        if totalRows > 0 {
-            mat = AICoreMLSupport.readEmbeddingMatrix(from: binURL, expectedFloats: totalRows * meta.dim) ?? []
-        } else {
-            mat = []
-        }
-        return (meta, mat)
-    }
-
-    nonisolated static func writeMetaOnlyToDisk(dir: URL, meta: FaceIndexMeta) throws {
-        try AICoreMLSupport.writeAtomicJSON(meta, to: dir.appendingPathComponent("index.json"))
-    }
-
-    nonisolated static func writeFullToDisk(dir: URL, meta: FaceIndexMeta, matrix: [Float]) throws {
-        try AICoreMLSupport.writeEmbeddingMatrix(matrix, to: dir.appendingPathComponent("embs.bin"))
-        try AICoreMLSupport.writeAtomicJSON(meta, to: dir.appendingPathComponent("index.json"))
-    }
 }

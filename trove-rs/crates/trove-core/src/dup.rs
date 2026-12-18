@@ -1,6 +1,8 @@
 //! Duplicate file scanner (size grouping + 8KB prefix hash + Rayon full SHA-1)
 //! matching `src/eagle_files_dup.py`.
 
+mod advice;
+
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -381,49 +383,42 @@ pub fn find_duplicates_ex(
 
     // Legacy SHA-1 path for size buckets with no stored `content_sha256`:
     // reuses stored `content_prefix_sha1` whenever present before reading disk.
-    let mut to_prehash: Vec<(u64, &crate::library::ItemRecord, bool)> = Vec::new();
-    for (sz, rows) in legacy_buckets {
-        for (m, is_evicted) in rows {
-            to_prehash.push((sz, m, is_evicted));
-        }
-    }
-
-    let prehashed: Vec<(u64, usize, Option<String>)> = to_prehash
-        .par_iter()
-        .enumerate()
-        .map(|(idx, (sz, m, is_evicted))| {
-            let stored = cas_map
-                .get(&m.id)
-                .and_then(|c| c.prefix_sha1.as_ref())
-                .filter(|b| b.len() == 20)
-                .map(|b| trove_store::hex_lower(b));
-            let h = stored.or_else(|| {
-                if *is_evicted {
-                    return None;
-                }
-                m.original
-                    .as_ref()
-                    .filter(|p| !crate::platform::is_cloud_evicted_path(p))
-                    .and_then(|p| sha1_prefix(p, PREFIX_BYTES).ok())
-            });
-            (*sz, idx, h)
+    // Only equal-size files can match. Keep temporary hashes local to a size
+    // bucket and release singleton prefixes before combining worker results.
+    let collisions: Vec<_> = legacy_buckets
+        .into_par_iter()
+        .flat_map_iter(|(sz, rows)| {
+            let prefixes: Vec<_> = rows
+                .into_par_iter()
+                .filter_map(|(m, evicted)| {
+                    let stored = cas_map
+                        .get(&m.id)
+                        .and_then(|c| c.prefix_sha1.as_ref())
+                        .filter(|b| b.len() == 20)
+                        .map(|b| trove_store::hex_lower(b));
+                    let hash = stored.or_else(|| {
+                        if evicted {
+                            return None;
+                        }
+                        m.original.as_ref()
+                            .filter(|p| !crate::platform::is_cloud_evicted_path(p))
+                            .and_then(|p| sha1_prefix(p, PREFIX_BYTES).ok())
+                    })?;
+                    Some((hash, m, evicted))
+                })
+                .collect();
+            let mut by_prefix: HashMap<String, Vec<(&ItemRecord, bool)>> = HashMap::new();
+            for (hash, item, evicted) in prefixes {
+                by_prefix.entry(hash).or_default().push((item, evicted));
+            }
+            by_prefix.into_iter().filter_map(move |(hash, rows)| {
+                (rows.len() >= 2).then_some((sz, hash, rows))
+            })
         })
         .collect();
 
-    let mut by_prefix: HashMap<(u64, String), Vec<(&crate::library::ItemRecord, bool)>> =
-        HashMap::new();
-    for (sz, idx, hopt) in prehashed {
-        if let Some(h) = hopt {
-            let (_, m, is_evicted) = to_prehash[idx];
-            by_prefix.entry((sz, h)).or_default().push((m, is_evicted));
-        }
-    }
-
     let mut full_targets: Vec<(u64, &crate::library::ItemRecord)> = Vec::new();
-    for ((sz, prefix_hex), rows) in by_prefix {
-        if rows.len() < 2 {
-            continue;
-        }
+    for (sz, prefix_hex, rows) in collisions {
         if sz <= PREFIX_BYTES as u64 {
             // Entire file fits inside the 8 KiB prefix: prefix SHA-1 IS the full-file SHA-1!
             for (m, is_evicted) in rows {

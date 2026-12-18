@@ -1,0 +1,3730 @@
+{
+  "agent.proposals.ops.collapse_items": {
+    "en": "Show Less",
+    "zh-Hans": "收起明细"
+  },
+  "agent.proposals.ops.expand_all_items": {
+    "en": "Show All %lld Changes (%lld more)",
+    "zh-Hans": "展开全部 %lld 项变更（其余 %lld 项）"
+  },
+  "agent.proposals.ops.filter_focused": {
+    "en": "Selected Item Only",
+    "zh-Hans": "仅看选中项"
+  },
+  "agent.proposals.triage.none": {
+    "en": "Unflagged",
+    "zh-Hans": "未标记"
+  },
+  "agent.proposals.triage.pick": {
+    "en": "Pick",
+    "zh-Hans": "精选"
+  },
+  "agent.proposals.triage.reject": {
+    "en": "Reject",
+    "zh-Hans": "淘汰"
+  },
+  "batchops.s2.batch.cleared_annotations": {
+    "en": "Cleared notes on %lld items",
+    "zh-Hans": "已清空 %lld 项注释"
+  },
+  "batchops.s2.batch.cleared_url": {
+    "en": "Cleared source URL",
+    "zh-Hans": "已清空来源链接"
+  },
+  "batchops.s2.batch.removed_from_folders": {
+    "en": "Removed %lld items from selected folders",
+    "zh-Hans": "已将 %lld 项移出所选文件夹"
+  },
+  "batchops.s2.batch.removed_tags": {
+    "en": "Removed tags %2$@ from %1$lld items",
+    "zh-Hans": "已从 %lld 项移除标签 %@"
+  },
+  "batchops.s2.batch.updated_annotations": {
+    "en": "Updated notes on %lld items",
+    "zh-Hans": "已批量更新 %lld 项注释"
+  },
+  "batchops.s2.batch.updated_url": {
+    "en": "Updated source URL",
+    "zh-Hans": "已更新来源链接"
+  },
+  "batchops.s2.compact.done": {
+    "en": "Database compacted: freed %@ (now %@)",
+    "zh-Hans": "数据库紧缩完成：释放 %@（当前 %@）"
+  },
+  "batchops.s2.compact.eagle_unsupported": {
+    "en": "Eagle libraries do not support database compaction (migrate to .trovelib first)",
+    "zh-Hans": "Eagle 兼容库暂不支持数据库紧缩（迁移为 .trovelib 后可用）"
+  },
+  "batchops.s2.compact.failed": {
+    "en": "Failed to compact database",
+    "zh-Hans": "数据库紧缩失败"
+  },
+  "batchops.s2.err.no_library_open": {
+    "en": "No library is currently open",
+    "zh-Hans": "尚未打开资源库"
+  },
+  "batchops.s2.export.create_dir_failed": {
+    "en": "Unable to create export folder: %@",
+    "zh-Hans": "无法创建导出目录：%@"
+  },
+  "batchops.s2.export.dest_inside_library": {
+    "en": "Export destination cannot be inside the active library",
+    "zh-Hans": "导出目标目录不能位于当前资源库内"
+  },
+  "batchops.s2.export.dest_not_folder": {
+    "en": "Export destination is not a folder",
+    "zh-Hans": "导出目标路径不是文件夹"
+  },
+  "batchops.s2.export.done_partial": {
+    "en": "Exported %lld items, %lld failed",
+    "zh-Hans": "已导出 %lld 项，失败 %lld 项"
+  },
+  "batchops.s2.export.done_size": {
+    "en": "Exported %lld items (%@)",
+    "zh-Hans": "已导出 %lld 项（%@）"
+  },
+  "batchops.s2.export.failed": {
+    "en": "Export failed",
+    "zh-Hans": "导出失败"
+  },
+  "batchops.s2.export.failed_detail": {
+    "en": "Export failed: %@",
+    "zh-Hans": "导出失败：%@"
+  },
+  "batchops.s2.export.icloud_hydrate_failed": {
+    "en": "Unable to download selected originals from iCloud; export canceled",
+    "zh-Hans": "无法从 iCloud 下载所选原文件，已取消导出"
+  },
+  "batchops.s2.export.inplace_offline": {
+    "en": "In-place folder is offline; cannot read originals for export",
+    "zh-Hans": "原位目录当前离线，无法读取原文件导出"
+  },
+  "batchops.s2.export.none_exported": {
+    "en": "No files were exported (original files may be missing)",
+    "zh-Hans": "未导出任何文件（可能缺少原文件）"
+  },
+  "batchops.s2.export.select_items_first": {
+    "en": "Select items to export first",
+    "zh-Hans": "请先选择要导出的素材"
+  },
+  "batchops.s2.folder.inplace_no_reorder": {
+    "en": "Physical disk folders follow file system order in In-Place mode and cannot be reordered",
+    "zh-Hans": "原位模式下磁盘物理目录按文件系统排序，不支持手动重排"
+  },
+  "batchops.s2.folder.inplace_readonly_move": {
+    "en": "Physical disk folders are read-only mirrors in In-Place mode; move them in Finder",
+    "zh-Hans": "原位模式下磁盘物理目录为只读镜像，请在 Finder 中移动"
+  },
+  "batchops.s2.folder.move_failed": {
+    "en": "Failed to move folder",
+    "zh-Hans": "移动文件夹失败"
+  },
+  "batchops.s2.folder.move_into_self": {
+    "en": "Cannot move a folder into itself",
+    "zh-Hans": "不能将文件夹移入自身"
+  },
+  "batchops.s2.folder.moved": {
+    "en": "Moved folder (⌘Z to undo)",
+    "zh-Hans": "已移动文件夹（可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.folder.order_by_failed": {
+    "en": "Failed to update folder sort order",
+    "zh-Hans": "设置文件夹排序失败"
+  },
+  "batchops.s2.folder.order_by_set": {
+    "en": "Folder sort set to %@ (%@)",
+    "zh-Hans": "已设置文件夹排序：%@（%@）"
+  },
+  "batchops.s2.folder.order_updated": {
+    "en": "Updated folder order",
+    "zh-Hans": "已更新文件夹顺序"
+  },
+  "batchops.s2.folder.reorder_failed": {
+    "en": "Failed to reorder folders",
+    "zh-Hans": "重排文件夹顺序失败"
+  },
+  "batchops.s2.folder.virtual_into_physical": {
+    "en": "Cannot move a virtual collection into a read-only physical disk folder",
+    "zh-Hans": "不能将虚拟合集移入只读磁盘物理目录"
+  },
+  "batchops.s2.frame.encode_failed": {
+    "en": "Failed to encode captured video frame",
+    "zh-Hans": "视频截帧编码失败"
+  },
+  "batchops.s2.frame.import_cancelled": {
+    "en": "Canceled video frame capture import",
+    "zh-Hans": "已取消视频截帧入库"
+  },
+  "batchops.s2.frame.import_failed": {
+    "en": "Failed to import captured video frame",
+    "zh-Hans": "视频截帧入库失败"
+  },
+  "batchops.s2.frame.imported": {
+    "en": "Imported captured frame “%@”",
+    "zh-Hans": "已截帧入库「%@」"
+  },
+  "batchops.s2.frame.save_failed": {
+    "en": "Failed to save captured video frame",
+    "zh-Hans": "保存视频截帧文件失败"
+  },
+  "batchops.s2.frame.save_reason": {
+    "en": "Save captured video frame",
+    "zh-Hans": "保存视频截帧"
+  },
+  "batchops.s2.frame.saved_file": {
+    "en": "Saved captured frame “%@”",
+    "zh-Hans": "已保存截帧文件「%@」"
+  },
+  "batchops.s2.health.eagle_unsupported": {
+    "en": "Eagle libraries do not support SQLite health checks (migrate to .trovelib first)",
+    "zh-Hans": "Eagle 兼容库暂不支持 SQLite 健康体检（迁移为 .trovelib 后可用）"
+  },
+  "batchops.s2.health.failed": {
+    "en": "Failed to run database health check",
+    "zh-Hans": "执行数据库健康体检失败"
+  },
+  "batchops.s2.health.issues_found": {
+    "en": "Health check found issues (%lld missing / %lld FK errors / %lld conflicts)",
+    "zh-Hans": "数据库体检发现异常（缺失 %lld / 外键错误 %lld / 冲突 %lld）"
+  },
+  "batchops.s2.health.passed": {
+    "en": "Database health check passed: %lld items, %@",
+    "zh-Hans": "数据库体检通过：%lld 项资产，%@"
+  },
+  "batchops.s2.history.nothing_to_redo": {
+    "en": "Nothing to redo",
+    "zh-Hans": "暂无可重做操作"
+  },
+  "batchops.s2.history.nothing_to_undo": {
+    "en": "Nothing to undo",
+    "zh-Hans": "暂无可撤销操作"
+  },
+  "batchops.s2.history.redo_eagle_unsupported": {
+    "en": "Eagle libraries do not support Redo (migrate to .trovelib first)",
+    "zh-Hans": "Eagle 兼容库暂不支持重做（迁移为 .trovelib 后可用）"
+  },
+  "batchops.s2.history.redone_label": {
+    "en": "Redid: %@",
+    "zh-Hans": "已重做：%@"
+  },
+  "batchops.s2.history.redone_last": {
+    "en": "Redid last action",
+    "zh-Hans": "已重做上一次操作"
+  },
+  "batchops.s2.history.undone_label": {
+    "en": "Undid: %@",
+    "zh-Hans": "已撤销：%@"
+  },
+  "batchops.s2.history.undone_last": {
+    "en": "Undid last change",
+    "zh-Hans": "已撤销上一次修改"
+  },
+  "batchops.s2.relink.auto_done": {
+    "en": "Auto-relink complete: %lld relinked, %lld still missing",
+    "zh-Hans": "自动重定位完成：成功 %lld 项，仍缺失 %lld 项"
+  },
+  "batchops.s2.relink.auto_eagle_unsupported": {
+    "en": "Eagle libraries do not support auto-relinking missing files (migrate to .trovelib first)",
+    "zh-Hans": "Eagle 兼容库暂不支持缺失文件自动重定位（迁移为 .trovelib 后可用）"
+  },
+  "batchops.s2.relink.cancelled": {
+    "en": "Relink request canceled",
+    "zh-Hans": "重定位请求被取消"
+  },
+  "batchops.s2.relink.done": {
+    "en": "Relinked missing file",
+    "zh-Hans": "已重新关联缺失文件"
+  },
+  "batchops.s2.relink.eagle_unsupported": {
+    "en": "Eagle libraries do not support relinking missing files (migrate to .trovelib first)",
+    "zh-Hans": "Eagle 兼容库暂不支持缺失文件重定位（迁移为 .trovelib 后可用）"
+  },
+  "batchops.s2.relink.failed": {
+    "en": "Failed to relink missing file",
+    "zh-Hans": "重定位缺失文件失败"
+  },
+  "batchops.s2.relink.no_matches_in_dir": {
+    "en": "No matching missing files found in selected folder",
+    "zh-Hans": "在所选目录中未匹配到缺失文件"
+  },
+  "batchops.s2.relink.no_missing": {
+    "en": "No missing files",
+    "zh-Hans": "当前没有缺失文件"
+  },
+  "batchops.s2.relink.target_missing": {
+    "en": "Selected file does not exist",
+    "zh-Hans": "所选目标文件不存在"
+  },
+  "batchops.s2.rename.conflict.disk_collision": {
+    "en": "Filename conflict in the same folder",
+    "zh-Hans": "同目录下磁盘文件名冲突"
+  },
+  "batchops.s2.rename.conflict.dots": {
+    "en": "Name cannot be . or ..",
+    "zh-Hans": "新名称不能为 . 或 .."
+  },
+  "batchops.s2.rename.conflict.empty": {
+    "en": "Name cannot be empty",
+    "zh-Hans": "新名称不能为空"
+  },
+  "batchops.s2.rename.conflict.invalid_chars": {
+    "en": "Name contains an invalid character, such as a slash or colon",
+    "zh-Hans": "名称包含斜杠、冒号等无效字符"
+  },
+  "batchops.s2.rename.conflict.reserved": {
+    "en": "This name is reserved by the system",
+    "zh-Hans": "这是系统保留名称"
+  },
+  "batchops.s2.rename.conflict.trailing_dot": {
+    "en": "Name cannot end with a period",
+    "zh-Hans": "名称不能以句点结尾"
+  },
+  "batchops.s2.rename.conflict.too_long": {
+    "en": "Name is too long (max 200 characters)",
+    "zh-Hans": "名称过长（最多 200 字符）"
+  },
+  "batchops.s2.rename.done": {
+    "en": "Renamed %lld items (⌘Z to undo)",
+    "zh-Hans": "已批量重命名 %lld 项（可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.rename.done_alias": {
+    "en": "Renamed %lld items (display title only, ⌘Z to undo)",
+    "zh-Hans": "已批量重命名 %lld 项（仅改显示标题，可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.rename.done_skipped": {
+    "en": "Renamed %lld items, skipped %lld (⌘Z to undo)",
+    "zh-Hans": "已批量重命名 %lld 项，跳过 %lld 项（可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.rename.done_skipped_alias": {
+    "en": "Renamed %lld items, skipped %lld (display title only, ⌘Z to undo)",
+    "zh-Hans": "已批量重命名 %lld 项，跳过 %lld 项（仅改显示标题，可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.rename.failed": {
+    "en": "Batch rename failed",
+    "zh-Hans": "批量重命名失败"
+  },
+  "batchops.s2.rename.invalid_regex": {
+    "en": "Invalid regular expression: %@",
+    "zh-Hans": "正则表达式无效：%@"
+  },
+  "batchops.s2.rename.none_renamed": {
+    "en": "No items were renamed",
+    "zh-Hans": "未重命名任何条目"
+  },
+  "batchops.s2.rename.nothing_to_rename": {
+    "en": "No items require renaming",
+    "zh-Hans": "没有需要重命名的条目"
+  },
+  "batchops.s2.rename.validation_failed": {
+    "en": "Batch rename validation failed: %@",
+    "zh-Hans": "批量重命名校验失败：%@"
+  },
+  "batchops.s2.rule.apply_failed": {
+    "en": "Failed to apply rule “%@”",
+    "zh-Hans": "应用规则「%@」写入失败"
+  },
+  "batchops.s2.rule.no_actions": {
+    "en": "No actions configured for this rule",
+    "zh-Hans": "该规则未配置任何可执行动作"
+  },
+  "batchops.s2.rule.no_changes": {
+    "en": "No changes were made",
+    "zh-Hans": "未执行任何更改"
+  },
+  "batchops.s2.rule.no_match_named": {
+    "en": "No items in the current view match “%@”",
+    "zh-Hans": "「%@」在当前视图无匹配素材"
+  },
+  "batchops.s2.rule.no_match_view": {
+    "en": "No items in the current view match this rule",
+    "zh-Hans": "当前视图无匹配该规则的素材"
+  },
+  "batchops.s2.rule.processed": {
+    "en": "Rule “%@” processed %lld items",
+    "zh-Hans": "规则「%@」已处理 %lld 项素材"
+  },
+  "batchops.s2.rule.target_physical_readonly": {
+    "en": "Rule target is a read-only physical folder; choose a virtual collection instead",
+    "zh-Hans": "规则目标为只读原位物理目录，请改选虚拟合集"
+  },
+  "batchops.s2.sf.add_condition": {
+    "en": "Add at least one filter condition",
+    "zh-Hans": "请至少添加一条筛选条件"
+  },
+  "batchops.s2.sf.create_failed": {
+    "en": "Failed to create smart folder",
+    "zh-Hans": "新建智能文件夹失败"
+  },
+  "batchops.s2.sf.created": {
+    "en": "Created smart folder “%@”",
+    "zh-Hans": "已新建智能文件夹「%@」"
+  },
+  "batchops.s2.sf.delete_failed": {
+    "en": "Failed to delete smart folder",
+    "zh-Hans": "删除智能文件夹失败"
+  },
+  "batchops.s2.sf.deleted": {
+    "en": "Deleted smart folder (⌘Z to undo)",
+    "zh-Hans": "已删除智能文件夹（可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.sf.enter_name": {
+    "en": "Enter a smart folder name",
+    "zh-Hans": "请输入智能文件夹名称"
+  },
+  "batchops.s2.sf.update_failed": {
+    "en": "Failed to update smart folder",
+    "zh-Hans": "更新智能文件夹失败"
+  },
+  "batchops.s2.sf.updated": {
+    "en": "Updated smart folder “%@”",
+    "zh-Hans": "已更新智能文件夹「%@」"
+  },
+  "batchops.s2.snapshot.create_failed": {
+    "en": "Failed to create library snapshot",
+    "zh-Hans": "创建资源库快照失败"
+  },
+  "batchops.s2.snapshot.created": {
+    "en": "Created consistent snapshot (%@)",
+    "zh-Hans": "已创建一致性快照（%@）"
+  },
+  "batchops.s2.snapshot.eagle_unsupported": {
+    "en": "Eagle libraries do not support hot SQLite snapshots (migrate to .trovelib first)",
+    "zh-Hans": "Eagle 兼容库暂不支持 SQLite 热快照（迁移为 .trovelib 后可用）"
+  },
+  "batchops.s2.snapshot.inside_library": {
+    "en": "Snapshot file cannot be saved inside the active library folder",
+    "zh-Hans": "快照文件不能保存在当前资源库目录内"
+  },
+  "batchops.s2.snapshot.restore_aborted_switched": {
+    "en": "Library switched; restore aborted",
+    "zh-Hans": "资源库已切换，恢复已中止"
+  },
+  "batchops.s2.snapshot.restore_eagle_unsupported": {
+    "en": "Eagle libraries do not support snapshot restore",
+    "zh-Hans": "Eagle 兼容库暂不支持快照恢复"
+  },
+  "batchops.s2.snapshot.restore_failed": {
+    "en": "Failed to restore from snapshot",
+    "zh-Hans": "从快照恢复失败"
+  },
+  "batchops.s2.snapshot.restored": {
+    "en": "Restored database from snapshot and reloaded library",
+    "zh-Hans": "已从快照恢复数据库并重新加载资源库"
+  },
+  "batchops.s2.sort.asc": {
+    "en": "Ascending",
+    "zh-Hans": "升序"
+  },
+  "batchops.s2.sort.desc": {
+    "en": "Descending",
+    "zh-Hans": "降序"
+  },
+  "batchops.s2.tag.batch_delete_failed": {
+    "en": "Failed to delete tags",
+    "zh-Hans": "批量删除标签失败"
+  },
+  "batchops.s2.tag.batch_deleted": {
+    "en": "Deleted %lld global tags (⌘Z to undo)",
+    "zh-Hans": "已批量删除 %lld 个全局标签（可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.tag.batch_deleted_partial": {
+    "en": "Deleted %lld tags, %lld failed",
+    "zh-Hans": "已删除 %lld 个标签，%lld 个删除失败"
+  },
+  "batchops.s2.tag.delete_failed": {
+    "en": "Failed to delete tag",
+    "zh-Hans": "删除标签失败"
+  },
+  "batchops.s2.tag.deleted": {
+    "en": "Deleted tag #%@ (⌘Z to undo)",
+    "zh-Hans": "已删除标签 #%@（可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.tag.empty_name": {
+    "en": "Tag name cannot be empty",
+    "zh-Hans": "标签名不能为空"
+  },
+  "batchops.s2.tag.merge_failed": {
+    "en": "Failed to merge tags",
+    "zh-Hans": "合并标签失败"
+  },
+  "batchops.s2.tag.merged": {
+    "en": "Merged %lld tags into #%@",
+    "zh-Hans": "已将 %lld 个标签合并至 #%@"
+  },
+  "batchops.s2.tag.rename_failed": {
+    "en": "Failed to rename tag",
+    "zh-Hans": "重命名标签失败"
+  },
+  "batchops.s2.tag.renamed": {
+    "en": "Renamed tag #%@ to #%@",
+    "zh-Hans": "已将标签 #%@ 重命名为 #%@"
+  },
+  "batchops.s2.tag.same_name": {
+    "en": "New tag name matches the current name",
+    "zh-Hans": "新旧标签名相同"
+  },
+  "batchops.s2.tag.select_source": {
+    "en": "Select at least one source tag different from the target",
+    "zh-Hans": "请选择至少一个不同于目标的源标签"
+  },
+  "batchops.s2.tag.target_empty": {
+    "en": "Target tag name cannot be empty",
+    "zh-Hans": "目标标签名不能为空"
+  },
+  "batchops.s2.tag_group.create_failed": {
+    "en": "Failed to create tag group",
+    "zh-Hans": "新建标签组失败"
+  },
+  "batchops.s2.tag_group.created": {
+    "en": "Created tag group “%@”",
+    "zh-Hans": "已新建标签组「%@」"
+  },
+  "batchops.s2.tag_group.delete_failed": {
+    "en": "Failed to delete tag group",
+    "zh-Hans": "删除标签组失败"
+  },
+  "batchops.s2.tag_group.deleted": {
+    "en": "Deleted tag group (⌘Z to undo)",
+    "zh-Hans": "已删除标签组（可用 ⌘Z 撤销）"
+  },
+  "batchops.s2.tag_group.empty_name": {
+    "en": "Tag group name cannot be empty",
+    "zh-Hans": "标签组名称不能为空"
+  },
+  "batchops.s2.tag_group.update_failed": {
+    "en": "Failed to update tag group",
+    "zh-Hans": "更新标签组失败"
+  },
+  "batchops.s2.tag_group.updated": {
+    "en": "Updated tag group",
+    "zh-Hans": "已更新标签组"
+  },
+  "batchops.s2.toast.open_library_first": {
+    "en": "Open a library first",
+    "zh-Hans": "请先打开资源库"
+  },
+  "batchops.s2.toast.write_denied": {
+    "en": "Write operation denied",
+    "zh-Hans": "写入被拒绝"
+  },
+  "batchops.s2.trash.already_empty": {
+    "en": "Trash is already empty",
+    "zh-Hans": "废纸篓已经是空的"
+  },
+  "batchops.s2.trash.emptied_quarantined": {
+    "en": "Emptied Trash (%lld items moved to out-of-library quarantine)",
+    "zh-Hans": "已清空废纸篓（%lld 项已移至库外安全隔离区）"
+  },
+  "batchops.s2.trash.empty_failed": {
+    "en": "Failed to empty Trash",
+    "zh-Hans": "清空废纸篓失败"
+  },
+  "batchops.s2.trash.inplace_forbidden": {
+    "en": "Emptying Trash is disabled in In-Place mode: select hidden items and choose “Move to macOS Trash”",
+    "zh-Hans": "原位模式禁止清空废纸篓：请选中隐藏素材后选择「移至 macOS 系统废纸篓」"
+  },
+  "batchops.s2.trash.none_to_clear": {
+    "en": "No trashed items to clear",
+    "zh-Hans": "没有可清理的废纸篓条目"
+  },
+  "batchops.s2.virtual.materialize_failed": {
+    "en": "Failed to materialize virtual asset",
+    "zh-Hans": "物化虚拟资产失败"
+  },
+  "batchops.s2.virtual.materialized": {
+    "en": "Materialized virtual asset into %lld standard files",
+    "zh-Hans": "已物化虚拟资产为 %lld 个标准文件"
+  },
+  "batchops.s2.xmp.inplace_only": {
+    "en": "Batch XMP Sidecar sync is only supported for local In-Place folder libraries",
+    "zh-Hans": "XMP Sidecar 批量同步仅支持本地原位文件夹库"
+  },
+  "batchops.s2.xmp.sync_done": {
+    "en": "XMP sync complete: %lld scanned, %lld imported, %lld exported",
+    "zh-Hans": "XMP 同步完成：扫描 %lld 项，导入 %lld 项，写出 %lld 项"
+  },
+  "batchops.s2.xmp.sync_done_warnings": {
+    "en": "XMP sync complete (%lld imported / %lld exported, %lld warnings)",
+    "zh-Hans": "XMP 同步完成（导入 %lld / 写出 %lld，%lld 项警告）"
+  },
+  "batchops.s2.xmp.sync_failed": {
+    "en": "XMP Sidecar sync failed",
+    "zh-Hans": "XMP Sidecar 同步失败"
+  },
+  "dup.confirm.action": {
+    "en": "Merge & Clean Duplicates",
+    "zh-Hans": "合并并清理副本"
+  },
+  "dup.confirm.inherit_meta": {
+    "en": "and inherit tags, folders, highest rating, Pick flag, notes, and video markers",
+    "zh-Hans": "并自动继承被删项的标签、文件夹、最高评分、精选标记、笔记与视频时间标记"
+  },
+  "dup.confirm.no_inherit_meta": {
+    "en": "without inheriting metadata from removed items",
+    "zh-Hans": "不继承被删项的元数据"
+  },
+  "dup.confirm.title": {
+    "en": "Merge This Duplicate Group?",
+    "zh-Hans": "确认合并此重复组？"
+  },
+  "dup.confirm_all.inherit_meta": {
+    "en": "Tags, folders, ratings, triage flags, notes, and video markers will be inherited by each kept master.",
+    "zh-Hans": "被删项的标签、文件夹、评分、筛选、笔记与视频标记将自动继承到各组保留项中。"
+  },
+  "dup.confirm_all.no_inherit_meta": {
+    "en": "Metadata from removed duplicates will not be inherited.",
+    "zh-Hans": "不会继承被删项的元数据。"
+  },
+  "dup.confirm_all.title": {
+    "en": "Merge Selected Duplicate Groups?",
+    "zh-Hans": "确认合并已选重复组？"
+  },
+  "dup.inherit_toggle": {
+    "en": "Inherit tags, folders, rating, notes & video markers into kept item",
+    "zh-Hans": "合并被删项的标签、文件夹、评分、笔记与视频标记到保留项"
+  },
+  "dup.merging": {
+    "en": "Merging…",
+    "zh-Hans": "合并中…"
+  },
+  "dup.mode.exact": {
+    "en": "Exact (SHA-1)",
+    "zh-Hans": "精确 (SHA-1)"
+  },
+  "dup.mode.exact.hint": {
+    "en": "Byte-for-byte file hash comparison grouping 100% identical copies.",
+    "zh-Hans": "按文件内容哈希精确比对，100% 字节一致的副本才会归为同组。"
+  },
+  "dup.mode.similar": {
+    "en": "Visual Similarity",
+    "zh-Hans": "相似图片"
+  },
+  "dup.mode.similar.hint": {
+    "en": "64-bit perceptual hash matching resized, transcoded, or lightly compressed images.",
+    "zh-Hans": "基于 64-bit 感知哈希查找缩放、转码或轻度压缩后的视觉相似图片。"
+  },
+  "dup.mode.video_quality": {
+    "en": "Video Quality",
+    "zh-Hans": "视频洗版去重"
+  },
+  "dup.mode.video_quality.hint": {
+    "en": "Clusters visually matching videos via 4-frame 256-bit perceptual fingerprints & duration for synchronized quality comparison and lossless metadata upgrade.",
+    "zh-Hans": "基于 4 帧 256-bit 感知指纹与时长相近聚类，找出同内容不同画质视频；支持同步画质对比与无损元数据洗版合并。"
+  },
+  "dup.mode.visual": {
+    "en": "Visual Near-Dup (AI)",
+    "zh-Hans": "视觉近重复 (AI)"
+  },
+  "dup.mode.visual.hint": {
+    "en": "Built-in visual similarity matching (no model download) to detect cropped, graded, or burst near-duplicates.",
+    "zh-Hans": "系统视觉特征相似度比对（免下载模型），精准检出裁切、调色或连拍的相似素材。"
+  },
+  "dup.toast.hidden_verb": {
+    "en": "hidden",
+    "zh-Hans": "已隐藏"
+  },
+  "dup.toast.merge_all_failed": {
+    "en": "Failed to merge duplicate groups",
+    "zh-Hans": "批量合并重复组失败"
+  },
+  "dup.toast.merge_failed": {
+    "en": "Failed to merge duplicate items",
+    "zh-Hans": "合并重复条目失败"
+  },
+  "dup.toast.merged_all": {
+    "en": "Merged %d groups and cleaned %d duplicate items (⌘Z to undo)",
+    "zh-Hans": "已合并 %d 组，清理 %d 项重复素材（可用 ⌘Z 撤销）"
+  },
+  "dup.toast.merged_single": {
+    "en": "Merged into kept item; %d duplicate(s) %@ (⌘Z to undo)",
+    "zh-Hans": "已合并保留所选素材，%d 项重复副本%@（可用 ⌘Z 撤销）"
+  },
+  "dup.toast.no_groups": {
+    "en": "No duplicate groups to merge",
+    "zh-Hans": "没有可合并的重复组"
+  },
+  "dup.toast.nothing_to_merge": {
+    "en": "No duplicate items to merge",
+    "zh-Hans": "没有可合并的重复条目"
+  },
+  "dup.toast.trashed_verb": {
+    "en": "moved to Trash",
+    "zh-Hans": "已移入废纸篓"
+  },
+  "dup.ui.back_to_list": {
+    "en": "Back to Duplicates",
+    "zh-Hans": "返回重复列表"
+  },
+  "dup.ui.backend_fp_fallback": {
+    "en": "Vision FeaturePrint Rev 2 (Fallback)",
+    "zh-Hans": "Vision FeaturePrint Rev 2（回退）"
+  },
+  "dup.ui.backend_siglip": {
+    "en": "Semantic engine",
+    "zh-Hans": "语义引擎"
+  },
+  "dup.ui.backend_unindexed": {
+    "en": "Not Indexed",
+    "zh-Hans": "未建索引"
+  },
+  "dup.ui.cancel_scan": {
+    "en": "Cancel Scan",
+    "zh-Hans": "取消扫描"
+  },
+  "dup.ui.cloud_thumb": {
+    "en": "Stored in iCloud · Thumbnail Preview",
+    "zh-Hans": "原文件在云端 · 缩略图预览"
+  },
+  "dup.ui.compare_fullscreen_hint": {
+    "en": "Open this group in the full-screen Compare stage for pixel-level inspection",
+    "zh-Hans": "在全屏对比舞台中打开此组进行像素级检查"
+  },
+  "dup.ui.confirm_msg": {
+    "en": "Keep \"%@\", move %d duplicate(s) to %@, %@.",
+    "zh-Hans": "将保留「%@」，把其余 %d 个副本移至%@，%@。"
+  },
+  "dup.ui.dhash_a11y": {
+    "en": "Visual similarity sensitivity threshold",
+    "zh-Hans": "视觉相似灵敏度阈值"
+  },
+  "dup.ui.dhash_badge": {
+    "en": "Threshold %d · %@",
+    "zh-Hans": "阈值 %d · %@"
+  },
+  "dup.ui.dhash_dist": {
+    "en": "Diff %d",
+    "zh-Hans": "差异度 %d"
+  },
+  "dup.ui.dhash_hint": {
+    "en": "Lower values are stricter (0 = near-identical, 7 = loose)",
+    "zh-Hans": "数值越小越严格（0 = 几乎一致，7 = 宽松近似）"
+  },
+  "dup.ui.dhash_label": {
+    "en": "Similarity Tolerance",
+    "zh-Hans": "相似度容差"
+  },
+  "dup.ui.dismiss_notice": {
+    "en": "Dismiss notice",
+    "zh-Hans": "关闭提示条"
+  },
+  "dup.ui.empty_exact": {
+    "en": "No Exact Duplicates Found",
+    "zh-Hans": "未发现精确重复素材"
+  },
+  "dup.ui.empty_exact_desc": {
+    "en": "No byte-identical files were found in this library. Try Visual Similarity, AI Near-Duplicates, or Video Quality Dedup.",
+    "zh-Hans": "当前资源库中没有内容完全相同的重复文件，可切换至「相似图片」、「视觉近重复 (AI)」或「视频洗版去重」继续排查。"
+  },
+  "dup.ui.empty_similar": {
+    "en": "No Visually Similar Images Found",
+    "zh-Hans": "未发现视觉相似图片"
+  },
+  "dup.ui.empty_similar_desc": {
+    "en": "No visually similar groups found at threshold %d. Try raising the threshold and rescanning.",
+    "zh-Hans": "当前阈值（%d）下未发现视觉相似分组，可适当提高阈值后重新扫描。"
+  },
+  "dup.ui.empty_visual": {
+    "en": "No Visual Near-Duplicates Found",
+    "zh-Hans": "未发现视觉近重复素材"
+  },
+  "dup.ui.empty_visual_desc": {
+    "en": "No near-duplicate groups found at similarity ≥ %d%%. Try lowering the threshold and rescanning.",
+    "zh-Hans": "当前相似度阈值（≥ %d%%）下未发现近重复分组，可调低阈值重试。"
+  },
+  "dup.ui.empty_visual_unindexed": {
+    "en": "No semantic index or visual feature cache exists yet. Build an index in AI Studio before running AI visual duplicate detection.",
+    "zh-Hans": "尚未建立语义索引或离线视觉特征缓存，请先在智能中心完成索引后再运行 AI 视觉查重。"
+  },
+  "dup.ui.folder_count": {
+    "en": "%d Folders",
+    "zh-Hans": "%d 文件夹"
+  },
+  "dup.ui.group_inplace": {
+    "en": "Hide %d in catalog (0 B freed)",
+    "zh-Hans": "仅索引隐藏 %d 项（不释放磁盘空间）"
+  },
+  "dup.ui.group_select_help": {
+    "en": "Include this group in batch merge",
+    "zh-Hans": "勾选以纳入批量合并范围"
+  },
+  "dup.ui.group_title": {
+    "en": "Group #%d",
+    "zh-Hans": "重复组 #%d"
+  },
+  "dup.ui.ignore_a11y": {
+    "en": "Ignore duplicate group %d",
+    "zh-Hans": "忽略重复组 %d 并加入忽略列表"
+  },
+  "dup.ui.ignore_btn": {
+    "en": "Ignore",
+    "zh-Hans": "忽略此组"
+  },
+  "dup.ui.ignore_help": {
+    "en": "Add to ignore list so future scans skip this group",
+    "zh-Hans": "加入非重复忽略列表，后续扫描不再提示此组"
+  },
+  "dup.ui.ignore_reset_msg": {
+    "en": "Restored all ignored non-duplicate groups.",
+    "zh-Hans": "已恢复所有被忽略的非重复组"
+  },
+  "dup.ui.ignore_tiny": {
+    "en": "Ignore <1 KB",
+    "zh-Hans": "忽略 <1 KB"
+  },
+  "dup.ui.ignored_msg": {
+    "en": "Added group to the ignore list. Future scans will skip it.",
+    "zh-Hans": "已将此组加入非重复忽略列表，后续扫描将自动忽略。"
+  },
+  "dup.ui.inline_ab_btn": {
+    "en": "Side-by-Side",
+    "zh-Hans": "并排预览"
+  },
+  "dup.ui.inline_ab_help": {
+    "en": "Compare kept and duplicate items side-by-side without losing your scroll position",
+    "zh-Hans": "在当前窗口内并排对照保留项与副本细节（不丢失列表位置）"
+  },
+  "dup.ui.inline_ab_title": {
+    "en": "Side-by-Side Detail Preview",
+    "zh-Hans": "并排细节对照"
+  },
+  "dup.ui.keep": {
+    "en": "Keep",
+    "zh-Hans": "保留"
+  },
+  "dup.ui.keep.earliest": {
+    "en": "Earliest Added",
+    "zh-Hans": "最早入库优先"
+  },
+  "dup.ui.keep.highest_res": {
+    "en": "Highest Resolution",
+    "zh-Hans": "最高分辨率优先"
+  },
+  "dup.ui.keep.highest_star": {
+    "en": "Highest Rating",
+    "zh-Hans": "最高星级优先"
+  },
+  "dup.ui.keep.largest_file": {
+    "en": "Largest File First",
+    "zh-Hans": "最大文件优先"
+  },
+  "dup.ui.keep.lossless": {
+    "en": "Lossless Format First",
+    "zh-Hans": "无损格式优先"
+  },
+  "dup.ui.keep.newest": {
+    "en": "Newest First",
+    "zh-Hans": "最新优先"
+  },
+  "dup.ui.keep_policy": {
+    "en": "Auto-Keep Policy",
+    "zh-Hans": "自动保留策略"
+  },
+  "dup.ui.keep_rec": {
+    "en": "Keep · Recommended",
+    "zh-Hans": "保留 · 策略推荐"
+  },
+  "dup.ui.locate_a11y": {
+    "en": "Locate %@ in Library",
+    "zh-Hans": "在资源库中定位 %@"
+  },
+  "dup.ui.locate_help": {
+    "en": "Locate in Library",
+    "zh-Hans": "在资源库中定位"
+  },
+  "dup.ui.merge_all_a11y": {
+    "en": "Merge selected duplicate groups",
+    "zh-Hans": "合并当前已选重复组"
+  },
+  "dup.ui.merge_all_btn": {
+    "en": "Merge Selected Groups (%d)",
+    "zh-Hans": "合并已选重复组 (%d)"
+  },
+  "dup.ui.merge_all_confirm_btn": {
+    "en": "Merge Selected (%d groups)",
+    "zh-Hans": "合并已选 (%d 组)"
+  },
+  "dup.ui.merge_all_failed": {
+    "en": "Unable to merge duplicate groups. Check read-only status and try again.",
+    "zh-Hans": "未能合并重复组，请检查只读状态或重试。"
+  },
+  "dup.ui.merge_all_msg_inplace": {
+    "en": "Process %d duplicate groups and hide %d redundant item(s) in the catalog (no disk files deleted; 0 B freed). %@",
+    "zh-Hans": "将处理共 %d 组重复素材，在索引中隐藏 %d 个冗余副本（不删除本地磁盘原文件，释放 0 B 磁盘空间）。%@"
+  },
+  "dup.ui.merge_all_msg_trash": {
+    "en": "Process %d duplicate groups and move %d redundant item(s) to Trash (about %@ freed). %@",
+    "zh-Hans": "将处理共 %d 组重复素材，把 %d 个冗余副本移至废纸篓（预计释放 %@）。%@"
+  },
+  "dup.ui.merge_failed": {
+    "en": "Failed to merge this duplicate group.",
+    "zh-Hans": "合并该重复组失败。"
+  },
+  "dup.ui.merge_group": {
+    "en": "Merge Group",
+    "zh-Hans": "合并此组"
+  },
+  "dup.ui.merge_group_a11y": {
+    "en": "Merge and clean duplicate group %d",
+    "zh-Hans": "合并并清理重复组 %d"
+  },
+  "dup.ui.merge_selected_btn": {
+    "en": "Merge Selected (%d/%d groups)",
+    "zh-Hans": "合并已选 (%d/%d 组)"
+  },
+  "dup.ui.merged_all": {
+    "en": "Merged %d of %d duplicate groups.",
+    "zh-Hans": "已一键合并 %d / %d 组重复素材。"
+  },
+  "dup.ui.merged_hidden": {
+    "en": "Merged group: hid %d duplicate(s) in catalog.",
+    "zh-Hans": "已合并重复组：隐藏 %d 个副本。"
+  },
+  "dup.ui.merged_trashed": {
+    "en": "Merged group: moved %d duplicate(s) to Trash.",
+    "zh-Hans": "已合并重复组：清理 %d 个副本。"
+  },
+  "dup.ui.mode_a11y": {
+    "en": "Select duplicate detection mode",
+    "zh-Hans": "选择查重算法模式"
+  },
+  "dup.ui.mode_label": {
+    "en": "Scan Mode",
+    "zh-Hans": "查重模式"
+  },
+  "dup.ui.open_ai_studio": {
+    "en": "Build Index in AI Studio…",
+    "zh-Hans": "前往智能中心建立索引…"
+  },
+  "dup.ui.open_fullscreen_compare": {
+    "en": "Full-Screen Compare",
+    "zh-Hans": "全屏像素对比"
+  },
+  "dup.ui.open_lightbox": {
+    "en": "Open in Lightbox",
+    "zh-Hans": "在灯箱打开"
+  },
+  "dup.ui.rescan_a11y": {
+    "en": "Rescan duplicate assets",
+    "zh-Hans": "重新扫描重复素材"
+  },
+  "dup.ui.rescan_btn": {
+    "en": "Rescan",
+    "zh-Hans": "重新扫描"
+  },
+  "dup.ui.reset_ignore": {
+    "en": "Reset Ignored (%d)",
+    "zh-Hans": "重置忽略列表 (%d)"
+  },
+  "dup.ui.reset_ignore_a11y": {
+    "en": "Reset non-duplicate ignore list",
+    "zh-Hans": "重置非重复忽略列表"
+  },
+  "dup.ui.reveal_a11y": {
+    "en": "Reveal %@ in Finder",
+    "zh-Hans": "在 Finder 中显示 %@"
+  },
+  "dup.ui.row_a11y_drop": {
+    "en": "%@, marked as duplicate. Click to keep.",
+    "zh-Hans": "%@，将作为副本处理，点按设为保留项"
+  },
+  "dup.ui.row_a11y_kept": {
+    "en": "%@, selected to keep",
+    "zh-Hans": "%@，已设为保留项"
+  },
+  "dup.ui.scan_cache_note": {
+    "en": "Fingerprint caches are stored outside the library without modifying any original asset files.",
+    "zh-Hans": "大库指纹缓存存放于库外目录，不修改任何原始资产文件。"
+  },
+  "dup.ui.scan_exact": {
+    "en": "Hashing files to find exact duplicates…",
+    "zh-Hans": "正在计算文件哈希并比对精确重复…"
+  },
+  "dup.ui.scan_failed": {
+    "en": "Failed to scan for duplicates. Check library status and try again.",
+    "zh-Hans": "扫描重复素材失败，请检查资源库状态后重试。"
+  },
+  "dup.ui.scan_similar": {
+    "en": "Analyzing visual fingerprints to cluster similar images…",
+    "zh-Hans": "正在分析视觉指纹并聚类相似图片…"
+  },
+  "dup.ui.scan_visual": {
+    "en": "Clustering visual near-duplicates via visual embeddings and FeaturePrint Rev 2…",
+    "zh-Hans": "正在执行语义向量与 FeaturePrint Rev 2 深度视觉近重复聚类…"
+  },
+  "dup.ui.scanning_btn": {
+    "en": "Scanning…",
+    "zh-Hans": "扫描中…"
+  },
+  "dup.ui.sens.balanced": {
+    "en": "Balanced",
+    "zh-Hans": "平衡推荐"
+  },
+  "dup.ui.sens.loose": {
+    "en": "Loose",
+    "zh-Hans": "宽松"
+  },
+  "dup.ui.sens.relaxed": {
+    "en": "Relaxed",
+    "zh-Hans": "较宽松"
+  },
+  "dup.ui.sens.strict": {
+    "en": "Strict",
+    "zh-Hans": "严格"
+  },
+  "dup.ui.sens.strictest": {
+    "en": "Strictest",
+    "zh-Hans": "极严"
+  },
+  "dup.ui.set_as_keep": {
+    "en": "Keep This Instead",
+    "zh-Hans": "改选保留此项"
+  },
+  "dup.ui.stack_a11y": {
+    "en": "Convert duplicate group %d into a stack",
+    "zh-Hans": "将重复组 %d 转为叠放组"
+  },
+  "dup.ui.stack_btn": {
+    "en": "Create Stack",
+    "zh-Hans": "转为叠放组"
+  },
+  "dup.ui.stack_created": {
+    "en": "Created stack \"%@\" with the kept item as cover (no files deleted).",
+    "zh-Hans": "已转为叠放组「%@」（保留项设为封面，未删除任何文件）。"
+  },
+  "dup.ui.stack_failed": {
+    "en": "Failed to create stack.",
+    "zh-Hans": "创建叠放组失败。"
+  },
+  "dup.ui.stack_help": {
+    "en": "Group these items into a stack with the kept item as cover without deleting any files",
+    "zh-Hans": "不删除任何文件，将此组聚合为叠放组并设保留项为封面"
+  },
+  "dup.ui.stack_name": {
+    "en": "Similar Stack #%d",
+    "zh-Hans": "近似叠放 #%d"
+  },
+  "dup.ui.stat_capped": {
+    "en": "Results Capped",
+    "zh-Hans": "结果已截断"
+  },
+  "dup.ui.stat_dups": {
+    "en": "%d Redundant",
+    "zh-Hans": "冗余副本 %d 项"
+  },
+  "dup.ui.stat_groups": {
+    "en": "%d Groups",
+    "zh-Hans": "共 %d 组"
+  },
+  "dup.ui.stat_inplace": {
+    "en": "Catalog Hide Only (Disk Untouched · 0 B)",
+    "zh-Hans": "仅索引隐藏（不动磁盘 · 释放 0 B）"
+  },
+  "dup.ui.stat_reclaim": {
+    "en": "Reclaimable %@",
+    "zh-Hans": "可释放 %@"
+  },
+  "dup.ui.stat_scanned": {
+    "en": "Scanned %@ items (%@ cached)",
+    "zh-Hans": "已扫描 %@ 项（缓存命中 %@）"
+  },
+  "dup.ui.title": {
+    "en": "Duplicate & Similar Assets",
+    "zh-Hans": "多信号重复与相似素材中心"
+  },
+  "dup.ui.visual_a11y": {
+    "en": "Visual near-duplicate similarity threshold",
+    "zh-Hans": "视觉近重复相似度阈值"
+  },
+  "dup.ui.visual_hint": {
+    "en": "Clique-diameter check prevents false chaining; groups can be converted into stacks",
+    "zh-Hans": "自动校验团直径，避免链式误合并；支持一键转为叠放组"
+  },
+  "dup.ui.visual_label": {
+    "en": "Min Visual Similarity",
+    "zh-Hans": "视觉相似度下限"
+  },
+  "dup.ui.visual_sim": {
+    "en": "Similarity %d%%",
+    "zh-Hans": "视觉相似 %d%%"
+  },
+  "dup.ui.why_higher_px": {
+    "en": "%.1f× More Pixels",
+    "zh-Hans": "高 %.1f× 像素"
+  },
+  "dup.ui.why_higher_res": {
+    "en": "Higher Res",
+    "zh-Hans": "更高分辨率"
+  },
+  "dup.ui.why_larger_file": {
+    "en": "Larger Original",
+    "zh-Hans": "更大原文件"
+  },
+  "dup.ui.will_hide": {
+    "en": "Will Hide",
+    "zh-Hans": "将隐藏"
+  },
+  "dup.ui.will_trash": {
+    "en": "Will Trash",
+    "zh-Hans": "将移至废纸篓"
+  },
+  "dup.ui.zoom_a11y": {
+    "en": "Inspect preview of %@",
+    "zh-Hans": "放大预览 %@"
+  },
+  "dup.ui.zoom_help": {
+    "en": "Inspect larger preview",
+    "zh-Hans": "放大预览此素材细节"
+  },
+  "dup.video.cancel_scan": {
+    "en": "Cancel Scan",
+    "zh-Hans": "取消扫描"
+  },
+  "dup.video.compare_quality": {
+    "en": "Compare Quality",
+    "zh-Hans": "对比画质"
+  },
+  "dup.video.compare_quality_a11y": {
+    "en": "Compare video quality for group %d",
+    "zh-Hans": "对比重复组 %d 的视频画质"
+  },
+  "dup.video.compare_quality_hint": {
+    "en": "Open synchronized dual-video split-wipe comparison",
+    "zh-Hans": "打开双视频同步卷帘对比画质与码率细节"
+  },
+  "dup.video.compare_unavailable": {
+    "en": "Could not locate the video items to compare in the current library.",
+    "zh-Hans": "无法在当前资源库定位待对比的视频项。"
+  },
+  "dup.video.confirm_action": {
+    "en": "Upgrade & Clean Lower-Quality Copies",
+    "zh-Hans": "洗版合并并清理低画质副本"
+  },
+  "dup.video.confirm_title": {
+    "en": "Upgrade & Merge This Video Group?",
+    "zh-Hans": "确认洗版合并此视频重复组？"
+  },
+  "dup.video.distance_badge": {
+    "en": "4-Frame Dist %d/64",
+    "zh-Hans": "4 帧距离 %d/64"
+  },
+  "dup.video.empty_desc": {
+    "en": "No multi-quality duplicate videos found within 4-frame tolerance (≤ %d/64). Try raising the tolerance (cloud-only videos are safely skipped).",
+    "zh-Hans": "当前 4 帧容差（≤ %d/64）下未发现可洗版的重复视频；可适当提高容差后重试（云端未下载视频已安全跳过）。"
+  },
+  "dup.video.empty_title": {
+    "en": "No Multi-Quality Duplicate Videos Found",
+    "zh-Hans": "未发现同内容不同画质的重复视频"
+  },
+  "dup.video.group_title": {
+    "en": "Video Group #%d",
+    "zh-Hans": "视频重复组 #%d"
+  },
+  "dup.video.hamming_a11y": {
+    "en": "Video 4-frame visual tolerance",
+    "zh-Hans": "视频 4 帧视觉容差"
+  },
+  "dup.video.hamming_label": {
+    "en": "4-Frame Tolerance",
+    "zh-Hans": "4 帧视觉容差"
+  },
+  "dup.video.inherit_toggle": {
+    "en": "Inherit tags, folders, rating, triage, notes & video markers on upgrade",
+    "zh-Hans": "洗版合并时继承标签、文件夹、评分、筛选、笔记与视频标记"
+  },
+  "dup.video.rank_hint": {
+    "en": "Recommends highest quality automatically (Resolution → HDR/Bit Depth → Bitrate → Size)",
+    "zh-Hans": "自动推荐保留最高画质（分辨率 → HDR/位深 → 码率 → 体积）"
+  },
+  "dup.video.recommended_master": {
+    "en": "Keep · Best Quality",
+    "zh-Hans": "保留 · 最高画质推荐"
+  },
+  "dup.video.scan_progress_detail": {
+    "en": "Analyzed %d / %d local videos (%d cached)",
+    "zh-Hans": "已分析 %d / %d 个本地视频（缓存命中 %d）"
+  },
+  "dup.video.scanning": {
+    "en": "Analyzing local videos for 4-frame visual fingerprints & quality metrics…",
+    "zh-Hans": "正在分析本地视频 4 帧视觉指纹与画质参数…"
+  },
+  "dup.video.skipped_cloud": {
+    "en": "Skipped %d cloud-only video(s)",
+    "zh-Hans": "已跳过 %d 个云端视频"
+  },
+  "dup.video.stage.clustering": {
+    "en": "Clustering by duration & visual fingerprint and ranking master quality…",
+    "zh-Hans": "正在按时长与视觉指纹聚类并评估最高画质…"
+  },
+  "dup.video.stage.hashing": {
+    "en": "Extracting video quality metrics & 4-frame visual fingerprints…",
+    "zh-Hans": "正在提取视频画质参数与 4 帧视觉指纹…"
+  },
+  "dup.video.upgrade_merge": {
+    "en": "Upgrade Merge (Inherit Metadata)",
+    "zh-Hans": "洗版合并（继承标签·评分·笔记·标记）"
+  },
+  "dup.video.upgrade_merge_no_meta": {
+    "en": "Upgrade Merge (No Metadata)",
+    "zh-Hans": "洗版合并（不继承元数据）"
+  },
+  "export.color.p3": {
+    "en": "Convert to Display P3",
+    "zh-Hans": "转换至 Display P3"
+  },
+  "export.color.preserve": {
+    "en": "Preserve Original",
+    "zh-Hans": "保留原色域"
+  },
+  "export.color.srgb": {
+    "en": "Convert to sRGB",
+    "zh-Hans": "转换至 sRGB"
+  },
+  "export.color.title": {
+    "en": "Output Color Profile",
+    "zh-Hans": "输出色彩配置文件"
+  },
+  "export.color_profile.display_p3": {
+    "en": "Convert to Display P3",
+    "zh-Hans": "转换至 Display P3"
+  },
+  "export.color_profile.preserve": {
+    "en": "Preserve Original Profile",
+    "zh-Hans": "保留原色域"
+  },
+  "export.color_profile.srgb": {
+    "en": "Convert to sRGB",
+    "zh-Hans": "转换至 sRGB"
+  },
+  "export.cs.col_n": {
+    "en": "%d Col",
+    "zh-Hans": "%d 列"
+  },
+  "export.cs.cols": {
+    "en": "Columns",
+    "zh-Hans": "每行列数"
+  },
+  "export.cs.default_title": {
+    "en": "%@ · Contact Sheet",
+    "zh-Hans": "%@ · 素材联系表"
+  },
+  "export.cs.done": {
+    "en": "Contact Sheet PDF Ready",
+    "zh-Hans": "联系表 PDF 已生成"
+  },
+  "export.cs.err_cancelled": {
+    "en": "Contact Sheet PDF export cancelled.",
+    "zh-Hans": "已取消生成联系表 PDF"
+  },
+  "export.cs.err_empty": {
+    "en": "No assets with renderable thumbnails found.",
+    "zh-Hans": "未找到可渲染缩略图的素材。"
+  },
+  "export.cs.err_failed": {
+    "en": "Failed to generate Contact Sheet PDF. Check write permissions for the destination folder.",
+    "zh-Hans": "生成联系表 PDF 失败，请检查目标目录写入权限。"
+  },
+  "export.cs.err_inside_lib": {
+    "en": "Contact Sheet PDF cannot be saved inside the active library.",
+    "zh-Hans": "联系表 PDF 不能保存在当前资源库目录内"
+  },
+  "export.cs.est_pages": {
+    "en": "Estimated %d PDF page(s) (up to %d thumbnails per page)",
+    "zh-Hans": "预计生成 %d 页 PDF（每页最多 %d 张缩略图）"
+  },
+  "export.cs.header": {
+    "en": "Header",
+    "zh-Hans": "页眉标题"
+  },
+  "export.cs.header_ph": {
+    "en": "e.g. Portrait Selects",
+    "zh-Hans": "例如：人物样片初选"
+  },
+  "export.cs.open_pdf": {
+    "en": "Open PDF",
+    "zh-Hans": "打开 PDF"
+  },
+  "export.cs.panel_title": {
+    "en": "Export Contact Sheet PDF",
+    "zh-Hans": "导出联系表 PDF"
+  },
+  "export.cs.paper": {
+    "en": "Paper Size",
+    "zh-Hans": "纸张尺寸"
+  },
+  "export.cs.pdf_footer": {
+    "en": "Trove Contact Sheet · Page %d / %d",
+    "zh-Hans": "Trove 联系表 · 第 %d / %d 页"
+  },
+  "export.cs.pdf_meta": {
+    "en": "%d items · %@",
+    "zh-Hans": "%d 项 · %@"
+  },
+  "export.cs.prog_icloud": {
+    "en": "Downloading %d item(s) from iCloud…",
+    "zh-Hans": "正在从 iCloud 下载 %d 个素材…"
+  },
+  "export.cs.prog_page": {
+    "en": "Page %d/%d · %@",
+    "zh-Hans": "第 %d/%d 页 · %@"
+  },
+  "export.cs.prog_prep": {
+    "en": "Preparing contact sheet…",
+    "zh-Hans": "准备生成联系表…"
+  },
+  "export.cs.show_exif": {
+    "en": "Show EXIF Summary",
+    "zh-Hans": "显示 EXIF 摘要"
+  },
+  "export.cs.show_meta": {
+    "en": "Show Rating & Dimensions",
+    "zh-Hans": "显示评分与分辨率"
+  },
+  "export.cs.show_name": {
+    "en": "Show Filename",
+    "zh-Hans": "显示文件名"
+  },
+  "export.cs.title": {
+    "en": "Contact Sheet PDF Layout",
+    "zh-Hans": "联系表 PDF 排版"
+  },
+  "export.cs.toast_done": {
+    "en": "Exported Contact Sheet PDF (%d items)",
+    "zh-Hans": "已导出联系表 PDF（%d 项）"
+  },
+  "export.dest.choose": {
+    "en": "Choose Folder…",
+    "zh-Hans": "选择目录…"
+  },
+  "export.dest.none": {
+    "en": "No destination folder selected",
+    "zh-Hans": "尚未选择导出目录"
+  },
+  "export.dest.title": {
+    "en": "Destination",
+    "zh-Hans": "目标目录"
+  },
+  "export.empty.desc": {
+    "en": "Select one or more assets in the canvas, or add items to the Shelf before exporting.",
+    "zh-Hans": "请先在画布中选中一个或多个素材，或向暂存架添加素材后再导出。"
+  },
+  "export.empty.title": {
+    "en": "No Assets Selected",
+    "zh-Hans": "未选中可导出的素材"
+  },
+  "export.err.all_unscrubbable": {
+    "en": "None of the selected files can be scrubbed in this format; nothing to export.",
+    "zh-Hans": "全部所选文件均无法在当前格式下脱敏，无可导出项。"
+  },
+  "export.err.cancelled": {
+    "en": "Export cancelled.",
+    "zh-Hans": "已取消导出任务"
+  },
+  "export.err.cancelled_rem": {
+    "en": "Remaining export items cancelled.",
+    "zh-Hans": "已取消剩余导出任务"
+  },
+  "export.err.decode_fail": {
+    "en": "Failed to decode image",
+    "zh-Hans": "解码图像失败"
+  },
+  "export.err.decode_open": {
+    "en": "Unable to open source image with ImageIO",
+    "zh-Hans": "ImageIO 无法解码源文件"
+  },
+  "export.err.encoder": {
+    "en": "Unable to create encoder (%@)",
+    "zh-Hans": "无法创建目标编码器 (%@)"
+  },
+  "export.err.icloud_partial": {
+    "en": "%d cloud-only item(s) could not be downloaded and were skipped or exported from available copies.",
+    "zh-Hans": "有 %d 个仅云端素材未能完成下载，已跳过或使用可用版本"
+  },
+  "export.err.inside_lib": {
+    "en": "Export destination cannot be inside the active library.",
+    "zh-Hans": "导出目标目录不能位于当前资源库内"
+  },
+  "export.err.missing_src": {
+    "en": "Source file missing",
+    "zh-Hans": "源文件缺失"
+  },
+  "export.err.mkdir": {
+    "en": "Unable to create export folder: %@",
+    "zh-Hans": "无法创建导出目录：%@"
+  },
+  "export.err.no_output": {
+    "en": "%@: Export produced no output file",
+    "zh-Hans": "%@：导出未生成文件"
+  },
+  "export.err.no_source": {
+    "en": "No readable source files found.",
+    "zh-Hans": "未找到可读取的原始文件。"
+  },
+  "export.err.privacy_blocked": {
+    "en": "Privacy Guard: %d file(s) cannot have metadata stripped in this format. Transcode, skip, or explicitly allow unstripped export.",
+    "zh-Hans": "隐私保护拦截：有 %d 个文件在当前格式下无法剥离元数据，请先转码、跳过或显式确认原样导出。"
+  },
+  "export.err.transform_fail": {
+    "en": "%@: Export transform failed",
+    "zh-Hans": "%@：导出转换失败"
+  },
+  "export.err.write_fail": {
+    "en": "Failed to write output image",
+    "zh-Hans": "写入目标图像失败"
+  },
+  "export.fmt.a11y": {
+    "en": "Select output image format",
+    "zh-Hans": "选择输出图像格式"
+  },
+  "export.fmt.desc_heic": {
+    "en": "Apple native high-efficiency format with smaller file sizes at equivalent quality.",
+    "zh-Hans": "Apple 原生高效图像格式，同等画质下体积更小。"
+  },
+  "export.fmt.desc_jpeg": {
+    "en": "Widely compatible lossy format for sharing and web publishing (non-image files copy as original).",
+    "zh-Hans": "通用高兼容有损格式，适合分享与网页发布（非图片文件自动回退原文件拷贝）。"
+  },
+  "export.fmt.desc_orig": {
+    "en": "Copies original files directly (including video, RAW, PSD, and PDF) with zero re-encoding loss.",
+    "zh-Hans": "直接拷贝原始文件（含视频、RAW、PSD、PDF 等全格式），零重编码损耗。"
+  },
+  "export.fmt.desc_png": {
+    "en": "Lossless compression preserving alpha transparency and crisp edges.",
+    "zh-Hans": "无损压缩格式，完整保留透明通道与锐利边缘。"
+  },
+  "export.fmt.desc_webp": {
+    "en": "Modern high-compression format suited for web delivery.",
+    "zh-Hans": "现代高压缩比格式，适合 Web 交付。"
+  },
+  "export.fmt.keep_orig_resize": {
+    "en": "Keep original format when resizing (JPEG/PNG/HEIC/WebP resized in place; non-images copied)",
+    "zh-Hans": "缩放时保持原格式（JPEG/PNG/HEIC/WebP 原地缩放，非图像原样复制）"
+  },
+  "export.fmt.original": {
+    "en": "Original",
+    "zh-Hans": "原图"
+  },
+  "export.fmt.title": {
+    "en": "Output Format",
+    "zh-Hans": "输出格式"
+  },
+  "export.footer.cancel": {
+    "en": "Cancel Export",
+    "zh-Hans": "取消导出"
+  },
+  "export.footer.cs_start": {
+    "en": "Export Contact Sheet (%d)…",
+    "zh-Hans": "导出联系表 PDF (%d)…"
+  },
+  "export.footer.saved_to": {
+    "en": "Saved to %@",
+    "zh-Hans": "已输出至 %@"
+  },
+  "export.footer.start": {
+    "en": "Export (%d)",
+    "zh-Hans": "开始导出 (%d)"
+  },
+  "export.header.close_bg_help": {
+    "en": "Close window (export continues in the background)",
+    "zh-Hans": "关闭窗口（导出将在后台继续运行）"
+  },
+  "export.list_sep": {
+    "en": ", ",
+    "zh-Hans": "、"
+  },
+  "export.live.mixed_breakdown": {
+    "en": "%1$lld transcoded (%2$@) · %3$lld non-image copied as-is",
+    "zh-Hans": "%1$lld 项转码 (%2$@) · %3$lld 项非图片原样拷贝"
+  },
+  "export.live.orig_resized": {
+    "en": "Original Format (Resized)",
+    "zh-Hans": "原格式缩图"
+  },
+  "export.live.privacy_scrub": {
+    "en": "Stripping on export: %@",
+    "zh-Hans": "导出时清除：%@"
+  },
+  "export.live.uniform_breakdown": {
+    "en": "%1$lld items · %2$@ · %3$@",
+    "zh-Hans": "%1$lld 项 · %2$@ · %3$@"
+  },
+  "export.mode.a11y": {
+    "en": "Switch between File Export and Contact Sheet PDF mode",
+    "zh-Hans": "切换文件转码导出与联系表 PDF 模式"
+  },
+  "export.mode.contact_sheet": {
+    "en": "Contact Sheet PDF",
+    "zh-Hans": "联系表 PDF"
+  },
+  "export.mode.files": {
+    "en": "Files & Transcode",
+    "zh-Hans": "文件与转码导出"
+  },
+  "export.mode.label": {
+    "en": "Export Mode",
+    "zh-Hans": "导出模式"
+  },
+  "export.note.skipped_privacy": {
+    "en": "Skipped %d unscrubbable file(s) per privacy policy",
+    "zh-Hans": "已按隐私策略跳过 %d 个不可脱敏原文件"
+  },
+  "export.note.unstripped": {
+    "en": "Exported %d unstripped original file(s) as confirmed (may include GPS/EXIF)",
+    "zh-Hans": "已按确认原样导出 %d 个未脱敏原文件（可能含 GPS/EXIF）"
+  },
+  "export.opt.overwrite": {
+    "en": "Overwrite Existing Files",
+    "zh-Hans": "覆盖同名文件"
+  },
+  "export.opt.preserve_folders": {
+    "en": "Preserve Folder Hierarchy",
+    "zh-Hans": "保留文件夹层级结构"
+  },
+  "export.panel.dest_msg": {
+    "en": "Choose a destination folder for exported assets.",
+    "zh-Hans": "选择用于保存导出素材的目标文件夹"
+  },
+  "export.panel.dest_prompt": {
+    "en": "Choose",
+    "zh-Hans": "选择导出目录"
+  },
+  "export.paper.a4_l": {
+    "en": "A4 Landscape",
+    "zh-Hans": "A4 横向"
+  },
+  "export.paper.a4_p": {
+    "en": "A4 Portrait",
+    "zh-Hans": "A4 纵向"
+  },
+  "export.paper.letter_p": {
+    "en": "Letter Portrait",
+    "zh-Hans": "Letter 纵向"
+  },
+  "export.preset.add": {
+    "en": "Save Preset…",
+    "zh-Hans": "存为预设…"
+  },
+  "export.preset.client_proof": {
+    "en": "Client Proof (Original · 1600 px)",
+    "zh-Hans": "客户审片小样 (原格式缩图 1600 px)"
+  },
+  "export.preset.delete_help": {
+    "en": "Delete custom preset",
+    "zh-Hans": "删除自定义预设"
+  },
+  "export.preset.print_p3": {
+    "en": "Print & Display (JPEG 95 · P3)",
+    "zh-Hans": "印刷/展示高画质 (JPEG 95 · P3)"
+  },
+  "export.preset.save_btn": {
+    "en": "Save Preset",
+    "zh-Hans": "保存预设"
+  },
+  "export.preset.save_ph": {
+    "en": "Preset name (e.g. Social Vertical · No GPS)",
+    "zh-Hans": "预设名称（如：社媒竖图去定位）"
+  },
+  "export.preset.save_title": {
+    "en": "Save Export Preset",
+    "zh-Hans": "保存当前导出预设"
+  },
+  "export.preset.title": {
+    "en": "Presets",
+    "zh-Hans": "导出预设"
+  },
+  "export.preset.web_share": {
+    "en": "Social Share (WebP · Clean)",
+    "zh-Hans": "社媒安全分享 (WebP · 去隐私)"
+  },
+  "export.privacy.ai": {
+    "en": "Strip AI Prompt & Workflow",
+    "zh-Hans": "剥离 AI Prompt / 工作流"
+  },
+  "export.privacy.block_orig": {
+    "en": "Affected formats: %@. RAW (DNG/CR3/ARW/NEF/RAF/ORF/RW2), video (MP4/MOV/MKV/WebM/AVI), AVIF, JXL, and GIF cannot be scrubbed in Original mode. Silent export is blocked.",
+    "zh-Hans": "涉及格式：%@。RAW（DNG/CR3/ARW/NEF/RAF/ORF/RW2）、视频（MP4/MOV/MKV/WebM/AVI）、AVIF、JXL、GIF 等在「原图」模式下无法清除元数据，已阻止静默导出。"
+  },
+  "export.privacy.block_title": {
+    "en": "Privacy Guard: %d selected file(s) cannot have GPS/EXIF stripped in this format",
+    "zh-Hans": "隐私保护拦截：%d 个所选文件在当前格式下无法剥离 GPS/EXIF 元数据"
+  },
+  "export.privacy.block_transcode": {
+    "en": "Affected formats: %@. Video and non-image files cannot have metadata stripped via ImageIO transcoding. Silent export is blocked.",
+    "zh-Hans": "涉及格式：%@。视频与非图像格式无法通过 ImageIO 转码剥离元数据，已阻止静默导出。"
+  },
+  "export.privacy.clear_off": {
+    "en": "Clear Selection",
+    "zh-Hans": "取消脱敏"
+  },
+  "export.privacy.convert_hint": {
+    "en": "Transcode to strip (%d convertible):",
+    "zh-Hans": "转码脱敏（可处理 %d 项）："
+  },
+  "export.privacy.exif": {
+    "en": "Strip EXIF Data",
+    "zh-Hans": "剥离 EXIF 拍摄信息"
+  },
+  "export.privacy.gps": {
+    "en": "Strip GPS Location",
+    "zh-Hans": "剥离 GPS 地理位置"
+  },
+  "export.privacy.opt_allow": {
+    "en": "Export %d unstripped original file(s) as is (may still include GPS/EXIF)",
+    "zh-Hans": "确认风险，仍原样导出这 %d 个未脱敏原文件（可能含 GPS/EXIF）"
+  },
+  "export.privacy.opt_skip": {
+    "en": "Skip %d unscrubbable file(s) and export the remaining %d scrubbed item(s)",
+    "zh-Hans": "跳过这 %d 个不可脱敏文件，仅导出其余 %d 个已脱敏项"
+  },
+  "export.privacy.strip_all": {
+    "en": "Strip All Privacy",
+    "zh-Hans": "一键全清隐私"
+  },
+  "export.privacy.sub": {
+    "en": "Remove sensitive metadata before sharing publicly",
+    "zh-Hans": "公开发布前一键清除敏感元数据"
+  },
+  "export.privacy.title": {
+    "en": "Privacy & Color Profile",
+    "zh-Hans": "隐私脱敏与色域管理"
+  },
+  "export.privacy.to_heic": {
+    "en": "Convert to HEIC",
+    "zh-Hans": "转为 HEIC"
+  },
+  "export.privacy.to_jpeg": {
+    "en": "Convert to JPEG",
+    "zh-Hans": "转为 JPEG"
+  },
+  "export.privacy.to_png": {
+    "en": "Convert to PNG",
+    "zh-Hans": "转为 PNG"
+  },
+  "export.prog.batch": {
+    "en": "Exporting %d items…",
+    "zh-Hans": "正在并行导出 %d 项…"
+  },
+  "export.prog.icloud_orig": {
+    "en": "Downloading %d original(s) from iCloud…",
+    "zh-Hans": "正在从 iCloud 下载 %d 个原文件…"
+  },
+  "export.quality.title": {
+    "en": "Lossy Image Quality",
+    "zh-Hans": "有损图像画质"
+  },
+  "export.res.failed": {
+    "en": "%d Failed",
+    "zh-Hans": "失败 %d"
+  },
+  "export.res.more": {
+    "en": "And %d more exported file(s)…",
+    "zh-Hans": "以及其余 %d 个导出文件…"
+  },
+  "export.res.ok": {
+    "en": "%d Exported",
+    "zh-Hans": "成功 %d 项"
+  },
+  "export.res.skipped": {
+    "en": "%d Skipped",
+    "zh-Hans": "跳过 %d"
+  },
+  "export.res.title": {
+    "en": "Export Complete",
+    "zh-Hans": "导出完成"
+  },
+  "export.resize.custom": {
+    "en": "Custom",
+    "zh-Hans": "自定义"
+  },
+  "export.resize.custom_label": {
+    "en": "Custom Long Edge",
+    "zh-Hans": "自定义长边像素"
+  },
+  "export.resize.custom_ph": {
+    "en": "e.g. 1600",
+    "zh-Hans": "例如 1600"
+  },
+  "export.resize.custom_range": {
+    "en": "px (16–16384)",
+    "zh-Hans": "px（范围 16–16384）"
+  },
+  "export.resize.original": {
+    "en": "Original",
+    "zh-Hans": "原始尺寸"
+  },
+  "export.resize.sub_off": {
+    "en": "Turn on \"Keep original format when resizing\" or pick a target format to enable resizing",
+    "zh-Hans": "勾选「缩放时保持原格式」或选择目标格式以启用缩放"
+  },
+  "export.resize.sub_on": {
+    "en": "Images larger than this limit are scaled down proportionally; smaller images are never upscaled",
+    "zh-Hans": "超过设定值时按原比例缩小，不放大"
+  },
+  "export.resize.title": {
+    "en": "Max Long Edge",
+    "zh-Hans": "长边尺寸限制"
+  },
+  "export.summary.count": {
+    "en": "%@ items",
+    "zh-Hans": "%@ 项"
+  },
+  "export.summary.icloud_hint": {
+    "en": "%d item(s) are stored only in iCloud and will be downloaded automatically before export.",
+    "zh-Hans": "包含 %d 个仅云端素材，开始导出前将自动从 iCloud 下载原文件。"
+  },
+  "export.summary.size": {
+    "en": "Source ~%@",
+    "zh-Hans": "原文件约 %@"
+  },
+  "export.summary.title": {
+    "en": "Assets to Export",
+    "zh-Hans": "待导出素材"
+  },
+  "export.title.center": {
+    "en": "Export",
+    "zh-Hans": "导出中心"
+  },
+  "export.title.shelf": {
+    "en": "Export Shelf",
+    "zh-Hans": "导出暂存架素材"
+  },
+  "export.toast.done": {
+    "en": "Exported %d item(s) (%@)",
+    "zh-Hans": "已导出 %d 项（%@）"
+  },
+  "export.tpl.preview": {
+    "en": "Preview:",
+    "zh-Hans": "命名预览："
+  },
+  "export.tpl.sub": {
+    "en": "Generate consistent delivery filenames automatically",
+    "zh-Hans": "自动生成规范交付文件名"
+  },
+  "export.tpl.title": {
+    "en": "Filename Template",
+    "zh-Hans": "文件名模板"
+  },
+  "export.unknown_fmt": {
+    "en": "Unknown",
+    "zh-Hans": "未知格式"
+  },
+  "maint.compact.result": {
+    "en": "Compacted: %@ → %@ (freed %@, pruned %d old undo entries)",
+    "zh-Hans": "压缩完成：%@ → %@（释放 %@，清理旧撤销记录 %d 条）"
+  },
+  "maint.compact.run_btn": {
+    "en": "Compact (VACUUM)",
+    "zh-Hans": "压缩整理 (VACUUM)"
+  },
+  "maint.health.assets_summary": {
+    "en": "Assets %d · Missing %d · Orphaned %d",
+    "zh-Hans": "素材 %d · 缺失 %d · 孤立 %d"
+  },
+  "maint.health.conflicts": {
+    "en": "%d cloud sync conflicts",
+    "zh-Hans": "云冲突副本 %d 个"
+  },
+  "maint.health.db_size": {
+    "en": "Database size %@ (reclaimable free pages %@)",
+    "zh-Hans": "数据库体积 %@（可回收空闲页 %@）"
+  },
+  "maint.health.ok": {
+    "en": "Healthy",
+    "zh-Hans": "健康"
+  },
+  "maint.health.run_btn": {
+    "en": "Run Health Check",
+    "zh-Hans": "运行健康体检"
+  },
+  "maint.health.warn": {
+    "en": "Issues Found",
+    "zh-Hans": "发现异常"
+  },
+  "maint.health_compact.desc": {
+    "en": "Checks SQLite integrity, foreign-key constraints, orphaned media files, and cloud sync conflict copies; compacting reclaims free pages and trims old undo history.",
+    "zh-Hans": "检查 SQLite 完整性、外键约束、孤立媒体文件与云冲突副本；压缩整理可回收空闲页与旧撤销日志空间。"
+  },
+  "maint.health_compact.title": {
+    "en": "Database Health Check & Compact (VACUUM)",
+    "zh-Hans": "数据库健康体检与紧凑压缩 (VACUUM)"
+  },
+  "maint.s2.common.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "maint.s2.common.done": {
+    "en": "Done",
+    "zh-Hans": "完成"
+  },
+  "maint.s2.footer.summary": {
+    "en": "Library Type: %@ · %@ Active Assets",
+    "zh-Hans": "库类型：%@ · 有效素材 %@ 项"
+  },
+  "maint.s2.header.refresh": {
+    "en": "Refresh Status",
+    "zh-Hans": "刷新状态"
+  },
+  "maint.s2.header.subtitle": {
+    "en": "Manage consistent SQLite hot snapshots and restores, or batch relink missing original files.",
+    "zh-Hans": "管理 SQLite 一致性热快照备份与恢复，或批量重定位缺失原文件。"
+  },
+  "maint.s2.header.title": {
+    "en": "Library Snapshots & Missing Files",
+    "zh-Hans": "库快照与缺失文件修复"
+  },
+  "maint.s2.ignore.count_badge": {
+    "en": "%lld rules",
+    "zh-Hans": "%lld 条"
+  },
+  "maint.s2.ignore.desc": {
+    "en": "One path or glob pattern per line (e.g. node_modules, *.tmp, build/**). Saving updates in-place config and rescans the directory.",
+    "zh-Hans": "每行一条路径或通配符规则（如 node_modules、*.tmp、build/**）。保存后将更新原位索引配置并重新扫描当前目录。"
+  },
+  "maint.s2.ignore.save_rescan": {
+    "en": "Save & Rescan",
+    "zh-Hans": "保存并重新扫描"
+  },
+  "maint.s2.ignore.saving": {
+    "en": "Saving & Scanning…",
+    "zh-Hans": "保存并扫描中…"
+  },
+  "maint.s2.ignore.title": {
+    "en": "In-Place Ignore Rules (ignoreGlobs)",
+    "zh-Hans": "原位扫描忽略规则 (ignoreGlobs)"
+  },
+  "maint.s2.missing.all_ok": {
+    "en": "All indexed assets have existing, accessible original files.",
+    "zh-Hans": "所有已索引素材的原始文件均存在且可访问。"
+  },
+  "maint.s2.missing.auto_relink": {
+    "en": "Auto-Relink by Folder…",
+    "zh-Hans": "按目录批量自动重定位…"
+  },
+  "maint.s2.missing.count_badge": {
+    "en": "%lld Missing",
+    "zh-Hans": "%lld 项缺失"
+  },
+  "maint.s2.missing.eagle_unsupported": {
+    "en": "Relinking is not supported for Eagle legacy libraries. Migrate to a native .trovelib library first.",
+    "zh-Hans": "Eagle 兼容库暂不支持库内重定位，请先迁移为 .trovelib 原生库。"
+  },
+  "maint.s2.missing.relink_btn": {
+    "en": "Relink…",
+    "zh-Hans": "重定位…"
+  },
+  "maint.s2.missing.relinking": {
+    "en": "Auto-Matching…",
+    "zh-Hans": "正在自动匹配…"
+  },
+  "maint.s2.missing.scanning_badge": {
+    "en": "Scanning…",
+    "zh-Hans": "扫描中…"
+  },
+  "maint.s2.missing.scanning_desc": {
+    "en": "Scanning for missing files in the background…",
+    "zh-Hans": "正在后台扫描缺失文件…"
+  },
+  "maint.s2.missing.title": {
+    "en": "Missing File Relink",
+    "zh-Hans": "缺失文件修复"
+  },
+  "maint.s2.missing.zero_badge": {
+    "en": "0 Missing",
+    "zh-Hans": "0 项缺失"
+  },
+  "maint.s2.panel.relink_dir.msg": {
+    "en": "Choose a folder containing the original files to automatically match and relink missing items by name and size",
+    "zh-Hans": "选择包含原文件的目录，将按文件名与大小自动匹配并重定位缺失条目"
+  },
+  "maint.s2.panel.relink_dir.prompt": {
+    "en": "Scan & Auto-Relink",
+    "zh-Hans": "扫描并自动重定位"
+  },
+  "maint.s2.panel.relink_single.msg": {
+    "en": "Choose a new original file for missing item \"%@\"",
+    "zh-Hans": "为缺失条目「%@」选择新的原始文件"
+  },
+  "maint.s2.panel.relink_single.prompt": {
+    "en": "Relink File",
+    "zh-Hans": "重定位文件"
+  },
+  "maint.s2.panel.restore_snapshot.msg": {
+    "en": "Choose a SQLite snapshot file (.sqlite / .db) to restore",
+    "zh-Hans": "选择要恢复的 SQLite 快照文件（.sqlite / .db）"
+  },
+  "maint.s2.panel.restore_snapshot.prompt": {
+    "en": "Choose Snapshot",
+    "zh-Hans": "选择快照"
+  },
+  "maint.s2.panel.save_snapshot.msg": {
+    "en": "Choose where to save the consistent snapshot (outside the current library)",
+    "zh-Hans": "选择一致性快照保存位置（不能保存在当前资源库内）"
+  },
+  "maint.s2.photos_ledger.clear_btn": {
+    "en": "Clear Import Ledger",
+    "zh-Hans": "清空去重记录"
+  },
+  "maint.s2.photos_ledger.confirm_msg": {
+    "en": "This removes %@ imported-photo dedup records and cannot be undone. Future imports may re-import previously imported photos; existing library assets are unaffected.",
+    "zh-Hans": "将清除 %@ 条已导入照片的去重记录，且无法撤销。后续从 Apple 照片导入时可能会重新导入相同照片，不影响当前库内已有素材。"
+  },
+  "maint.s2.photos_ledger.confirm_title": {
+    "en": "Clear Apple Photos Dedup Ledger?",
+    "zh-Hans": "确认清空 Apple 照片导入去重记录？"
+  },
+  "maint.s2.photos_ledger.desc": {
+    "en": "%@ assets imported from Apple Photos are recorded. Clear the ledger if you want to re-import previously imported photos.",
+    "zh-Hans": "当前已记录 %@ 项从 Apple 照片导入的素材；如需重新导入已导入过的照片，可清空去重记录。"
+  },
+  "maint.s2.photos_ledger.title": {
+    "en": "Apple Photos Import Deduplication Ledger",
+    "zh-Hans": "Apple 照片导入去重记录"
+  },
+  "maint.s2.snapshot.count_badge": {
+    "en": "%lld snapshots",
+    "zh-Hans": "%lld 份快照"
+  },
+  "maint.s2.snapshot.create": {
+    "en": "Create Snapshot",
+    "zh-Hans": "创建快照"
+  },
+  "maint.s2.snapshot.creating": {
+    "en": "Creating…",
+    "zh-Hans": "正在生成…"
+  },
+  "maint.s2.snapshot.desc_eagle": {
+    "en": "Eagle legacy (.library) detected. Migrate to a native .trovelib library to enable consistent SQLite hot snapshots and restores.",
+    "zh-Hans": "当前为 Eagle 兼容库（.library），一键迁移为 .trovelib 原生库后即可启用 SQLite 一致性热快照与恢复。"
+  },
+  "maint.s2.snapshot.desc_native": {
+    "en": "Creates an online consistent SQLite snapshot via VACUUM INTO (stored outside the library in app support without blocking browsing or writes). Current DB is backed up automatically before restore.",
+    "zh-Hans": "使用 SQLite VACUUM INTO 在线生成独立的一致性快照（存于库外目录，不阻塞浏览与写入）。恢复前会自动备份当前数据库。"
+  },
+  "maint.s2.snapshot.empty": {
+    "en": "No managed snapshots yet. Click \"Create Snapshot\" to create your first consistent backup.",
+    "zh-Hans": "暂无托管快照记录，点按「创建快照」即可生成第一份一致性备份。"
+  },
+  "maint.s2.snapshot.latest": {
+    "en": "Latest Snapshot · %@",
+    "zh-Hans": "最新生成快照 · %@"
+  },
+  "maint.s2.snapshot.loading_list": {
+    "en": "Loading snapshot history…",
+    "zh-Hans": "正在加载历史快照列表…"
+  },
+  "maint.s2.snapshot.restore_alert.confirm": {
+    "en": "Restore & Reload",
+    "zh-Hans": "立即恢复并重载"
+  },
+  "maint.s2.snapshot.restore_alert.message": {
+    "en": "Replace the current catalog database with snapshot \"%@\"? A safety hot backup of the current database will be created in STATE_DIR/backups/ first, and this window will reload automatically.",
+    "zh-Hans": "将使用快照「%@」替换当前资源库索引数据库。恢复前系统会自动在库外 STATE_DIR/backups/ 目录创建当前数据库的安全热备，恢复后当前窗口将自动重载。"
+  },
+  "maint.s2.snapshot.restore_alert.title": {
+    "en": "Restore Database from Snapshot?",
+    "zh-Hans": "确认从快照恢复数据库？"
+  },
+  "maint.s2.snapshot.restore_btn": {
+    "en": "Restore…",
+    "zh-Hans": "恢复…"
+  },
+  "maint.s2.snapshot.restore_external": {
+    "en": "Restore from File…",
+    "zh-Hans": "从外部文件恢复…"
+  },
+  "maint.s2.snapshot.restoring": {
+    "en": "Restoring…",
+    "zh-Hans": "正在恢复…"
+  },
+  "maint.s2.snapshot.reveal_a11y": {
+    "en": "Reveal snapshot %@ in Finder",
+    "zh-Hans": "在 Finder 中显示快照 %@"
+  },
+  "maint.s2.snapshot.reveal_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "maint.s2.snapshot.reveal_tip": {
+    "en": "Reveal snapshot in Finder",
+    "zh-Hans": "在 Finder 中显示快照"
+  },
+  "maint.s2.snapshot.save_as": {
+    "en": "Save Snapshot As…",
+    "zh-Hans": "另存快照到…"
+  },
+  "maint.s2.snapshot.title": {
+    "en": "Consistent Library Snapshots & Restore",
+    "zh-Hans": "一致性库快照与恢复"
+  },
+  "maint.s2.trash.already_empty_toast": {
+    "en": "Trash is already empty",
+    "zh-Hans": "废纸篓已经是空的"
+  },
+  "maint.s2.trash.confirm_dialog.confirm": {
+    "en": "Empty Trash",
+    "zh-Hans": "清空废纸篓"
+  },
+  "maint.s2.trash.confirm_dialog.message": {
+    "en": "This will empty %@ items from Trash (original files are moved to an external safety quarantine).",
+    "zh-Hans": "将清空废纸篓中的 %@ 项素材（原文件会移至库外安全隔离区）。"
+  },
+  "maint.s2.trash.desc": {
+    "en": "Trash currently contains %@ items. Emptying moves files to an external quarantine folder.",
+    "zh-Hans": "当前废纸篓包含 %@ 项素材，清空后文件将移至库外隔离区。"
+  },
+  "maint.s2.trash.empty_alert.confirm_count": {
+    "en": "Empty Trash (%lld items)",
+    "zh-Hans": "清空废纸篓 (%lld 项)"
+  },
+  "maint.s2.trash.empty_alert.message": {
+    "en": "This will empty %@ items from Trash (original files are moved to an external safety quarantine). This action cannot be directly undone.",
+    "zh-Hans": "将清空废纸篓中的 %@ 项素材（原文件会移至库外安全隔离区），操作不可直接撤销。"
+  },
+  "maint.s2.trash.empty_alert.title": {
+    "en": "Permanently Empty Trash?",
+    "zh-Hans": "确认永久清空废纸篓？"
+  },
+  "maint.s2.trash.empty_btn": {
+    "en": "Empty Trash…",
+    "zh-Hans": "清空废纸篓…"
+  },
+  "maint.s2.trash.inplace_desc": {
+    "en": "Emptying Trash is disabled in In-Place mode to protect your local disk files. To delete physical files, move individual items to the macOS Trash.",
+    "zh-Hans": "原位模式严禁清空废纸篓以保护本地磁盘原文件；如需删除物理文件，请在列表中单独选择移至系统废纸篓。"
+  },
+  "maint.s2.trash.inplace_forbidden_toast": {
+    "en": "Empty Trash is disabled in In-Place mode: move hidden items to macOS Trash individually",
+    "zh-Hans": "原位模式禁止清空废纸篓：请单独将隐藏素材移至系统废纸篓"
+  },
+  "maint.s2.trash.inplace_title": {
+    "en": "Hidden In-Place Assets (Protected)",
+    "zh-Hans": "原位隐藏素材（受安全保护）"
+  },
+  "maint.s2.trash.title": {
+    "en": "Trash Cleanup",
+    "zh-Hans": "废纸篓清理"
+  },
+  "ontology.a11y.switch_dimensions": {
+    "en": "Switch between synonyms, hierarchy tree, and shadow tags",
+    "zh-Hans": "切换同义词、层级树与影子标签"
+  },
+  "ontology.a11y.switch_subtab": {
+    "en": "Switch tag ontology tab",
+    "zh-Hans": "切换标签本体子页"
+  },
+  "ontology.hier.add_action": {
+    "en": "Add Relationship",
+    "zh-Hans": "建立关系"
+  },
+  "ontology.hier.child_a11y": {
+    "en": "Child Tag",
+    "zh-Hans": "下级子标签"
+  },
+  "ontology.hier.child_label": {
+    "en": "Child Tag",
+    "zh-Hans": "下级标签"
+  },
+  "ontology.hier.child_prompt": {
+    "en": "e.g. Shiba Inu",
+    "zh-Hans": "例如：柴犬"
+  },
+  "ontology.hier.cycle_error": {
+    "en": "Couldn’t add relationship because it would create a circular hierarchy",
+    "zh-Hans": "无法建立循环层级关系（不能形成父子循环）"
+  },
+  "ontology.hier.details_header": {
+    "en": "Relationships",
+    "zh-Hans": "关系明细"
+  },
+  "ontology.hier.details_header_count": {
+    "en": "Relationships (%d)",
+    "zh-Hans": "关系明细 (%d)"
+  },
+  "ontology.hier.empty_desc": {
+    "en": "When you organize tags into a hierarchy, filtering by a parent tag automatically includes all child tags.",
+    "zh-Hans": "建立标签层级后，按上级标签筛选将自动涵盖下级标签。"
+  },
+  "ontology.hier.empty_title": {
+    "en": "No Tag Hierarchy Yet",
+    "zh-Hans": "暂无上下级关系"
+  },
+  "ontology.hier.filter_tag_help": {
+    "en": "Filter library by #%@",
+    "zh-Hans": "在图库中筛选 #%@"
+  },
+  "ontology.hier.new_footer": {
+    "en": "Filtering by a parent tag automatically includes assets from all of its child tags.",
+    "zh-Hans": "筛选上级标签时，会自动包含其所有下级标签对应的素材。"
+  },
+  "ontology.hier.new_header": {
+    "en": "New Parent-Child Relationship",
+    "zh-Hans": "新建上下级关系"
+  },
+  "ontology.hier.parent_a11y": {
+    "en": "Parent Tag",
+    "zh-Hans": "上级父标签"
+  },
+  "ontology.hier.parent_label": {
+    "en": "Parent Tag",
+    "zh-Hans": "上级标签"
+  },
+  "ontology.hier.parent_prompt": {
+    "en": "e.g. Animals",
+    "zh-Hans": "例如：动物"
+  },
+  "ontology.hier.tree_header": {
+    "en": "Hierarchy Preview (%d Nodes)",
+    "zh-Hans": "本体层级树预览 (%d 节点)"
+  },
+  "ontology.hier.unlink_a11y": {
+    "en": "Remove hierarchy link between %@ and %@",
+    "zh-Hans": "解除 %@ 与 %@ 的层级关系"
+  },
+  "ontology.hier.unlink_help": {
+    "en": "Unlink “%@” from parent “%@”",
+    "zh-Hans": "解除「%@」与上级「%@」的关联"
+  },
+  "ontology.picker.dimension": {
+    "en": "Ontology View",
+    "zh-Hans": "本体维度"
+  },
+  "ontology.picker.mode": {
+    "en": "Mode",
+    "zh-Hans": "模式"
+  },
+  "ontology.shadow.add_a11y": {
+    "en": "Add Private Shadow Tags",
+    "zh-Hans": "添加私有影子标签"
+  },
+  "ontology.shadow.add_action": {
+    "en": "Add",
+    "zh-Hans": "添加"
+  },
+  "ontology.shadow.add_batch_action": {
+    "en": "Add to %d Items",
+    "zh-Hans": "批量添加到 %d 项"
+  },
+  "ontology.shadow.add_label": {
+    "en": "Add Shadow Tags",
+    "zh-Hans": "添加影子标签"
+  },
+  "ontology.shadow.add_prompt": {
+    "en": "Enter tags separated by commas, then press Return",
+    "zh-Hans": "输入标签，逗号分隔，回车确认"
+  },
+  "ontology.shadow.batch_selected": {
+    "en": "%@ assets selected (batch edit)",
+    "zh-Hans": "已选中 %@ 项素材（批量应用）"
+  },
+  "ontology.shadow.current_asset": {
+    "en": "Current Asset",
+    "zh-Hans": "当前素材"
+  },
+  "ontology.shadow.empty_desc_multi": {
+    "en": "None of the %d selected assets have private shadow tags yet.",
+    "zh-Hans": "当前选中的 %d 项素材均尚未添加私有标签。"
+  },
+  "ontology.shadow.empty_desc_single": {
+    "en": "This asset doesn’t have any private shadow tags yet.",
+    "zh-Hans": "当前选中素材尚未添加私有标签。"
+  },
+  "ontology.shadow.empty_title": {
+    "en": "No Shadow Tags",
+    "zh-Hans": "暂无影子标签"
+  },
+  "ontology.shadow.list_multi": {
+    "en": "Selected Assets’ Shadow Tags",
+    "zh-Hans": "已选素材影子标签"
+  },
+  "ontology.shadow.list_multi_count": {
+    "en": "Shadow Tags Across %d Selected Assets (%d)",
+    "zh-Hans": "已选 %d 项素材的影子标签 (%d)"
+  },
+  "ontology.shadow.list_single": {
+    "en": "Current Asset Tags",
+    "zh-Hans": "当前素材标签"
+  },
+  "ontology.shadow.list_single_count": {
+    "en": "Current Asset Tags (%d)",
+    "zh-Hans": "当前素材标签 (%d)"
+  },
+  "ontology.shadow.no_selection_desc": {
+    "en": "Select one or more assets in the canvas to manage their private shadow tags here.",
+    "zh-Hans": "在画布中选中一个或多个素材后，即可在此管理它们的影子标签。"
+  },
+  "ontology.shadow.no_selection_title": {
+    "en": "No Assets Selected",
+    "zh-Hans": "未选中素材"
+  },
+  "ontology.shadow.pill_partial_help": {
+    "en": "Click to apply to all %d selected assets, or click × to remove from all selected assets",
+    "zh-Hans": "点按补齐到全部 %d 项选中素材，点按 × 从全部选中素材移除"
+  },
+  "ontology.shadow.pill_remove_multi_help": {
+    "en": "Click × to remove from all %d selected assets",
+    "zh-Hans": "点按 × 从全部 %d 项选中素材移除"
+  },
+  "ontology.shadow.pill_remove_single_help": {
+    "en": "Click × to remove from the current asset",
+    "zh-Hans": "点按 × 从当前素材移除"
+  },
+  "ontology.shadow.section_footer": {
+    "en": "Private tags stay inside Trove without modifying source library files. When multiple assets are selected, changes apply to all of them.",
+    "zh-Hans": "仅在 Trove 中生效的私有标签，不会改动原资源库文件；多选时增删操作将作用于全部选中素材。"
+  },
+  "ontology.shadow.section_header": {
+    "en": "Private Shadow Tags",
+    "zh-Hans": "私有影子标签"
+  },
+  "ontology.shadow.target_assets": {
+    "en": "Target Assets",
+    "zh-Hans": "目标素材"
+  },
+  "ontology.sheet.title": {
+    "en": "Tag Ontology & Hierarchy",
+    "zh-Hans": "标签本体与层级树"
+  },
+  "ontology.summary.counts": {
+    "en": "%d synonyms · %d hierarchy links",
+    "zh-Hans": "同义词 %d · 层级 %d"
+  },
+  "ontology.syn.add_action": {
+    "en": "Add Mapping",
+    "zh-Hans": "添加映射"
+  },
+  "ontology.syn.alias_a11y": {
+    "en": "Synonym Alias",
+    "zh-Hans": "同义词别名"
+  },
+  "ontology.syn.alias_label": {
+    "en": "Alias",
+    "zh-Hans": "别名"
+  },
+  "ontology.syn.alias_prompt": {
+    "en": "e.g. Interface",
+    "zh-Hans": "例如：界面"
+  },
+  "ontology.syn.canonical_a11y": {
+    "en": "Canonical Target Tag",
+    "zh-Hans": "规范目标标签"
+  },
+  "ontology.syn.canonical_label": {
+    "en": "Canonical Tag",
+    "zh-Hans": "规范标签"
+  },
+  "ontology.syn.canonical_prompt": {
+    "en": "e.g. UI Design",
+    "zh-Hans": "例如：UI 设计"
+  },
+  "ontology.syn.empty_desc": {
+    "en": "Map aliases to canonical tags so searches automatically combine matching results.",
+    "zh-Hans": "添加别名与规范标签的对应关系后，检索时会自动合并结果。"
+  },
+  "ontology.syn.empty_title": {
+    "en": "No Synonym Mappings",
+    "zh-Hans": "暂无同义词映射"
+  },
+  "ontology.syn.list_header": {
+    "en": "Configured Synonyms",
+    "zh-Hans": "已配置的同义词"
+  },
+  "ontology.syn.list_header_count": {
+    "en": "Configured Synonyms (%d)",
+    "zh-Hans": "已配置的同义词 (%d)"
+  },
+  "ontology.syn.new_footer": {
+    "en": "Searching or using an alias tag automatically matches its canonical tag.",
+    "zh-Hans": "搜索或使用别名标签时，将自动关联至对应的规范标签。"
+  },
+  "ontology.syn.new_header": {
+    "en": "New Synonym",
+    "zh-Hans": "新建同义词"
+  },
+  "ontology.syn.remove_a11y": {
+    "en": "Delete synonym mapping %@",
+    "zh-Hans": "删除同义词映射 %@"
+  },
+  "ontology.syn.remove_help": {
+    "en": "Delete mapping",
+    "zh-Hans": "删除映射"
+  },
+  "ontology.tab.hierarchy": {
+    "en": "Hierarchy",
+    "zh-Hans": "层级树"
+  },
+  "ontology.tab.shadow_tags": {
+    "en": "Shadow Tags",
+    "zh-Hans": "影子标签"
+  },
+  "ontology.tab.synonyms": {
+    "en": "Synonyms",
+    "zh-Hans": "同义词"
+  },
+  "rename.s2.affix.header": {
+    "en": "Prefix & Suffix",
+    "zh-Hans": "前缀与后缀"
+  },
+  "rename.s2.affix.prefix": {
+    "en": "Prefix",
+    "zh-Hans": "前缀"
+  },
+  "rename.s2.affix.prefix_placeholder": {
+    "en": "e.g. 2026_",
+    "zh-Hans": "例如：2026_"
+  },
+  "rename.s2.affix.suffix": {
+    "en": "Suffix",
+    "zh-Hans": "后缀"
+  },
+  "rename.s2.affix.suffix_placeholder": {
+    "en": "e.g. _final",
+    "zh-Hans": "例如：_final"
+  },
+  "rename.s2.case.a11y": {
+    "en": "Batch rename case transform",
+    "zh-Hans": "批量重命名大小写转换"
+  },
+  "rename.s2.case.header": {
+    "en": "Case Transform & Presets",
+    "zh-Hans": "大小写转换与预设"
+  },
+  "rename.s2.case.picker": {
+    "en": "Case",
+    "zh-Hans": "大小写"
+  },
+  "rename.s2.case.save_preset": {
+    "en": "Save Preset…",
+    "zh-Hans": "存为预设…"
+  },
+  "rename.s2.common.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "rename.s2.common.delete": {
+    "en": "Delete",
+    "zh-Hans": "删除"
+  },
+  "rename.s2.common.save": {
+    "en": "Save",
+    "zh-Hans": "保存"
+  },
+  "rename.s2.empty.desc": {
+    "en": "Select one or more assets on the canvas before using Batch Rename.",
+    "zh-Hans": "请先在画布中选中一个或多个素材后再使用批量重命名。"
+  },
+  "rename.s2.empty.title": {
+    "en": "No Assets Selected",
+    "zh-Hans": "未选中需要重命名的素材"
+  },
+  "rename.s2.error.incomplete": {
+    "en": "Batch rename could not be completed. Check validation errors or library write permissions.",
+    "zh-Hans": "批量重命名未完成，请检查校验提示或资源库写入权限。"
+  },
+  "rename.s2.filter.all": {
+    "en": "All",
+    "zh-Hans": "全部"
+  },
+  "rename.s2.filter.changed": {
+    "en": "Changed",
+    "zh-Hans": "仅变更"
+  },
+  "rename.s2.filter.conflicts": {
+    "en": "Conflicts",
+    "zh-Hans": "冲突"
+  },
+  "rename.s2.footer.apply": {
+    "en": "Apply Rename (%lld)",
+    "zh-Hans": "应用重命名 (%lld)"
+  },
+  "rename.s2.footer.conflict_warning": {
+    "en": "%lld naming conflicts or invalid names found. Adjust rules first.",
+    "zh-Hans": "存在 %lld 项命名冲突或非法名称，请先调整规则"
+  },
+  "rename.s2.footer.summary": {
+    "en": "%lld items total (%lld will be renamed)",
+    "zh-Hans": "共 %lld 项，其中 %lld 项将被重命名"
+  },
+  "rename.s2.header.subtitle": {
+    "en": "%@ assets selected · Supports affixes, regex replace, and sequence templates (undoable with ⌘Z)",
+    "zh-Hans": "已选中 %@ 项素材 · 支持前后缀、正则替换与序号模板，应用后支持 ⌘Z 撤销"
+  },
+  "rename.s2.header.title": {
+    "en": "Batch Rename",
+    "zh-Hans": "批量重命名"
+  },
+  "rename.s2.inplace.rename_disk": {
+    "en": "Also rename original files on disk",
+    "zh-Hans": "同时重命名磁盘原文件"
+  },
+  "rename.s2.inplace.rename_disk_desc": {
+    "en": "In-Place mode only updates Trove display titles by default (disk filenames stay untouched). Check to atomically rename physical files with conflict checks.",
+    "zh-Hans": "原位模式默认仅修改 Trove 显示标题（不动磁盘文件名）；勾选后将原子重命名物理文件并校验冲突。"
+  },
+  "rename.s2.mode.picker": {
+    "en": "Naming Mode",
+    "zh-Hans": "命名模式"
+  },
+  "rename.s2.preset.delete_a11y": {
+    "en": "Delete preset %@",
+    "zh-Hans": "删除预设 %@"
+  },
+  "rename.s2.preview.cap_notice": {
+    "en": "%@ selected; live preview shows the first %lld items. All selected items will be renamed on apply.",
+    "zh-Hans": "已选中 %@ 项，实时对照表仅预览前 %lld 项；执行时将完整应用于全部选中项。"
+  },
+  "rename.s2.preview.conflicts": {
+    "en": "%lld conflicts",
+    "zh-Hans": "冲突 %lld 项"
+  },
+  "rename.s2.preview.empty_filter": {
+    "en": "No items match the current preview filter",
+    "zh-Hans": "当前筛选条件下暂无条目"
+  },
+  "rename.s2.preview.empty_name": {
+    "en": "(Empty)",
+    "zh-Hans": "（空）"
+  },
+  "rename.s2.preview.header": {
+    "en": "Live Rename Preview",
+    "zh-Hans": "实时命名对照表"
+  },
+  "rename.s2.preview.will_change": {
+    "en": "%lld changes",
+    "zh-Hans": "将更改 %lld 项"
+  },
+  "rename.s2.replace.case_sensitive": {
+    "en": "Case Sensitive",
+    "zh-Hans": "区分大小写"
+  },
+  "rename.s2.replace.find": {
+    "en": "Find",
+    "zh-Hans": "查找"
+  },
+  "rename.s2.replace.find_placeholder": {
+    "en": "Text to replace",
+    "zh-Hans": "要替换的文本"
+  },
+  "rename.s2.replace.find_regex_placeholder": {
+    "en": "Regex pattern (e.g. ^IMG_(\\d+))",
+    "zh-Hans": "正则表达式（如 ^IMG_(\\d+)）"
+  },
+  "rename.s2.replace.header": {
+    "en": "Find & Replace",
+    "zh-Hans": "查找与替换"
+  },
+  "rename.s2.replace.regex": {
+    "en": "Regular Expression",
+    "zh-Hans": "正则表达式"
+  },
+  "rename.s2.replace.regex_invalid": {
+    "en": "Invalid regex syntax: %@",
+    "zh-Hans": "正则表达式语法错误：%@"
+  },
+  "rename.s2.replace.replace": {
+    "en": "Replace",
+    "zh-Hans": "替换"
+  },
+  "rename.s2.replace.replace_placeholder": {
+    "en": "Replace with (leave blank to delete)",
+    "zh-Hans": "替换为（留空即删除）"
+  },
+  "rename.s2.replace.replace_regex_placeholder": {
+    "en": "Replacement template (supports $1)",
+    "zh-Hans": "替换模板（支持 $1）"
+  },
+  "rename.s2.rules.reset": {
+    "en": "Reset Rules",
+    "zh-Hans": "重置规则"
+  },
+  "rename.s2.save_preset.placeholder": {
+    "en": "Preset name (e.g. Date_Camera_Seq)",
+    "zh-Hans": "预设名称（如：日期_机型_序号）"
+  },
+  "rename.s2.save_preset.title": {
+    "en": "Save Rename Preset",
+    "zh-Hans": "保存重命名预设"
+  },
+  "rename.s2.seq.digits": {
+    "en": "Digits: %lld",
+    "zh-Hans": "位数：%lld"
+  },
+  "rename.s2.seq.enable": {
+    "en": "Enable Numbering",
+    "zh-Hans": "启用编号"
+  },
+  "rename.s2.seq.header": {
+    "en": "Sequence Numbering",
+    "zh-Hans": "序号编号"
+  },
+  "rename.s2.seq.insert_token": {
+    "en": "Insert:",
+    "zh-Hans": "插入令牌:"
+  },
+  "rename.s2.seq.start_number": {
+    "en": "Start At",
+    "zh-Hans": "起始号"
+  },
+  "rename.s2.seq.template_desc": {
+    "en": "Generates names directly from the template below ({name} = original name, {n} = sequence). Switch back to Affix & Replace to use prefix/suffix or regex.",
+    "zh-Hans": "直接按下方模板生成新名称（{name} 为原文件名，{n} 为递增序号）。如需保留前后缀或正则替换，请切回「前后缀与查找替换」。"
+  },
+  "rename.s2.seq.template_header": {
+    "en": "Sequence Template",
+    "zh-Hans": "序号模板编号"
+  },
+  "rename.s2.seq.template_hint": {
+    "en": "Template tokens: {name} {n} {date} {camera} {w}x{h} {folder} {ext}",
+    "zh-Hans": "命名模板（支持 {name} {n} {date} {camera} {w}x{h} {folder} {ext}）"
+  },
+  "rename.s2.seq.template_only_badge": {
+    "en": "Template Only",
+    "zh-Hans": "纯模板模式"
+  },
+  "rename.s2.sf.add_group": {
+    "en": "Add Condition Group (AND)",
+    "zh-Hans": "添加条件组（组间 AND 叠加）"
+  },
+  "rename.s2.sf.delete_alert.message": {
+    "en": "Only the Smart Folder \"%@\" will be deleted. No asset files will be removed (undoable with ⌘Z).",
+    "zh-Hans": "仅删除智能文件夹「%@」本身，不会删除任何素材文件（可用 ⌘Z 撤销）。"
+  },
+  "rename.s2.sf.delete_alert.title": {
+    "en": "Delete Smart Folder?",
+    "zh-Hans": "确认删除智能文件夹？"
+  },
+  "rename.s2.sf.error.delete_failed": {
+    "en": "Failed to delete Smart Folder.",
+    "zh-Hans": "删除智能文件夹失败。"
+  },
+  "rename.s2.sf.error.save_failed": {
+    "en": "Failed to save Smart Folder. Check that all condition fields are valid.",
+    "zh-Hans": "保存智能文件夹失败，请检查条件格式是否完整。"
+  },
+  "rename.s2.sf.field.icon_color": {
+    "en": "Color",
+    "zh-Hans": "图标色"
+  },
+  "rename.s2.sf.field.name": {
+    "en": "Name",
+    "zh-Hans": "名称"
+  },
+  "rename.s2.sf.field.name_placeholder": {
+    "en": "e.g. 5-Star Portrait RAW, High-ISO Night Shots…",
+    "zh-Hans": "例如：5 星人像 RAW、近 30 天高感夜景…"
+  },
+  "rename.s2.sf.footer.create": {
+    "en": "Create Smart Folder",
+    "zh-Hans": "创建智能文件夹"
+  },
+  "rename.s2.sf.footer.delete": {
+    "en": "Delete Smart Folder",
+    "zh-Hans": "删除智能文件夹"
+  },
+  "rename.s2.sf.footer.live_matches": {
+    "en": "%@ matches",
+    "zh-Hans": "预计命中 %@ 项"
+  },
+  "rename.s2.sf.footer.save_changes": {
+    "en": "Save Changes",
+    "zh-Hans": "保存修改"
+  },
+  "rename.s2.sf.group.add_row": {
+    "en": "Add Condition",
+    "zh-Hans": "添加条件行"
+  },
+  "rename.s2.sf.group.delete_tip": {
+    "en": "Delete this condition group",
+    "zh-Hans": "删除此条件组"
+  },
+  "rename.s2.sf.group.logic_picker": {
+    "en": "Match Logic",
+    "zh-Hans": "匹配逻辑"
+  },
+  "rename.s2.sf.group.match_all": {
+    "en": "Match All (AND)",
+    "zh-Hans": "满足全部条件 (AND)"
+  },
+  "rename.s2.sf.group.match_any": {
+    "en": "Match Any (OR)",
+    "zh-Hans": "满足任一条件 (OR)"
+  },
+  "rename.s2.sf.group.negate": {
+    "en": "Negate (Exclude)",
+    "zh-Hans": "取反 (排除)"
+  },
+  "rename.s2.sf.group.numbered": {
+    "en": "Condition Group #%lld",
+    "zh-Hans": "条件组 #%lld"
+  },
+  "rename.s2.sf.group.single": {
+    "en": "Conditions",
+    "zh-Hans": "匹配条件"
+  },
+  "rename.s2.sf.header.edit": {
+    "en": "Edit Smart Folder",
+    "zh-Hans": "编辑智能文件夹"
+  },
+  "rename.s2.sf.header.new": {
+    "en": "New Smart Folder",
+    "zh-Hans": "新建智能文件夹"
+  },
+  "rename.s2.sf.header.subtitle": {
+    "en": "Dynamically filter assets by tags, file types, ratings, folders, notes, source URLs, and camera EXIF.",
+    "zh-Hans": "支持按标签、扩展名、评分、文件夹、注释、来源 URL 与相机 EXIF 参数动态筛选素材。"
+  },
+  "rename.s2.sf.rule.operator": {
+    "en": "Operator",
+    "zh-Hans": "运算"
+  },
+  "rename.s2.sf.rule.property": {
+    "en": "Property",
+    "zh-Hans": "属性"
+  },
+  "rename.s2.sf.rule.remove": {
+    "en": "Remove Condition",
+    "zh-Hans": "移除此条件"
+  },
+  "rename.s2.sf.type.audio": {
+    "en": "Audio (All)",
+    "zh-Hans": "音频（全部）"
+  },
+  "rename.s2.sf.type.font": {
+    "en": "Fonts",
+    "zh-Hans": "字体"
+  },
+  "rename.s2.sf.type.image": {
+    "en": "Images (All)",
+    "zh-Hans": "图片（全部）"
+  },
+  "rename.s2.sf.type.office": {
+    "en": "Office / PDF",
+    "zh-Hans": "办公/PDF 文档"
+  },
+  "rename.s2.sf.type.raw": {
+    "en": "Camera RAW",
+    "zh-Hans": "RAW 原始格式"
+  },
+  "rename.s2.sf.type.video": {
+    "en": "Videos (All)",
+    "zh-Hans": "视频（全部）"
+  },
+  "rename.s2.sf.unit.days": {
+    "en": "days",
+    "zh-Hans": "天"
+  },
+  "rename.s2.sf.unit.hour": {
+    "en": "hr",
+    "zh-Hans": "时"
+  },
+  "rename.s2.sf.unit.min": {
+    "en": "min",
+    "zh-Hans": "分"
+  },
+  "rename.s2.sf.unit.pages": {
+    "en": "pages",
+    "zh-Hans": "页"
+  },
+  "rename.s2.sf.unit.sec": {
+    "en": "sec",
+    "zh-Hans": "秒"
+  },
+  "rename.s2.sf.unit.tris": {
+    "en": "tris",
+    "zh-Hans": "面"
+  },
+  "rename.s2.sf.unit.within_days": {
+    "en": "days",
+    "zh-Hans": "天内"
+  },
+  "rename.s2.sf.val.camera_placeholder": {
+    "en": "e.g. Sony A7M4 / Leica",
+    "zh-Hans": "如 Sony A7M4 / Leica"
+  },
+  "rename.s2.sf.val.clear_folders": {
+    "en": "Clear selected folders",
+    "zh-Hans": "清空已选文件夹"
+  },
+  "rename.s2.sf.val.clear_selected": {
+    "en": "Clear selection",
+    "zh-Hans": "清空已选"
+  },
+  "rename.s2.sf.val.color_picker_a11y": {
+    "en": "Pick filter color with system color picker",
+    "zh-Hans": "使用系统取色器选择筛选颜色"
+  },
+  "rename.s2.sf.val.compound_kind": {
+    "en": "Compound Kind",
+    "zh-Hans": "复合资产类型"
+  },
+  "rename.s2.sf.val.compound_none": {
+    "en": "None (Non-compound)",
+    "zh-Hans": "无（非复合资产）"
+  },
+  "rename.s2.sf.val.domain": {
+    "en": "Asset Domain",
+    "zh-Hans": "资产域"
+  },
+  "rename.s2.sf.val.end_date": {
+    "en": "End Date",
+    "zh-Hans": "结束日期"
+  },
+  "rename.s2.sf.val.max_placeholder": {
+    "en": "Max",
+    "zh-Hans": "上限"
+  },
+  "rename.s2.sf.val.names_placeholder": {
+    "en": "Comma-separated names",
+    "zh-Hans": "多个名称用逗号分隔"
+  },
+  "rename.s2.sf.val.no_value": {
+    "en": "No value needed",
+    "zh-Hans": "无需填写值"
+  },
+  "rename.s2.sf.val.number_placeholder": {
+    "en": "Value",
+    "zh-Hans": "数值"
+  },
+  "rename.s2.sf.val.pick_folder": {
+    "en": "Select Folders…",
+    "zh-Hans": "选择文件夹…"
+  },
+  "rename.s2.sf.val.pick_pbr_slots": {
+    "en": "Select PBR Channels…",
+    "zh-Hans": "选择 PBR 通道…"
+  },
+  "rename.s2.sf.val.pick_traits": {
+    "en": "Select Traits…",
+    "zh-Hans": "选择能力特征…"
+  },
+  "rename.s2.sf.val.preset": {
+    "en": "Preset",
+    "zh-Hans": "预设"
+  },
+  "rename.s2.sf.val.range_to": {
+    "en": "to",
+    "zh-Hans": "至"
+  },
+  "rename.s2.sf.val.rating": {
+    "en": "Rating",
+    "zh-Hans": "评分"
+  },
+  "rename.s2.sf.val.representation": {
+    "en": "Representation",
+    "zh-Hans": "载体形态"
+  },
+  "rename.s2.sf.val.selected_count": {
+    "en": "%lld selected",
+    "zh-Hans": "已选 %lld 项"
+  },
+  "rename.s2.sf.val.shape": {
+    "en": "Shape",
+    "zh-Hans": "形状"
+  },
+  "rename.s2.sf.val.shutter_a11y": {
+    "en": "Shutter speed, supports fractions like 1/250",
+    "zh-Hans": "快门速度，支持分数如 1/250"
+  },
+  "rename.s2.sf.val.shutter_max_placeholder": {
+    "en": "e.g. 1/60",
+    "zh-Hans": "如 1/60"
+  },
+  "rename.s2.sf.val.shutter_placeholder": {
+    "en": "e.g. 1/250 or 0.5",
+    "zh-Hans": "如 1/250 或 0.5"
+  },
+  "rename.s2.sf.val.shutter_unit": {
+    "en": "s (e.g. 1/250)",
+    "zh-Hans": "秒（支持 1/250）"
+  },
+  "rename.s2.sf.val.start_date": {
+    "en": "Start Date",
+    "zh-Hans": "起始日期"
+  },
+  "rename.s2.sf.val.tags_placeholder": {
+    "en": "Comma-separated tags (e.g. portrait, night)",
+    "zh-Hans": "多个标签用逗号分隔（如 人像, 夜景）"
+  },
+  "rename.s2.sf.val.text_placeholder": {
+    "en": "Enter match text…",
+    "zh-Hans": "输入匹配内容…"
+  },
+  "rename.s2.sf.val.type_placeholder": {
+    "en": "Extension or type (e.g. png / video)",
+    "zh-Hans": "扩展名或类型（如 png / video）"
+  },
+  "rename.s2.sf.val.unit": {
+    "en": "Unit",
+    "zh-Hans": "单位"
+  },
+  "rename.s2.sf.val.unrated": {
+    "en": "Unrated",
+    "zh-Hans": "未评分"
+  },
+  "rename.s2.sf.val.url_placeholder": {
+    "en": "e.g. behance.net",
+    "zh-Hans": "如 behance.net"
+  },
+  "rename.v095.sf.val.pick_link_kind": {
+    "en": "Choose link kind…",
+    "zh-Hans": "选择血缘关联类型…"
+  },
+  "sheet.new_folder.placeholder": {
+    "en": "Enter folder name…",
+    "zh-Hans": "输入文件夹名称…"
+  },
+  "sheet.new_folder.title": {
+    "en": "New Folder",
+    "zh-Hans": "新建文件夹"
+  },
+  "sheet.new_subfolder.title": {
+    "en": "New Subfolder",
+    "zh-Hans": "新建子文件夹"
+  },
+  "sheet.new_subvcol.title": {
+    "en": "New Subcollection",
+    "zh-Hans": "新建子合集"
+  },
+  "sheet.new_vcol.placeholder": {
+    "en": "Enter virtual collection name…",
+    "zh-Hans": "输入虚拟合集名称…"
+  },
+  "sheet.new_vcol.title": {
+    "en": "New Virtual Collection",
+    "zh-Hans": "新建虚拟合集"
+  },
+  "sheet.rename_folder.title": {
+    "en": "Rename Folder",
+    "zh-Hans": "重命名文件夹"
+  },
+  "sheet.rename_item.placeholder": {
+    "en": "Enter new name…",
+    "zh-Hans": "输入新名称…"
+  },
+  "sheet.rename_item.title": {
+    "en": "Rename Item",
+    "zh-Hans": "重命名条目"
+  },
+  "sheet.save_smart.placeholder": {
+    "en": "Enter smart folder name…",
+    "zh-Hans": "输入智能文件夹名称…"
+  },
+  "sheet.save_smart.title": {
+    "en": "Save Current Filters as Smart Folder",
+    "zh-Hans": "将当前筛选保存为智能文件夹"
+  },
+  "smartrules.s2.action.add_rule": {
+    "en": "Add Rule",
+    "zh-Hans": "添加规则"
+  },
+  "smartrules.s2.action.apply_now": {
+    "en": "Apply Now",
+    "zh-Hans": "立即应用"
+  },
+  "smartrules.s2.action.apply_now_tip": {
+    "en": "Apply this rule immediately to matching assets in the current view",
+    "zh-Hans": "立即对当前视图匹配的素材执行此规则"
+  },
+  "smartrules.s2.action.applying": {
+    "en": "Applying…",
+    "zh-Hans": "应用中…"
+  },
+  "smartrules.s2.action.dry_run": {
+    "en": "Dry Run",
+    "zh-Hans": "试运行"
+  },
+  "smartrules.s2.alert.delete_exgroup.message": {
+    "en": "Delete exclusive folder group \"%@\"? Folders and assets inside won't be deleted, but moving items will no longer be mutually exclusive.",
+    "zh-Hans": "确定要删除互斥文件夹组「%@」吗？不会删除其中的文件夹与素材，但移入操作将不再自动互斥。"
+  },
+  "smartrules.s2.alert.delete_exgroup.title": {
+    "en": "Delete Exclusive Folder Group",
+    "zh-Hans": "删除互斥文件夹组"
+  },
+  "smartrules.s2.alert.delete_rule.message": {
+    "en": "Delete rule \"%@\"? It will no longer run manually or automatically.",
+    "zh-Hans": "确定要删除规则「%@」吗？删除后将不再参与手动或自动归类。"
+  },
+  "smartrules.s2.alert.delete_rule.title": {
+    "en": "Delete Rule",
+    "zh-Hans": "删除规则"
+  },
+  "smartrules.s2.badge.auto_ingest": {
+    "en": "Auto on Ingest",
+    "zh-Hans": "入库自动"
+  },
+  "smartrules.s2.badge.auto_watch": {
+    "en": "Auto on Watch",
+    "zh-Hans": "Watch 自动"
+  },
+  "smartrules.s2.badge.editing": {
+    "en": "Editing",
+    "zh-Hans": "编辑中"
+  },
+  "smartrules.s2.banner.dismiss": {
+    "en": "Dismiss Notice",
+    "zh-Hans": "关闭提示"
+  },
+  "smartrules.s2.common.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "smartrules.s2.common.cancel_edit": {
+    "en": "Cancel Edit",
+    "zh-Hans": "取消编辑"
+  },
+  "smartrules.s2.common.delete": {
+    "en": "Delete",
+    "zh-Hans": "删除"
+  },
+  "smartrules.s2.common.done": {
+    "en": "Done",
+    "zh-Hans": "完成"
+  },
+  "smartrules.s2.common.save_changes": {
+    "en": "Save Changes",
+    "zh-Hans": "保存修改"
+  },
+  "smartrules.s2.default_rule_name": {
+    "en": "Rule",
+    "zh-Hans": "规则"
+  },
+  "smartrules.s2.empty.rules_desc": {
+    "en": "Configure match criteria and actions to dry-run and apply now, or auto-trigger on import/capture and Watch folder ingest.",
+    "zh-Hans": "设置筛选条件与归类动作后，可试运行并立即应用，或配置为导入/采集与 Watch 自动触发。"
+  },
+  "smartrules.s2.empty.rules_title": {
+    "en": "No Rules",
+    "zh-Hans": "暂无规则"
+  },
+  "smartrules.s2.exgroup.create": {
+    "en": "Create Group",
+    "zh-Hans": "创建互斥组"
+  },
+  "smartrules.s2.exgroup.delete_a11y": {
+    "en": "Delete exclusive group %@",
+    "zh-Hans": "删除互斥组 %@"
+  },
+  "smartrules.s2.exgroup.delete_tip": {
+    "en": "Delete exclusive group",
+    "zh-Hans": "删除互斥组"
+  },
+  "smartrules.s2.exgroup.edit_a11y": {
+    "en": "Edit exclusive group %@",
+    "zh-Hans": "编辑互斥组 %@"
+  },
+  "smartrules.s2.exgroup.edit_tip": {
+    "en": "Edit exclusive group",
+    "zh-Hans": "编辑互斥组"
+  },
+  "smartrules.s2.exgroup.empty_desc": {
+    "en": "Select at least two folders to create a mutually exclusive workflow status group.",
+    "zh-Hans": "选择至少两个文件夹后，即可创建自动互斥的工作流状态组。"
+  },
+  "smartrules.s2.exgroup.empty_inplace": {
+    "en": "Physical folders in In-Place libraries cannot be used in exclusive groups. Create virtual folders in the sidebar first.",
+    "zh-Hans": "原位库物理目录不可作为互斥组，请先在侧栏创建虚拟文件夹。"
+  },
+  "smartrules.s2.exgroup.empty_library": {
+    "en": "No folders in the current library",
+    "zh-Hans": "当前资源库暂无文件夹"
+  },
+  "smartrules.s2.exgroup.empty_title": {
+    "en": "No Exclusive Folder Groups",
+    "zh-Hans": "暂无互斥文件夹组"
+  },
+  "smartrules.s2.exgroup.filter_folders": {
+    "en": "Filter folders…",
+    "zh-Hans": "筛选文件夹…"
+  },
+  "smartrules.s2.exgroup.footer": {
+    "en": "Filing an asset into any folder in the group automatically removes it from the others—ideal for status workflows like Review / Approved / Rejected.",
+    "zh-Hans": "素材归入组内任一文件夹时，会自动从同组其余文件夹移出，适合「待审 / 已定稿 / 废片」等状态流转。"
+  },
+  "smartrules.s2.exgroup.name_field": {
+    "en": "Group Name",
+    "zh-Hans": "组名称"
+  },
+  "smartrules.s2.exgroup.name_prompt": {
+    "en": "e.g. Review Status",
+    "zh-Hans": "例如：审稿状态"
+  },
+  "smartrules.s2.exgroup.no_filter_match": {
+    "en": "No folders matching \"%@\"",
+    "zh-Hans": "未找到匹配「%@」的文件夹"
+  },
+  "smartrules.s2.exgroup.pick_folders": {
+    "en": "Select writable folders (%lld total)",
+    "zh-Hans": "选择可写互斥文件夹（共 %lld 个）"
+  },
+  "smartrules.s2.exgroup.section_edit": {
+    "en": "Edit Exclusive Folder Group",
+    "zh-Hans": "编辑互斥文件夹组"
+  },
+  "smartrules.s2.exgroup.section_list": {
+    "en": "Exclusive Folder Groups",
+    "zh-Hans": "已创建的互斥组"
+  },
+  "smartrules.s2.exgroup.section_list_count": {
+    "en": "Exclusive Folder Groups (%lld)",
+    "zh-Hans": "已创建的互斥组 (%lld)"
+  },
+  "smartrules.s2.exgroup.section_new": {
+    "en": "New Exclusive Folder Group",
+    "zh-Hans": "新建互斥文件夹组"
+  },
+  "smartrules.s2.exgroup.selected_count": {
+    "en": "%lld folders selected (at least 2 required)",
+    "zh-Hans": "已选 %lld 个文件夹（至少选择 2 个）"
+  },
+  "smartrules.s2.feedback.applied": {
+    "en": "Applied \"%@\": processed %lld items in current view",
+    "zh-Hans": "已应用「%@」：处理当前视图 %lld 项素材"
+  },
+  "smartrules.s2.feedback.apply_failed": {
+    "en": "Failed to apply rule \"%@\"",
+    "zh-Hans": "应用规则「%@」失败"
+  },
+  "smartrules.s2.feedback.dry_run": {
+    "en": "Dry run \"%@\": matched %lld items in current view (no changes made)",
+    "zh-Hans": "试运行「%@」：当前视图共匹配 %lld 项素材（未执行写入）"
+  },
+  "smartrules.s2.feedback.exgroup_created": {
+    "en": "Created exclusive folder group \"%@\"",
+    "zh-Hans": "已创建互斥文件夹组「%@」"
+  },
+  "smartrules.s2.feedback.exgroup_deleted": {
+    "en": "Deleted exclusive group \"%@\"",
+    "zh-Hans": "已删除互斥组「%@」"
+  },
+  "smartrules.s2.feedback.exgroup_updated": {
+    "en": "Updated exclusive folder group \"%@\"",
+    "zh-Hans": "已更新互斥文件夹组「%@」"
+  },
+  "smartrules.s2.feedback.need_action": {
+    "en": "Configure at least one action (folder, tags, or triage flag)",
+    "zh-Hans": "请至少配置一项归类动作（归入文件夹、追加标签或审片标记）"
+  },
+  "smartrules.s2.feedback.no_matches": {
+    "en": "\"%@\" matched no assets in current view",
+    "zh-Hans": "「%@」在当前视图无匹配素材"
+  },
+  "smartrules.s2.feedback.rule_added": {
+    "en": "Added rule \"%@\"",
+    "zh-Hans": "已添加规则「%@」"
+  },
+  "smartrules.s2.feedback.rule_deleted": {
+    "en": "Deleted rule \"%@\"",
+    "zh-Hans": "已删除规则「%@」"
+  },
+  "smartrules.s2.feedback.rule_disabled": {
+    "en": "Disabled rule \"%@\"",
+    "zh-Hans": "规则「%@」已停用"
+  },
+  "smartrules.s2.feedback.rule_enabled": {
+    "en": "Enabled rule \"%@\"",
+    "zh-Hans": "规则「%@」已启用"
+  },
+  "smartrules.s2.feedback.rule_updated": {
+    "en": "Updated rule \"%@\"",
+    "zh-Hans": "已更新规则「%@」"
+  },
+  "smartrules.s2.field.add_tags": {
+    "en": "Add Tags",
+    "zh-Hans": "追加标签"
+  },
+  "smartrules.s2.field.add_tags_prompt": {
+    "en": "Comma-separated tags",
+    "zh-Hans": "多个标签用逗号分隔"
+  },
+  "smartrules.s2.field.auto_on_ingest": {
+    "en": "Auto-run on import / capture",
+    "zh-Hans": "新素材导入 / 采集入库时自动执行"
+  },
+  "smartrules.s2.field.auto_on_watch": {
+    "en": "Auto-run on Watch folder import",
+    "zh-Hans": "Watch 监控目录导入时自动执行"
+  },
+  "smartrules.s2.field.auto_triggers": {
+    "en": "Auto Triggers (Optional)",
+    "zh-Hans": "自动触发时机（可选）"
+  },
+  "smartrules.s2.field.ext_match": {
+    "en": "Formats",
+    "zh-Hans": "匹配格式"
+  },
+  "smartrules.s2.field.ext_match_prompt": {
+    "en": "e.g. png, jpg, raw (comma-separated; \"raw\" matches common RAW formats)",
+    "zh-Hans": "如 png, jpg、raw（逗号分隔，raw 自动匹配常见 RAW）"
+  },
+  "smartrules.s2.field.max_size": {
+    "en": "Max File Size",
+    "zh-Hans": "文件上限"
+  },
+  "smartrules.s2.field.min_star": {
+    "en": "Min Rating",
+    "zh-Hans": "最低评分"
+  },
+  "smartrules.s2.field.min_star_any": {
+    "en": "Any",
+    "zh-Hans": "不限"
+  },
+  "smartrules.s2.field.min_star_n": {
+    "en": "%lld Stars & Up",
+    "zh-Hans": "%lld 星及以上"
+  },
+  "smartrules.s2.field.min_width": {
+    "en": "Min Width",
+    "zh-Hans": "最小宽度"
+  },
+  "smartrules.s2.field.rule_name": {
+    "en": "Rule Name",
+    "zh-Hans": "规则名称"
+  },
+  "smartrules.s2.field.rule_name_prompt": {
+    "en": "e.g. High-Res PNG Picks",
+    "zh-Hans": "例如：高清 PNG 精选"
+  },
+  "smartrules.s2.field.target_folder": {
+    "en": "Target Folder",
+    "zh-Hans": "归入文件夹"
+  },
+  "smartrules.s2.field.triage": {
+    "en": "Triage Flag",
+    "zh-Hans": "审片标记"
+  },
+  "smartrules.s2.folder.inplace_no_virtual": {
+    "en": "In-Place libraries only support filing into virtual folders (none created yet)",
+    "zh-Hans": "原位库仅支持虚拟文件夹归档（暂无虚拟文件夹）"
+  },
+  "smartrules.s2.folder.none": {
+    "en": "Do Not File",
+    "zh-Hans": "不归档"
+  },
+  "smartrules.s2.folder.physical_unavailable": {
+    "en": "(Physical folder unavailable)",
+    "zh-Hans": "（原位物理目录不可归档）"
+  },
+  "smartrules.s2.header.mode_a11y": {
+    "en": "Switch between Rule Sets and Exclusive Folder Groups",
+    "zh-Hans": "切换规则集与互斥文件夹组"
+  },
+  "smartrules.s2.header.mode_picker": {
+    "en": "Mode",
+    "zh-Hans": "模式"
+  },
+  "smartrules.s2.header_title": {
+    "en": "%@ & Exclusive Groups",
+    "zh-Hans": "%@与互斥组"
+  },
+  "smartrules.s2.hint.need_action": {
+    "en": "Configure at least one action (folder, tags, or triage flag)",
+    "zh-Hans": "请至少配置一项动作（归入文件夹、追加标签或审片标记）"
+  },
+  "smartrules.s2.hint.zero_unlimited": {
+    "en": "Enter 0 for no limit",
+    "zh-Hans": "数值填 0 表示不限制该条件"
+  },
+  "smartrules.s2.rule.delete_a11y": {
+    "en": "Delete rule %@",
+    "zh-Hans": "删除规则 %@"
+  },
+  "smartrules.s2.rule.disabled_tip": {
+    "en": "Disabled (skipped by auto triggers)",
+    "zh-Hans": "已停用（不参与自动触发）"
+  },
+  "smartrules.s2.rule.edit_a11y": {
+    "en": "Edit rule %@",
+    "zh-Hans": "编辑规则 %@"
+  },
+  "smartrules.s2.rule.edit_tip": {
+    "en": "Edit this rule",
+    "zh-Hans": "编辑此规则"
+  },
+  "smartrules.s2.rule.enabled_tip": {
+    "en": "Enabled",
+    "zh-Hans": "已启用"
+  },
+  "smartrules.s2.rule.move_down_a11y": {
+    "en": "Move rule %@ down",
+    "zh-Hans": "下移规则 %@"
+  },
+  "smartrules.s2.rule.move_down_tip": {
+    "en": "Decrease rule priority",
+    "zh-Hans": "下移规则优先级"
+  },
+  "smartrules.s2.rule.move_up_a11y": {
+    "en": "Move rule %@ up",
+    "zh-Hans": "上移规则 %@"
+  },
+  "smartrules.s2.rule.move_up_tip": {
+    "en": "Increase rule priority",
+    "zh-Hans": "上移规则优先级"
+  },
+  "smartrules.s2.rule.toggle_a11y": {
+    "en": "Enable or disable rule %@",
+    "zh-Hans": "启用或停用规则 %@"
+  },
+  "smartrules.s2.section.edit_rule": {
+    "en": "Edit Rule",
+    "zh-Hans": "编辑规则"
+  },
+  "smartrules.s2.section.new_rule": {
+    "en": "New Rule",
+    "zh-Hans": "新建规则"
+  },
+  "smartrules.s2.section.rule_footer": {
+    "en": "Click \"Dry Run\" to preview match counts or \"Apply Now\" on the current view. When auto-triggered, newly imported/captured or Watch assets are filed automatically.",
+    "zh-Hans": "可随时点按「试运行」预览匹配数量，或「立即应用」作用于当前视图。开启自动触发后，所有新导入/采集或 Watch 导入的素材将自动归类。"
+  },
+  "smartrules.s2.section.rules_count": {
+    "en": "%@ (%lld)",
+    "zh-Hans": "%@（共 %lld 条）"
+  },
+  "smartrules.s2.size_mb_approx_kb": {
+    "en": "%@ MB (~%lld KB)",
+    "zh-Hans": "%@ MB（约 %lld KB）"
+  },
+  "smartrules.s2.summary.add_tags": {
+    "en": "Add tags %@",
+    "zh-Hans": "添加标签 %@"
+  },
+  "smartrules.s2.summary.all_assets": {
+    "en": "All Assets",
+    "zh-Hans": "全部素材"
+  },
+  "smartrules.s2.summary.format": {
+    "en": "Format %@",
+    "zh-Hans": "格式 %@"
+  },
+  "smartrules.s2.summary.mark_triage": {
+    "en": "Flag as %@",
+    "zh-Hans": "标记为%@"
+  },
+  "smartrules.s2.summary.max_size": {
+    "en": "Size ≤ %@",
+    "zh-Hans": "大小 ≤ %@"
+  },
+  "smartrules.s2.summary.min_star": {
+    "en": "Rating ≥ %lld★",
+    "zh-Hans": "评分 ≥ %lld 星"
+  },
+  "smartrules.s2.summary.min_width": {
+    "en": "Width ≥ %lld px",
+    "zh-Hans": "宽度 ≥ %lld px"
+  },
+  "smartrules.s2.summary.no_action": {
+    "en": "No Action",
+    "zh-Hans": "无动作"
+  },
+  "smartrules.s2.summary.put_folder": {
+    "en": "File into \"%@\"",
+    "zh-Hans": "归入「%@」"
+  },
+  "smartrules.s2.summary.raw_formats": {
+    "en": "RAW (common formats)",
+    "zh-Hans": "RAW（常见原生格式）"
+  },
+  "smartrules.s2.tab.auto_rules": {
+    "en": "Rule Sets",
+    "zh-Hans": "规则集"
+  },
+  "smartrules.s2.tab.exclusive_groups": {
+    "en": "Exclusive Groups",
+    "zh-Hans": "互斥文件夹组"
+  },
+  "smartrules.s2.triage.none": {
+    "en": "Unchanged",
+    "zh-Hans": "不设置"
+  },
+  "smartrules.s2.triage.pick": {
+    "en": "Pick",
+    "zh-Hans": "精选"
+  },
+  "smartrules.s2.triage.reject": {
+    "en": "Reject",
+    "zh-Hans": "淘汰"
+  },
+  "tagmgr.a11y.delete_selected": {
+    "en": "Batch delete %d selected tags",
+    "zh-Hans": "批量删除已勾选的 %d 个标签"
+  },
+  "tagmgr.a11y.switch_tab": {
+    "en": "Switch Tag Manager tab",
+    "zh-Hans": "切换标签管理工作台分页"
+  },
+  "tagmgr.action.clear_selection": {
+    "en": "Clear Selection",
+    "zh-Hans": "清除勾选"
+  },
+  "tagmgr.action.delete_selected": {
+    "en": "Delete Selected (%d)…",
+    "zh-Hans": "删除已选 (%d)…"
+  },
+  "tagmgr.action.merge_into": {
+    "en": "Merge Into…",
+    "zh-Hans": "合并到…"
+  },
+  "tagmgr.action.merge_selected": {
+    "en": "Merge Selected (%d)…",
+    "zh-Hans": "合并已选 (%d)…"
+  },
+  "tagmgr.action.rename": {
+    "en": "Rename",
+    "zh-Hans": "重命名"
+  },
+  "tagmgr.alert.batch_delete.confirm": {
+    "en": "Delete %d Tags",
+    "zh-Hans": "批量删除 (%d 个)"
+  },
+  "tagmgr.alert.batch_delete.msg": {
+    "en": "Permanently delete %@ from all matching assets. You can undo this with ⌘Z.",
+    "zh-Hans": "将永久删除 %@（从所有包含这些标签的素材中移除），操作可用 ⌘Z 撤销。"
+  },
+  "tagmgr.alert.batch_delete.msg_many": {
+    "en": "Permanently delete %@ and %d tags total from all matching assets. You can undo this with ⌘Z.",
+    "zh-Hans": "将永久删除 %@ 等 %d 个标签（从所有包含这些标签的素材中移除），操作可用 ⌘Z 撤销。"
+  },
+  "tagmgr.alert.batch_delete.title": {
+    "en": "Delete Selected Tags?",
+    "zh-Hans": "确认批量删除标签？"
+  },
+  "tagmgr.alert.delete_group.confirm": {
+    "en": "Delete Tag Group",
+    "zh-Hans": "删除标签组"
+  },
+  "tagmgr.alert.delete_group.msg": {
+    "en": "Deletes only the “%@” tag group. Its %d tags will remain on all assets.",
+    "zh-Hans": "仅删除标签组「%@」的分组归类，不会从任何素材中移除这 %d 个标签。"
+  },
+  "tagmgr.alert.delete_group.title": {
+    "en": "Delete Tag Group?",
+    "zh-Hans": "确认删除标签组？"
+  },
+  "tagmgr.alert.delete_tag.confirm": {
+    "en": "Delete Tag",
+    "zh-Hans": "删除标签"
+  },
+  "tagmgr.alert.delete_tag.msg": {
+    "en": "Deleting “#%@” removes it from %@ assets. You can undo this with ⌘Z.",
+    "zh-Hans": "删除全局标签「#%@」将影响 %@ 个素材（从这些素材中移除该标签），操作可用 ⌘Z 撤销。"
+  },
+  "tagmgr.alert.delete_tag.title": {
+    "en": "Delete Tag?",
+    "zh-Hans": "确认删除标签？"
+  },
+  "tagmgr.alert.quick_merge.confirm": {
+    "en": "Merge %d Variants",
+    "zh-Hans": "确认归并 (%d 个变体)"
+  },
+  "tagmgr.alert.quick_merge.msg": {
+    "en": "Merge %@ into canonical tag “#%@”. You can undo this with ⌘Z.",
+    "zh-Hans": "将把 %@ 全部合并至规范标签「#%@」，操作可用 ⌘Z 撤销。"
+  },
+  "tagmgr.alert.quick_merge.msg_many": {
+    "en": "Merge %@ (%d variants total) into canonical tag “#%@”. You can undo this with ⌘Z.",
+    "zh-Hans": "将把 %@ 等 %d 个变体全部合并至规范标签「#%@」，操作可用 ⌘Z 撤销。"
+  },
+  "tagmgr.alert.quick_merge.title": {
+    "en": "Merge Duplicate Tag Variants?",
+    "zh-Hans": "确认一键归并重复标签？"
+  },
+  "tagmgr.alert.unsaved_group.discard_switch": {
+    "en": "Discard Changes",
+    "zh-Hans": "放弃更改并切换"
+  },
+  "tagmgr.alert.unsaved_group.keep_editing": {
+    "en": "Keep Editing",
+    "zh-Hans": "继续编辑"
+  },
+  "tagmgr.alert.unsaved_group.msg": {
+    "en": "Your changes to this tag group haven’t been saved and will be lost if you switch away.",
+    "zh-Hans": "当前正在编辑的标签组草稿尚未保存，切换后未保存的修改将会丢失。"
+  },
+  "tagmgr.alert.unsaved_group.save_switch": {
+    "en": "Save & Switch",
+    "zh-Hans": "保存并切换"
+  },
+  "tagmgr.alert.unsaved_group.title": {
+    "en": "Unsaved Changes in Tag Group",
+    "zh-Hans": "当前标签组有未保存的更改"
+  },
+  "tagmgr.badge.items_count": {
+    "en": "%@ items",
+    "zh-Hans": "%@ 项"
+  },
+  "tagmgr.cleanup.canonical_suggestion": {
+    "en": "Suggested canonical: #%@",
+    "zh-Hans": "规范建议：#%@"
+  },
+  "tagmgr.cleanup.delete_all_orphans": {
+    "en": "Delete All (%d)",
+    "zh-Hans": "批量删除全部 (%d)"
+  },
+  "tagmgr.cleanup.delete_filtered_orphans": {
+    "en": "Delete Filtered (%d)",
+    "zh-Hans": "批量删除筛选 (%d)"
+  },
+  "tagmgr.cleanup.delete_orphan_a11y": {
+    "en": "Delete single-use tag %@",
+    "zh-Hans": "删除孤立标签 %@"
+  },
+  "tagmgr.cleanup.delete_orphans_a11y": {
+    "en": "Batch delete %d single-use tags",
+    "zh-Hans": "批量删除 %d 个低频孤立标签"
+  },
+  "tagmgr.cleanup.dup_count_sub": {
+    "en": "%d clusters",
+    "zh-Hans": "%d 组"
+  },
+  "tagmgr.cleanup.dup_empty": {
+    "en": "Tag naming looks clean. No casing, hyphen/underscore, or singular/plural duplicate candidates found.",
+    "zh-Hans": "当前标签库命名规范，未检测到大小写、连字符/下划线或单复数重复标签。"
+  },
+  "tagmgr.cleanup.dup_header": {
+    "en": "Near-Duplicate, Casing & Punctuation Candidates",
+    "zh-Hans": "近义 / 大小写 / 标点重复候选"
+  },
+  "tagmgr.cleanup.dup_none_sub": {
+    "en": "No conflicts found",
+    "zh-Hans": "未检测到冲突"
+  },
+  "tagmgr.cleanup.filter_orphans_a11y": {
+    "en": "Filter single-use tags",
+    "zh-Hans": "筛选孤立标签"
+  },
+  "tagmgr.cleanup.filter_orphans_placeholder": {
+    "en": "Filter single-use tags…",
+    "zh-Hans": "筛选孤立标签…"
+  },
+  "tagmgr.cleanup.orphan_empty": {
+    "en": "No single-use tags found.",
+    "zh-Hans": "暂无仅使用 1 次的孤立标签。"
+  },
+  "tagmgr.cleanup.orphan_header": {
+    "en": "Single-Use Tags",
+    "zh-Hans": "仅使用 1 次的低频孤立标签"
+  },
+  "tagmgr.cleanup.orphan_more_hint": {
+    "en": "%d more single-use tags. Use the search box above to narrow down.",
+    "zh-Hans": "还有 %d 个孤立标签，请通过上方搜索框缩小范围。"
+  },
+  "tagmgr.cleanup.orphan_no_match": {
+    "en": "No matching single-use tags.",
+    "zh-Hans": "未找到匹配的孤立标签。"
+  },
+  "tagmgr.cleanup.promote_canonical_help": {
+    "en": "Click to set #%@ as the canonical tag after merging",
+    "zh-Hans": "点按将 #%@ 设为归并后的规范标签"
+  },
+  "tagmgr.cleanup.quick_merge": {
+    "en": "Quick Merge",
+    "zh-Hans": "一键归并"
+  },
+  "tagmgr.cleanup.quick_merge_a11y": {
+    "en": "Merge %d variant tags into %@",
+    "zh-Hans": "合并 %d 个变体标签至 %@"
+  },
+  "tagmgr.cleanup.view_tag_help": {
+    "en": "Show assets tagged #%@",
+    "zh-Hans": "查看包含 #%@ 的素材"
+  },
+  "tagmgr.color.blue": {
+    "en": "Blue",
+    "zh-Hans": "蓝"
+  },
+  "tagmgr.color.default": {
+    "en": "Default",
+    "zh-Hans": "默认"
+  },
+  "tagmgr.color.green": {
+    "en": "Green",
+    "zh-Hans": "绿"
+  },
+  "tagmgr.color.orange": {
+    "en": "Orange",
+    "zh-Hans": "橙"
+  },
+  "tagmgr.color.pink": {
+    "en": "Pink",
+    "zh-Hans": "粉"
+  },
+  "tagmgr.color.purple": {
+    "en": "Purple",
+    "zh-Hans": "紫"
+  },
+  "tagmgr.color.red": {
+    "en": "Red",
+    "zh-Hans": "红"
+  },
+  "tagmgr.color.teal": {
+    "en": "Teal",
+    "zh-Hans": "青"
+  },
+  "tagmgr.color.yellow": {
+    "en": "Yellow",
+    "zh-Hans": "黄"
+  },
+  "tagmgr.empty.no_match_desc": {
+    "en": "Try a different search keyword.",
+    "zh-Hans": "尝试更换搜索关键词。"
+  },
+  "tagmgr.empty.no_match_title": {
+    "en": "No Matching Tags",
+    "zh-Hans": "未找到匹配的标签"
+  },
+  "tagmgr.empty.no_tags_desc": {
+    "en": "Add tags to assets in the Inspector to rename, merge, and group them here.",
+    "zh-Hans": "在右侧检查器为素材添加标签后，可在此统一重命名、合并与分组。"
+  },
+  "tagmgr.empty.no_tags_title": {
+    "en": "No Tags in Library",
+    "zh-Hans": "当前资源库暂无标签"
+  },
+  "tagmgr.feedback.batch_delete_fail": {
+    "en": "Couldn’t delete selected tags",
+    "zh-Hans": "批量删除标签失败"
+  },
+  "tagmgr.feedback.batch_delete_ok": {
+    "en": "Deleted %d global tags (⌘Z to undo)",
+    "zh-Hans": "已批量删除 %d 个全局标签（可用 ⌘Z 撤销）"
+  },
+  "tagmgr.feedback.batch_delete_partial": {
+    "en": "Deleted %d tags; %d failed",
+    "zh-Hans": "已删除 %d 个标签，%d 个失败"
+  },
+  "tagmgr.feedback.delete_fail": {
+    "en": "Couldn’t delete #%@",
+    "zh-Hans": "删除标签 #%@ 失败"
+  },
+  "tagmgr.feedback.delete_ok": {
+    "en": "Deleted global tag #%@ (%d assets affected)",
+    "zh-Hans": "已删除全局标签 #%@（影响 %d 项素材）"
+  },
+  "tagmgr.feedback.group_create_fail": {
+    "en": "Couldn’t create tag group",
+    "zh-Hans": "创建标签组失败"
+  },
+  "tagmgr.feedback.group_created": {
+    "en": "Created tag group “%@”",
+    "zh-Hans": "已创建标签组「%@」"
+  },
+  "tagmgr.feedback.group_delete_fail": {
+    "en": "Couldn’t delete tag group",
+    "zh-Hans": "删除标签组失败"
+  },
+  "tagmgr.feedback.group_deleted": {
+    "en": "Deleted tag group “%@”",
+    "zh-Hans": "已删除标签组「%@」"
+  },
+  "tagmgr.feedback.group_saved": {
+    "en": "Saved tag group “%@”",
+    "zh-Hans": "已保存标签组「%@」"
+  },
+  "tagmgr.feedback.group_update_fail": {
+    "en": "Couldn’t update tag group",
+    "zh-Hans": "更新标签组失败"
+  },
+  "tagmgr.feedback.merge_fail": {
+    "en": "Couldn’t merge tags",
+    "zh-Hans": "合并标签失败"
+  },
+  "tagmgr.feedback.merge_ok": {
+    "en": "Merged %d tags into #%@",
+    "zh-Hans": "已合并 %d 个标签至 #%@"
+  },
+  "tagmgr.feedback.quick_merge_fail": {
+    "en": "Couldn’t merge duplicate tags",
+    "zh-Hans": "合并重复标签失败"
+  },
+  "tagmgr.feedback.quick_merge_ok": {
+    "en": "Merged %d duplicate variants into #%@ (⌘Z to undo)",
+    "zh-Hans": "已自动合并 %d 个重复变体至 #%@（可用 ⌘Z 撤销）"
+  },
+  "tagmgr.feedback.rename_fail": {
+    "en": "Couldn’t rename #%@",
+    "zh-Hans": "重命名 #%@ 失败"
+  },
+  "tagmgr.feedback.rename_ok": {
+    "en": "Renamed #%@ to #%@",
+    "zh-Hans": "已将 #%@ 重命名为 #%@"
+  },
+  "tagmgr.footer.counts": {
+    "en": "%@ tags total · Showing %@",
+    "zh-Hans": "共 %@ 个标签 · 当前显示 %@ 个"
+  },
+  "tagmgr.footer.hint": {
+    "en": "Select multiple tags to merge or delete in bulk",
+    "zh-Hans": "勾选多个标签可批量合并或批量删除"
+  },
+  "tagmgr.groups.action_new": {
+    "en": "New",
+    "zh-Hans": "新建"
+  },
+  "tagmgr.groups.add_tag_btn": {
+    "en": "Add",
+    "zh-Hans": "加入"
+  },
+  "tagmgr.groups.add_tag_placeholder": {
+    "en": "Add tags to this group (comma-separated, press Return)…",
+    "zh-Hans": "添加标签到该组（逗号分隔，回车加入）…"
+  },
+  "tagmgr.groups.badge_unsaved": {
+    "en": "Unsaved",
+    "zh-Hans": "未保存"
+  },
+  "tagmgr.groups.cancel_create": {
+    "en": "Cancel",
+    "zh-Hans": "取消新建"
+  },
+  "tagmgr.groups.color_a11y": {
+    "en": "Select group color: %@",
+    "zh-Hans": "选择分组颜色：%@"
+  },
+  "tagmgr.groups.color_label": {
+    "en": "Group Color",
+    "zh-Hans": "分组颜色"
+  },
+  "tagmgr.groups.confirm_create": {
+    "en": "Create Tag Group",
+    "zh-Hans": "创建标签组"
+  },
+  "tagmgr.groups.create_btn": {
+    "en": "New Tag Group",
+    "zh-Hans": "新建标签组"
+  },
+  "tagmgr.groups.delete_btn": {
+    "en": "Delete Group",
+    "zh-Hans": "删除分组"
+  },
+  "tagmgr.groups.edit_title": {
+    "en": "Edit Tag Group",
+    "zh-Hans": "编辑标签组"
+  },
+  "tagmgr.groups.empty_desc": {
+    "en": "Create tag groups to organize frequently used tags by topic in the sidebar.",
+    "zh-Hans": "创建标签组后，可在侧栏按主题折叠管理常用标签。"
+  },
+  "tagmgr.groups.empty_title": {
+    "en": "No Tag Groups",
+    "zh-Hans": "暂无标签组"
+  },
+  "tagmgr.groups.header_count": {
+    "en": "Tag Groups (%d)",
+    "zh-Hans": "标签组 (%d)"
+  },
+  "tagmgr.groups.name_label": {
+    "en": "Group Name",
+    "zh-Hans": "分组名称"
+  },
+  "tagmgr.groups.name_placeholder": {
+    "en": "e.g. Style, Project Phase…",
+    "zh-Hans": "例如：设计风格、项目分类…"
+  },
+  "tagmgr.groups.quick_pick_header": {
+    "en": "Quick-Add Existing Tags",
+    "zh-Hans": "快速点选已有标签"
+  },
+  "tagmgr.groups.save_changes": {
+    "en": "Save Changes",
+    "zh-Hans": "保存更改"
+  },
+  "tagmgr.groups.select_or_new_desc": {
+    "en": "Group related tags together (such as Style, Color, or Project Phase) for quick browsing in the sidebar.",
+    "zh-Hans": "将相关标签归入同一分组（如「风格」「色彩」「项目阶段」），方便侧栏快速展开浏览。"
+  },
+  "tagmgr.groups.select_or_new_title": {
+    "en": "Select or Create a Tag Group",
+    "zh-Hans": "选择或新建一个标签组"
+  },
+  "tagmgr.groups.tags_count": {
+    "en": "%d tags",
+    "zh-Hans": "%d 个"
+  },
+  "tagmgr.groups.tags_empty": {
+    "en": "No tags added yet. Type below and press Return, or click a suggestion to add.",
+    "zh-Hans": "暂未添加标签，可在下方输入并回车或点按建议快速加入。"
+  },
+  "tagmgr.groups.tags_header": {
+    "en": "Tags in Group",
+    "zh-Hans": "组内标签"
+  },
+  "tagmgr.merge.confirm": {
+    "en": "Merge Tags",
+    "zh-Hans": "确认合并"
+  },
+  "tagmgr.merge.hint": {
+    "en": "Assets from all source tags will be combined under the target tag without duplicates. You can undo with ⌘Z.",
+    "zh-Hans": "源标签对应素材将全部归并至目标标签并自动去重，操作可用 ⌘Z 撤销。"
+  },
+  "tagmgr.merge.impact_badge": {
+    "en": "~%lld items affected",
+    "zh-Hans": "涉及约 %lld 项素材"
+  },
+  "tagmgr.merge.sources_label": {
+    "en": "Source tags to merge (%d):",
+    "zh-Hans": "将被合并的源标签（%d 个）："
+  },
+  "tagmgr.merge.target_label": {
+    "en": "Target Canonical Tag",
+    "zh-Hans": "目标规范标签"
+  },
+  "tagmgr.merge.target_placeholder": {
+    "en": "Type or choose an existing target tag…",
+    "zh-Hans": "输入或选择已有目标标签…"
+  },
+  "tagmgr.merge.title": {
+    "en": "Merge Tags Into Target",
+    "zh-Hans": "合并标签到目标标签"
+  },
+  "tagmgr.picker.mode": {
+    "en": "Tag Manager View",
+    "zh-Hans": "管理模式"
+  },
+  "tagmgr.rename.placeholder": {
+    "en": "Enter new tag name…",
+    "zh-Hans": "输入新标签名…"
+  },
+  "tagmgr.row.delete_help": {
+    "en": "Delete tag (%d assets affected)",
+    "zh-Hans": "删除标签（影响 %d 项素材）"
+  },
+  "tagmgr.row.view_help": {
+    "en": "Show assets tagged #%@ in library",
+    "zh-Hans": "在资源库中查看包含 #%@ 的素材"
+  },
+  "tagmgr.search.clear": {
+    "en": "Clear Search",
+    "zh-Hans": "清空搜索"
+  },
+  "tagmgr.search.placeholder": {
+    "en": "Search %d tags…",
+    "zh-Hans": "搜索全部 %d 个标签…"
+  },
+  "tagmgr.sort.count": {
+    "en": "By Usage",
+    "zh-Hans": "按使用次数"
+  },
+  "tagmgr.sort.name": {
+    "en": "By Name",
+    "zh-Hans": "按名称"
+  },
+  "tagmgr.sort.picker": {
+    "en": "Sort",
+    "zh-Hans": "排序"
+  },
+  "tagmgr.tab.all": {
+    "en": "All Tags",
+    "zh-Hans": "全部标签"
+  },
+  "tagmgr.tab.cleanup": {
+    "en": "Cleanup & Dedupe",
+    "zh-Hans": "清理与去重"
+  },
+  "tagmgr.tab.groups": {
+    "en": "Tag Groups",
+    "zh-Hans": "标签组"
+  },
+  "tagmgr.tab.ontology": {
+    "en": "Ontology",
+    "zh-Hans": "本体与层级"
+  }
+}

@@ -10,7 +10,7 @@ enum AIModelDomain: String, Codable, Sendable {
 /// Extended capability taxonomy (keeps `AIModelDomain` binary-compatible with existing `AppState` callbacks).
 /// `.textEmbed`, `.speech`, `.audio`, and `.runtime` reserve Phase 2–4 multimodal models and
 /// on-demand sandboxed runtimes (Lottie / Rive WASM in `STATE_DIR/runtimes/`, keeping 0 third-party
-/// scripts inside `TroveNative.app`).
+/// scripts inside `Trove.app`).
 enum AIModelCapability: String, Codable, Sendable {
     case semantic
     case face
@@ -104,7 +104,6 @@ struct AIModelPackSpec: Identifiable, Sendable {
     let compiledTargets: [String: String] // key -> raw relative .mlmodel / .mlpackage path
     let colorOrder: AIModelColorOrder
     let inputNorm: AIModelInputNorm
-    let recommended: Bool
     let isLocalPrivacyOnly: Bool
     let isExperimentalHidden: Bool
     let minMacOSMajor: Int
@@ -129,7 +128,6 @@ struct AIModelPackSpec: Identifiable, Sendable {
         compiledTargets: [String: String],
         colorOrder: AIModelColorOrder,
         inputNorm: AIModelInputNorm,
-        recommended: Bool,
         isLocalPrivacyOnly: Bool = true,
         isExperimentalHidden: Bool = false,
         minMacOSMajor: Int = 13,
@@ -153,7 +151,6 @@ struct AIModelPackSpec: Identifiable, Sendable {
         self.compiledTargets = compiledTargets
         self.colorOrder = colorOrder
         self.inputNorm = inputNorm
-        self.recommended = recommended
         self.isLocalPrivacyOnly = isLocalPrivacyOnly
         self.isExperimentalHidden = isExperimentalHidden
         self.minMacOSMajor = minMacOSMajor
@@ -218,6 +215,12 @@ struct AIModelPackSpec: Identifiable, Sendable {
 
     var subtitle: String {
         switch id {
+        case AIModelManager.weMM4BId:
+            return TroveL10n.t("wemm.4b.desc", fallback: "图文检索 · 适合复杂描述 · 建议 16 GB 内存及以上")
+        case AIModelManager.weMM2BId:
+            return TroveL10n.t("wemm.2b.desc", fallback: "轻量图文检索 · 更少的内存和磁盘占用")
+        case AIModelManager.faceKPRPEId:
+            return TroveL10n.t("kprpe.desc", fallback: "五点关键点与人脸联合编码 · WebFace4M · 需单独转换")
         case AIModelManager.semanticSigLIP2Id:
             #if arch(x86_64)
             return TroveL10n.t(
@@ -400,6 +403,7 @@ struct AIModelDownloadProgress: Equatable, Sendable {
         let packName = packId.flatMap { AIModelManager.spec(for: $0)?.displayName }
         switch stage {
         case .compiling:
+            if let packId, AIModelManager.spec(for: packId)?.isWeMM == true { return phase }
             #if arch(x86_64)
             return packName.map {
                 TroveL10n.f(
@@ -460,11 +464,6 @@ final class AIModelManager: ObservableObject {
     /// Retained strictly for detecting & cleaning up legacy disk directories left by earlier builds.
     nonisolated static let vlmFastVLM05BId = "fastvlm-0.5b-int4"
 
-    nonisolated static let recommendedPackIds: [String] = [
-        semanticSigLIP2Id,
-        faceAuraFaceId,
-    ]
-
     /// Metadata files preserved into `compiled/` before deleting `raw/` weights (~50% disk savings).
     nonisolated private static let preservedMetadataFilenames: Set<String> = [
         "config.json",
@@ -477,6 +476,8 @@ final class AIModelManager: ObservableObject {
     ]
 
     nonisolated static let allPacks: [AIModelPackSpec] = [
+        weMMPack(large: true),
+        weMMPack(large: false),
         AIModelPackSpec(
             id: semanticSigLIP2Id,
             domain: .semantic,
@@ -531,7 +532,6 @@ final class AIModelManager: ObservableObject {
             ],
             colorOrder: .rgb,
             inputNorm: .minusOneToOne,
-            recommended: true,
             minMacOSMajor: 13
         ),
         AIModelPackSpec(
@@ -557,9 +557,9 @@ final class AIModelManager: ObservableObject {
             compiledTargets: ["face": "FaceEmbedding.mlmodel"],
             colorOrder: .rgb,
             inputNorm: .uint8ZeroTo255,
-            recommended: true,
             minMacOSMajor: 13
         ),
+        kprpePack,
         AIModelPackSpec(
             id: faceArcFaceInt8Id,
             domain: .face,
@@ -583,7 +583,6 @@ final class AIModelManager: ObservableObject {
             compiledTargets: ["face": "FaceEmbeddingANEInt8.mlpackage"],
             colorOrder: .rgb,
             inputNorm: .uint8ZeroTo255,
-            recommended: false,
             minMacOSMajor: 13,
             prefersAppleSiliconANE: true
         ),
@@ -610,7 +609,6 @@ final class AIModelManager: ObservableObject {
             compiledTargets: ["face": "AdaFace_IR18.mlpackage"],
             colorOrder: .bgr,
             inputNorm: .minusOneToOne,
-            recommended: false,
             minMacOSMajor: 13
         ),
     ]
@@ -622,10 +620,16 @@ final class AIModelManager: ObservableObject {
         didSet { UserDefaults.standard.set(customMirrorBase, forKey: "trove.ai.customMirror") }
     }
     @Published var activeSemanticPackId: String {
-        didSet { UserDefaults.standard.set(activeSemanticPackId, forKey: "trove.ai.semanticPack") }
+        didSet {
+            UserDefaults.standard.set(activeSemanticPackId, forKey: "trove.ai.semanticPack")
+            onPackMutated?(.semantic)
+        }
     }
     @Published var activeFacePackId: String {
-        didSet { UserDefaults.standard.set(activeFacePackId, forKey: "trove.ai.facePack") }
+        didSet {
+            UserDefaults.standard.set(activeFacePackId, forKey: "trove.ai.facePack")
+            onPackMutated?(.face)
+        }
     }
     @Published var activeVLMPackId: String {
         didSet { UserDefaults.standard.set(activeVLMPackId, forKey: "trove.ai.vlmPack") }
@@ -647,8 +651,8 @@ final class AIModelManager: ObservableObject {
         let ud = UserDefaults.standard
         self.mirror = AIModelMirror(rawValue: ud.string(forKey: "trove.ai.mirror") ?? "") ?? .auto
         self.customMirrorBase = ud.string(forKey: "trove.ai.customMirror") ?? "https://hf-mirror.com"
-        self.activeSemanticPackId = ud.string(forKey: "trove.ai.semanticPack") ?? Self.semanticSigLIP2Id
-        let savedFace = ud.string(forKey: "trove.ai.facePack") ?? Self.faceAuraFaceId
+        self.activeSemanticPackId = Self.selectedSemanticId
+        let savedFace = Self.selectedFaceId
         #if arch(x86_64)
         // On Intel Macs, prefer classic NeuralNetwork `auraface-v1` over ANE INT8 `arcface-r100-int8`
         // unless the user already has that pack compiled locally (and it is host-supported).
@@ -703,7 +707,7 @@ final class AIModelManager: ObservableObject {
         if let spec = Self.spec(for: activeFacePackId), spec.isSupportedOnCurrentHost {
             return spec
         }
-        return Self.spec(for: Self.faceAuraFaceId) ?? Self.allPacks[1]
+        return Self.spec(for: Self.faceAuraFaceId)!
     }
 
     /// Reads cached `@Published readyPackIds` instead of hitting disk on every SwiftUI body render.
@@ -758,12 +762,12 @@ final class AIModelManager: ObservableObject {
 
     var isVLMReady: Bool { false }
 
-    var recommendedPackIds: [String] {
-        Self.recommendedPackIds.filter { Self.spec(for: $0)?.isSupportedOnCurrentHost ?? false }
-    }
+    @Published private(set) var recommendedPackIds: [String] = []
 
     var missingRecommendedPackIds: [String] {
-        recommendedPackIds.filter { !readyPackIds.contains($0) }
+        recommendedPackIds.filter { id in
+            Self.spec(for: id)?.domain == .semantic ? !isSemanticReady : !isFaceReady
+        }
     }
 
     var missingRecommendedEstimatedMB: Int {
@@ -814,6 +818,13 @@ final class AIModelManager: ObservableObject {
     nonisolated static func isPackReady(_ packId: String) -> Bool {
         guard let spec = spec(for: packId) else { return false }
         let fm = FileManager.default
+        if spec.isWeMM {
+            return spec.isSupportedOnCurrentHost && hasWeMMRuntime && spec.files.allSatisfy { file in
+                let path = compiledDir(packId).appendingPathComponent(file.localRelPath).path
+                let attrs = try? fm.attributesOfItem(atPath: path)
+                return attrs?[.type] as? FileAttributeType == .typeRegular && attrs?[.size] as? Int64 == file.minBytes
+            }
+        }
         if spec.capability == .runtime && spec.compiledTargets.isEmpty {
             let comp = compiledDir(packId)
             var isDir: ObjCBool = false
@@ -876,6 +887,7 @@ final class AIModelManager: ObservableObject {
     /// Updates ready-state immediately, reclaims any legacy redundant `raw/` weights for already-compiled packs,
     /// and computes directory sizes and `.part` resume caches off the main thread.
     func refreshStatus() {
+        recommendedPackIds = [Self.recommendedSemanticId, Self.faceAuraFaceId]
         var ready = Set<String>()
         for p in Self.allPacks where Self.isPackReady(p.id) {
             ready.insert(p.id)
@@ -1039,10 +1051,8 @@ final class AIModelManager: ObservableObject {
                         switch spec.capability {
                         case .face:
                             mgr.activeFacePackId = spec.id
-                            mgr.onPackMutated?(.face)
                         case .semantic:
                             mgr.activeSemanticPackId = spec.id
-                            mgr.onPackMutated?(.semantic)
                         case .vlm:
                             mgr.activeVLMPackId = spec.id
                             mgr.onVLMPackMutated?()
@@ -1209,6 +1219,12 @@ final class AIModelManager: ObservableObject {
             } else {
                 let items = try fm.contentsOfDirectory(at: sourceDir, includingPropertiesForKeys: nil)
                 for src in items {
+                    if spec.isWeMM {
+                        guard spec.files.contains(where: { $0.localRelPath == src.lastPathComponent }) else { continue }
+                        guard try src.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                            throw CocoaError(.fileReadUnsupportedScheme)
+                        }
+                    }
                     let dst = raw.appendingPathComponent(src.lastPathComponent)
                     if fm.fileExists(atPath: dst.path) {
                         try fm.removeItem(at: dst)
@@ -1222,10 +1238,8 @@ final class AIModelManager: ObservableObject {
         switch spec.capability {
         case .face:
             activeFacePackId = spec.id
-            onPackMutated?(.face)
         case .semantic:
             activeSemanticPackId = spec.id
-            onPackMutated?(.semantic)
         case .vlm:
             activeVLMPackId = spec.id
             onVLMPackMutated?()
@@ -1263,7 +1277,6 @@ final class AIModelManager: ObservableObject {
                     activeFacePackId = Self.faceAuraFaceId
                 }
             }
-            onPackMutated?(.face)
         case .semantic:
             if activeSemanticPackId == packId {
                 if let fallback = Self.allPacks.first(where: { $0.capability == .semantic && $0.id != packId && readyPackIds.contains($0.id) }) {
@@ -1272,7 +1285,6 @@ final class AIModelManager: ObservableObject {
                     activeSemanticPackId = Self.semanticSigLIP2Id
                 }
             }
-            onPackMutated?(.semantic)
         case .vlm:
             if activeVLMPackId == packId {
                 activeVLMPackId = Self.vlmFastVLM05BId
@@ -1300,6 +1312,9 @@ final class AIModelManager: ObservableObject {
                         ?? TroveL10n.t("aimodel.s2.err.host_unsupported", fallback: TroveL10n.isEnglish ? "This model is not supported on this Mac." : "当前 Mac 不支持此模型包。")
                 ]
             )
+        }
+        if let hint = spec.preparationHint {
+            throw NSError(domain: "AIModelManager", code: 12, userInfo: [NSLocalizedDescriptionKey: hint])
         }
         let fm = FileManager.default
         let raw = rawDir(spec.id)
@@ -1432,7 +1447,7 @@ final class AIModelManager: ObservableObject {
                         userInfo: [
                             NSLocalizedDescriptionKey: TroveL10n.t(
                                 "aimodel.s2.err.offline",
-                                fallback: "当前设备处于离线状态，无法下载模型。请检查网络连接后重试，或点击「⋯ → 本地导入…」离线导入模型目录。"
+                                fallback: "当前设备处于离线状态，无法下载模型。请检查网络连接后重试，或点按「⋯ → 本地导入…」离线导入模型目录。"
                             )
                         ]
                     )
@@ -1462,7 +1477,7 @@ final class AIModelManager: ObservableObject {
             isActive: true,
             packId: spec.id,
             stage: .compiling,
-            phase: spec.capability == .runtime
+            phase: spec.isWeMM ? TroveL10n.t("wemm.install", fallback: "正在安装本地 WeMM 权重…") : spec.capability == .runtime
                 ? TroveL10n.t("aimodel.s2.phase.deploying_runtime", fallback: "正在校验并部署沙箱运行时…")
                 : compilingCoreMLPhase,
             currentFile: spec.name,
@@ -2171,6 +2186,10 @@ final class AIModelManager: ObservableObject {
     ) throws {
         let fm = FileManager.default
         let raw = rawDir(spec.id)
+        if spec.isWeMM {
+            try deployWeMM(spec, hashes: verifiedHashes)
+            return
+        }
         let compDir = compiledDir(spec.id)
         try fm.createDirectory(at: compDir, withIntermediateDirectories: true)
 
@@ -2243,9 +2262,6 @@ final class AIModelManager: ObservableObject {
         var claimedModelPaths = Set<String>()
         for (key, targetRel) in sortedTargets {
             let destCompiled = compiledModelURL(packId: spec.id, key: key)
-            if fm.fileExists(atPath: destCompiled.path) {
-                try fm.removeItem(at: destCompiled)
-            }
             let srcModel = resolveModelSource(
                 in: raw,
                 targetKey: key,
@@ -2269,6 +2285,8 @@ final class AIModelManager: ObservableObject {
                 )
             }
             claimedModelPaths.insert(srcModel.standardizedFileURL.path)
+            let stage = compDir.appendingPathComponent(UUID().uuidString + ".mlmodelc")
+            defer { try? fm.removeItem(at: stage) }
             if srcModel.pathExtension.lowercased() == "mlmodelc" {
                 var isDir: ObjCBool = false
                 let contents = (try? fm.contentsOfDirectory(atPath: srcModel.path)) ?? []
@@ -2288,10 +2306,19 @@ final class AIModelManager: ObservableObject {
                         ]
                     )
                 }
-                try fm.copyItem(at: srcModel, to: destCompiled)
+                try fm.copyItem(at: srcModel, to: stage)
             } else {
                 let tempCompiled = try MLModel.compileModel(at: srcModel)
-                try fm.moveItem(at: tempCompiled, to: destCompiled)
+                try fm.moveItem(at: tempCompiled, to: stage)
+            }
+            if spec.id == faceKPRPEId {
+                let model = try AICoreMLSupport.loadCompiledMLModel(at: stage)
+                try FaceCoreMLRuntime.validateKPRPE(model.modelDescription)
+            }
+            if fm.fileExists(atPath: destCompiled.path) {
+                _ = try fm.replaceItemAt(destCompiled, withItemAt: stage)
+            } else {
+                try fm.moveItem(at: stage, to: destCompiled)
             }
         }
 
@@ -2387,7 +2414,7 @@ final class AIModelManager: ObservableObject {
         preserveMetadataToCompiled(packId: packId)
         // Verify pack stays completely ready (with metadata already in `compiled/`) before removing `raw/`.
         guard isPackReady(packId) else { return }
-        if spec(for: packId)?.capability == .semantic {
+        if let spec = spec(for: packId), spec.capability == .semantic && !spec.isWeMM {
             let compTok = compiledDir(packId).appendingPathComponent("tokenizer.json")
             guard let attrs = try? fm.attributesOfItem(atPath: compTok.path),
                   let sz = attrs[.size] as? Int64, sz > 1_000_000

@@ -70,6 +70,7 @@ struct TagManagerSheet: View {
     @ViewState private var pendingDeleteGroup: TagGroupItem? = nil
     @ViewState private var pendingGroupSwitch: PendingGroupSwitchTarget? = nil
     @ViewState private var pendingQuickMergeCluster: NearDuplicateCluster? = nil
+    @ViewState private var canonicalOverrideByCluster: [String: String] = [:]
 
     // Shared feedback & busy state
     @ViewState private var isBusy: Bool = false
@@ -140,36 +141,42 @@ struct TagManagerSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerBar
-            Divider()
+        Group {
+            if showMergeSheet {
+                mergeTagsStepView
+            } else {
+                VStack(spacing: 0) {
+                    headerBar
+                    Divider()
 
-            if !appState.isWritable {
-                AIWarningBanner(appState.readOnlyReasonMessage)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 10)
-            }
+                    if !appState.isWritable {
+                        AIWarningBanner(appState.readOnlyReasonMessage)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                    }
 
-            if let msg = feedbackText {
-                feedbackBanner(msg, isWarning: feedbackIsWarning)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 10)
-            }
+                    if let msg = feedbackText {
+                        feedbackBanner(msg, isWarning: feedbackIsWarning)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                    }
 
-            switch activeTab {
-            case .allTags:
-                allTagsView
-            case .tagGroups:
-                tagGroupsView
-            case .ontology:
-                TagOntologyWorkbenchView(
-                    appState: appState,
-                    activeTab: $ontologySubTab,
-                    showInlineTabBar: true,
-                    onNavigateScope: { dismiss() }
-                )
-            case .cleanup:
-                cleanupTagsView
+                    switch activeTab {
+                    case .allTags:
+                        allTagsView
+                    case .tagGroups:
+                        tagGroupsView
+                    case .ontology:
+                        TagOntologyWorkbenchView(
+                            appState: appState,
+                            activeTab: $ontologySubTab,
+                            showInlineTabBar: true,
+                            onNavigateScope: { dismiss() }
+                        )
+                    case .cleanup:
+                        cleanupTagsView
+                    }
+                }
             }
         }
         .frame(width: 820, height: 610)
@@ -191,9 +198,6 @@ struct TagManagerSheet: View {
         }
         .troveOnChange(of: appState.tagGroups) { _, _ in
             recomputeGroupsByTagLower()
-        }
-        .sheet(isPresented: $showMergeSheet) {
-            mergeTagsModal
         }
         .alert(
             TroveL10n.t("tagmgr.alert.delete_tag.title", fallback: "确认删除标签？"),
@@ -314,25 +318,15 @@ struct TagManagerSheet: View {
     // MARK: - Header
 
     private var headerBar: some View {
-        ZStack {
-            HStack(spacing: 10) {
-                Image(systemName: "tag.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .symbolRenderingMode(.hierarchical)
-                Text(TroveL10n.termTagManager)
-                    .font(.headline)
-                Spacer()
-                Button(TroveL10n.t("common.done", fallback: "完成")) {
-                    if activeTab == .tagGroups && hasUnsavedGroupDraftChanges {
-                        pendingGroupSwitch = .dismissSheet
-                    } else {
-                        dismiss()
-                    }
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-
+        HStack(spacing: 10) {
+            Image(systemName: "tag.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .symbolRenderingMode(.hierarchical)
+            Text(TroveL10n.termTagManager)
+                .font(.headline)
+                .fixedSize()
+            Spacer(minLength: 8)
             Picker(
                 TroveL10n.t("tagmgr.picker.mode", fallback: "管理模式"),
                 selection: Binding(
@@ -352,9 +346,22 @@ struct TagManagerSheet: View {
                 }
             }
             .labelsHidden()
-            .pickerStyle(.segmented)
-            .fixedSize()
+            .troveTabPicker()
+            .controlSize(.small)
             .accessibilityLabel(TroveL10n.t("tagmgr.a11y.switch_tab", fallback: "切换标签管理工作台分页"))
+            Spacer(minLength: 8)
+            Button(TroveL10n.t("common.done", fallback: "完成")) {
+                if renamingTag != nil {
+                    renamingTag = nil
+                    renameDraft = ""
+                } else if activeTab == .tagGroups && hasUnsavedGroupDraftChanges {
+                    pendingGroupSwitch = .dismissSheet
+                } else {
+                    dismiss()
+                }
+            }
+            .keyboardShortcut(.cancelAction)
+            .fixedSize()
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -382,6 +389,8 @@ struct TagManagerSheet: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(TroveL10n.t("tagmgr.search.clear", fallback: "清空搜索"))
@@ -412,7 +421,7 @@ struct TagManagerSheet: View {
                     } label: {
                         Label(TroveL10n.f("tagmgr.action.merge_selected", fallback: "合并已选 (%d)…", selectedTagsForMerge.count), systemImage: "arrow.triangle.merge")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(!appState.isWritable || isBusy)
 
@@ -514,6 +523,10 @@ struct TagManagerSheet: View {
                     .onSubmit {
                         commitInlineRename(from: tag.name)
                     }
+                    .onExitCommand {
+                        renamingTag = nil
+                        renameDraft = ""
+                    }
 
                 Button(TroveL10n.t("common.save", fallback: "保存")) {
                     commitInlineRename(from: tag.name)
@@ -611,9 +624,9 @@ struct TagManagerSheet: View {
         )
     }
 
-    // MARK: - Merge Modal
+    // MARK: - In-Sheet Merge Step (Flattened Depth-1)
 
-    private var mergeTagsModal: some View {
+    private var mergeTagsStepView: some View {
         let excludedSet = Set(mergeSourceTags)
         let suggestions = appState.tagAutocompleteSuggestions(
             for: mergeTargetDraft,
@@ -625,65 +638,97 @@ struct TagManagerSheet: View {
             && !mergeSourceTags.isEmpty
             && !mergeSourceTags.allSatisfy { $0.lowercased() == trimmedTarget.lowercased() }
 
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(TroveL10n.t("tagmgr.merge.title", fallback: "合并标签到目标标签"))
-                .font(.headline)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(TroveL10n.f("tagmgr.merge.sources_label", fallback: "将被合并的源标签（%d 个）：", mergeSourceTags.count))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(mergeSourceTags, id: \.self) { src in
-                        AIStatusBadge("#\(src)", style: .warning)
-                    }
-                }
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.triangle.merge")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .symbolRenderingMode(.hierarchical)
+                Text(TroveL10n.t("tagmgr.merge.title", fallback: "合并标签到目标标签"))
+                    .font(.headline)
+                Spacer()
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(TroveL10n.t("tagmgr.merge.target_label", fallback: "目标规范标签"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                TextField(TroveL10n.t("tagmgr.merge.target_placeholder", fallback: "输入或选择已有目标标签…"), text: $mergeTargetDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        if canCommit { commitMergeTags() }
-                    }
+            Divider()
 
-                if !suggestions.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        let sourceAssetCount = appState.tags
+                            .filter { excludedSet.contains($0.name) }
+                            .reduce(0) { $0 + $1.count }
                         HStack(spacing: 6) {
-                            ForEach(suggestions) { sug in
-                                Button {
-                                    mergeTargetDraft = sug.name
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text("#\(sug.name)")
-                                        Text("\(sug.count)")
-                                            .font(.caption2.monospacedDigit())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .font(.caption)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3.5)
-                                    .background(Color.primary.opacity(0.06), in: Capsule())
-                                }
-                                .buttonStyle(.plain)
+                            Text(TroveL10n.f("tagmgr.merge.sources_label", fallback: "将被合并的源标签（%d 个）：", mergeSourceTags.count))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if sourceAssetCount > 0 {
+                                AIStatusBadge(
+                                    TroveL10n.f("tagmgr.merge.impact_badge", fallback: "涉及约 %lld 项素材", sourceAssetCount),
+                                    style: .accent
+                                )
+                            }
+                        }
+                        FlowLayout(spacing: 8, lineSpacing: 8) {
+                            ForEach(mergeSourceTags, id: \.self) { src in
+                                AIStatusBadge("#\(src)", style: .warning)
                             }
                         }
                     }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(TroveL10n.t("tagmgr.merge.target_label", fallback: "目标规范标签"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        TextField(TroveL10n.t("tagmgr.merge.target_placeholder", fallback: "输入或选择已有目标标签…"), text: $mergeTargetDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit {
+                                if canCommit { commitMergeTags() }
+                            }
+
+                        if !suggestions.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(suggestions) { sug in
+                                        Button {
+                                            mergeTargetDraft = sug.name
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Text("#\(sug.name)")
+                                                Text("\(sug.count)")
+                                                    .font(.caption2.monospacedDigit())
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            .font(.caption)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.primary.opacity(0.06), in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text(TroveL10n.t("tagmgr.merge.hint", fallback: "源标签对应素材将全部归并至目标标签并自动去重，操作可用 ⌘Z 撤销。"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity)
             }
 
-            Text(TroveL10n.t("tagmgr.merge.hint", fallback: "源标签对应素材将全部归并至目标标签并自动去重，操作可用 ⌘Z 撤销。"))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            Divider()
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
-                Button(TroveL10n.t("common.cancel", fallback: "取消")) {
+                Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {
                     showMergeSheet = false
                 }
+                .buttonStyle(.bordered)
                 .keyboardShortcut(.cancelAction)
                 Button(TroveL10n.t("tagmgr.merge.confirm", fallback: "确认合并")) {
                     commitMergeTags()
@@ -692,9 +737,9 @@ struct TagManagerSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canCommit || isBusy)
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .padding(20)
-        .frame(width: 440)
     }
 
     // MARK: - Tab 2: Tag Groups
@@ -713,7 +758,7 @@ struct TagManagerSheet: View {
                     } label: {
                         Label(TroveL10n.t("tagmgr.groups.action_new", fallback: "新建"), systemImage: "plus")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .disabled(!appState.isWritable || isBusy)
                 }
@@ -1045,8 +1090,9 @@ struct TagManagerSheet: View {
                 if a.count != b.count { return a.count > b.count }
                 return a.name.localizedStandardCompare(b.name) == .orderedAscending
             }
-            guard let lead = sorted.first else { continue }
-            let rest = Array(sorted.dropFirst())
+            let overrideName = canonicalOverrideByCluster[key]
+            let lead = sorted.first(where: { $0.name == overrideName }) ?? sorted[0]
+            let rest = sorted.filter { $0.name != lead.name }
             out.append(NearDuplicateCluster(id: key, canonical: lead, variants: rest))
         }
         return out.sorted { ($0.canonical.count + $0.variants.reduce(0) { $0 + $1.count }) > ($1.canonical.count + $1.variants.reduce(0) { $0 + $1.count }) }
@@ -1092,11 +1138,17 @@ struct TagManagerSheet: View {
                                         }
                                         FlowLayout(spacing: 5, lineSpacing: 5) {
                                             ForEach(cluster.variants) { variant in
-                                                Text("#\(variant.name) (\(variant.count))")
-                                                    .font(.caption)
-                                                    .padding(.horizontal, 7)
-                                                    .padding(.vertical, 2.5)
-                                                    .background(Color.orange.opacity(0.12), in: Capsule())
+                                                Button {
+                                                    canonicalOverrideByCluster[cluster.id] = variant.name
+                                                } label: {
+                                                    Text("#\(variant.name) (\(variant.count))")
+                                                        .font(.caption)
+                                                        .padding(.horizontal, 7)
+                                                        .padding(.vertical, 2.5)
+                                                        .background(Color.orange.opacity(0.12), in: Capsule())
+                                                }
+                                                .buttonStyle(.plain)
+                                                .help(TroveL10n.f("tagmgr.cleanup.promote_canonical_help", fallback: "点按将 #%@ 设为归并后的规范标签", variant.name))
                                             }
                                         }
                                     }
@@ -1106,7 +1158,7 @@ struct TagManagerSheet: View {
                                     } label: {
                                         Label(TroveL10n.t("tagmgr.cleanup.quick_merge", fallback: "一键归并"), systemImage: "arrow.triangle.merge")
                                     }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(.bordered)
                                     .controlSize(.small)
                                     .disabled(!appState.isWritable || isBusy)
                                     .accessibilityLabel(TroveL10n.f("tagmgr.cleanup.quick_merge_a11y", fallback: "合并 %d 个变体标签至 %@", cluster.variants.count, cluster.canonical.name))

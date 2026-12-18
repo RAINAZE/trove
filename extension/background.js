@@ -1,14 +1,16 @@
-/* Trove 采集 v4 —— background service worker（MV3）
+/* Trove 采集 v5 —— background service worker（MV3）
  * 职责：
  *   1) 自动发现本机 Trove（端口 8770..=8779 全范围探测，与 trove-ingest 完全对齐；
  *      优先 Trove Native，兼容 Legacy Python / trove-server，并输出服务端版本兼容提示）。
- *   2) 透传可选本地配对码 X-Trove-Token，清晰区分 authRequired 与 not_running。
- *   3) 代理全套采集接口：/api/folders、/api/tags、/api/collect、/api/collect/check、/api/collect/upload、/api/collect/asset。
- *   4) 区域截图、可见区域截图、滚屏全页长截图节流采样、MSE 视频当前帧与时间戳书签、Reader Clean Markdown、离线网页归档与色板采集，优雅降级兼容旧端。
- *   5) 统一有界存储队列（BoundedStorageQueue）管理 chrome.storage.local 离线重试与失败记录。
+ *   2) 6 位一次性 PIN 码一键配对（/api/pair/request & /api/pair/exchange）与旧手工 X-Trove-Token 兼容，严守 127.0.0.1 零 CORS。
+ *   3) 代理全套采集接口：/api/folders、/api/tags、/api/collect、/api/collect/check、/api/collect/upload、/api/collect/asset、/api/v1/similar。
+ *   4) 区域截图、可见区域截图、滚屏全页长截图、视频截帧、Reader Markdown、W3C Web Annotation 摘录、离线归档、色板与 Canonical URI 拷贝。
+ *   5) 通过 offline-queue.js 管理离线重试与失败记录。
  *   6) 键盘快捷键（commands，保留 4 快捷键上限）、右键菜单与工具条徽标。
  */
 'use strict';
+
+importScripts('offline-queue.js');
 
 const DEFAULT_CFG = { host: '127.0.0.1', port: 8770, token: '' };
 const PORT_MIN = 8770;
@@ -18,22 +20,67 @@ const MAX_FETCH_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_FETCH_FONT_BYTES = 350 * 1024;
 const MAX_PREVIEW_BYTES = 4 * 1024 * 1024;
 const RETINA_PNG_FALLBACK_B64_CHARS = Math.floor(2.4 * 1024 * 1024);
-const QUEUE_STORAGE_KEY = 'offlineQueue';
-const QUEUE_FAILED_STORAGE_KEY = 'offlineQueueFailed';
-const QUEUE_WARNING_STORAGE_KEY = 'offlineQueueWarning';
-const QUEUE_ALARM_NAME = 'trove-queue-retry';
-const MAX_QUEUE_ITEMS = 50;
-const MAX_QUEUE_STORAGE_BYTES = 4 * 1024 * 1024;
-const MAX_FAILED_QUEUE_ITEMS = 20;
-const MAX_FAILED_QUEUE_BYTES = 1536 * 1024;
+const LAST_CANONICAL_STORAGE_KEY = 'troveLastCanonicalUri';
 const TAG_CACHE_TTL_MS = 30000;
 const INTERNAL_PAGE_RE = /^(chrome|edge|arc|about|chrome-extension):/i;
+const HEX_SHA_RE = /^[0-9a-f]{8,64}$/i;
 
 let activePort = null;
 let lastProbeInfo = null;
 let tagsCache = { key: '', ts: 0, tags: [] };
-let flushingQueue = false;
 let lastCaptureTabTs = 0;
+
+function activeLibraryId() {
+  const lib = lastProbeInfo && lastProbeInfo.library;
+  if (!lib || typeof lib !== 'object') return '';
+  return String(lib.libraryId || lib.library_id || lib.id || '').trim();
+}
+
+function buildCanonicalUri(libraryId, assetId, sha256) {
+  const id = String(assetId || '').trim();
+  if (!id) return '';
+  const lib = String(libraryId || activeLibraryId() || '').trim();
+  const rawSha = String(sha256 || '').trim().toLowerCase();
+  const hex16 = HEX_SHA_RE.test(rawSha) ? rawSha.slice(0, 16) : '';
+  if (lib) {
+    const base = 'trove://a/' + encodeURIComponent(lib) + '/' + encodeURIComponent(id);
+    return hex16 ? (base + '?sha256=' + hex16) : base;
+  }
+  const fb = 'trove://item/' + encodeURIComponent(id);
+  return hex16 ? (fb + '?sha256=' + hex16) : fb;
+}
+
+function extractCanonicalInfoFromResponse(resp, fallbackTitle) {
+  const root = (resp && resp.data && resp.data.data) || (resp && resp.data) || {};
+  let uri = String(root.canonicalUri || root.canonical_uri || '').trim();
+  let assetId = String(root.id || root.itemId || root.assetId || '').trim();
+  if (!assetId && Array.isArray(root.ids) && root.ids.length > 0) {
+    assetId = String(root.ids[0] || '').trim();
+  }
+  if (!assetId && Array.isArray(root.items) && root.items[0] && root.items[0].id) {
+    assetId = String(root.items[0].id || '').trim();
+  }
+  const libId = String(root.libraryId || root.library_id || activeLibraryId() || '').trim();
+  const sha = String(root.sha256 || root.contentSha256 || root.content_sha256 || '').trim();
+  if (!uri && assetId) {
+    uri = buildCanonicalUri(libId, assetId, sha);
+  }
+  if (!uri) return null;
+  return {
+    canonicalUri: uri,
+    assetId: assetId,
+    libraryId: libId,
+    title: String(root.name || root.title || fallbackTitle || assetId).slice(0, 80),
+    savedAt: Date.now()
+  };
+}
+
+async function persistLastCanonicalUri(info) {
+  if (!info || !info.canonicalUri) return;
+  try {
+    await chrome.storage.local.set({ [LAST_CANONICAL_STORAGE_KEY]: info });
+  } catch (e) {}
+}
 
 function bgT(key, fallback, subs) {
   try {
@@ -296,8 +343,9 @@ async function probe(opts) {
   if (picked) {
     activePort = picked.port;
     lastProbeInfo = picked;
+    await offlineQueue.rememberLibrary(activeLibraryId());
     if (picked.alive && !opts.skipQueueFlush) {
-      flushOfflineQueue({ alreadyProbed: true }).catch(function () {});
+      offlineQueue.flush({ alreadyProbed: true }).catch(function () {});
     }
     return picked;
   }
@@ -310,11 +358,11 @@ async function probe(opts) {
   );
 }
 
-async function api(path, opts) {
+async function api(path, opts, fixedPort) {
   const c = await cfg();
-  let port = activePort || c.port;
+  let port = fixedPort || activePort || c.port;
   let r = await fetchJson(c.host, port, path, opts, c.token);
-  if (!r.ok && r.status === 0) {
+  if (!fixedPort && !r.ok && r.status === 0) {
     const p = await probe({ skipQueueFlush: true });
     if (p && p.alive && p.port && p.port !== port) {
       port = p.port;
@@ -335,231 +383,17 @@ async function api(path, opts) {
   return r;
 }
 
-// ---------------- 有界离线重试队列（BoundedStorageQueue） ----------------
-function estimateJsonBytes(obj) {
-  try { return JSON.stringify(obj).length; } catch (e) { return 0; }
-}
-
-class BoundedStorageQueue {
-  constructor(opts) {
-    this.key = opts.key;
-    this.maxItems = opts.maxItems;
-    this.maxBytes = opts.maxBytes;
-    this.keepTail = !!opts.keepTail;
-    this.trimPayloadFirst = !!opts.trimPayloadFirst;
-    this.onSave = opts.onSave || null;
-  }
-
-  async load() {
-    const st = await chrome.storage.local.get({ [this.key]: [] });
-    return Array.isArray(st[this.key]) ? st[this.key] : [];
-  }
-
-  async save(list) {
-    const arr = Array.isArray(list)
-      ? (this.keepTail ? list.slice(-this.maxItems) : list.slice(0, this.maxItems))
-      : [];
-    if (this.trimPayloadFirst) {
-      let bytes = estimateJsonBytes(arr);
-      while (bytes > this.maxBytes && arr.length > 0) {
-        let trimmed = false;
-        for (let i = 0; i < arr.length; i++) {
-          if (arr[i] && arr[i].payload && (arr[i].payload.dataBase64 || arr[i].payload.previewDataBase64)) {
-            arr[i] = Object.assign({}, arr[i], { payload: null, payloadDropped: true });
-            trimmed = true;
-            break;
-          }
-        }
-        if (!trimmed) arr.shift();
-        bytes = estimateJsonBytes(arr);
-      }
-    }
-    await chrome.storage.local.set({ [this.key]: arr });
-    if (this.onSave) await this.onSave(arr);
-    return arr;
-  }
-
-  async enqueue(entry, tooLargeReason) {
-    const q = await this.load();
-    const newSize = estimateJsonBytes(entry);
-    if (newSize > this.maxBytes) {
-      return { queued: false, reason: tooLargeReason, length: q.length, evicted: 0 };
-    }
-    let evicted = 0;
-    const evictedTitles = [];
-    let curBytes = estimateJsonBytes(q);
-    while ((q.length >= this.maxItems || curBytes + newSize > this.maxBytes) && q.length > 0) {
-      const dropped = q.shift();
-      curBytes -= estimateJsonBytes(dropped);
-      evicted++;
-      if (dropped && dropped.title) evictedTitles.push(dropped.title);
-    }
-    q.push(entry);
-    await this.save(q);
-    return { queued: true, length: q.length, id: entry.id, evicted: evicted, evictedTitles: evictedTitles };
-  }
-}
-
-async function syncQueueAlarm(count) {
-  try {
-    if (!chrome.alarms) return;
-    if (count > 0) {
-      const existing = await chrome.alarms.get(QUEUE_ALARM_NAME);
-      if (!existing) chrome.alarms.create(QUEUE_ALARM_NAME, { periodInMinutes: 1 });
-    } else {
-      await chrome.alarms.clear(QUEUE_ALARM_NAME);
-    }
-  } catch (e) {}
-}
-
-const pendingQueue = new BoundedStorageQueue({
-  key: QUEUE_STORAGE_KEY,
-  maxItems: MAX_QUEUE_ITEMS,
-  maxBytes: MAX_QUEUE_STORAGE_BYTES,
-  keepTail: false,
-  onSave: async function (list) {
-    await syncQueueAlarm(list.length);
-    await paintBadge();
+const offlineQueue = createOfflineQueue({
+  activeLibraryId, normalizeTagsList, bgT,
+  checkConnection: () => probe({ skipQueueFlush: true }),
+  sendCapture(kind, payload) {
+    const send = kind === 'upload' ? performUpload : kind === 'asset' ? performCollectAsset : performCollect;
+    return send(payload, { skipQueue: true });
   }
 });
-
-const failedQueue = new BoundedStorageQueue({
-  key: QUEUE_FAILED_STORAGE_KEY,
-  maxItems: MAX_FAILED_QUEUE_ITEMS,
-  maxBytes: MAX_FAILED_QUEUE_BYTES,
-  keepTail: true,
-  trimPayloadFirst: true,
-  onSave: async function () {
-    await paintBadge();
-  }
-});
-
-async function loadQueueWarning() {
-  const st = await chrome.storage.local.get({ [QUEUE_WARNING_STORAGE_KEY]: '' });
-  return String(st[QUEUE_WARNING_STORAGE_KEY] || '');
-}
-
-async function setQueueWarning(msg) {
-  await chrome.storage.local.set({ [QUEUE_WARNING_STORAGE_KEY]: String(msg || '') });
-}
-
-async function enqueueOffline(kind, payload, title) {
-  const defaultTitle = kind === 'upload'
-    ? bgT('queueDefaultUploadTitle', 'Local image/archive')
-    : (kind === 'asset' ? bgT('queueDefaultAssetTitle', 'Web asset') : bgT('queueDefaultWebTitle', 'Web capture'));
-  const entry = {
-    id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
-    kind: kind,
-    title: String(title || '').slice(0, 80) || defaultTitle,
-    payload: payload,
-    createdAt: Date.now(),
-    attempts: 0,
-    lastError: ''
-  };
-  const enq = await pendingQueue.enqueue(entry, bgT('queueTooLarge', 'File is too large for the offline queue (launch Trove and try again)'));
-  if (enq.queued && enq.evicted > 0) {
-    const sample = enq.evictedTitles.slice(0, 2).map(function (t) { return '"' + t.slice(0, 16) + '"'; }).join(', ');
-    const incl = sample ? bgT('queueEvictedIncluding', ' (including $1)', [sample]) : '';
-    await setQueueWarning(bgT('queueEvictedWarning', 'Offline queue full — evicted $1 oldest item(s)$2', [enq.evicted, incl]));
-  }
-  return enq;
-}
 
 function formatQueuedNotice(enq) {
-  if (enq && enq.evicted > 0) {
-    return bgT('queueAddedWithEviction', 'Local Trove is not running — queued offline (queue full, evicted $1 oldest; $2 pending)', [enq.evicted, enq.length]);
-  }
-  return bgT('queueAddedNotice', 'Local Trove is not running — queued offline ($1 pending)', [(enq && enq.length) || 1]);
-}
-
-async function flushOfflineQueue(opts) {
-  opts = opts || {};
-  if (flushingQueue) return { ok: true, busy: true };
-  let q = await pendingQueue.load();
-  let prevFailed = await failedQueue.load();
-  if (!q.length && opts.retryFailed && prevFailed.length) {
-    const retryable = [];
-    const stillFailed = [];
-    for (let i = 0; i < prevFailed.length; i++) {
-      if (prevFailed[i] && prevFailed[i].payload) retryable.push(prevFailed[i]);
-      else stillFailed.push(prevFailed[i]);
-    }
-    if (retryable.length) {
-      q = retryable;
-      prevFailed = stillFailed;
-    }
-  }
-  if (!q.length) {
-    return { ok: true, sent: 0, remaining: 0, failed: 0, failedItems: [], totalFailed: prevFailed.length };
-  }
-
-  flushingQueue = true;
-  let sent = 0;
-  let failed = 0;
-  const newlyFailed = [];
-  try {
-    if (!opts.alreadyProbed) {
-      const p = await probe({ skipQueueFlush: true });
-      if (!p || !p.alive) {
-        return {
-          ok: false,
-          sent: 0,
-          remaining: q.length,
-          failed: 0,
-          totalFailed: prevFailed.length,
-          error: (p && p.error) || bgT('errTroveNotRunning', 'Trove is not running')
-        };
-      }
-    }
-    const remaining = [];
-    for (let i = 0; i < q.length; i++) {
-      const item = q[i];
-      const r = item.kind === 'upload'
-        ? await performUpload(item.payload, { skipQueue: true })
-        : (item.kind === 'asset'
-            ? await performCollectAsset(item.payload, { skipQueue: true })
-            : await performCollect(item.payload, { skipQueue: true }));
-      if (r && r.ok) {
-        sent++;
-      } else if (r && (r.status === 0 || r.status === 401 || r.status === 429 || r.status >= 500)) {
-        item.attempts = (item.attempts || 0) + 1;
-        item.lastError = (r && r.error) || ('HTTP ' + (r && r.status));
-        remaining.push(item);
-        if (r.status === 0 || r.status === 401) {
-          for (let j = i + 1; j < q.length; j++) remaining.push(q[j]);
-          break;
-        }
-      } else {
-        failed++;
-        const errMsg = (r && (r.error || (r.data && r.data.message))) || ('HTTP ' + ((r && r.status) || 400));
-        newlyFailed.push({
-          id: item.id,
-          kind: item.kind,
-          title: item.title,
-          createdAt: item.createdAt,
-          failedAt: Date.now(),
-          status: (r && r.status) || 0,
-          error: errMsg,
-          payload: item.payload
-        });
-      }
-    }
-    await pendingQueue.save(remaining);
-    const savedFailed = await failedQueue.save(prevFailed.concat(newlyFailed));
-    if (remaining.length === 0 && savedFailed.length === 0) await setQueueWarning('');
-    return {
-      ok: true,
-      sent: sent,
-      remaining: remaining.length,
-      failed: failed,
-      failedItems: newlyFailed.map(function (it) {
-        return { id: it.id, kind: it.kind, title: it.title, status: it.status, error: it.error };
-      }),
-      totalFailed: savedFailed.length
-    };
-  } finally {
-    flushingQueue = false;
-  }
+  return bgT('queueAddedNotice', 'Local Trove is not running — queued offline ($1 pending)', [enq.length]);
 }
 
 // ---------------- 核心采集与上传实现 ----------------
@@ -687,11 +521,18 @@ function attachOptionalPreview(body, payload) {
 }
 
 async function dispatchWithOfflineFallback(spec) {
+  // A queue retry has already checked the destination. Re-probe only on the next attempt.
+  const retryPort = spec.skipQueue ? activePort : null;
   const r = await api(spec.endpoint, {
     method: 'POST',
     body: spec.body,
     timeout: spec.timeout
-  });
+  }, retryPort);
+  if (r.data && r.data.code === 'committed_refresh_failed') {
+    tagsCache.ts = 0;
+    const error = r.data.message || bgT('captureRefreshFailed', 'Saved. Refresh Trove to see the capture. Do not submit it again.');
+    return { ok: false, committed: true, refreshFailed: true, code: r.data.code, status: r.status, error };
+  }
   if (spec.unsupportedError && (r.status === 404 || r.status === 405)) {
     return {
       ok: false,
@@ -701,14 +542,14 @@ async function dispatchWithOfflineFallback(spec) {
     };
   }
   if (!r.ok && r.status === 0 && !r.authRequired && !spec.skipQueue) {
-    const enq = await enqueueOffline(spec.kind, spec.body, spec.title);
+    const enq = await offlineQueue.enqueue(spec.kind, spec.body, spec.title);
     if (enq.queued) {
       return {
         ok: false,
         status: 0,
         queued: true,
         queueLength: enq.length,
-        evicted: enq.evicted || 0,
+        queueIds: enq.ids,
         error: formatQueuedNotice(enq)
       };
     }
@@ -718,6 +559,12 @@ async function dispatchWithOfflineFallback(spec) {
   }
   if (r.ok) {
     tagsCache.ts = 0; // Invalidate tag cache after import
+    const canonicalInfo = extractCanonicalInfoFromResponse(r, spec.title);
+    if (canonicalInfo) {
+      r.canonicalUri = canonicalInfo.canonicalUri;
+      r.assetId = canonicalInfo.assetId;
+      persistLastCanonicalUri(canonicalInfo).catch(function () {});
+    }
   }
   return r;
 }
@@ -1357,8 +1204,180 @@ async function fetchImageDataInWorker(msg) {
   return { ok: true, dataUrl: dataUrl, mime: mime, size: bytes.byteLength };
 }
 
+async function resolveLoopbackTargetPort() {
+  const c = await cfg();
+  if (activePort) return { host: c.host, port: activePort, token: c.token };
+  const p = await probe({ skipQueueFlush: true });
+  if (p && (p.alive || p.authRequired) && p.port) {
+    return { host: p.host || c.host, port: p.port, token: c.token };
+  }
+  return { host: c.host, port: c.port, token: c.token };
+}
+
+function normalizeSimilarMatches(rawData) {
+  const d = (rawData && rawData.data) || rawData || {};
+  const list = Array.isArray(d.matches) ? d.matches : (Array.isArray(d.items) ? d.items : []);
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m || !m.id) continue;
+    const libId = String(m.libraryId || m.library_id || activeLibraryId() || '').trim();
+    const sha = String(m.sha256 || m.contentSha256 || '').trim();
+    const canonicalUri = String(m.canonicalUri || m.canonical_uri || '').trim() || buildCanonicalUri(libId, m.id, sha);
+    out.push({
+      id: String(m.id),
+      name: String(m.name || m.id),
+      ext: String(m.ext || '').toLowerCase(),
+      score: typeof m.score === 'number' ? m.score : 0,
+      matchKind: String(m.matchKind || m.match_kind || 'similar'),
+      width: typeof m.width === 'number' ? m.width : 0,
+      height: typeof m.height === 'number' ? m.height : 0,
+      star: typeof m.star === 'number' ? m.star : 0,
+      tags: Array.isArray(m.tags) ? m.tags.map(String) : [],
+      url: typeof m.url === 'string' ? m.url : '',
+      sha256: sha,
+      libraryId: libId,
+      canonicalUri: canonicalUri
+    });
+  }
+  return {
+    matches: out,
+    hasExactMatch: Boolean(d.hasExactMatch || d.has_exact_match),
+    modesUsed: Array.isArray(d.modesUsed) ? d.modesUsed : []
+  };
+}
+
 const HANDLERS = {
   probe: function () { return probe(); },
+  pairRequest: async function () {
+    const target = await resolveLoopbackTargetPort();
+    const r = await fetchJson(target.host, target.port, '/api/pair/request', {
+      method: 'POST',
+      body: { client: 'trove-chrome-extension-v5' },
+      timeout: 5000
+    }, '');
+    if (r.status === 404 || r.status === 405) {
+      return { ok: false, unsupported: true, error: bgT('errPairUnsupported', 'Local Trove does not support 6-digit PIN pairing yet (enter token manually)') };
+    }
+    if (!r.ok) {
+      const msg = (r.data && (r.data.message || r.data.error)) || r.error || bgT('errPairRequestFailed', 'Unable to request pairing PIN from local Trove');
+      return { ok: false, status: r.status, error: msg };
+    }
+    const d = (r.data && r.data.data) || r.data || {};
+    return {
+      ok: true,
+      requested: d.requested !== false,
+      expiresAtMs: d.expiresAtMs || 0,
+      ttlSeconds: d.ttlSeconds || 120,
+      port: target.port
+    };
+  },
+  pairStatus: async function () {
+    const target = await resolveLoopbackTargetPort();
+    const r = await fetchJson(target.host, target.port, '/api/pair/status', { timeout: 3500 }, target.token);
+    if (!r.ok) return { ok: false, status: r.status, error: r.error || '' };
+    const d = (r.data && r.data.data) || r.data || {};
+    return Object.assign({ ok: true, port: target.port }, d);
+  },
+  pairExchange: async function (msg) {
+    const pin = String((msg && (msg.pin || msg.code)) || '').replace(/\D+/g, '').slice(0, 6);
+    if (!/^\d{6}$/.test(pin)) {
+      return { ok: false, status: 400, error: bgT('errPairInvalidPinFormat', 'Enter the 6-digit pairing PIN shown in Trove') };
+    }
+    const target = await resolveLoopbackTargetPort();
+    const r = await fetchJson(target.host, target.port, '/api/pair/exchange', {
+      method: 'POST',
+      body: { pin: pin },
+      timeout: 5000
+    }, '');
+    if (r.status === 429) {
+      return { ok: false, status: 429, code: 'pin_locked', error: bgT('errPairLocked', 'Too many failed PIN attempts — request a new PIN in Trove') };
+    }
+    if (!r.ok) {
+      const errCode = (r.data && (r.data.code || r.data.errorCode)) || '';
+      const fallback = errCode === 'pin_expired_or_missing'
+        ? bgT('errPairExpired', 'Pairing PIN expired — request a new 6-digit PIN')
+        : bgT('errPairInvalidPin', 'Invalid or expired 6-digit PIN');
+      return { ok: false, status: r.status, code: errCode, error: (r.data && r.data.message) || fallback };
+    }
+    const d = (r.data && r.data.data) || r.data || {};
+    const token = String(d.token || '').trim();
+    if (!token) {
+      return { ok: false, status: 502, error: bgT('errPairMissingToken', 'Pairing succeeded but no token was returned') };
+    }
+    const pairedPort = (typeof d.port === 'number' && d.port >= 1 && d.port <= 65535) ? d.port : target.port;
+    await chrome.storage.local.set({ host: target.host, port: pairedPort, token: token });
+    activePort = pairedPort;
+    tagsCache.ts = 0;
+    const pr = await probe({ skipQueueFlush: false });
+    return {
+      ok: true,
+      paired: true,
+      port: pairedPort,
+      libraryName: d.libraryName || (pr && pr.library && pr.library.name) || ''
+    };
+  },
+  findSimilar: async function (msg) {
+    const req = {};
+    if (msg && typeof msg.url === 'string' && msg.url.trim()) req.url = msg.url.trim();
+    if (msg && typeof msg.title === 'string' && msg.title.trim()) req.title = msg.title.trim().slice(0, 240);
+    if (msg && typeof msg.query === 'string' && msg.query.trim()) req.query = msg.query.trim().slice(0, 240);
+    if (msg && typeof msg.sha256 === 'string' && msg.sha256.trim()) req.sha256 = msg.sha256.trim();
+    if (msg && typeof msg.imageBase64 === 'string' && msg.imageBase64.trim()) req.imageBase64 = msg.imageBase64.trim();
+    if (msg && typeof msg.dataUrl === 'string' && msg.dataUrl.trim()) req.dataUrl = msg.dataUrl.trim();
+    const topK = (msg && typeof msg.topK === 'number' && msg.topK > 0) ? Math.min(20, Math.floor(msg.topK)) : 5;
+    req.topK = topK;
+    req.limit = topK;
+    if (!req.url && !req.title && !req.query && !req.sha256 && !req.imageBase64 && !req.dataUrl) {
+      return { ok: false, matches: [], error: bgT('errSimilarNoInput', 'No image URL or text query available for similarity lookup') };
+    }
+    const r = await api('/api/v1/similar', { method: 'POST', body: req, timeout: 8000 });
+    if (r.status === 404 || r.status === 405) {
+      return { ok: false, unsupported: true, matches: [], error: bgT('errSimilarUnsupported', 'Reverse visual similarity requires Trove v1.0+') };
+    }
+    if (!r.ok) {
+      return { ok: false, authRequired: !!r.authRequired, matches: [], error: r.error || bgT('errSimilarFailed', 'Similarity check failed') };
+    }
+    const norm = normalizeSimilarMatches(r.data);
+    return {
+      ok: true,
+      matches: norm.matches,
+      hasExactMatch: norm.hasExactMatch,
+      modesUsed: norm.modesUsed
+    };
+  },
+  getLastCanonicalUri: async function () {
+    const st = await chrome.storage.local.get({ [LAST_CANONICAL_STORAGE_KEY]: null });
+    return { ok: true, last: st[LAST_CANONICAL_STORAGE_KEY] || null };
+  },
+  collectWebAnnotation: async function (msg) {
+    const payload = await applyStoredDefaults(msg, {
+      kind: 'markdown_note',
+      domain: 'text_code',
+      codeLang: 'markdown'
+    }, function () {
+      return [bgT('tagWebAnnotation', 'web-annotation'), 'w3c-oa'];
+    });
+    return performCollectAsset(payload, { skipQueue: !!(msg && msg.skipQueue) });
+  },
+  startWebAnnotation: function () {
+    return dispatchActiveTab({
+      msgType: 'trove:web-annotation',
+      requireHttp: true,
+      urlError: bgT('errAnnotationHttpOnly', 'Web Annotation only supports http/https pages'),
+      catchError: bgT('errAnnotationCannotRun', 'Unable to capture Web Annotation on this page (refresh and try again)'),
+      onResponse: function (r) { return r || { ok: false, error: bgT('errAnnotationNoResponse', 'No response from Web Annotation') }; }
+    });
+  },
+  startFindSimilar: function () {
+    return dispatchActiveTab({
+      msgType: 'trove:find-similar',
+      requireHttp: true,
+      urlError: bgT('errSimilarHttpOnly', 'Reverse similarity check only supports http/https pages'),
+      catchError: bgT('errSimilarCannotRun', 'Unable to check similar assets on this page (refresh and try again)'),
+      onResponse: function (r) { return r || { ok: false, matches: [] }; }
+    });
+  },
   FETCH_IMAGE_DATA: function (msg) { return fetchImageDataInWorker(msg || {}); },
   FETCH_FONT_DATA: function (msg) { return fetchFontDataInWorker(msg || {}); },
   folders: async function () {
@@ -1505,47 +1524,16 @@ const HANDLERS = {
   },
   captureVisible: function (msg) { return handleCaptureVisible(msg || {}); },
   collectBookmark: function (msg) { return handleCollectBookmark(msg || {}); },
-  getQueue: async function () {
-    const q = await pendingQueue.load();
-    const failed = await failedQueue.load();
-    const warning = await loadQueueWarning();
-    return {
-      ok: true,
-      count: q.length,
-      items: q.map(function (it) {
-        return {
-          id: it.id,
-          kind: it.kind,
-          title: it.title,
-          createdAt: it.createdAt,
-          attempts: it.attempts || 0,
-          lastError: it.lastError || ''
-        };
-      }),
-      failedCount: failed.length,
-      failedItems: failed.map(function (it) {
-        return {
-          id: it.id,
-          kind: it.kind,
-          title: it.title,
-          status: it.status || 0,
-          error: it.error || '',
-          failedAt: it.failedAt || 0,
-          retryable: !!it.payload
-        };
-      }),
-      warning: warning
-    };
+  getQueue: offlineQueue.snapshot,
+  changeQueueItem: offlineQueue.changeQueueItem,
+  retryQueueItem: async function (msg) {
+    if (!msg || !msg.id) return { ok: false };
+    return offlineQueue.flush({ id: msg.id });
   },
   flushQueue: function (msg) {
-    return flushOfflineQueue({ retryFailed: !!(msg && msg.retryFailed) });
+    return offlineQueue.flush({ retryFailed: !!(msg && msg.retryFailed) });
   },
-  clearQueue: async function () {
-    await pendingQueue.save([]);
-    await failedQueue.save([]);
-    await setQueueWarning('');
-    return { ok: true, count: 0, failedCount: 0 };
-  },
+  clearQueue: offlineQueue.clear,
   config: cfg,
   startBatch: function () {
     return dispatchActiveTab({
@@ -1599,19 +1587,11 @@ if (chrome.commands && chrome.commands.onCommand) {
   });
 }
 
-// ---------------- 定时重试离线队列 ----------------
-if (chrome.alarms && chrome.alarms.onAlarm) {
-  chrome.alarms.onAlarm.addListener(function (alarm) {
-    if (alarm && alarm.name === QUEUE_ALARM_NAME) {
-      flushOfflineQueue({}).catch(function () {});
-    }
-  });
-}
-
 // ---------------- 右键菜单与徽标：都跟着工具条图标里的总开关走 ----------------
 function getContextMenus() {
   return [
     { id: 'trove-collect', title: bgT('menuCollect', 'Save to Trove'), contexts: ['image', 'video', 'page', 'link'] },
+    { id: 'trove-find-similar', title: bgT('menuFindSimilar', 'Find Visual Similar in Trove'), contexts: ['image', 'page', 'link'] },
     { id: 'trove-capture-video-frame', title: bgT('menuCaptureVideoFrame', 'Capture Video Frame & Timestamp'), contexts: ['video', 'page'] },
     { id: 'trove-select', title: bgT('menuSelect', 'Box-Select Batch Download\u2026'), contexts: ['page', 'image', 'video'] },
     { id: 'trove-capture-region', title: bgT('menuCaptureRegion', 'Capture Region Screenshot\u2026'), contexts: ['page', 'image', 'video'] },
@@ -1619,6 +1599,7 @@ function getContextMenus() {
     { id: 'trove-capture-fullpage', title: bgT('menuCaptureFullPage', 'Capture Full Page (Scroll)'), contexts: ['page'] },
     { id: 'trove-bookmark', title: bgT('menuBookmark', 'Save Page Bookmark'), contexts: ['page'] },
     { id: 'trove-reader-markdown', title: bgT('menuReaderMarkdown', 'Save Clean Markdown (Reader)'), contexts: ['page'] },
+    { id: 'trove-web-annotation', title: bgT('menuWebAnnotation', 'Save as W3C Web Annotation'), contexts: ['selection', 'page'] },
     { id: 'trove-web-archive', title: bgT('menuWebArchive', 'Save Offline Web Archive'), contexts: ['page'] },
     { id: 'trove-extract-palette', title: bgT('menuExtractPalette', 'Extract Page Palette (6 Colors + CSS Vars)'), contexts: ['page'] },
     { id: 'trove-clip-selection', title: bgT('menuClipSelection', 'Clip Selection to Trove (Auto Text/Code/Prompt)'), contexts: ['selection'] },
@@ -1630,6 +1611,7 @@ function getContextMenus() {
 const MENU_TAB_MESSAGES = {
   'trove-web-archive': 'trove:archive-page',
   'trove-reader-markdown': 'trove:reader-markdown',
+  'trove-web-annotation': 'trove:web-annotation',
   'trove-capture-fullpage': 'trove:capture-fullpage',
   'trove-extract-palette': 'trove:extract-palette',
   'trove-select': 'trove:select',
@@ -1662,14 +1644,7 @@ function ensureMenus(force) {
 }
 
 async function paintBadge() {
-  const c = await chrome.storage.local.get({
-    enabled: true,
-    [QUEUE_STORAGE_KEY]: [],
-    [QUEUE_FAILED_STORAGE_KEY]: []
-  });
-  const on = c.enabled !== false;
-  const qLen = Array.isArray(c[QUEUE_STORAGE_KEY]) ? c[QUEUE_STORAGE_KEY].length : 0;
-  const fLen = Array.isArray(c[QUEUE_FAILED_STORAGE_KEY]) ? c[QUEUE_FAILED_STORAGE_KEY].length : 0;
+  const { enabled: on, count: qLen, failedCount: fLen } = await offlineQueue.badgeState();
   if (!on) {
     chrome.action.setBadgeText({ text: bgT('badgeOffText', 'OFF') });
     chrome.action.setBadgeBackgroundColor({ color: '#868e96' });
@@ -1693,7 +1668,7 @@ async function paintBadge() {
 }
 
 paintBadge();
-pendingQueue.load().then(function (q) { return syncQueueAlarm(q.length); }).catch(function () {});
+offlineQueue.start();
 
 chrome.runtime.onInstalled.addListener(function () {
   menusOn = null;
@@ -1711,7 +1686,7 @@ if (chrome.runtime.onStartup) {
 
 chrome.storage.onChanged.addListener(function (ch, area) {
   if (area !== 'local' || !ch) return;
-  if (ch.enabled || ch[QUEUE_STORAGE_KEY] || ch[QUEUE_FAILED_STORAGE_KEY]) {
+  if (ch.enabled || offlineQueue.affectsBadge(ch)) {
     if (ch.enabled) ensureMenus(false);
     paintBadge();
   }
@@ -1733,6 +1708,13 @@ chrome.contextMenus.onClicked.addListener(function (info, tab) {
     handleCollectSelection(info, tab, forced).catch(function () {});
   } else if (id === 'trove-capture-video-frame') {
     sendTabMessage(tab.id, { type: 'trove:capture-video-frame', fromContext: true }).catch(function () {});
+  } else if (id === 'trove-find-similar') {
+    chrome.tabs.sendMessage(tab.id, {
+      type: 'trove:find-similar',
+      fromContext: true,
+      srcUrl: info.srcUrl || '',
+      linkUrl: info.linkUrl || ''
+    }, function () { void chrome.runtime.lastError; });
   } else if (id === 'trove-collect') {
     chrome.tabs.sendMessage(tab.id, {
       type: 'trove:context-collect',

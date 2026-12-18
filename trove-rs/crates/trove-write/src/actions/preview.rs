@@ -4,7 +4,6 @@ use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use trove_conditions::{count_rules, describe_conditions, validate_conditions};
-use trove_core::asset::clean_name;
 use trove_core::library::{load_item_raw, resolve_child};
 use trove_core::platform::same_path;
 use trove_core::{valid_id, Library, QueryParams};
@@ -330,76 +329,81 @@ pub(crate) fn resolve_rename_batch_pairs(
             "rename.batch：使用 template 时必须提供 ids".into(),
         ));
     }
+    let bases = str_list_opt(kw, "base_names");
+    if bases.as_ref().is_some_and(|names| names.len() != ids.len()) {
+        return Err(WriteError::BadRequest("rename.batch：base_names 和 ids 的长度必须一致".into()));
+    }
+    let prefix = kw.get("prefix").and_then(Value::as_str).unwrap_or("");
+    let suffix = kw.get("suffix").and_then(Value::as_str).unwrap_or("");
     let case_mode = kw.get("case").and_then(|v| v.as_str()).unwrap_or("preserve");
     let seq_start = kw.get("seq_start").and_then(|v| v.as_i64()).unwrap_or(1).max(0) as usize;
     let seq_pad = kw.get("seq_pad").and_then(|v| v.as_i64()).unwrap_or(3).clamp(1, 8) as usize;
 
     let owned_lib;
-    let effective_lib: Option<&Library> = match loaded_lib {
-        Some(l) => Some(l),
-        None => match Library::open_auto(lib, None, None) {
-            Ok(l) => {
-                owned_lib = l;
-                Some(&owned_lib)
-            }
-            Err(_) => None,
-        },
+    let library = match loaded_lib {
+        Some(l) => l,
+        None => {
+            owned_lib = Library::open_auto(lib, None, None).map_err(WriteError::Io)?;
+            &owned_lib
+        }
     };
 
     let mut pairs = Vec::with_capacity(ids.len());
-    for (i, iid) in ids.iter().enumerate() {
-        let (orig_name, ext, date_str, camera, w, h, folder_name) =
-            if let Some(l) = effective_lib {
-                if let Some(&idx) = l.id_to_idx.get(iid) {
-                    let rec = &l.records[idx];
-                    let ts = rec
-                        .exif
-                        .as_ref()
-                        .and_then(|e| e.taken_at_ms)
-                        .or(rec.btime)
-                        .unwrap_or(0);
-                    let cam = rec
-                        .exif
-                        .as_ref()
-                        .and_then(|e| e.camera.as_deref())
-                        .map(sanitize_rename_token)
-                        .unwrap_or_default();
-                    let fname = rec
-                        .folders
-                        .first()
-                        .and_then(|fid| l.folder_nodes.get(fid))
-                        .and_then(|n| n.get("name"))
-                        .and_then(|v| v.as_str())
-                        .map(sanitize_rename_token)
-                        .unwrap_or_default();
-                    (
-                        rec.name.clone(),
-                        rec.ext.to_string(),
-                        format_date_yyyymmdd(ts),
-                        cam,
-                        rec.width.unwrap_or(0.0).round().max(0.0) as u32,
-                        rec.height.unwrap_or(0.0).round().max(0.0) as u32,
-                        fname,
-                    )
-                } else {
-                    (iid.clone(), String::new(), "00000000".into(), String::new(), 0, 0, String::new())
+    for (i, iid) in ids.into_iter().enumerate() {
+        // The storage preview reports unknown ids in place, preserving sequence positions.
+        let Some(&idx) = library.id_to_idx.get(&iid) else {
+            pairs.push((iid.clone(), iid));
+            continue;
+        };
+        let rec = &library.records[idx];
+        let seq = format!("{:0width$}", seq_start.saturating_add(i), width = seq_pad);
+        let base = bases.as_ref().map_or(&rec.name, |names| &names[i]);
+        // Only interpret tokens from the user's template, never from an inserted
+        // filename, camera model or folder name.
+        let expand = |text: &str, name: &str| {
+            let mut out = String::with_capacity(text.len() + name.len());
+            for part in text.split_inclusive('}') {
+                let Some((head, token)) = part.strip_suffix('}').and_then(|s| s.rsplit_once('{')) else {
+                    out.push_str(part);
+                    continue;
+                };
+                out.push_str(head);
+                match token {
+                    "name" => out.push_str(name),
+                    "n" | "seq" => out.push_str(&seq),
+                    "ext" => out.push_str(&rec.ext),
+                    "w" => out.push_str(&(rec.width.unwrap_or_default().round() as u32).to_string()),
+                    "h" => out.push_str(&(rec.height.unwrap_or_default().round() as u32).to_string()),
+                    "date" => {
+                        let ts = rec.exif.as_ref().and_then(|e| e.taken_at_ms).or(rec.btime).unwrap_or(rec.mtime);
+                        out.push_str(&format_date_yyyymmdd(ts));
+                    }
+                    "camera" | "folder" => {
+                        let (value, default) = if token == "camera" {
+                            (rec.exif.as_ref().and_then(|e| e.camera.as_deref()), "unknown")
+                        } else {
+                            (rec.folders.first()
+                                .and_then(|id| library.folder_nodes.get(id))
+                                .and_then(|node| node.get("name"))
+                                .and_then(Value::as_str), "root")
+                        };
+                        let cleaned = sanitize_rename_token(value.unwrap_or(""));
+                        out.push_str(if cleaned.is_empty() { default } else { &cleaned });
+                    }
+                    _ => {
+                        out.push_str(&part[head.len()..]);
+                    }
                 }
-            } else {
-                (iid.clone(), String::new(), "00000000".into(), String::new(), 0, 0, String::new())
-            };
-
-        let seq_s = format!("{:0width$}", seq_start + i, width = seq_pad);
-        let rendered = tmpl
-            .replace("{name}", &sanitize_rename_token(&orig_name))
-            .replace("{date}", &date_str)
-            .replace("{camera}", if camera.is_empty() { "unknown" } else { &camera })
-            .replace("{w}", &w.to_string())
-            .replace("{h}", &h.to_string())
-            .replace("{folder}", if folder_name.is_empty() { "root" } else { &folder_name })
-            .replace("{seq}", &seq_s)
-            .replace("{ext}", &ext);
-        let cased = apply_case_transform(&rendered, case_mode);
-        pairs.push((iid.clone(), cased));
+            }
+            out
+        };
+        let name = if prefix.is_empty() && suffix.is_empty() {
+            std::borrow::Cow::Borrowed(base)
+        } else {
+            std::borrow::Cow::Owned(format!("{}{}{}", expand(prefix, base), base, expand(suffix, base)))
+        };
+        let rendered = expand(tmpl, &name);
+        pairs.push((iid, apply_case_transform(rendered.trim(), case_mode)));
     }
     Ok(pairs)
 }
@@ -458,9 +462,9 @@ pub(crate) fn preview_rename_batch(
             }));
             continue;
         }
-        let nn = match clean_name(raw_nn) {
+        let nn = match trove_core::asset::clean_name_with_code(raw_nn) {
             Ok(v) => v,
-            Err(e) => {
+            Err((code, e)) => {
                 failed.push(json!({"id": iid, "reason": e}));
                 items_out.push(json!({
                     "id": iid,
@@ -469,7 +473,7 @@ pub(crate) fn preview_rename_batch(
                     "ext": ext,
                     "ok": false,
                     "changed": false,
-                    "reason": e,
+                    "reasonCode": code, "reason": e,
                 }));
                 continue;
             }
@@ -498,6 +502,7 @@ pub(crate) fn preview_rename_batch(
                 "ext": ext,
                 "ok": false,
                 "changed": false,
+                "unchanged": true,
                 "reason": reason,
             }));
             continue;
@@ -538,7 +543,7 @@ pub(crate) fn preview_rename_batch(
                 "ext": ext,
                 "ok": false,
                 "changed": true,
-                "reason": reason,
+                "reasonCode": "disk_collision", "reason": reason,
             }));
             continue;
         }
@@ -1193,7 +1198,8 @@ pub(crate) fn preview_action(
                 kw.get("filename_template")
                     .and_then(|v| v.as_str())
                     .map(str::to_string),
-            )?;
+            )?
+            .with_sequence(kw.get("sequence"))?;
             crate::export::preview_export_transform(lib, loaded_lib, &opts, mcp_context)
         }
         "virtual.create" => {

@@ -19,30 +19,28 @@ enum TagOntologySubTab: String, CaseIterable, Identifiable {
 /// Standalone sheet retained for backward compatibility (`appState.showTagOntologySheet`);
 /// shares its body with the unified `TagManagerSheet` workbench.
 struct TagOntologySheet: View {
-    @ObservedObject var appState: AppState
+    let appState: AppState
     @Environment(\.dismiss) private var dismiss
     @ViewState private var activeTab: TagOntologySubTab = .hierarchy
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                HStack {
-                    Text(TroveL10n.t("ontology.sheet.title", fallback: "标签本体与层级树"))
-                        .font(.headline)
-                    Spacer()
-                    Button(TroveL10n.t("common.done", fallback: "完成")) { dismiss() }
-                        .keyboardShortcut(.cancelAction)
-                }
-
+            HStack {
+                Text(TroveL10n.t("ontology.sheet.title", fallback: "标签本体与层级树"))
+                    .font(.headline)
+                Spacer(minLength: 8)
                 Picker(TroveL10n.t("ontology.picker.mode", fallback: "模式"), selection: $activeTab) {
                     ForEach(TagOntologySubTab.allCases) { tab in
                         Text(tab.label).tag(tab)
                     }
                 }
                 .labelsHidden()
-                .pickerStyle(.segmented)
+                .troveTabPicker()
                 .fixedSize()
                 .accessibilityLabel(TroveL10n.t("ontology.a11y.switch_subtab", fallback: "切换标签本体子页"))
+                Spacer(minLength: 8)
+                Button(TroveL10n.t("common.done", fallback: "完成")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -64,9 +62,23 @@ struct TagOntologySheet: View {
 /// embedded inside `TagManagerSheet` and `TagOntologySheet`.
 struct TagOntologyWorkbenchView: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var selectionState: SelectionState
     @Binding var activeTab: TagOntologySubTab
     var showInlineTabBar: Bool = true
     var onNavigateScope: (() -> Void)? = nil
+
+    init(
+        appState: AppState,
+        activeTab: Binding<TagOntologySubTab>,
+        showInlineTabBar: Bool = true,
+        onNavigateScope: (() -> Void)? = nil
+    ) {
+        self.appState = appState
+        self._selectionState = ObservedObject(wrappedValue: appState.selectionState)
+        self._activeTab = activeTab
+        self.showInlineTabBar = showInlineTabBar
+        self.onNavigateScope = onNavigateScope
+    }
 
     @ViewState private var aliasDraft: String = ""
     @ViewState private var canonicalDraft: String = ""
@@ -77,7 +89,7 @@ struct TagOntologyWorkbenchView: View {
     private var selectedItemIds: [String] {
         let ids = appState.selectedItemIds()
         if !ids.isEmpty { return ids }
-        if let idx = appState.primarySelectedIndex,
+        if let idx = selectionState.primarySelectedIndex,
            let iid = appState.libHandle?.itemId(itemIdx: idx), !iid.isEmpty
         {
             return [iid]
@@ -86,7 +98,7 @@ struct TagOntologyWorkbenchView: View {
     }
 
     private var primaryItemName: String? {
-        guard let idx = appState.primarySelectedIndex else { return nil }
+        guard let idx = selectionState.primarySelectedIndex else { return nil }
         return appState.libHandle?.itemBrief(itemIdx: idx)?.name
     }
 
@@ -136,7 +148,7 @@ struct TagOntologyWorkbenchView: View {
                         }
                     }
                     .labelsHidden()
-                    .pickerStyle(.segmented)
+                    .troveTabPicker()
                     .fixedSize()
                     .accessibilityLabel(TroveL10n.t("ontology.a11y.switch_dimensions", fallback: "切换同义词、层级树与影子标签"))
 

@@ -5,6 +5,10 @@ import ImageIO
 import UniformTypeIdentifiers
 
 extension AppState {
+    var applePhotosPaletteCoordinator: ApplePhotosPaletteCoordinator {
+        ApplePhotosPaletteCoordinator.coordinator(for: self)
+    }
+
     // MARK: - Zero-Copy Apple Photos Virtual Mount (Phase 1)
 
     /// Mounts the local macOS Photos / iCloud Photos library in strict read-only zero-copy mode.
@@ -34,7 +38,7 @@ extension AppState {
         let previousLib = libHandle
         let previousKind = libraryKind
         let previousPath = libraryPath
-        let wasPreviousICloud = isICloudLibrary
+        let wasPreviousSoftLease = supportsCloudSoftLease
         let wq = writeQueue
         let leaseMgr = cloudSoftLease
         openGeneration &+= 1
@@ -45,6 +49,7 @@ extension AppState {
         cloudHydration.cancelAll(provider: cloudProvider)
         applePhotosSync.stopObservingChanges()
         applePhotosSync.cancelActiveSync()
+        applePhotosPaletteCoordinator.cancelAll(appState: self)
         WorkspaceWindowManager.shared.unregisterCloudPresenter(for: self)
 
         isLoadingLibrary = true
@@ -80,7 +85,7 @@ extension AppState {
                         }
                     }
                 }
-                if !previousPath.isEmpty && previousKind == .troveManaged && wasPreviousICloud {
+                if !previousPath.isEmpty && wasPreviousSoftLease {
                     leaseMgr.release(libraryURL: URL(fileURLWithPath: previousPath))
                 }
                 let t0 = CFAbsoluteTimeGetCurrent()
@@ -175,6 +180,7 @@ extension AppState {
                 if !isSafeModeActive {
                     scheduleInitialL0Bake(lib: lib, layout: layoutHandle)
                 }
+                faceEngine.retryPendingPortraitCropMigrationIfNeeded(appState: self)
                 wallView?.requestRender()
                 listView?.syncState()
             }
@@ -239,9 +245,12 @@ extension AppState {
         ApplePhotosBridge.shared.ensureChangeObserverRegisteredIfAuthorized(knownAuthorized: true)
         cloudSyncState = .idleSynced
         mediaPipeline?.clearDecodeFailureBackoff()
+        applePhotosPaletteCoordinator.bindIfNeeded(appState: self, lib: lib)
         if !isSafeModeActive {
             scheduleInitialL0Bake(lib: lib, layout: layoutHandle)
+            applePhotosPaletteCoordinator.startBackfillIfNeeded(appState: self, userInitiated: false)
         }
+        faceEngine.retryPendingPortraitCropMigrationIfNeeded(appState: self)
         wallView?.requestRender()
         listView?.syncState()
         loadPrimaryInspector()
@@ -256,6 +265,43 @@ extension AppState {
                 await self.syncApplePhotosNow(silent: true, forceFull: false)
             }
         }
+    }
+
+    /// Lightweight foreground activation hook invoked on `NSApplication.didBecomeActiveNotification`.
+    /// Runs `<5ms` `PHPersistentChangeToken` incremental probe (zero no-op UI churn) and drains any
+    /// deferred Face/Semantic retry items whose iCloud local preview may now be ready.
+    func onAppDidBecomeActiveApplePhotosCheck() {
+        guard let lib = libHandle,
+              isApplePhotosLibrary,
+              !isSafeModeActive,
+              !isCloudSyncPaused
+        else { return }
+        let auth = ApplePhotosBridge.shared.currentAuthState(forceRefresh: true)
+        applePhotosAuthState = auth
+        guard auth.canReadLibrary else { return }
+        applePhotosPaletteCoordinator.bindIfNeeded(appState: self, lib: lib)
+        backgroundAIQueue.drainDeferredRetriesNow(appState: self)
+        Task { @MainActor [weak self, weak lib] in
+            guard let self, let lib, self.libHandle === lib, self.isApplePhotosLibrary else { return }
+            await self.syncApplePhotosNow(silent: true, forceFull: false)
+        }
+    }
+
+    /// Manually starts or resumes throttled background dominant-color palette extraction for missing
+    /// Apple Photos assets (strictly `allowNetwork = false`, zero iCloud download storms).
+    func triggerApplePhotosPaletteBackfillNow() {
+        guard let lib = libHandle, isApplePhotosLibrary else { return }
+        let auth = ApplePhotosBridge.shared.currentAuthState(forceRefresh: true)
+        applePhotosAuthState = auth
+        guard auth.canReadLibrary else {
+            showToast(
+                TroveL10n.t("apple_photos.err.permission_required", fallback: "请在「系统设置 → 隐私与安全性 → 照片」中授予 Trove 访问权限"),
+                severity: .warning
+            )
+            return
+        }
+        applePhotosPaletteCoordinator.bindIfNeeded(appState: self, lib: lib)
+        applePhotosPaletteCoordinator.startBackfillIfNeeded(appState: self, userInitiated: true)
     }
 
     /// Manually (`forceFull: true`) or reactively (`forceFull: false`, O(Δ) via `PHPersistentChangeToken`)
@@ -297,15 +343,20 @@ extension AppState {
         isICloudLibrary = true
         cloudProviderName = "iCloud Photos"
         cloudSyncState = .idleSynced
+        applePhotosPaletteCoordinator.bindIfNeeded(appState: self, lib: lib)
 
         // Fast no-op path: PhotoKit token showed zero changes since last sync.
-        // Skip wall reload, summary rebuild, and L0 bake to keep launch completely silent & instant.
+        // Skip wall reload, summary rebuild, and L0 bake to keep launch completely silent & instant,
+        // while still allowing throttled background palette backfill if existing catalog lacks palettes.
         guard outcome.didChange else {
             TroveDiagnostics.shared.log(
                 String(format: "[ApplePhotos] Incremental sync no-op (0 changes, %.1f ms).", outcome.elapsedMs),
                 level: .info,
                 category: .library
             )
+            if !isSafeModeActive && applePhotosAuthState.canReadLibrary {
+                applePhotosPaletteCoordinator.startBackfillIfNeeded(appState: self, userInitiated: false)
+            }
             return
         }
 
@@ -323,6 +374,10 @@ extension AppState {
             cloudOnlyCount = outcome.cloudOnlyCount
         }
 
+        if !outcome.insertedOrUpdatedItemIds.isEmpty {
+            applePhotosPaletteCoordinator.invalidateItems(outcome.insertedOrUpdatedItemIds)
+        }
+
         mediaPipeline?.rebindItemIndices(lib: lib)
         refreshSummary()
         runQueryAndLayout()
@@ -330,7 +385,25 @@ extension AppState {
         refreshApplePhotosResidencyFromStore()
 
         if !isSafeModeActive {
-            scheduleInitialL0Bake(lib: lib, layout: layoutHandle)
+            if outcome.wasIncremental
+                && !outcome.insertedOrUpdatedItemIds.isEmpty
+                && outcome.insertedOrUpdatedItemIds.count <= 500
+            {
+                scheduleL0BakeForItems(lib: lib, itemIds: outcome.insertedOrUpdatedItemIds)
+            } else {
+                scheduleInitialL0Bake(lib: lib, layout: layoutHandle)
+            }
+            if !outcome.insertedOrUpdatedItemIds.isEmpty {
+                TroveBackgroundScheduler.shared.enqueuePostIngestWork(
+                    appState: self,
+                    itemIds: outcome.insertedOrUpdatedItemIds,
+                    queue: backgroundAIQueue,
+                    reason: "apple_photos_delta"
+                )
+            }
+            if applePhotosAuthState.canReadLibrary {
+                applePhotosPaletteCoordinator.startBackfillIfNeeded(appState: self, userInitiated: false)
+            }
         }
 
         if !silent {
@@ -417,6 +490,16 @@ extension AppState {
                 if justRestoredAuth {
                     self.handleApplePhotosAuthorizationRestored(lib: lib)
                 } else {
+                    if auth.canReadLibrary {
+                        self.applePhotosPaletteCoordinator.bindIfNeeded(appState: self, lib: lib)
+                        if !self.isApplePhotosPaletteBackfilling {
+                            let targetLib = lib
+                            Task { @MainActor [weak self, weak targetLib] in
+                                guard let self, let targetLib, self.libHandle === targetLib else { return }
+                                _ = await self.applePhotosPaletteCoordinator.refreshMissingCountOnly(appState: self, lib: targetLib)
+                            }
+                        }
+                    }
                     self.wallView?.requestRender()
                     self.listView?.syncState()
                 }
@@ -474,6 +557,25 @@ extension AppState {
             }
             mediaPipeline?.invalidateItem(itemId: id)
             scheduleL0BakeForItems(lib: lib, itemIds: [id])
+            if !isSafeModeActive {
+                Task { @MainActor [weak self, weak lib] in
+                    guard let self, let lib, self.libHandle === lib else { return }
+                    await self.applePhotosPaletteCoordinator.extractAndPersistSingleItem(
+                        itemId: id,
+                        localId: localId,
+                        lib: lib,
+                        writeQueue: self.writeQueue,
+                        appState: self
+                    )
+                }
+                backgroundAIQueue.notifyItemDecodedOpportunistically(itemId: id, appState: self)
+                TroveBackgroundScheduler.shared.enqueuePostIngestWork(
+                    appState: self,
+                    itemIds: [id],
+                    queue: backgroundAIQueue,
+                    reason: "apple_photos_hydrate"
+                )
+            }
             if let idx = itemIndex(forItemId: id), primarySelectedIndex == idx {
                 loadPrimaryInspector()
             }
@@ -526,6 +628,7 @@ extension AppState {
         stripAIPrompt: Bool? = nil,
         privacyPolicy: ExportPrivacyPolicy = .allowUnstripped,
         overwriteExisting: Bool = false,
+        prepared: [BackgroundExportJobItem]? = nil,
         onProgress: (@MainActor (Int, Int, String) -> Void)? = nil
     ) async -> ExportTransformResult? {
         guard let lib = libHandle, !ids.isEmpty else { return nil }
@@ -547,11 +650,8 @@ extension AppState {
         let effStripAI = stripAIPrompt ?? request.stripMetadata
         let anyPrivacy = effStripEXIF || effStripGPS || effStripAI
         let colorProfile = ExportColorProfileOption(rawValue: request.colorProfile) ?? .preserve
-        let folderPathMap = request.preserveFolders
-            ? BackgroundExportController.buildFolderPathMap(folderTree: folderTree, flatFolders: flatFolders)
-            : [:]
-        let outCanon = ImportPipelineController.canonicalNormalizedPath(outDir)
-        let outPrefix = outCanon == "/" ? "/" : outCanon + "/"
+        let sources = DeliveryManifest.Sources(self, lib: lib)
+        var page = ExportPlanPage.empty
 
         var exportedCount = 0
         var failedCount = 0
@@ -566,66 +666,69 @@ extension AppState {
         let total = ids.count
 
         for (seqOffset, iid) in ids.enumerated() {
-            if Task.isCancelled {
+            if Task.isCancelled || libHandle !== lib {
                 errors.append(TroveL10n.t("export.err.cancelled_rem", fallback: "已取消剩余导出任务"))
                 break
             }
 
-            guard let idx = itemIndex(forItemId: iid),
-                  let origPath = lib.originalPath(itemIdx: idx),
-                  let localId = ApplePhotosURI.localIdentifier(from: origPath)
-            else {
+            let job: BackgroundExportJobItem
+            if let prepared {
+                job = prepared[seqOffset]
+            } else {
+                if seqOffset % SelectionPageRequest.pageSize == 0 {
+                    let upper = min(total, seqOffset + SelectionPageRequest.pageSize)
+                    let entries = (seqOffset..<upper).map { ExportPlanEntry(id: ids[$0], sequence: $0 + 1) }
+                    do {
+                        page = try await Task.detached(priority: .userInitiated) {
+                            try lib.exportPlan(entries: entries, revision: sources.revision, hidden: sources.hidden,
+                                               format: request.format, template: request.filenameTemplate,
+                                               preserveFolders: request.preserveFolders)
+                        }.value
+                    } catch {
+                        errors.append(error.localizedDescription)
+                        failedCount += total - seqOffset
+                        break
+                    }
+                    guard !Task.isCancelled, sources.isCurrent(in: self, lib: lib) else { break }
+                }
+                guard let source = page.rows[iid] else {
+                    failedCount += 1
+                    errors.append(TroveL10n.t("delivery.unavailable", fallback: "未找到可导出的素材"))
+                    continue
+                }
+                job = BackgroundExportJobItem(id: iid, sequence: seqOffset + 1, source: source)
+            }
+            guard !VaultCacheGate.shared.isLockedVaultAsset(itemId: iid, libraryPath: libraryPath),
+                  let localId = ApplePhotosURI.localIdentifier(from: job.srcPath) else {
                 failedCount += 1
-                errors.append("缺少 Apple 照片标识：\(iid)")
+                errors.append(TroveL10n.t("delivery.unavailable", fallback: "未找到可导出的素材"))
                 onProgress?(seqOffset + 1, total, iid)
                 continue
             }
-
-            let brief = lib.itemBrief(itemIdx: idx)
-            let exif = lib.itemExif(itemIdx: idx)
-            let displayLabel = brief?.name ?? iid
+            let displayLabel = job.stem
             onProgress?(seqOffset, total, displayLabel)
-
-            // Early privacy check for videos when policy is `.skipUnsupported` (avoid wasting iCloud download)
-            let briefExt = (brief?.ext ?? "").lowercased()
-            if anyPrivacy && privacyPolicy == .skipUnsupported && TroveFormat.isVideoExt(briefExt) {
+            if anyPrivacy && privacyPolicy == .skipUnsupported && TroveFormat.isVideoExt(job.origExt) {
                 skippedCount += 1
                 skippedPrivacyCount += 1
                 onProgress?(seqOffset + 1, total, displayLabel)
                 continue
             }
 
-            let renderedStem: String? = {
-                guard let brief else { return nil }
-                let tpl = request.filenameTemplate ?? "{name}"
-                return BackgroundExportController.renderFilenameStem(
-                    template: tpl,
-                    brief: brief,
-                    exif: exif,
-                    seqIndex: seqOffset + 1
-                )
-            }()
-
-            let targetDir: URL = {
-                guard request.preserveFolders, let brief,
-                      let segs = brief.folders.compactMap({ folderPathMap[$0] }).first,
-                      !segs.isEmpty
-                else { return outDir }
-                var cand = outDir
-                for seg in segs {
-                    let clean = BackgroundExportController.sanitizeFolderSegment(seg)
-                    if !clean.isEmpty {
-                        cand = cand.appendingPathComponent(clean, isDirectory: true)
-                    }
+            let targetDir = job.subfolderComponents.reduce(outDir) { $0.appendingPathComponent($1, isDirectory: true) }
+            if !job.subfolderComponents.isEmpty {
+                guard ImportPipelineController.isSameOrInsideLibrary(targetDir, libraryPath: outDir.path) else {
+                    failedCount += 1
+                    errors.append(TroveL10n.t("delivery.target", fallback: "目标目录不可写或不可用，请另选目录"))
+                    continue
                 }
-                let candCanon = ImportPipelineController.canonicalNormalizedPath(cand)
-                if candCanon == outCanon || candCanon.hasPrefix(outPrefix) {
-                    try? FileManager.default.createDirectory(at: cand, withIntermediateDirectories: true)
-                    return cand
+                do {
+                    try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+                } catch {
+                    failedCount += 1
+                    errors.append(error.localizedDescription)
+                    continue
                 }
-                return outDir
-            }()
-
+            }
             let matRes = await ApplePhotosBridge.shared.materializeToDirectory(
                 localIdentifier: localId,
                 destDir: stagingRoot,
@@ -633,24 +736,30 @@ extension AppState {
                 allowNetwork: true
             ) { [weak self] prog in
                 Task { @MainActor [weak self] in
-                    self?.cloudItemResidencyById[iid] = .downloading(progress: prog)
+                    guard let self, self.libHandle === lib else { return }
+                    self.cloudItemResidencyById[iid] = .downloading(progress: prog)
                 }
             }
 
-            if Task.isCancelled {
+            if Task.isCancelled || libHandle !== lib {
                 errors.append(TroveL10n.t("export.err.cancelled_rem", fallback: "已取消剩余导出任务"))
                 break
             }
 
+            if VaultCacheGate.shared.isLockedVaultAsset(itemId: iid, libraryPath: libraryPath) {
+                failedCount += 1
+                errors.append(TroveL10n.t("delivery.locked", fallback: "素材受隐私保险库保护，请先解锁"))
+                continue
+            }
             switch matRes {
             case .failure(let err):
                 failedCount += 1
-                errors.append(err.localizedDescription)
+                errors.append("\(iid) · \(err.localizedDescription)")
             case .success(let stagedURL):
                 cloudItemResidencyById[iid] = .downloadedSynced
                 let stagedExt = stagedURL.pathExtension.lowercased()
                 let isUnscrubbable = !BackgroundExportController.isScrubbable(ext: stagedExt, format: request.format)
-                if anyPrivacy && isUnscrubbable && privacyPolicy == .skipUnsupported {
+                if anyPrivacy && isUnscrubbable && privacyPolicy != .allowUnstripped {
                     skippedCount += 1
                     skippedPrivacyCount += 1
                     onProgress?(seqOffset + 1, total, displayLabel)
@@ -661,7 +770,7 @@ extension AppState {
                         try Self.exportStagedApplePhotosFile(
                             stagedURL: stagedURL,
                             targetDir: targetDir,
-                            customStem: renderedStem,
+                            stem: job.stem,
                             request: request,
                             colorProfile: colorProfile,
                             stripEXIF: effStripEXIF,
@@ -680,8 +789,8 @@ extension AppState {
                         targetPath: out.url.path,
                         bytes: bytes,
                         mode: out.mode,
-                        srcWidth: Int((brief?.width ?? 0).rounded()),
-                        srcHeight: Int((brief?.height ?? 0).rounded()),
+                        srcWidth: job.srcW,
+                        srcHeight: job.srcH,
                         dstWidth: out.dstWidth,
                         dstHeight: out.dstHeight
                     ))
@@ -691,7 +800,7 @@ extension AppState {
                     }
                 } catch {
                     failedCount += 1
-                    errors.append(error.localizedDescription)
+                    errors.append("\(iid) · \(error.localizedDescription)")
                 }
             }
             onProgress?(seqOffset + 1, total, displayLabel)
@@ -715,6 +824,7 @@ extension AppState {
             errors: errors,
             notes: notes
         )
+        if prepared != nil { return result }
         if exportedCount > 0 && failedCount == 0 {
             showToast("已导出 \(exportedCount) 项 Apple 照片（\(request.applePhotosVersion.shortLabel) · \(TroveFormat.bytesU64(totalBytes))）")
         } else if exportedCount > 0 {
@@ -737,7 +847,7 @@ extension AppState {
     private nonisolated static func exportStagedApplePhotosFile(
         stagedURL: URL,
         targetDir: URL,
-        customStem: String?,
+        stem: String,
         request: ExportTransformRequest,
         colorProfile: ExportColorProfileOption,
         stripEXIF: Bool,
@@ -746,10 +856,6 @@ extension AppState {
         overwriteExisting: Bool
     ) throws -> ApplePhotosStagedExportOutput {
         let fm = FileManager.default
-        let fallbackStem = stagedURL.deletingPathExtension().lastPathComponent
-        let stem = (customStem?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
-            ? customStem!
-            : fallbackStem
         let srcExt = stagedURL.pathExtension.lowercased()
         let isVideo = TroveFormat.isVideoExt(srcExt)
         let anyPrivacy = stripEXIF || stripGPS || stripAI
@@ -763,7 +869,7 @@ extension AppState {
         )
 
         if !needsRasterTransform {
-            let dst = uniqueExportURL(
+            let dst = BackgroundExportController.uniqueDestinationURL(
                 in: targetDir,
                 stem: stem,
                 ext: srcExt.isEmpty ? "bin" : srcExt,
@@ -825,12 +931,7 @@ extension AppState {
             ? MediaImageDecoder.loadCGImage(at: stagedURL, maxPixelSize: maxPx)
             : MediaImageDecoder.decodeFullResolutionCGImage(atPath: stagedURL.path))
         else {
-            let dst = uniqueExportURL(in: targetDir, stem: stem, ext: srcExt, overwrite: overwriteExisting)
-            if overwriteExisting && fm.fileExists(atPath: dst.path) {
-                try fm.removeItem(at: dst)
-            }
-            try fm.copyItem(at: stagedURL, to: dst)
-            return ApplePhotosStagedExportOutput(url: dst, mode: "original", dstWidth: 0, dstHeight: 0, usedWebpPngFallback: false)
+            throw NSError(domain: "TroveApplePhotosExport", code: 1, userInfo: [NSLocalizedDescriptionKey: TroveL10n.t("delivery.invalidImage", fallback: "图像无法解码，请修复文件后重试")])
         }
 
         cg = BackgroundExportController.convertColorSpace(cg, to: colorProfile)
@@ -847,7 +948,7 @@ extension AppState {
         )
 
         var usedWebpPngFallback = false
-        var dst = uniqueExportURL(in: targetDir, stem: stem, ext: targetExt, overwrite: overwriteExisting)
+        var dst = BackgroundExportController.uniqueDestinationURL(in: targetDir, stem: stem, ext: targetExt, overwrite: overwriteExisting)
         if overwriteExisting && fm.fileExists(atPath: dst.path) {
             try? fm.removeItem(at: dst)
         }
@@ -856,7 +957,7 @@ extension AppState {
             // Consistent lossless PNG fallback matching Swift Export pipeline + explicit warning note.
             targetUTType = .png
             targetExt = "png"
-            dst = uniqueExportURL(in: targetDir, stem: stem, ext: targetExt, overwrite: overwriteExisting)
+            dst = BackgroundExportController.uniqueDestinationURL(in: targetDir, stem: stem, ext: targetExt, overwrite: overwriteExisting)
             if overwriteExisting && fm.fileExists(atPath: dst.path) {
                 try? fm.removeItem(at: dst)
             }
@@ -881,17 +982,6 @@ extension AppState {
             dstHeight: cg.height,
             usedWebpPngFallback: usedWebpPngFallback
         )
-    }
-
-    private nonisolated static func uniqueExportURL(in dir: URL, stem: String, ext: String, overwrite: Bool = false) -> URL {
-        var dst = dir.appendingPathComponent("\(stem).\(ext)")
-        if overwrite { return dst }
-        var n = 1
-        while FileManager.default.fileExists(atPath: dst.path) {
-            dst = dir.appendingPathComponent("\(stem)_\(n).\(ext)")
-            n += 1
-        }
-        return dst
     }
 
     // MARK: - Phase 2: Selective Album Import into Existing Managed `.trovelib`
@@ -1041,17 +1131,22 @@ extension AppState {
         let filePaths = stagedPairs.map { $0.fileURL.path }
         let wq = writeQueue
         let jdir = journalDir
-        let importOK: Bool = await withCheckedContinuation { cont in
+        let importOutcome: (ok: Bool, importedIds: [String]) = await withCheckedContinuation { cont in
             wq.async {
+                let preIds = Set(lib.allItemIds())
                 var params: [String: Any] = ["paths": filePaths]
                 if let fid = targetFolderId, !fid.isEmpty {
                     params["folderId"] = fid
                 }
                 let raw = lib.runAction(name: "import.files", params: params, dryRun: false, journalDir: jdir)
                 let ok = (raw?["status"] as? String) == "success"
-                cont.resume(returning: ok)
+                let importedIds: [String] = ok
+                    ? lib.allItemIds().filter { !preIds.contains($0) }
+                    : []
+                cont.resume(returning: (ok, importedIds))
             }
         }
+        let importOK = importOutcome.ok
 
         let importedCount = importOK ? stagedPairs.count : 0
         if importOK {
@@ -1066,6 +1161,17 @@ extension AppState {
             refreshSummary()
             runQueryAndLayout()
             loadPrimaryInspector()
+            if !importOutcome.importedIds.isEmpty {
+                scheduleL0BakeForItems(lib: lib, itemIds: importOutcome.importedIds)
+                if !isSafeModeActive {
+                    TroveBackgroundScheduler.shared.enqueuePostIngestWork(
+                        appState: self,
+                        itemIds: importOutcome.importedIds,
+                        queue: backgroundAIQueue,
+                        reason: "apple_photos_import"
+                    )
+                }
+            }
             showToast(
                 String(
                     format: TroveL10n.t("apple_photos.import.done_toast", fallback: "已从 Apple 照片导入 %d 项（跳过云端 %d · 跳过重复 %d）"),

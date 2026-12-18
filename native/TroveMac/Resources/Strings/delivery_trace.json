@@ -1,0 +1,9 @@
+{
+  "customerDelivery.trace": {"en": "Delivery history & sources", "zh-Hans": "交付记录与参考来源"},
+  "customerDelivery.delivered": {"en": "Exported", "zh-Hans": "本版导出"},
+  "customerDelivery.retained": {"en": "Carried forward", "zh-Hans": "沿用上版"},
+  "customerDelivery.noBoards": {"en": "No linked board to show for this version.", "zh-Hans": "此版本没有可显示的关联画板。"},
+  "customerDelivery.moved": {"en": "The original board reference is no longer available.", "zh-Hans": "原画板中的引用已不可用。"},
+  "customerDelivery.selectRefs": {"en": "Select this version’s references on the board", "zh-Hans": "在画板上选中本版参考图"},
+  "customerDelivery.noUses": {"en": "No project deliveries used these references.", "zh-Hans": "这些参考图暂无项目交付记录。"}
+}

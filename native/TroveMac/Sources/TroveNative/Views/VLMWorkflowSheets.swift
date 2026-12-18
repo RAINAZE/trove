@@ -10,12 +10,22 @@ struct VLMWorkflowSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let initialWorkflow: VLMWorkflowKind
+    private let onBack: (() -> Void)?
     @ViewState private var selectedWorkflowOverride: VLMWorkflowKind? = nil
 
-    init(appState: AppState, initialWorkflow: VLMWorkflowKind = .smartQuery) {
+    init(appState: AppState, initialWorkflow: VLMWorkflowKind = .smartQuery, onBack: (() -> Void)? = nil) {
         self.appState = appState
         self._vlm = ObservedObject(wrappedValue: LocalVLMHub.shared)
         self.initialWorkflow = initialWorkflow
+        self.onBack = onBack
+    }
+
+    private func closeOrBack() {
+        if let onBack {
+            onBack()
+        } else {
+            dismiss()
+        }
     }
 
     private var selectedWorkflow: VLMWorkflowKind {
@@ -51,15 +61,15 @@ struct VLMWorkflowSheet: View {
                 switch selectedWorkflow {
                 case .smartQuery:
                     VLMSmartQueryWorkflowView(appState: appState, vlm: vlm) {
-                        dismiss()
+                        closeOrBack()
                     }
                 case .semanticRename:
                     VLMSemanticRenameWorkflowView(appState: appState, vlm: vlm) {
-                        dismiss()
+                        closeOrBack()
                     }
                 case .artDirectionBrief:
                     VLMArtDirectionBriefWorkflowView(appState: appState, vlm: vlm) {
-                        dismiss()
+                        closeOrBack()
                     }
                 case .mediaSummary:
                     VLMMediaSummaryWorkflowView(appState: appState, vlm: vlm)
@@ -71,7 +81,14 @@ struct VLMWorkflowSheet: View {
             Divider()
             footerBar
         }
-        .frame(minWidth: 700, idealWidth: 760, maxWidth: 920, minHeight: 520, idealHeight: 620, maxHeight: 780)
+        .frame(
+            minWidth: onBack == nil ? 700 : 0,
+            idealWidth: onBack == nil ? 760 : nil,
+            maxWidth: onBack == nil ? 920 : .infinity,
+            minHeight: onBack == nil ? 520 : 0,
+            idealHeight: onBack == nil ? 620 : nil,
+            maxHeight: onBack == nil ? 780 : .infinity
+        )
         .onAppear {
             vlm.ensureLoaded(for: appState.libraryPath)
             if vlm.discoveredServers.isEmpty && !vlm.isProbing {
@@ -81,14 +98,25 @@ struct VLMWorkflowSheet: View {
     }
 
     private var headerBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
+                if onBack != nil {
+                    Button {
+                        closeOrBack()
+                    } label: {
+                        Label(TroveL10n.t("common.back", fallback: "返回"), systemImage: "chevron.backward")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+                }
+
                 Image(systemName: "wand.and.sparkles")
                     .font(.system(size: 16, weight: .semibold))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(Color.accentColor)
 
-                VStack(alignment: .leading, spacing: 1.5) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(TroveL10n.t("vlm.copilot.title", fallback: "端侧 VLM 创意副驾"))
                         .font(.headline)
                     Text(selectedWorkflow.subtitle)
@@ -108,7 +136,7 @@ struct VLMWorkflowSheet: View {
 
                 Button {
                     appState.aiStudioTab = .settings
-                    dismiss()
+                    closeOrBack()
                 } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 13))
@@ -125,7 +153,7 @@ struct VLMWorkflowSheet: View {
                 }
             }
             .labelsHidden()
-            .pickerStyle(.segmented)
+            .troveTabPicker()
             .accessibilityLabel(TroveL10n.t("vlm.copilot.picker", fallback: "选择工作流"))
         }
         .padding(.horizontal, 20)
@@ -194,10 +222,12 @@ struct VLMWorkflowSheet: View {
 
             Spacer(minLength: 8)
 
-            Button(TroveL10n.t("common.close", fallback: "关闭")) {
-                dismiss()
+            if onBack == nil {
+                Button(TroveL10n.t("common.close", fallback: "关闭")) {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
             }
-            .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -244,7 +274,7 @@ private struct VLMSmartQueryWorkflowView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         AISectionHeader(
                             TroveL10n.t("vlm.sq.input_sec", fallback: "描述筛选条件"),
-                            subtitle: TroveL10n.t("vlm.sq.input_sub", fallback: "覆盖 82 项属性（美学 / 模糊 / 闭眼 / VLM / 血缘 / C2PA / 视频 / 字体 / 音频等）")
+                            subtitle: TroveL10n.t("vlm.sq.input_sub", fallback: "可按美学评分、清晰度、闭眼、素材来源、视频、字体或音频等属性筛选")
                         )
 
                         TextField(
@@ -297,7 +327,7 @@ private struct VLMSmartQueryWorkflowView: View {
 
                             Spacer()
 
-                            Text(TroveL10n.f("vlm.sq.catalog_count", fallback: "已启用 %d 项属性白名单校验", VLMCopilotEngine.all82PropertyCatalog.count))
+                            Text(TroveL10n.f("vlm.sq.catalog_count", fallback: "可用筛选属性 %d 项", VLMCopilotEngine.conditionCatalog.count))
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.tertiary)
                         }
@@ -563,7 +593,15 @@ private struct VLMSmartQueryWorkflowView: View {
 private struct VLMSemanticRenameWorkflowView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var vlm: LocalVLMHub
+    @ObservedObject private var selectionState: SelectionState
     let onDismiss: () -> Void
+
+    init(appState: AppState, vlm: LocalVLMHub, onDismiss: @escaping () -> Void) {
+        self.appState = appState
+        self.vlm = vlm
+        self._selectionState = ObservedObject(wrappedValue: appState.selectionState)
+        self.onDismiss = onDismiss
+    }
 
     @ViewState private var template: String = VLMCopilotEngine.defaultRenameTemplate
     @ViewState private var separator: String = "_"
@@ -575,12 +613,33 @@ private struct VLMSemanticRenameWorkflowView: View {
     @ViewState private var isApplying: Bool = false
     @ViewState private var errorMessage: String? = nil
 
+    @ViewState private var generation: Task<Void, Never>?
+    @ViewState private var targets: [UInt32] = []
+    @ViewState private var completed = 0
+    @ViewState private var generationID = UUID()
+    @ViewState private var sourceLibrary: TroveLibraryHandle?
+    @ViewState private var sourceRevision: UInt64 = 0
+    @ViewState private var sourceVaultRevision: UInt64 = 0
+
+    private var targetCount: Int {
+        if !selectionState.selectedItemIndices.isEmpty { return selectionState.selectedItemIndices.count }
+        if selectionState.primarySelectedIndex != nil { return 1 }
+        return min(appState.queryHandle?.total ?? 0, 16)
+    }
+
+    private var canResume: Bool { completed < targets.count && !isGenerating }
+
+    private var currentScope: Bool {
+        guard let sourceLibrary, appState.libHandle === sourceLibrary else { return false }
+        return sourceLibrary.rev == sourceRevision && sourceVaultRevision == appState.privacyVault.stateRevision
+    }
+
     private var targetIndices: [UInt32] {
         let selected = appState.orderedSelectedIndices()
         if !selected.isEmpty {
-            return Array(selected.prefix(32))
+            return selected
         }
-        if let primary = appState.primarySelectedIndex {
+        if let primary = selectionState.primarySelectedIndex {
             return [primary]
         }
         guard let qh = appState.queryHandle, qh.total > 0 else { return [] }
@@ -594,7 +653,7 @@ private struct VLMSemanticRenameWorkflowView: View {
     }
 
     private var isUsingSelection: Bool {
-        !appState.selectedItemIndices.isEmpty || appState.primarySelectedIndex != nil
+        !selectionState.selectedItemIndices.isEmpty || selectionState.primarySelectedIndex != nil
     }
 
     private var willChangeCount: Int {
@@ -631,8 +690,8 @@ private struct VLMSemanticRenameWorkflowView: View {
                         AISectionHeader(
                             TroveL10n.t("vlm.rename.tpl_sec", fallback: "语义命名模板"),
                             subtitle: isUsingSelection
-                                ? TroveL10n.f("vlm.rename.scope_sel", fallback: "目标：当前已选 %d 项（单批上限 32 项）", targetIndices.count)
-                                : TroveL10n.f("vlm.rename.scope_view", fallback: "未选中素材，将预览当前视图前 %d 项", targetIndices.count)
+                                ? TroveL10n.f("organize.rename_scope", fallback: "全部 %1$lld 项 · 每批 %2$lld 项 · 共 %3$lld 批", targetCount, VLMCopilotEngine.semanticRenameBatchSize, VLMCopilotEngine.renameBatchRanges(count: targetCount).count)
+                                : TroveL10n.f("vlm.rename.scope_view", fallback: "未选中素材，将预览当前视图前 %d 项", targetCount)
                         )
 
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -684,6 +743,13 @@ private struct VLMSemanticRenameWorkflowView: View {
 
                             Spacer(minLength: 8)
 
+                            if isGenerating {
+                                Button(TroveL10n.t("organize.pause", fallback: "暂停")) { generation?.cancel() }
+                                    .controlSize(.small)
+                            } else if canResume {
+                                Button(TroveL10n.t("organize.resume", fallback: "继续未完成的批次")) { runPreview(resume: true) }
+                                    .controlSize(.small)
+                            }
                             Button {
                                 runPreview()
                             } label: {
@@ -698,22 +764,34 @@ private struct VLMSemanticRenameWorkflowView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
-                            .disabled(isGenerating || targetIndices.isEmpty || !LocalVLMHub.isStrictlyLoopbackURL(vlm.effectiveEndpoint))
+                            .disabled(isApplying || isGenerating || targetCount == 0 || !LocalVLMHub.isStrictlyLoopbackURL(vlm.effectiveEndpoint))
                         }
                     }
                 }
 
+                if progressTotal > 0 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ProgressView(value: Double(progressDone), total: Double(progressTotal))
+                        let available = rows.lazy.filter { !$0.unavailable }.count
+                        Text(TroveL10n.f("organize.batch_done", fallback: "已处理 %1$lld / %2$lld · 预览 %3$lld · 不可用或受限 %4$lld", completed, progressTotal, available, completed - available))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
                 if let err = errorMessage, !err.isEmpty {
                     copilotErrorBanner(err)
                 }
 
                 if !rows.isEmpty {
-                    renameDiffTable
+                    renameDiffTable.disabled(isGenerating || canResume || isApplying)
                 }
             }
             .padding(20)
         }
         .troveSoftTopScrollEdge()
+        .onDisappear { generation?.cancel() }
+        .troveOnChange(of: selectionState.selectedItemIndices) { _, _ in resetPreview() }
+        .troveOnChange(of: appState.libraryPath) { _, _ in resetPreview() }
+        .troveOnChange(of: appState.privacyVault.stateRevision) { _, _ in resetPreview() }
     }
 
     private var renameDiffTable: some View {
@@ -726,7 +804,7 @@ private struct VLMSemanticRenameWorkflowView: View {
                     Spacer()
 
                     Button(TroveL10n.t("vlm.rename.select_all", fallback: "全选")) {
-                        for i in rows.indices { rows[i].isIncluded = true }
+                        for i in rows.indices where !rows[i].unavailable { rows[i].isIncluded = true }
                     }
                     .buttonStyle(.borderless)
                     .font(.caption)
@@ -742,7 +820,7 @@ private struct VLMSemanticRenameWorkflowView: View {
 
                 AISurfaceDivider()
 
-                VStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach($rows) { $row in
                         HStack(alignment: .center, spacing: 8) {
                             Toggle("", isOn: $row.isIncluded)
@@ -778,6 +856,7 @@ private struct VLMSemanticRenameWorkflowView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
+                        .disabled(row.unavailable)
 
                         if row.id != rows.last?.id {
                             AISurfaceDivider()
@@ -802,6 +881,10 @@ private struct VLMSemanticRenameWorkflowView: View {
                     Spacer(minLength: 8)
 
                     Button {
+                        guard currentScope else {
+                            errorMessage = WorkflowReadFailure(message: "selection_changed").localizedDescription
+                            return
+                        }
                         isApplying = true
                         Task {
                             let ok = await VLMCopilotEngine.applySemanticRename(rows: rows, appState: appState)
@@ -829,30 +912,67 @@ private struct VLMSemanticRenameWorkflowView: View {
         rows = VLMCopilotEngine.rebuildProposedRenameNames(rows: rows, template: template, separator: separator)
     }
 
-    private func runPreview() {
-        let targets = targetIndices
+    private func resetPreview() {
+        generation?.cancel()
+        generationID = UUID()
+        generation = nil
+        isGenerating = false
+        rows = []
+        targets = []
+        completed = 0
+        progressDone = 0
+        progressTotal = 0
+        sourceLibrary = nil
+        errorMessage = nil
+    }
+
+    private func runPreview(resume: Bool = false) {
+        if !resume {
+            resetPreview()
+            guard let lib = appState.libHandle else { return }
+            targets = targetIndices
+            progressTotal = targets.count
+            sourceLibrary = lib
+            sourceRevision = lib.rev
+            sourceVaultRevision = appState.privacyVault.stateRevision
+        }
         guard !targets.isEmpty else { return }
+        guard currentScope else {
+            errorMessage = WorkflowReadFailure(message: "selection_changed").localizedDescription
+            return
+        }
         isGenerating = true
         errorMessage = nil
-        progressDone = 0
-        progressTotal = targets.count
-        Task {
-            do {
-                let result = try await VLMCopilotEngine.buildSemanticRenamePreview(
-                    itemIndices: targets,
-                    template: template,
-                    separator: separator,
-                    forceCallVLM: forceCallVLM,
-                    appState: appState
-                ) { done, total in
-                    progressDone = done
-                    progressTotal = total
+        let source = targets
+        let id = generationID
+        generation = Task { @MainActor in
+            defer {
+                if generationID == id {
+                    isGenerating = false
+                    generation = nil
+                    progressDone = completed
                 }
-                rows = result
-            } catch {
-                errorMessage = error.localizedDescription
             }
-            isGenerating = false
+            do {
+                for range in VLMCopilotEngine.renameBatchRanges(count: source.count, startingAt: completed) {
+                    try Task.checkCancellation()
+                    guard currentScope else { throw WorkflowReadFailure(message: "selection_changed") }
+                    let result = try await VLMCopilotEngine.buildSemanticRenamePreview(
+                        itemIndices: Array(source[range]), template: template, separator: separator,
+                        forceCallVLM: forceCallVLM, appState: appState
+                    ) { done, _ in
+                        if !Task.isCancelled { progressDone = range.lowerBound + done }
+                    }
+                    try Task.checkCancellation()
+                    guard currentScope else { throw WorkflowReadFailure(message: "selection_changed") }
+                    rows.append(contentsOf: result)
+                    completed = range.upperBound
+                    progressDone = completed
+                }
+            } catch {
+                if !Task.isCancelled { errorMessage = error.localizedDescription }
+            }
+            if generationID == id { recomputeNames() }
         }
     }
 }
@@ -862,7 +982,15 @@ private struct VLMSemanticRenameWorkflowView: View {
 private struct VLMArtDirectionBriefWorkflowView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var vlm: LocalVLMHub
+    @ObservedObject private var selectionState: SelectionState
     let onDismiss: () -> Void
+
+    init(appState: AppState, vlm: LocalVLMHub, onDismiss: @escaping () -> Void) {
+        self.appState = appState
+        self.vlm = vlm
+        self._selectionState = ObservedObject(wrappedValue: appState.selectionState)
+        self.onDismiss = onDismiss
+    }
 
     private static let selectionBoardSentinel = "__trove_current_selection__"
 
@@ -884,7 +1012,7 @@ private struct VLMArtDirectionBriefWorkflowView: View {
     private var selectionFallbackIndices: [UInt32] {
         let sel = appState.orderedSelectedIndices()
         if !sel.isEmpty { return Array(sel.prefix(24)) }
-        if let primary = appState.primarySelectedIndex { return [primary] }
+        if let primary = selectionState.primarySelectedIndex { return [primary] }
         return []
     }
 
@@ -1181,6 +1309,13 @@ private struct VLMArtDirectionBriefWorkflowView: View {
 private struct VLMMediaSummaryWorkflowView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var vlm: LocalVLMHub
+    @ObservedObject private var selectionState: SelectionState
+
+    init(appState: AppState, vlm: LocalVLMHub) {
+        self.appState = appState
+        self.vlm = vlm
+        self._selectionState = ObservedObject(wrappedValue: appState.selectionState)
+    }
 
     private struct CandidateAsset: Identifiable, Hashable {
         var id: UInt32 { itemIdx }
@@ -1212,7 +1347,7 @@ private struct VLMMediaSummaryWorkflowView: View {
         }
 
         if let lb = appState.lightboxItemIdx { appendIfValid(lb) }
-        if let primary = appState.primarySelectedIndex { appendIfValid(primary) }
+        if let primary = selectionState.primarySelectedIndex { appendIfValid(primary) }
         for idx in appState.orderedSelectedIndices().prefix(20) {
             appendIfValid(idx)
         }

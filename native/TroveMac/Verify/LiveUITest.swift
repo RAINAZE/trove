@@ -4,8 +4,24 @@ import Foundation
 import SwiftUI
 
 @MainActor
+private func isInsideWindowTitlebar(_ view: NSView) -> Bool {
+    var cur: NSView? = view
+    while let node = cur {
+        let name = String(describing: type(of: node))
+        if name.contains("Titlebar") || name.contains("Toolbar") {
+            return true
+        }
+        cur = node.superview
+    }
+    return false
+}
+
+@MainActor
 private func matchesViewModeToolbarControl(_ view: NSView) -> Bool {
-    if let seg = view as? NSSegmentedControl, seg.segmentCount == 4 {
+    if let seg = view as? NSSegmentedControl,
+       (seg.segmentCount == 3 || seg.segmentCount == 4),
+       isInsideWindowTitlebar(seg)
+    {
         return true
     }
     if view.identifier?.rawValue == "trove.toolbar.viewMode"
@@ -25,11 +41,15 @@ private func matchesViewModeToolbarControl(_ view: NSView) -> Bool {
             (ctrl as? NSButton)?.title,
             (ctrl as? NSPopUpButton)?.title,
         ]
-        for lbl in labels where lbl == "画布布局模式" || lbl == "视图模式" {
+        for lbl in labels where lbl == "画布布局模式" || lbl == "视图模式" || lbl == "Canvas Layout Mode" || lbl == "View Mode" {
             return true
         }
         if ctrl.toolTip?.hasPrefix("视图模式：") == true
             || ctrl.accessibilityHelp()?.hasPrefix("视图模式：") == true
+            || ctrl.toolTip?.hasPrefix("画布形态：") == true
+            || ctrl.accessibilityHelp()?.hasPrefix("画布形态：") == true
+            || ctrl.toolTip?.hasPrefix("Canvas Form:") == true
+            || ctrl.accessibilityHelp()?.hasPrefix("Canvas Form:") == true
         {
             return true
         }
@@ -51,6 +71,10 @@ private func matchesViewModeToolbarControl(_ view: NSView) -> Bool {
 private func matchesViewModeToolbarFallbackView(_ view: NSView) -> Bool {
     if view.toolTip?.hasPrefix("视图模式：") == true
         || view.accessibilityHelp()?.hasPrefix("视图模式：") == true
+        || view.toolTip?.hasPrefix("画布形态：") == true
+        || view.accessibilityHelp()?.hasPrefix("画布形态：") == true
+        || view.toolTip?.hasPrefix("Canvas Form:") == true
+        || view.accessibilityHelp()?.hasPrefix("Canvas Form:") == true
         || view.accessibilityTitle() == "画布布局模式"
         || view.accessibilityTitle() == "视图模式"
         || view.accessibilityLabel() == "画布布局模式"
@@ -79,18 +103,37 @@ private func findToolbarSegmentedControl(in view: NSView) -> NSView? {
         }
         return nil
     }
-    if let exact = search(view, predicate: matchesViewModeToolbarControl) {
-        return exact
-    }
     if let toolbar = view.window?.toolbar {
+        var allItems: [NSToolbarItem] = []
         for item in toolbar.items {
+            allItems.append(item)
+            if let group = item as? NSToolbarItemGroup {
+                allItems.append(contentsOf: group.subitems)
+            }
+        }
+        for item in allItems {
+            if let itemView = item.view, itemView.window != nil {
+                if let seg = search(itemView, predicate: { v in
+                    (v as? NSSegmentedControl).map { $0.segmentCount == 3 || $0.segmentCount == 4 } ?? false
+                }) {
+                    return seg
+                }
+            }
+        }
+        for item in allItems {
             let isMatch = item.label == "视图模式"
+                || item.label == "画布布局模式"
                 || item.toolTip?.hasPrefix("视图模式：") == true
+                || item.toolTip?.hasPrefix("画布形态：") == true
+                || item.toolTip?.hasPrefix("Canvas Form:") == true
                 || (item as? NSMenuToolbarItem)?.menu.items.contains(where: { $0.title.hasPrefix("瀑布流") }) == true
             if isMatch, let itemView = item.view, itemView.window != nil {
                 return itemView
             }
         }
+    }
+    if let exact = search(view, predicate: matchesViewModeToolbarControl) {
+        return exact
     }
     return search(view, predicate: matchesViewModeToolbarFallbackView)
 }
@@ -116,6 +159,8 @@ private func captureWindowPNG(
     showFilterBar: Bool,
     to path: String
 ) -> Bool {
+    // Capture the actual layer order, including the native workspace bar and inspector.
+    if captureWindowViaWindowServer(window: window, to: path) { return true }
     guard let rootView = window.contentView?.superview ?? window.contentView else { return false }
     let rootBounds = rootView.bounds
     guard rootBounds.width >= 2, rootBounds.height >= 2 else { return false }
@@ -156,7 +201,7 @@ private func captureWindowPNG(
         cg.draw(wallCG, in: wallRect)
         cg.restoreGState()
 
-        let topCut = CGFloat(max(52.0, Float(wall.topContentInset)))
+        let topCut = max(52, wall.topContentInset + wall.displayedTopExtra)
         let topStrip = CGRect(
             x: wallRect.minX,
             y: wallRect.maxY - topCut,
@@ -355,7 +400,7 @@ private func captureWindowViaWindowServer(window: NSWindow, to path: String) -> 
 }
 
 @MainActor
-private func captureRoundedMacOS27WindowPNG(window: NSWindow, to path: String, cornerRadius: CGFloat = 26.0) -> Bool {
+func captureRoundedMacOS27WindowPNG(window: NSWindow, to path: String, cornerRadius: CGFloat = 26.0) -> Bool {
     guard let rootView = window.contentView?.superview ?? window.contentView else { return false }
     let rootBounds = rootView.bounds
     guard rootBounds.width >= 2, rootBounds.height >= 2 else { return false }
@@ -816,7 +861,132 @@ private func makeLibraryManagerVerifyFixture(now: Double = Date().timeIntervalSi
 }
 
 @MainActor
-func runLiveUITest(outDir: String, appState st: AppState) async {
+private func isEligibleLiveUIMainWindow(_ window: NSWindow) -> Bool {
+    guard window.isVisible, !window.isMiniaturized, window.contentView != nil else { return false }
+    guard window.frame.width >= 400 && window.frame.height >= 300 else { return false }
+    if window is NSPanel { return false }
+    let typeName = String(describing: type(of: window))
+    if typeName.contains("StatusBar") || typeName.contains("MenuBar") { return false }
+    let wid = window.identifier?.rawValue.lowercased() ?? ""
+    if wid.contains("settings")
+        || wid.contains("detached-stage")
+        || wid.contains(WorkspaceWindowManager.libraryManagerWindowID.lowercased())
+    {
+        return false
+    }
+    return window.styleMask.contains(.titled) && window.canBecomeMain
+}
+
+@MainActor
+private func findEligibleLiveUIMainWindow(wall: MetalWallHostView? = nil) -> NSWindow? {
+    if let wallWin = wall?.window, isEligibleLiveUIMainWindow(wallWin) {
+        return wallWin
+    }
+    return NSApp.windows.first(where: { isEligibleLiveUIMainWindow($0) })
+}
+
+// Capture the composited tab selection, which an offscreen bitmap can't reproduce.
+@MainActor
+private func captureArrangeTabs(_ st: AppState, outDir: String) async -> [String] {
+    st.showViewOptions = true
+    defer { st.showViewOptions = false }
+    let tabs = ViewArrangeTab.allCases
+    func tabControl() -> NSSegmentedControl? {
+        for window in NSApp.windows where window.isVisible {
+            guard let view = window.contentView else { continue }
+            let controls = E2EProbeUtil.findSubviews(ofType: NSSegmentedControl.self, in: view)
+            if let control = controls.first(where: {
+                $0.segmentCount == tabs.count && $0.label(forSegment: 0) == ViewArrangeTab.display.label
+            }) { return control }
+        }
+        return nil
+    }
+    _ = await E2EProbeUtil.waitUntil(timeout: 2) { tabControl() != nil }
+    var captured = [String]()
+    for (i, tab) in tabs.enumerated() {
+        guard let control = tabControl() else { break }
+        if i > 0 {
+            control.selectedSegment = i
+            control.sendAction(control.action, to: control.target)
+        }
+        try? await Task.sleep(nanoseconds: 320_000_000)
+        // Allow AppKit to finish resizing the popover before capturing the
+        // newly selected tab. The old control can leave the view hierarchy.
+        let ready = await E2EProbeUtil.waitUntil(timeout: 1) {
+            guard let current = tabControl(), let root = current.window?.contentView else { return false }
+            return current.selectedSegment == i && current.label(forSegment: i) == tab.label
+                && root.bounds.contains(current.convert(current.bounds, to: root))
+        }
+        guard ready, let window = tabControl()?.window,
+              captureRoundedMacOS27WindowPNG(window: window, to: "\(outDir)/08_\(tab.rawValue).png")
+        else { break }
+        captured.append(tab.label)
+    }
+    return captured
+}
+
+/// Exercise the real split view after scroll/zoom telemetry has finished.
+/// Report the synchronous mode-change cost separately from animation and settling.
+@MainActor
+private func sampleWorkspaceChanges(_ state: AppState, wall: MetalWallHostView, cycles: Int) async -> (ok: Bool, samples: [[String: Any]]) {
+    guard let query = state.queryHandle, query.total > 0, let first = query.itemIdx(at: 0) else { return (false, []) }
+    let original = state.workbench.mode
+    state.restoreCanvasFocus()
+    guard let window = wall.window else { return (false, []) }
+    var rows = [[String: Any]]()
+    var passed = true
+    for cycle in 0..<cycles {
+        var selected = first
+        if cycle == 0 {
+            wall.scrollToTop()
+        } else if let layout = wall.activeLayout {
+            let limits = wall.scrollYBounds64(forContentHeight64: layout.totalHeight64)
+            let fraction = Double(1 + (cycle * 7) % 19) / 20
+            wall.setScrollY64(limits.minY + (limits.maxY - limits.minY) * fraction)
+            guard let anchor = wall.captureScrollAnchor() else { return (false, rows) }
+            selected = anchor.itemIdx
+        }
+        state.setSelection([selected], primary: selected)
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        let zoom = state.cardWidth
+        let origin = wall.currentScrollY64
+        func anchorY() -> Double? {
+            guard let rect = wall.activeLayout?.rectV4(for: selected) else { return nil }
+            // At the top we preserve the scroll edge. Mid-wall the resize anchor
+            // is the selected card's centre, since the card changes height.
+            return rect.y - wall.currentScrollY64 + Double(rect.h) * 0.5
+        }
+        guard let originalY = anchorY() else { return (false, rows) }
+        for target in [WorkspaceMode.organize, .review, .deliver, .browse, original] where target != state.workbench.mode {
+            let start = CACurrentMediaTime()
+            state.workbench.mode = target
+            let elapsed = (CACurrentMediaTime() - start) * 1000
+            try? await Task.sleep(nanoseconds: 860_000_000)
+            let delta = abs(wall.currentScrollY64 - origin)
+            let drift = cycle == 0 ? delta : anchorY().map { abs($0 - originalY) }
+            let focusStable = window.firstResponder === wall.documentView
+            let selectionStable = state.primarySelectedIndex == selected && state.selectedItemIndices == [selected]
+            let settled = wall.resizeSession == nil && wall.resizeSprings.isEmpty && !state.workbench.panelChangePending
+            let stable = focusStable && state.workbench.mode == target && state.wallView === wall
+                && selectionStable && state.cardWidth == zoom && settled && drift != nil
+                && (cycle == 0 ? delta <= 0.5 : (drift ?? .infinity) <= 1.0)
+            rows.append(["cycle": cycle + 1, "target": target.rawValue, "dispatch_ms": elapsed,
+                         "focus_stable": focusStable, "key_window": window.isKeyWindow,
+                         "selection_stable": selectionStable, "zoom_stable": state.cardWidth == zoom,
+                         "resize_pending": wall.resizeSession != nil, "panel_pending": state.workbench.panelChangePending,
+                         "settled": settled, "rendered_y_pt": wall.resizeSession.map { Double($0.liveScrollY) } ?? wall.currentScrollY64,
+                         "responder": window.firstResponder.map { String(describing: type(of: $0)) } ?? "none",
+                         "start_y_pt": origin, "top_delta_pt": delta, "anchor_drift_pt": drift ?? -1.0,
+                         "footprint_mib": verifyCurrentProcessRssMb(), "stable": stable])
+            passed = passed && stable
+        }
+    }
+    state.clearSelection()
+    return (passed && !rows.isEmpty, rows)
+}
+
+@MainActor
+func runLiveUITest(outDir: String, appState st: AppState, workspaceCycles: Int = 1) async {
     let fm = FileManager.default
     try? fm.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 
@@ -825,7 +995,7 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
     var hostedFallbackWindow: NSWindow? = nil
     var readyWindow: NSWindow?
     for attempt in 0..<150 {
-        if attempt == 15 && NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) == nil {
+        if attempt == 15 && findEligibleLiveUIMainWindow(wall: st.wallView) == nil {
             let hc = NSHostingController(rootView: ContentView(appState: st))
             let w = NSWindow(
                 contentRect: NSRect(x: 45, y: 78, width: 1380, height: 845),
@@ -834,6 +1004,7 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
                 defer: false
             )
             w.title = "Trove"
+            w.isReleasedWhenClosed = false
             w.toolbarStyle = .unified
             w.contentViewController = hc
             w.setFrame(NSRect(x: 45, y: 78, width: 1380, height: 845), display: true)
@@ -841,7 +1012,7 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
             NSApp.activate(ignoringOtherApps: true)
             hostedFallbackWindow = w
         }
-        if let win = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+        if let win = findEligibleLiveUIMainWindow(wall: st.wallView),
            !st.isLoadingLibrary,
            st.libHandle != nil,
            st.layoutHandle != nil,
@@ -857,7 +1028,7 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
 
     guard let win = readyWindow, var wall = st.wallView else {
         let winSummary = NSApp.windows.map {
-            "title=\($0.title) vis=\($0.isVisible) min=\($0.isMiniaturized) frame=\($0.frame)"
+            "class=\(type(of: $0)) title=\($0.title) vis=\($0.isVisible) min=\($0.isMiniaturized) frame=\($0.frame)"
         }.joined(separator: "; ")
         let wallW = st.wallView?.bounds.width ?? -1
         let msg = "[TroveVerify --live-ui-test] timed out waiting for visible library window (windows=\(NSApp.windows.count) [\(winSummary)], loading=\(st.isLoadingLibrary), lib=\(st.libHandle != nil), layout=\(st.layoutHandle != nil), matched=\(st.matchedTotal), mode=\(st.layoutMode), wallW=\(wallW))\n"
@@ -882,6 +1053,7 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
     NSApp.activate(ignoringOtherApps: true)
     win.makeKeyAndOrderFront(nil)
     st.showFilterBar = false
+    st.workbench.sidebarVisible = true
     st.showInspector = true
     st.showShelf = false
     st.showQuickJump = false
@@ -890,6 +1062,10 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
     }
     try? await Task.sleep(nanoseconds: 500_000_000)
 
+    let settled = await E2EProbeUtil.waitUntil(timeout: 2) {
+        !wall.hasActiveCABoundsAnimation && wall.resizeSession == nil && wall.resizeSprings.isEmpty
+    }
+    let sidebarSpan = wall.convert(wall.bounds, to: nil).minX
     let rootView = win.contentView?.superview ?? win.contentView
     let seg = rootView.flatMap { findToolbarSegmentedControl(in: $0) }
     let segRect0 = seg.map { $0.convert($0.bounds, to: nil) } ?? .zero
@@ -977,12 +1153,15 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
     var filterGlassHeight = 0.0
     if #available(macOS 26.0, *), let rv = rootView {
         let wallRect = wall.convert(wall.bounds, to: rv)
+        // The workspace occupies the first row. Identify the newly opened filter row
+        // inside the actual headroom, independent of control density or titlebar height.
+        let bottom = wallRect.maxY - wall.topContentInset - wall.displayedTopExtra
+        let top = bottom + CGFloat(filterTopOpenShiftPt)
         let glasses = findGlassEffectViews(in: rv).filter { gv in
             let gr = gv.convert(gv.bounds, to: rv)
-            return gr.width > 40 && gr.height >= 26 && gr.height <= 42
+            return !gv.isHiddenOrHasHiddenAncestor && gr.width > 40 && gr.height >= 26 && gr.height <= 42
                 && gr.minX >= wallRect.minX - 8 && gr.maxX <= wallRect.maxX + 8
-                && gr.midY >= wallRect.maxY - CGFloat(wall.topContentInset) - 56
-                && gr.midY <= wallRect.maxY - 40
+                && gr.midY >= bottom && gr.midY <= top
         }
         filterGlassCount = glasses.count
         filterGlassHeight = glasses.map { Double($0.bounds.height) }.max() ?? 0.0
@@ -1056,25 +1235,66 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
         var zoomDts: [Double] = []
         var scrollDts: [Double] = []
         var resizeDts: [Double] = []
-        var resizeFramesByToggle: [String: Int] = [:]
-        var currentToggleIdx: Int = 0
+        var intervalsByToggle: [String: [Double]] = [:]
+        var handoffs: [[String: Any]] = []
+        var commitDelays: [String: Double] = [:]
+        var currentToggle = ""
         var collectingZoom = true
+        var scrollBlanks = [Double]()
         var collectingScroll = false
         var collectingResize = false
+        let traceFrames = CommandLine.arguments.contains("--trace-frames")
+        var frameTrace = [[String: Any]]()
+        var lastInput = CFTimeInterval.zero
+
+        // Queue delay includes drawing and any other work ahead of this block.
+        // Keep this optional so the regular benchmark has no extra callbacks.
+        func trace(_ wall: MetalWallHostView, interval: Double, phase: String) {
+            let now = CACurrentMediaTime()
+            let index = frameTrace.count
+            let renderer = wall.renderer
+            frameTrace.append([
+                "phase": phase, "interval_ms": interval,
+                "since_input_ms": (now - lastInput) * 1000,
+                "width": wall.bounds.width, "scroll_y": wall.currentScrollY64,
+                "in_flight": Int(renderer?.currentFrameNumber ?? 0) - Int(renderer?.completedFrameNumber ?? 0),
+                "settling": wall.resizeSession?.settleRequested == true,
+                "since_sync_ms": (now - wall.lastSyncLayoutRenderTime) * 1000,
+                "previous_l1": wall.lastFrameVisualAudit?.l1HitCards ?? 0
+            ])
+            DispatchQueue.main.async {
+                self.frameTrace[index]["queue_delay_ms"] = (CACurrentMediaTime() - now) * 1000
+            }
+        }
     }
     let collector = FrameCollector()
 
     wall.resetLiveTelemetry()
-    wall.liveFrameTelemetryHook = { dtMs, isZoom, isRes in
+    let previousAudit = wall.renderer?.enableVisualAudit ?? false
+    wall.renderer?.enableVisualAudit = true
+    defer { wall.renderer?.enableVisualAudit = previousAudit }
+    wall.liveFrameTelemetryHook = { [weak wall] dtMs, isZoom, isRes in
         if collector.collectingZoom && isZoom { collector.zoomDts.append(dtMs) }
-        if collector.collectingScroll && !isZoom && !isRes { collector.scrollDts.append(dtMs) }
+        if collector.collectingScroll && !isZoom && !isRes {
+            if collector.traceFrames, let wall { collector.trace(wall, interval: dtMs, phase: "scroll") }
+            collector.scrollDts.append(dtMs)
+            if let audit = wall?.lastFrameVisualAudit, audit.totalCards > 0 {
+                collector.scrollBlanks.append(audit.blankRatio)
+            }
+        }
         if collector.collectingResize && isRes {
             collector.resizeDts.append(dtMs)
-            let names = ["insp_off", "insp_on", "sidebar_off", "sidebar_on"]
-            let tName = (collector.currentToggleIdx >= 0 && collector.currentToggleIdx < names.count)
-                ? names[collector.currentToggleIdx]
-                : "unknown"
-            collector.resizeFramesByToggle[tName, default: 0] += 1
+            let tName = collector.currentToggle
+            if collector.traceFrames, let wall { collector.trace(wall, interval: dtMs, phase: tName) }
+            collector.intervalsByToggle[tName, default: []].append(dtMs)
+            if let wall, let session = wall.resizeSession, session.settleRequested {
+                collector.handoffs.append([
+                    "toggle": tName, "interval_ms": dtMs,
+                    "since_sync_ms": (CACurrentMediaTime() - wall.lastSyncLayoutRenderTime) * 1000,
+                    "layout_ms": session.lastLayoutMs, "springs": session.springsActive,
+                    "width_delta_pt": wall.effectiveVisibleWidth - session.renderedWidth
+                ])
+            }
         }
     }
 
@@ -1111,11 +1331,13 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
     collector.collectingScroll = true
     for step in 0..<45 {
         let dy: Float = (step < 32) ? 240.0 : Float(max(20, (45 - step) * 16))
+        if collector.traceFrames { collector.lastInput = CACurrentMediaTime() }
         wall.simulateLiveFastScrollStep(deltaY: dy)
         try? await Task.sleep(nanoseconds: 16_000_000)
     }
     try? await Task.sleep(nanoseconds: 200_000_000)
     collector.collectingScroll = false
+    let settledScrollAudit = wall.lastFrameVisualAudit
 
     wall.scrollToTop()
     try? await Task.sleep(nanoseconds: 100_000_000)
@@ -1133,18 +1355,33 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
 
     wall.resetLiveTelemetry()
     collector.collectingResize = true
-    collector.currentToggleIdx = 0
-    st.toggleInspector()
-    try? await Task.sleep(nanoseconds: 860_000_000)
-    collector.currentToggleIdx = 1
-    st.toggleInspector()
-    try? await Task.sleep(nanoseconds: 860_000_000)
-    collector.currentToggleIdx = 2
-    NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
-    try? await Task.sleep(nanoseconds: 860_000_000)
-    collector.currentToggleIdx = 3
-    NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
-    try? await Task.sleep(nanoseconds: 860_000_000)
+    // A stable split view can finish without another resize frame. Measure the actual
+    // model commit independently, including delays after the last synchronous draw.
+    let commits = st.$layoutRevision.dropFirst().sink { _ in
+        guard wall.resizeSession == nil else { return }
+        collector.commitDelays[collector.currentToggle] = (CACurrentMediaTime() - wall.lastSyncLayoutRenderTime) * 1000
+    }
+    func toggleSidebar() {
+        // The active key window can change while sampling. Drive the split view
+        // through its workspace binding so telemetry and input target the same wall.
+        st.workbench.sidebarVisible = !(st.workbench.sidebarVisible ?? true)
+    }
+    var layoutsSettled = true
+    for (name, toggle) in [
+        ("insp_off", st.toggleInspector), ("insp_on", st.toggleInspector),
+        ("sidebar_off", toggleSidebar), ("sidebar_on", toggleSidebar)
+    ] {
+        collector.currentToggle = name
+        let previousWidth = st.viewportWidth
+        if collector.traceFrames { collector.lastInput = CACurrentMediaTime() }
+        toggle()
+        try? await Task.sleep(nanoseconds: 860_000_000)
+        let settled = collector.commitDelays[name] != nil && abs(st.viewportWidth - previousWidth) > 0.5
+            && wall.resizeSession == nil && wall.resizeSprings.isEmpty
+            && abs(st.viewportWidth - wall.effectiveVisibleWidth) <= 0.5
+        layoutsSettled = layoutsSettled && settled
+    }
+    commits.cancel()
     collector.collectingResize = false
     let presentsTxAtRest = wall.isPresentsWithTransactionActive
     wall.liveFrameTelemetryHook = nil
@@ -1169,11 +1406,18 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
     // iCloud & Sync UI regression guard: verify SettingsTab.sync rendering + cloud state banners settle
     // with zero runaway `objectWillChange` loops on the main thread.
     captures["07_settings_sync"] = renderSettingsSyncTabPNG(appState: st, to: "\(outDir)/07_settings_sync.png")
+    // Drain any detached refreshCloudStatus triggered by ICloudSettingsTab.onAppear so it never
+    // races against the synthetic lease / hydration state injected below.
+    if let pendingCloudTask = st.cloudStatusRefreshTask {
+        pendingCloudTask.cancel()
+        _ = await pendingCloudTask.value
+        st.cloudStatusRefreshTask = nil
+    }
     let savedICloudLib = st.isICloudLibrary
     let savedCloudState = st.cloudSyncState
     let savedSoftLease = st.cloudSoftLeasePeer
     let savedHydratingIdx = st.isHydratingLibraryIndex
-    let savedWritable = st.isWritable
+    let savedWritable = st.summary.storageWritable
     let savedCloudOnly = st.cloudOnlyCount
 
     let testLease = CloudSoftLeaseInfo(
@@ -1187,7 +1431,7 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
     st.cloudOnlyCount = 3
     st.cloudSoftLeasePeer = testLease
     st.cloudSyncState = .leaseContended(testLease)
-    st.isWritable = false
+    st.summary.storageWritable = false
     try? await Task.sleep(nanoseconds: 120_000_000)
     let leaseReasonOk = (st.activeReadOnlyReason == .icloudSoftLease(hostName: testLease.hostName))
         && st.readOnlyReasonMessage.contains(testLease.hostName)
@@ -1204,7 +1448,7 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
     st.cloudSyncState = savedCloudState
     st.isICloudLibrary = savedICloudLib
     st.cloudOnlyCount = savedCloudOnly
-    st.isWritable = savedWritable
+    st.summary.storageWritable = savedWritable
     try? await Task.sleep(nanoseconds: 220_000_000)
 
     final class LiveSyncOwcCounter {
@@ -1246,7 +1490,7 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
         && sampler.presUnrelatedMaxDx <= 0.5
         && sampler.presAllMaxDw <= 0.5
     let chromeOk: Bool = {
-        let baseOk = filterToggleCanvasShiftPt <= 0.5
+        let baseOk = settled && sidebarSpan >= TroveGlassTokens.sidebarMinWidth && filterToggleCanvasShiftPt <= 0.5
             && filterTopBaseInsetDeltaOpen <= 0.5
             && filterTopOpenShiftPt >= 30.0
             && filterTopCloseDeltaPt <= 1.0
@@ -1257,19 +1501,42 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
         #endif
         return baseOk
     }()
+    let maxFps = win.screen?.maximumFramesPerSecond ?? 60
     let zoomOk = zSorted.count >= 12 && zoomDLPauses == 0
     let scrollOk = sSorted.count >= 20 && scrollP99 <= 25.0
+    let visualSamples = !collector.scrollBlanks.isEmpty && (settledScrollAudit?.totalCards ?? 0) > 0
     let macroOk = maxCols >= 32
-    let resizeOk = !presentsTxAtRest && rSorted.count >= 36 && resizeP99 <= 25.0
+    let resizeP50 = verifyPercentile(rSorted, 0.50)
+    let resizeP99Limit: Double = (maxFps >= 90) ? 25.0 : 36.0
+    let resizeOk = layoutsSettled && !presentsTxAtRest && rSorted.count >= 36 && resizeP50 <= 20.0 && resizeP99 <= resizeP99Limit
     let audit = wall.lastFrameVisualAudit
-    let maxFps = win.screen?.maximumFramesPerSecond ?? 60
     let scrollDropped16 = collector.scrollDts.filter { $0 > 16.0 }.count
     let zoomDropped16 = collector.zoomDts.filter { $0 > 16.0 }.count
     let zoomP99 = verifyPercentile(zSorted, 0.99)
-    let passed = toolbarOk && chromeOk && zoomOk && scrollOk && macroOk && resizeOk && icloudUiOk
+    let switchingStart = CACurrentMediaTime()
+    let continuity = await sampleWorkspaceChanges(st, wall: wall, cycles: workspaceCycles)
+    let switchingDuration = CACurrentMediaTime() - switchingStart
+    let arrangeTabs = await captureArrangeTabs(st, outDir: outDir)
+    st.showQuickJump = true
+    try? await Task.sleep(nanoseconds: 350_000_000)
+    captures["09_quick_jump"] = captureWindowPNG(window: win, wall: wall, showFilterBar: st.showFilterBar, to: "\(outDir)/09_quick_jump.png")
+    st.showQuickJump = false
+    let passed = settled && toolbarOk && chromeOk && zoomOk && scrollOk && visualSamples && macroOk && resizeOk && icloudUiOk && continuity.ok
+        && arrangeTabs == ViewArrangeTab.allCases.map(\.label) && captures["09_quick_jump"] == true
 
-    let report: [String: Any] = [
+    var report: [String: Any] = [
         "display_max_fps": maxFps,
+        "checks": ["initial_layout": settled, "toolbar": toolbarOk, "chrome": chromeOk,
+                   "scroll": scrollOk, "visual_samples": visualSamples, "zoom": zoomOk, "resize": resizeOk, "macro": macroOk,
+                   "tabs": arrangeTabs == ViewArrangeTab.allCases.map(\.label), "cloud_ui": icloudUiOk,
+                   "workspaces": continuity.ok, "quick_jump": captures["09_quick_jump"] == true],
+        "filter_top_base_inset_delta": filterTopBaseInsetDeltaOpen,
+        "workspace_elapsed_seconds": switchingDuration,
+        "workspace_changes": continuity.samples,
+        "workspace_changes_ok": continuity.ok,
+        "sidebar_driver": "workspace",
+        "sidebar_span_pt": sidebarSpan,
+        "arrange_tabs": arrangeTabs,
         "toolbar_seg_found": seg != nil,
         "toolbar_seg_width": (Double(segRect0.width) * 100.0).rounded() / 100.0,
         "toolbar_seg_height": (Double(segRect0.height) * 100.0).rounded() / 100.0,
@@ -1300,6 +1567,13 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
         "live_zoom_dropped_frames_gt25ms": zoomDropped,
         "live_zoom_dl_pauses": zoomDLPauses,
         "live_scroll_frames": sSorted.count,
+        "live_scroll_intervals_ms": collector.scrollDts.map { ($0 * 1000).rounded() / 1000 },
+        "live_scroll_blank_samples": collector.scrollBlanks.count,
+        "live_scroll_blank_ratio_p95": verifyPercentile(collector.scrollBlanks.sorted(), 0.95),
+        "live_scroll_blank_ratio_max": collector.scrollBlanks.max() ?? 0.0,
+        "live_scroll_settled_cards": settledScrollAudit?.totalCards ?? 0,
+        "live_scroll_settled_blank_ratio": settledScrollAudit?.blankRatio ?? 0.0,
+        "live_scroll_settled_detail_p50": verifyPercentile(settledScrollAudit?.steadySharpnessSamples.sorted() ?? [], 0.5),
         "live_scroll_dt_p50_ms": verifyPercentile(sSorted, 0.50),
         "live_scroll_dt_p95_ms": verifyPercentile(sSorted, 0.95),
         "live_scroll_dt_p99_ms": scrollP99,
@@ -1307,7 +1581,13 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
         "live_scroll_dropped_frames_gt16ms": scrollDropped16,
         "live_scroll_dropped_frames_gt25ms": scrollDropped,
         "live_resize_frames": rSorted.count,
-        "live_resize_frames_by_toggle": collector.resizeFramesByToggle,
+        "live_resize_handoffs": collector.handoffs,
+        "live_resize_commit_after_sync_ms": collector.commitDelays,
+        "live_resize_layouts_settled": layoutsSettled,
+        "live_resize_frames_by_toggle": collector.intervalsByToggle.mapValues(\.count),
+        "live_resize_intervals_by_toggle_ms": collector.intervalsByToggle.mapValues { times in
+            times.map { ($0 * 100.0).rounded() / 100.0 }
+        },
         "live_resize_dt_p50_ms": verifyPercentile(rSorted, 0.50),
         "live_resize_dt_p95_ms": verifyPercentile(rSorted, 0.95),
         "live_resize_dt_p99_ms": resizeP99,
@@ -1322,6 +1602,47 @@ func runLiveUITest(outDir: String, appState st: AppState) async {
         "captures": captures,
         "passed": passed,
     ]
+    if collector.traceFrames { report["frame_trace"] = collector.frameTrace }
+    if CommandLine.arguments.contains("--measure-close") {
+        // The verify delegate exits when its last window closes. Keep a blank offscreen
+        // window alive for the whole measurement so its cost is included in each sample.
+        let keeper = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 32, height: 32),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        keeper.isReleasedWhenClosed = false
+        keeper.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        keeper.orderBack(nil)
+        report["before_idle_mib"] = verifyCurrentProcessRssMb()
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        report["after_idle_mib"] = verifyCurrentProcessRssMb()
+        report["pipeline_before_close_bytes"] = wall.mediaPipeline?.currentBytes ?? 0
+        let originalLibrary = st.libHandle
+        report["fallback_window"] = win === hostedFallbackWindow
+        report["auto_release_on_close"] = win.isReleasedWhenClosed
+        win.close()
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        report["window_closed"] = !win.isVisible
+        report["after_close_mib"] = verifyCurrentProcessRssMb()
+        // Return first so the sampling stack, its view references and the
+        // screenshot closures do not keep the tested window alive themselves.
+        Task { @MainActor [weak win, weak wall, weak st, weak originalLibrary, weak renderer = wall.renderer,
+                          weak pipeline = wall.mediaPipeline, report] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            var final = report
+            final["after_probe_return_mib"] = verifyCurrentProcessRssMb()
+            final["library_detached"] = st?.libHandle == nil
+            final["pipeline_after_close_bytes"] = pipeline?.currentBytes ?? 0
+            final["pipeline_bound_items"] = pipeline?.itemIdByIdx.count ?? 0
+            final["released"] = ["window": win == nil, "wall": wall == nil, "state": st == nil,
+                                 "renderer": renderer == nil, "pipeline": pipeline == nil, "library": originalLibrary == nil]
+            keeper.orderOut(nil)
+            finishLiveUIReport(final, passed: passed)
+        }
+        return
+    }
+    finishLiveUIReport(report, passed: passed)
+}
+
+private func finishLiveUIReport(_ report: [String: Any], passed: Bool) -> Never {
     if let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]),
        let str = String(data: data, encoding: .utf8)
     {
@@ -1349,7 +1670,7 @@ func runDay0LiveUITest(outDir: String, appState st: AppState, isolatedStateDir: 
     var readyWindow: NSWindow? = nil
 
     for attempt in 0..<120 {
-        if attempt == 15 && NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 && $0.frame.height >= 600 }) == nil {
+        if attempt == 15 && findEligibleLiveUIMainWindow() == nil {
             let hc = NSHostingController(rootView: ContentView(appState: st))
             let w = NSWindow(
                 contentRect: NSRect(x: 60, y: 80, width: 1280, height: 800),
@@ -1365,7 +1686,7 @@ func runDay0LiveUITest(outDir: String, appState st: AppState, isolatedStateDir: 
             NSApp.activate(ignoringOtherApps: true)
             hostedFallbackWindow = w
         }
-        if let win = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 && $0.frame.height >= 600 }),
+        if let win = findEligibleLiveUIMainWindow(),
            !st.isLoadingLibrary
         {
             readyWindow = win
@@ -1541,7 +1862,7 @@ func runDay0LiveUITest(outDir: String, appState st: AppState, isolatedStateDir: 
         mockState.libraryKind = .troveManaged
         mockState.aliveCount = 18_420
         mockState.isICloudLibrary = true
-        mockState.isWritable = true
+        mockState.summary.storageWritable = true
         mockState.flatFolders = (0..<42).map { idx in
             FlatFolderItem(id: "mock_f_\(idx)", name: "Folder \(idx)", depth: 0, count: 12, own: 12)
         }

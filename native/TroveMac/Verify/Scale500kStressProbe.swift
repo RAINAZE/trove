@@ -15,7 +15,7 @@ private let scaleSqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type
 /// 4) Pure-Rust mmap `TroveVecIndexHandle` (`trove_vec_*`) Scope-Aware RRF with 0 out-of-scope leaks;
 /// 5) Paged L0 ASTC 8x8 / L1 / L2 GPU memory budget governance (`<= 512 MiB` L0 cap);
 /// 6) 120Hz (`< 8.33 ms`) offscreen Metal render frame timing across top / mid / >20M deep-bottom scroll positions.
-func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int32 {
+func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?, profileWall: Bool = false) -> Int32 {
     let targetCount = max(10_000, itemCount)
     let fm = FileManager.default
     let tmpRoot = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
@@ -182,6 +182,7 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
     // --- 3. V4 f64 Y Large-Coordinate Precision (> 16.77M Float32 cliff) ---
     let offW = 1440
     let offH = 900
+    let beforeLayoutMB = profileWall ? verifyCurrentProcessRssMb() : 0
     let tLay0 = CFAbsoluteTimeGetCurrent()
     guard let layV4 = lib.computeLayoutV4(
         query: qh,
@@ -201,6 +202,7 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
     }
     let layoutV4Ms = (CFAbsoluteTimeGetCurrent() - tLay0) * 1000.0
 
+    let afterLayoutMB = profileWall ? verifyCurrentProcessRssMb() : 0
     let totalHeight64 = layV4.totalHeight64
     let float32Cliff: Double = 16_777_216.0 // 2^24
     let exceedsF32Cliff = totalHeight64 > float32Cliff
@@ -238,14 +240,10 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
         }
     }
 
-    var stamp: [UInt32] = []
-    var stampGen: UInt32 = 0
     let tVis0 = CFAbsoluteTimeGetCurrent()
     layV4.forEachVisibleRectV4(
         minY: deepScrollY64,
-        maxY: deepScrollY64 + Double(offH),
-        stamp: &stamp,
-        stampGen: &stampGen
+        maxY: deepScrollY64 + Double(offH)
     ) { _, r in
         deepVisibleIndices.append(r.item_idx)
         if r.item_uid != 0 { nonZeroUidCount += 1 }
@@ -317,6 +315,10 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
     pipeline.bindLibrary(lib, libPath: libURL.path, clearDiskCache: true)
     let bind500kMs = (CFAbsoluteTimeGetCurrent() - tBind0) * 1000.0
 
+    guard let pinning = verifyInboxBatchIDs(lib: lib, query: qh, pipeline: pipeline) else {
+        return emitAndExit(report: ["passed": false, "error": "Inbox IDs unavailable or reordered"], passed: false)
+    }
+
     var rebindTimes: [Double] = []
     var deltaNonResetCount = 0
     var deltaMaxChangedIndices = 0
@@ -336,6 +338,8 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
     rebindTimes.sort()
     let rebindDeltaP50Ms = verifyPercentile(rebindTimes, 0.50)
     let rebindDeltaP95Ms = verifyPercentile(rebindTimes, 0.95)
+
+    let beforeVectorsMB = profileWall ? verifyCurrentProcessRssMb() : 0
 
     // --- 6. Pure-Rust mmap VecIndex Scope-Aware RRF Benchmark ---
     let vecCount = min(50_000, targetCount)
@@ -472,11 +476,17 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
     let accentVec = MetalWallRenderer.accentLinearVector(from: .controlAccentColor)
 
     var frameTimes: [Double] = []
-    frameTimes.reserveCapacity(60)
+    let frameCount = profileWall ? 600 : 60
+    frameTimes.reserveCapacity(frameCount)
+    var encodeTimes: [Double] = []
+    var gpuTimes: [Double] = []
+    encodeTimes.reserveCapacity(frameCount)
+    gpuTimes.reserveCapacity(frameCount)
     var deepBottomCardsRendered = 0
     let baseT = CACurrentMediaTime()
 
-    for f in 0..<60 {
+    for frame in 0..<frameCount {
+        let f = frame % 60
         let sy64: Double
         if f < 20 {
             sy64 = Double(f) * 240.0
@@ -485,7 +495,7 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
         } else {
             sy64 = max(0.0, deepScrollY64 - Double(59 - f) * 180.0)
         }
-        let t0 = CFAbsoluteTimeGetCurrent()
+        let t0 = CACurrentMediaTime()
         autoreleasepool {
             renderer.beginFrameWait()
             guard let cb = renderer.commandQueue.makeCommandBuffer() else {
@@ -522,7 +532,7 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
                     selected: [],
                     hovered: nil,
                     marqueeViewportRect: nil,
-                    nowTime: baseT + Double(f) * 0.00833,
+                    nowTime: baseT + Double(frame) * 0.00833,
                     l0ArrayTexture: l0Tex,
                     l1ArrayTexture: l1Tex,
                     textureForCard: { rect, bucket in
@@ -531,10 +541,16 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
                 )
             }
             enc.endEncoding()
+            if profileWall {
+                encodeTimes.append((CACurrentMediaTime() - t0) * 1000)
+            }
             cb.commit()
             cb.waitUntilCompleted()
+            if profileWall, cb.gpuEndTime > cb.gpuStartTime {
+                gpuTimes.append((cb.gpuEndTime - cb.gpuStartTime) * 1000)
+            }
         }
-        let dtMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        let dtMs = (CACurrentMediaTime() - t0) * 1000.0
         frameTimes.append(dtMs)
         if f >= 40 {
             deepBottomCardsRendered = max(deepBottomCardsRendered, renderer.lastFrameAudit.totalCards)
@@ -563,7 +579,81 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
         && (renderP50Ms < 8.33)
         && (renderP99Ms < 16.67)
 
-    let report: [String: Any] = [
+    let v4LayoutReport: [String: Any] = [
+        "compute_ms": (layoutV4Ms * 100.0).rounded() / 100.0,
+        "total_height_f64": (totalHeight64 * 100.0).rounded() / 100.0,
+        "exceeds_f32_16_77m_cliff": exceedsF32Cliff,
+        "deep_scroll_y64": (deepScrollY64 * 100.0).rounded() / 100.0,
+        "deep_spatial_query_ms": (deepSpatialQueryMs * 1000.0).rounded() / 1000.0,
+        "deep_visible_cards": deepVisibleIndices.count,
+        "max_f32_quant_error_pt": (maxF32QuantError * 10000.0).rounded() / 10000.0,
+        "max_camera_relative_error_pt": (maxCameraRelativeError * 100000.0).rounded() / 100000.0,
+        "precision_ok": f64PrecisionOk,
+    ]
+    let rebindDeltaReport: [String: Any] = [
+        "bind_500k_ms": (bind500kMs * 100.0).rounded() / 100.0,
+        "non_reset_count": deltaNonResetCount,
+        "max_changed_indices": deltaMaxChangedIndices,
+        "p50_ms": rebindDeltaP50Ms,
+        "p95_ms": rebindDeltaP95Ms,
+    ]
+    let captionsSlabReport: [String: Any] = [
+        "batch_size": slabSampleIndices.count,
+        "output_count": slabOutputCount,
+        "all_non_empty": slabNonEmpty,
+        "p50_ms": captionsSlabP50Ms,
+        "p99_ms": captionsSlabP99Ms,
+    ]
+    let cardMetaSlabReport: [String: Any] = [
+        "batch_size": slabSampleIndices.count,
+        "output_count": cardMetaOutCount,
+        "p50_ms": cardMetaSlabP50Ms,
+        "p99_ms": cardMetaSlabP99Ms,
+    ]
+    let taxonomyV4Report: [String: Any] = [
+        "v4_rect_bytes": MemoryLayout<TroveCardRectV4>.size,
+        "v3_rect_bytes": MemoryLayout<TroveCardRect>.size,
+        "model3d_raw": Int(MediaKind.model3d.rawValue),
+        "seen_model3d": seenModel3d,
+        "seen_typography": seenTypography,
+        "seen_audio": seenAudio,
+        "valid_domains": validDomainCount,
+        "ok": taxonomyV4Ok,
+    ]
+    let vecIndexReport: [String: Any] = [
+        "indexed_vectors": vecStats?.aliveCount ?? 0,
+        "dim": vecDim,
+        "build_and_compact_ms": (vecBuildMs * 100.0).rounded() / 100.0,
+        "binary_bytes": vecStats?.binaryBytes ?? 0,
+        "mmap_bytes": vecStats?.mmapBytes ?? 0,
+        "scope_size": scopedUids.count,
+        "scope_leaks": vecScopeLeaks,
+        "planted_top1_hit": vecPlantedHitTop1,
+        "rrf_p50_ms": vecRrfP50Ms,
+        "rrf_p99_ms": vecRrfP99Ms,
+    ]
+    let gpuMemoryReport: [String: Any] = [
+        "l0_backend": l0IsBC7 ? "bc7" : "astc",
+        "l0_astc_block_size": l0BlockSize,
+        "l0_cell_px": l0CellPx,
+        "l0_tile_bytes": l0TileBytes,
+        "l0_max_gpu_slices": l0MaxSlices,
+        "l0_max_budget_mb": (l0MaxBudgetMb * 100.0).rounded() / 100.0,
+        "l0_gpu_mb": ((Double(l0GpuBytes) / (1024.0 * 1024.0)) * 100.0).rounded() / 100.0,
+        "l1_gpu_mb": ((Double(l1GpuBytes) / (1024.0 * 1024.0)) * 100.0).rounded() / 100.0,
+        "l2_heap_mb": ((Double(l2HeapBytes) / (1024.0 * 1024.0)) * 100.0).rounded() / 100.0,
+        "total_gpu_mb": (totalGpuMb * 100.0).rounded() / 100.0,
+        "process_phys_footprint_mb": rssMb,
+        "budget_ok": memoryBudgetOk,
+    ]
+    let render120HzReport: [String: Any] = [
+        "frames": frameTimes.count,
+        "deep_bottom_cards_rendered": deepBottomCardsRendered,
+        "p50_ms": renderP50Ms,
+        "p99_ms": renderP99Ms,
+        "within_120hz_budget_p50": renderP50Ms < 8.33,
+    ]
+    var report: [String: Any] = [
         "passed": passed,
         "item_count": lib.itemCount,
         "seed_ms": (seedMs * 100.0).rounded() / 100.0,
@@ -571,81 +661,86 @@ func runScale500kStressProbe(itemCount: Int = 500_000, outPath: String?) -> Int3
         "query_all_500k_ms": (queryAllMs * 100.0).rounded() / 100.0,
         "count_only_hero_count": heroCount,
         "count_only_ms": (countOnlyMs * 1000.0).rounded() / 1000.0,
-        "v4_layout": [
-            "compute_ms": (layoutV4Ms * 100.0).rounded() / 100.0,
-            "total_height_f64": (totalHeight64 * 100.0).rounded() / 100.0,
-            "exceeds_f32_16_77m_cliff": exceedsF32Cliff,
-            "deep_scroll_y64": (deepScrollY64 * 100.0).rounded() / 100.0,
-            "deep_spatial_query_ms": (deepSpatialQueryMs * 1000.0).rounded() / 1000.0,
-            "deep_visible_cards": deepVisibleIndices.count,
-            "max_f32_quant_error_pt": (maxF32QuantError * 10000.0).rounded() / 10000.0,
-            "max_camera_relative_error_pt": (maxCameraRelativeError * 100000.0).rounded() / 100000.0,
-            "precision_ok": f64PrecisionOk,
-        ],
-        "rebind_delta": [
-            "bind_500k_ms": (bind500kMs * 100.0).rounded() / 100.0,
-            "non_reset_count": deltaNonResetCount,
-            "max_changed_indices": deltaMaxChangedIndices,
-            "p50_ms": rebindDeltaP50Ms,
-            "p95_ms": rebindDeltaP95Ms,
-        ],
-        "captions_slab": [
-            "batch_size": slabSampleIndices.count,
-            "output_count": slabOutputCount,
-            "all_non_empty": slabNonEmpty,
-            "p50_ms": captionsSlabP50Ms,
-            "p99_ms": captionsSlabP99Ms,
-        ],
-        "card_meta_slab": [
-            "batch_size": slabSampleIndices.count,
-            "output_count": cardMetaOutCount,
-            "p50_ms": cardMetaSlabP50Ms,
-            "p99_ms": cardMetaSlabP99Ms,
-        ],
-        "taxonomy_v4": [
-            "v4_rect_bytes": MemoryLayout<TroveCardRectV4>.size,
-            "v3_rect_bytes": MemoryLayout<TroveCardRect>.size,
-            "model3d_raw": Int(MediaKind.model3d.rawValue),
-            "seen_model3d": seenModel3d,
-            "seen_typography": seenTypography,
-            "seen_audio": seenAudio,
-            "valid_domains": validDomainCount,
-            "ok": taxonomyV4Ok,
-        ],
-        "vec_index": [
-            "indexed_vectors": vecStats?.aliveCount ?? 0,
-            "dim": vecDim,
-            "build_and_compact_ms": (vecBuildMs * 100.0).rounded() / 100.0,
-            "binary_bytes": vecStats?.binaryBytes ?? 0,
-            "mmap_bytes": vecStats?.mmapBytes ?? 0,
-            "scope_size": scopedUids.count,
-            "scope_leaks": vecScopeLeaks,
-            "planted_top1_hit": vecPlantedHitTop1,
-            "rrf_p50_ms": vecRrfP50Ms,
-            "rrf_p99_ms": vecRrfP99Ms,
-        ],
-        "gpu_memory_governance": [
-            "l0_backend": l0IsBC7 ? "bc7" : "astc",
-            "l0_astc_block_size": l0BlockSize,
-            "l0_cell_px": l0CellPx,
-            "l0_tile_bytes": l0TileBytes,
-            "l0_max_gpu_slices": l0MaxSlices,
-            "l0_max_budget_mb": (l0MaxBudgetMb * 100.0).rounded() / 100.0,
-            "l0_gpu_mb": ((Double(l0GpuBytes) / (1024.0 * 1024.0)) * 100.0).rounded() / 100.0,
-            "l1_gpu_mb": ((Double(l1GpuBytes) / (1024.0 * 1024.0)) * 100.0).rounded() / 100.0,
-            "l2_heap_mb": ((Double(l2HeapBytes) / (1024.0 * 1024.0)) * 100.0).rounded() / 100.0,
-            "total_gpu_mb": (totalGpuMb * 100.0).rounded() / 100.0,
-            "process_phys_footprint_mb": rssMb,
-            "budget_ok": memoryBudgetOk,
-        ],
-        "render_120hz": [
-            "frames": frameTimes.count,
-            "deep_bottom_cards_rendered": deepBottomCardsRendered,
-            "p50_ms": renderP50Ms,
-            "p99_ms": renderP99Ms,
-            "within_120hz_budget_p50": renderP50Ms < 8.33,
-        ],
+        "v4_layout": v4LayoutReport,
+        "rebind_delta": rebindDeltaReport,
+        "inbox_batch_p50_ms": pinning,
+        "captions_slab": captionsSlabReport,
+        "card_meta_slab": cardMetaSlabReport,
+        "taxonomy_v4": taxonomyV4Report,
+        "vec_index": vecIndexReport,
+        "gpu_memory_governance": gpuMemoryReport,
+        "render_120hz": render120HzReport,
     ]
+    if profileWall {
+        // Keep these additional allocations outside the standard footprint and frame samples.
+        var timings: [String: Any] = [
+            "before_layout_mb": beforeLayoutMB, "after_layout_mb": afterLayoutMB,
+            "layout_delta_mb": afterLayoutMB - beforeLayoutMB, "before_vectors_mb": beforeVectorsMB,
+        ]
+        func summarize(_ samples: [Double]) -> [String: Double] {
+            // Preserve sub-microsecond lookups when verifyPercentile rounds to three decimals.
+            let us = samples.map { $0 * 1000 }.sorted()
+            return ["p50_ms": verifyPercentile(us, 0.50) / 1000, "p99_ms": verifyPercentile(us, 0.99) / 1000]
+        }
+        timings["cpu_encode"] = summarize(encodeTimes)
+        timings["gpu_execution"] = summarize(gpuTimes)
+        timings["gpu_samples"] = gpuTimes.count
+        for mode in [WallLayoutMode.masonry, .grid, .justified] {
+            var layoutTimes: [Double] = []
+            var viewportTimes: [Double] = []
+            var visited = 0
+            var checksum: UInt64 = 0
+            let widths: [Float] = [1440, 1100, 1760]
+            for width in widths {
+                let start = CACurrentMediaTime()
+                guard let layout = lib.computeLayoutV4(
+                    query: qh, viewportWidth: width, cardWidth: 220, gapX: 12, gapY: 14, captionHeight: 28,
+                    padX: 16, padTop: 14, padBottom: 24, mode: mode
+                ), layout.count == qh.total else {
+                    return emitAndExit(report: ["passed": false, "error": "Incomplete \(mode) layout"], passed: false)
+                }
+                layoutTimes.append((CACurrentMediaTime() - start) * 1000)
+                let maxY = max(0, layout.totalHeight64 - Double(offH))
+                for step in 0..<1024 {
+                    // Include deep jumps and the exact first and last viewport.
+                    let y = maxY * Double(step * 383 % 1024) / 1023
+                    let t = CACurrentMediaTime()
+                    layout.forEachVisibleRectV4(minY: y, maxY: y + Double(offH)) { pos, rect in
+                        visited += 1
+                        checksum &+= UInt64(pos) &* (1 &+ UInt64(rect.item_idx))
+                    }
+                    viewportTimes.append((CACurrentMediaTime() - t) * 1000)
+                }
+            }
+            timings[String(describing: mode)] = [
+                "layout_ms": layoutTimes, "lookup": summarize(viewportTimes), "visited": visited, "checksum": checksum,
+            ] as [String: Any]
+        }
+        report["wall_profile"] = timings
+    }
     return emitAndExit(report: report, passed: passed)
+}
+
+/// Compare the renderer index with the revision-checked Rust path at the former
+/// 1024-item boundary and across a page. Report the cost of creating the pinned set.
+private func verifyInboxBatchIDs(
+    lib: TroveLibraryHandle, query: TroveQueryHandle, pipeline: MediaDecodePipeline
+) -> [String: Double]? {
+    let cached = OrderedItemIDs(library: lib, hidden: [], pipeline: pipeline)
+    let uncached = OrderedItemIDs(library: lib, hidden: [])
+    var timings: [String: Double] = [:]
+    for count in [1024, 1025, SelectionPageRequest.pageSize + 1] {
+        guard let expected = uncached.read(query, limit: count), expected.count == count else { return nil }
+        var samples: [Double] = []
+        for _ in 0..<20 {
+            let start = CACurrentMediaTime()
+            guard let ids = cached.read(query, limit: count) else { return nil }
+            let pinned = Set(ids)
+            samples.append((CACurrentMediaTime() - start) * 1000)
+            guard pinned.count == count, ids == expected else { return nil }
+        }
+        timings[String(count)] = verifyPercentile(samples.sorted(), 0.50)
+    }
+    return timings
 }
 #endif

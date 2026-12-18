@@ -6,7 +6,7 @@ use crate::video::{parse_iso6709_gps, VideoProbe};
 
 use super::ai::{extract_ai_from_xmp_text, parse_ai_from_video_text};
 use super::audio::{apply_audio_kv_tag, extract_ucs_from_text};
-use super::c2pa::{parse_c2pa_jumbf, MAX_C2PA_BYTES};
+use super::c2pa::{verify_c2pa_with_source, MAX_C2PA_BYTES};
 use super::exif_tiff::{
     extract_content_id_from_xmp, parse_tiff_full, tiff_result_to_ai, xmp_indicates_hdr_gain_map,
 };
@@ -180,23 +180,28 @@ fn format_smpte_timecode(frame_num: u32, nominal_fps: u32, drop_frame: bool) -> 
 
 fn parse_stsd_bit_depth(sbuf: &[u8], fcc: &[u8]) -> Option<u8> {
     match fcc {
-        b"ap4h" | b"ap4x" => return Some(12),
+        b"ap4h" | b"ap4x" | b"aprn" | b"aprh" => return Some(12),
         b"apch" | b"apcn" | b"apcs" | b"apco" => return Some(10),
         _ => {}
     }
     if let Some(pos) = sbuf.windows(4).position(|w| w == b"hvcC") {
-        if pos + 21 <= sbuf.len() {
-            let bd = (sbuf[pos + 20] & 0x07) + 8;
+        // ISO/IEC 14496-15 HEVCDecoderConfigurationRecord:
+        // byte 16 (pos+20) = chromaFormat, byte 17 (pos+21) = bitDepthLumaMinus8 (low 3 bits).
+        if pos + 22 <= sbuf.len() {
+            let bd = (sbuf[pos + 21] & 0x07) + 8;
             if matches!(bd, 8 | 10 | 12 | 14 | 16) {
                 return Some(bd);
             }
         }
     }
     if let Some(pos) = sbuf.windows(4).position(|w| w == b"av1C") {
-        if pos + 6 <= sbuf.len() {
-            let b1 = sbuf[pos + 5];
-            let high = (b1 & 0x40) != 0;
-            let twelve = (b1 & 0x20) != 0;
+        // AV1-ISOBMFF AV1CodecConfigurationRecord:
+        // byte 0 (pos+4)=marker/version, byte 1 (pos+5)=profile/level,
+        // byte 2 (pos+6)=seq_tier(0x80) | high_bitdepth(0x40) | twelve_bit(0x20).
+        if pos + 7 <= sbuf.len() {
+            let b2 = sbuf[pos + 6];
+            let high = (b2 & 0x40) != 0;
+            let twelve = (b2 & 0x20) != 0;
             return Some(if high && twelve { 12 } else if high { 10 } else { 8 });
         }
     }
@@ -929,7 +934,7 @@ fn scan_moov_source<S: ByteSource>(
         } else if &tb.typ == b"jumb" {
             has_c2pa = true;
             if let Some(jbuf) = src.read_range(tb.body, tb.end.min(tb.body + MAX_C2PA_BYTES as u64)) {
-                if let Some(parsed) = parse_c2pa_jumbf(&jbuf) {
+                if let Some(parsed) = verify_c2pa_with_source(&jbuf, src) {
                     c2pa_meta = Some(parsed);
                 }
                 let s = String::from_utf8_lossy(&jbuf[..jbuf.len().min(65_536)]);
@@ -941,7 +946,7 @@ fn scan_moov_source<S: ByteSource>(
             if let Some(ubuf) = src.read_range(tb.body, tb.end.min(tb.body + MAX_C2PA_BYTES as u64)) {
                 if ubuf.len() >= 16 && ubuf[0..16] == C2PA_JUMBF_UUID {
                     has_c2pa = true;
-                    if let Some(parsed) = parse_c2pa_jumbf(&ubuf[16..]) {
+                    if let Some(parsed) = verify_c2pa_with_source(&ubuf[16..], src) {
                         c2pa_meta = Some(parsed);
                     }
                     let s = String::from_utf8_lossy(&ubuf[16..ubuf.len().min(65_552)]);
@@ -1125,8 +1130,12 @@ fn scan_moov_source<S: ByteSource>(
                                                 let fcc = &buf[12..16];
                                                 let cname = match fcc {
                                                     b"avc1" | b"avc3" => Some("h264"),
+                                                    b"dvav" | b"dva1" => Some("h264_dv"),
                                                     b"hvc1" | b"hev1" => Some("hevc"),
+                                                    b"dvh1" | b"dvhe" => Some("hevc_dv"),
+                                                    b"vvc1" | b"vvi1" => Some("vvc"),
                                                     b"av01" => Some("av1"),
+                                                    b"dav1" => Some("av1_dv"),
                                                     b"vp09" => Some("vp9"),
                                                     b"vp08" => Some("vp8"),
                                                     b"ap4h" => Some("prores_4444"),
@@ -1135,9 +1144,14 @@ fn scan_moov_source<S: ByteSource>(
                                                     b"apcn" => Some("prores_422"),
                                                     b"apcs" => Some("prores_422_lt"),
                                                     b"apco" => Some("prores_422_proxy"),
+                                                    b"aprn" => Some("prores_raw"),
+                                                    b"aprh" => Some("prores_raw_hq"),
                                                     b"AVdn" | b"AVdh" => Some("dnxhr"),
+                                                    b"CFHD" => Some("cineform"),
+                                                    b"Hap1" | b"Hap5" | b"HapY" | b"HapM" | b"HapA" => Some("hap"),
+                                                    b"FFV1" => Some("ffv1"),
                                                     b"rle " | b"png " => Some("qt_alpha"),
-                                                    b"jpeg" | b"mjpa" | b"mjpb" => Some("mjpeg"),
+                                                    b"jpeg" | b"mjpa" | b"mjpb" | b"dmb1" => Some("mjpeg"),
                                                     _ => None,
                                                 };
                                                 if let Some(c) = cname {
@@ -1145,8 +1159,14 @@ fn scan_moov_source<S: ByteSource>(
                                                     if vp.codec.is_none() {
                                                         vp.codec = Some(c.to_string());
                                                     }
-                                                    if matches!(fcc, b"ap4h" | b"ap4x" | b"rle " | b"png ") {
+                                                    if matches!(fcc, b"ap4h" | b"ap4x" | b"rle " | b"png " | b"Hap5" | b"HapA") {
                                                         vp.has_alpha = true;
+                                                    }
+                                                    if matches!(fcc, b"dvh1" | b"dvhe" | b"dav1" | b"dvav" | b"dva1") {
+                                                        vp.is_hdr = true;
+                                                        if vp.hdr_transfer.is_none() {
+                                                            vp.hdr_transfer = Some("Dolby Vision".to_string());
+                                                        }
                                                     }
                                                     if vp.bit_depth.is_none() {
                                                         vp.bit_depth = parse_stsd_bit_depth(&buf, fcc);
@@ -1159,7 +1179,15 @@ fn scan_moov_source<S: ByteSource>(
                                                     if buf.windows(4).any(|w| w == b"alpc" || w == b"muxa") {
                                                         vp.has_alpha = true;
                                                     }
-                                                    if let Some(cpos) = buf.windows(8).position(|w| &w[0..4] == b"colr" && &w[4..8] == b"nclx") {
+                                                    if buf.windows(4).any(|w| w == b"dvcC" || w == b"dvvC" || w == b"dvwC") {
+                                                        vp.is_hdr = true;
+                                                        if vp.hdr_transfer.is_none() {
+                                                            vp.hdr_transfer = Some("Dolby Vision".to_string());
+                                                        }
+                                                    }
+                                                    if let Some(cpos) = buf.windows(8).position(|w| {
+                                                        &w[0..4] == b"colr" && (&w[4..8] == b"nclx" || &w[4..8] == b"nclc")
+                                                    }) {
                                                         if cpos + 14 <= buf.len() {
                                                             let primaries = u16::from_be_bytes([buf[cpos + 8], buf[cpos + 9]]);
                                                             let transfer = u16::from_be_bytes([buf[cpos + 10], buf[cpos + 11]]);
@@ -1195,6 +1223,11 @@ fn scan_moov_source<S: ByteSource>(
                                                     b"lpcm" | b"sowt" | b"twos" | b"in24" | b"in32" | b"fl32" | b"fl64" => Some("lpcm"),
                                                     b"ec-3" => Some("eac3"),
                                                     b"ac-3" => Some("ac3"),
+                                                    b"ac-4" => Some("ac4"),
+                                                    b"dtsc" | b"dtsh" | b"dtsl" | b"dtse" => Some("dts"),
+                                                    b"mlpa" => Some("truehd"),
+                                                    b"iamf" => Some("iamf"),
+                                                    b"mhm1" | b"mhm2" => Some("mpegh"),
                                                     _ => None,
                                                 };
                                                 if let Some(ac) = acodec {
@@ -1307,7 +1340,7 @@ fn scan_moov_source<S: ByteSource>(
                 if is_video_track && vp.fps.is_none() {
                     if let (Some(ts), Some((ratio, is_vfr))) = (mdhd_timescale, stts_fps_info) {
                         let fps = ts * ratio;
-                        if (1.0..=240.0).contains(&fps) {
+                        if (1.0..=1000.0).contains(&fps) {
                             vp.fps = Some((fps * 100.0).round() / 100.0);
                             vp.is_vfr = is_vfr;
                         }
@@ -1394,7 +1427,7 @@ pub(crate) fn probe_isobmff_with_video<S: ByteSource>(
                 if &tb.typ == b"jumb" {
                     out.has_c2pa = true;
                     if let Some(jbuf) = src.read_range(tb.body, tb.end.min(tb.body + MAX_C2PA_BYTES as u64)) {
-                        if let Some(parsed) = parse_c2pa_jumbf(&jbuf) {
+                        if let Some(parsed) = verify_c2pa_with_source(&jbuf, src) {
                             out.c2pa = Some(parsed);
                         }
                     }
@@ -1402,7 +1435,7 @@ pub(crate) fn probe_isobmff_with_video<S: ByteSource>(
                     if let Some(u) = src.read_range(tb.body, tb.end.min(tb.body + MAX_C2PA_BYTES as u64)) {
                         if u.len() >= 16 && &u[0..16] == C2PA_JUMBF_UUID {
                             out.has_c2pa = true;
-                            if let Some(parsed) = parse_c2pa_jumbf(&u[16..]) {
+                            if let Some(parsed) = verify_c2pa_with_source(&u[16..], src) {
                                 out.c2pa = Some(parsed);
                             }
                         }
@@ -1485,7 +1518,7 @@ pub(crate) fn probe_isobmff_with_video<S: ByteSource>(
         if &b.typ == b"jumb" {
             out.has_c2pa = true;
             if let Some(jbuf) = src.read_range(b.body, b.end.min(b.body + MAX_C2PA_BYTES as u64)) {
-                if let Some(parsed) = parse_c2pa_jumbf(&jbuf) {
+                if let Some(parsed) = verify_c2pa_with_source(&jbuf, src) {
                     out.c2pa = Some(parsed);
                 }
             }
@@ -1495,7 +1528,7 @@ pub(crate) fn probe_isobmff_with_video<S: ByteSource>(
             if let Some(ubuf) = src.read_range(b.body, b.end.min(b.body + MAX_C2PA_BYTES as u64)) {
                 if ubuf.len() >= 16 && &ubuf[0..16] == C2PA_JUMBF_UUID {
                     out.has_c2pa = true;
-                    if let Some(parsed) = parse_c2pa_jumbf(&ubuf[16..]) {
+                    if let Some(parsed) = verify_c2pa_with_source(&ubuf[16..], src) {
                         out.c2pa = Some(parsed);
                     }
                 }
@@ -1561,7 +1594,7 @@ pub(crate) fn probe_isobmff_with_video<S: ByteSource>(
                 b"jumb" => {
                     out.has_c2pa = true;
                     if let Some(jbuf) = src.read_range(child.body, child.end.min(child.body + MAX_C2PA_BYTES as u64)) {
-                        if let Some(parsed) = parse_c2pa_jumbf(&jbuf) {
+                        if let Some(parsed) = verify_c2pa_with_source(&jbuf, src) {
                             out.c2pa = Some(parsed);
                         }
                     }
@@ -1633,7 +1666,7 @@ pub(crate) fn probe_isobmff_with_video<S: ByteSource>(
             if let Some(cid) = iinf_meta.c2pa_item_id {
                 if out.c2pa.is_none() {
                     if let Some(cpayload) = read_item(cid) {
-                        if let Some(parsed) = parse_c2pa_jumbf(&cpayload) {
+                        if let Some(parsed) = verify_c2pa_with_source(&cpayload, src) {
                             out.c2pa = Some(parsed);
                         }
                     }

@@ -1334,7 +1334,7 @@ struct MetalShaderSandboxView: View {
                 Text(String(format: "%.2f×", speedMultiplier))
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .frame(width: 38, alignment: .leading)
+                    .frame(minWidth: 38, alignment: .leading)
                 Slider(value: $speedMultiplier, in: 0.25...2.5, step: 0.05)
                     .frame(width: embeddedCompact ? 80 : 110)
             }
@@ -1346,7 +1346,7 @@ struct MetalShaderSandboxView: View {
                 Text(String(format: "%+.1f EV", exposureEV))
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .frame(width: 50, alignment: .leading)
+                    .frame(minWidth: 50, alignment: .leading)
                 Slider(value: $exposureEV, in: -2.0...2.0, step: 0.1)
                     .frame(width: embeddedCompact ? 80 : 110)
             }
@@ -1384,20 +1384,20 @@ struct MetalShaderSandboxView: View {
                         .lineLimit(1)
                 }
 
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     if !embeddedCompact {
-                        badge("30 fps", tint: .cyan)
-                        badge("≤4096", tint: .mint)
+                        badge("30 fps", tint: .secondary)
+                        badge("≤4096", tint: .secondary)
                     }
                     switch status {
                     case .live(_, let ms, let lang):
-                        badge(lang.displayName, tint: .cyan)
+                        badge(lang.displayName, tint: .secondary)
                         badge(String(format: "%.1f ms", ms), tint: .green)
                     case .staticLanguagePreview(let lang, _):
-                        badge(lang.displayName, tint: .cyan)
+                        badge(lang.displayName, tint: .secondary)
                         badge(TroveL10n.t("shader.badge.source_only", fallback: "源码预览"), tint: .secondary)
                     case .unsafeFallback(_, let lang):
-                        badge(lang.displayName, tint: .orange)
+                        badge(lang.displayName, tint: .secondary)
                         badge(TroveL10n.t("shader.badge.tripped", fallback: "已熔断"), tint: .orange)
                     case .loading:
                         EmptyView()

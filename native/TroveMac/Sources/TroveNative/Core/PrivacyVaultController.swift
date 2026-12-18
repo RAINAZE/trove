@@ -31,7 +31,7 @@ final class PrivacyVaultController: ObservableObject {
 
     /// Supported auto-lock durations (in minutes) after the app resigns active. `0` means manual lock only.
     static let autoLockMinuteOptions: [Int] = [0, 1, 5, 15]
-    private static let autoLockDefaultsKey = "trove.v085.vaultAutoLockMinutes"
+    private static let autoLockDefaultsKey = "trove.vault.autoLockMinutes"
 
     private struct LibraryVaultState: Equatable {
         var folderIds: Set<String> = []
@@ -760,9 +760,9 @@ struct PrivacyShieldOverlayView: View {
             .onHover { hovering in
                 isPillHovered = hovering
             }
-            .help(TroveL10n.t("privacy.shield.restore_hint", fallback: "点击或按 ⌘⇧H 退出隐私保护"))
+            .help(TroveL10n.t("privacy.shield.restore_hint", fallback: "点按或按 ⌘⇧H 退出隐私保护"))
             .accessibilityLabel(TroveL10n.t("privacy.shield.pill", fallback: "隐私保护已开启 · ⌘⇧H 恢复"))
-            .accessibilityHint(TroveL10n.t("privacy.shield.restore_hint", fallback: "点击或按 ⌘⇧H 退出隐私保护"))
+            .accessibilityHint(TroveL10n.t("privacy.shield.restore_hint", fallback: "点按或按 ⌘⇧H 退出隐私保护"))
         }
         .contentShape(Rectangle())
         .allowsHitTesting(true)

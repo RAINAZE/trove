@@ -103,7 +103,7 @@ export default function QuickCaptureCommand() {
   const trimmedQuery = searchText.trim();
   const statusSubtitle = health
     ? `${health.libraryName || "No Library Open"} · 127.0.0.1:${health.port}`
-    : "Trove GUI Offline (deep links will launch Trove)";
+    : "Trove Offline (actions will launch Trove)";
 
   return (
     <List
@@ -117,7 +117,7 @@ export default function QuickCaptureCommand() {
           <List.Item
             icon={{ source: Icon.MagnifyingGlass, tintColor: Color.Blue }}
             title={`Search "${trimmedQuery}" in Trove`}
-            subtitle="Keyword / DSL v3"
+            subtitle="Keyword & Filters"
             actions={
               <ActionPanel>
                 <Action title="Search in Trove" icon={Icon.MagnifyingGlass} onAction={() => void triggerSearch("text")} />
@@ -126,8 +126,8 @@ export default function QuickCaptureCommand() {
           />
           <List.Item
             icon={{ source: Icon.Stars, tintColor: Color.Purple }}
-            title={`Semantic AI Search "${trimmedQuery}" in Trove`}
-            subtitle="On-device Apple Neural Engine"
+            title={`Semantic Search "${trimmedQuery}" in Trove`}
+            subtitle="On-device visual & semantic search"
             actions={
               <ActionPanel>
                 <Action title="Semantic Search in Trove" icon={Icon.Stars} onAction={() => void triggerSearch("semantic")} />
@@ -198,7 +198,7 @@ export default function QuickCaptureCommand() {
         <List.Item
           icon={{ source: Icon.Link, tintColor: Color.Orange }}
           title="Quick Collect Clipboard URL"
-          subtitle="Collect http(s) URL currently on clipboard via 127.0.0.1 loopback"
+          subtitle="Collect the http(s) URL currently on your clipboard"
           actions={
             <ActionPanel>
               <Action title="Collect Clipboard URL" icon={Icon.Link} onAction={() => void quickCollectClipboardUrl()} />
@@ -238,7 +238,7 @@ export default function QuickCaptureCommand() {
         <List.Item
           icon={Icon.AppWindowGrid3x3}
           title="Open All Assets"
-          subtitle="Jump to the main 120Hz Metal wall"
+          subtitle="Jump to the main asset wall"
           actions={
             <ActionPanel>
               <Action
@@ -271,24 +271,24 @@ export default function QuickCaptureCommand() {
         />
         <List.Item
           icon={Icon.Gear}
-          title="Open Trove Settings (MCP & CLI)"
-          subtitle="Configure bundled CLI symlink, MCP 2.5 toolsets, and Spotlight"
+          title="Open Trove Settings (CLI & MCP)"
+          subtitle="Install trove CLI, configure Spotlight search, and manage AI clients"
           actions={
             <ActionPanel>
               <Action
-                title="Open MCP Settings"
-                icon={Icon.Gear}
-                onAction={async () => {
-                  await closeMainWindow();
-                  await openTroveDeepLink(buildSettingsDeepLink("mcp"));
-                }}
-              />
-              <Action
-                title="Open General Settings"
+                title="Open General & CLI Settings"
                 icon={Icon.Gear}
                 onAction={async () => {
                   await closeMainWindow();
                   await openTroveDeepLink(buildSettingsDeepLink("general"));
+                }}
+              />
+              <Action
+                title="Open MCP Settings"
+                icon={Icon.Terminal}
+                onAction={async () => {
+                  await closeMainWindow();
+                  await openTroveDeepLink(buildSettingsDeepLink("mcp"));
                 }}
               />
             </ActionPanel>

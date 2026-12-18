@@ -651,6 +651,13 @@ private struct TroveLegacyKeyMonitorBridge: NSViewRepresentable {
             guard phases.contains(evPhase) else { return event }
 
             let mods = TroveKeyPressEvent.modifiers(from: event.modifierFlags)
+            if !mods.contains(.command),
+               !mods.contains(.control),
+               let inputClient = hostWindow.firstResponder as? NSTextInputClient,
+               inputClient.hasMarkedText()
+            {
+                return event
+            }
             let isTextInputActive: Bool = {
                 guard let fr = hostWindow.firstResponder else { return false }
                 return (fr is NSTextView) || (fr is NSText)
@@ -1063,6 +1070,112 @@ extension AVAssetExportSession {
             }
         } onCancel: {
             session.cancelExport()
+        }
+    }
+}
+
+// MARK: - 9. Crash-Safe AppKit Window Attachment Observer (`weak_register_no_lock` Guard)
+
+/// Zero-size `NSView` bridge that safely tracks its enclosing `NSWindow` without ever reading
+/// `nsView.window` inside SwiftUI's `updateNSView(_:context:)`.
+///
+/// During `-[NSWindow dealloc]`, AppKit triggers `NSHostingView.focusDidChange()` -> SwiftUI
+/// `updateNSView` while `NSView._window` (an unsafe raw pointer) still points to the deallocating
+/// window after Objective-C has zeroed all `weak` refs. Storing `nsView.window` into a `weak var`
+/// inside `updateNSView` crashes immediately in `objc_storeWeak` -> `weak_register_no_lock` (`SIGABRT`).
+///
+/// This observer instead captures the live `NSWindow` exclusively in `viewDidMoveToWindow()`,
+/// tears it down proactively on `NSWindow.willCloseNotification` and `viewWillMove(toWindow: nil)`,
+/// and exposes `liveWindow` via a `weak var` (`objc_loadWeakRetained` atomically returns `nil`
+/// if deallocation has already started).
+@MainActor
+final class TroveSafeWindowObserverView: NSView {
+    var onWindowChanged: ((NSWindow?) -> Void)?
+    var onWindowWillClose: (() -> Void)?
+
+    private weak var trackedWindow: NSWindow?
+    private var isWindowClosing: Bool = false
+    private let tokenLock = NSLock()
+    nonisolated(unsafe) private var willCloseToken: NSObjectProtocol?
+
+    /// Returns the enclosing `NSWindow` only while live (never resurrects a closing/deallocating window).
+    var liveWindow: NSWindow? {
+        guard !isWindowClosing else { return nil }
+        return trackedWindow
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            detachTrackedWindow(notify: true)
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let win = self.window else {
+            detachTrackedWindow(notify: true)
+            return
+        }
+        if trackedWindow === win && !isWindowClosing {
+            return
+        }
+        detachTrackedWindow(notify: false)
+        trackedWindow = win
+        isWindowClosing = false
+        let token = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: win,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleTrackedWindowWillClose()
+            }
+        }
+        tokenLock.withLock {
+            willCloseToken = token
+        }
+        onWindowChanged?(win)
+    }
+
+    func teardownObserver() {
+        onWindowChanged = nil
+        onWindowWillClose = nil
+        detachTrackedWindow(notify: false)
+    }
+
+    private func handleTrackedWindowWillClose() {
+        isWindowClosing = true
+        // A separate observer can be unregistered by onWindowChanged(nil)
+        // before NotificationCenter delivers the close to it.
+        onWindowWillClose?()
+        detachTrackedWindow(notify: true)
+    }
+
+    private func detachTrackedWindow(notify: Bool) {
+        let oldToken: NSObjectProtocol? = tokenLock.withLock {
+            let t = willCloseToken
+            willCloseToken = nil
+            return t
+        }
+        if let oldToken {
+            NotificationCenter.default.removeObserver(oldToken)
+        }
+        let hadWindow = trackedWindow != nil
+        trackedWindow = nil
+        if notify && hadWindow {
+            onWindowChanged?(nil)
+        }
+    }
+
+    deinit {
+        let oldToken: NSObjectProtocol? = tokenLock.withLock {
+            let t = willCloseToken
+            willCloseToken = nil
+            return t
+        }
+        if let oldToken {
+            NotificationCenter.default.removeObserver(oldToken)
         }
     }
 }

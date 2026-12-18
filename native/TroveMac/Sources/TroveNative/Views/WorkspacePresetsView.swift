@@ -6,6 +6,8 @@ import SwiftUI
 struct WorkspacePresetsPopoverView: View {
     @ObservedObject var appState: AppState
     let isSidebarVisible: Bool
+    var embeddedInHostPopover: Bool = false
+    var onRequestDeletePreset: ((WorkspaceScenePreset) -> Void)? = nil
     let onDismiss: () -> Void
 
     @ViewState private var isCreatingCustom: Bool = false
@@ -41,6 +43,55 @@ struct WorkspacePresetsPopoverView: View {
     }
 
     var body: some View {
+        Group {
+            if embeddedInHostPopover {
+                embeddedBody
+            } else {
+                standaloneBody
+            }
+        }
+        .onAppear {
+            appState.loadWorkspacePresetsForCurrentLibrary()
+        }
+        .troveOnKeyPress(.escape) {
+            if isCreatingCustom {
+                isCreatingCustom = false
+                draftName = ""
+            } else {
+                onDismiss()
+            }
+            return .handled
+        }
+    }
+
+    private var embeddedBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            presetSection(
+                title: TroveL10n.t("preset.v095.section.builtin", fallback: "内置工作台场景"),
+                presets: builtInPresets,
+                deletable: false
+            )
+
+            if !customPresets.isEmpty {
+                TroveGlassDivider()
+                presetSection(
+                    title: TroveL10n.t("preset.v095.section.custom", fallback: "自定义场景"),
+                    presets: customPresets,
+                    deletable: true
+                )
+            }
+
+            TroveGlassDivider()
+
+            if isCreatingCustom {
+                createCustomSceneForm
+            } else {
+                footerActions
+            }
+        }
+    }
+
+    private var standaloneBody: some View {
         VStack(alignment: .leading, spacing: 10) {
             headerBar
 
@@ -79,18 +130,6 @@ struct WorkspacePresetsPopoverView: View {
         .padding(14)
         .frame(width: 300)
         .troveGlassPanel(edge: .floating)
-        .onAppear {
-            appState.loadWorkspacePresetsForCurrentLibrary()
-        }
-        .troveOnKeyPress(.escape) {
-            if isCreatingCustom {
-                isCreatingCustom = false
-                draftName = ""
-            } else {
-                onDismiss()
-            }
-            return .handled
-        }
     }
 
     private var headerBar: some View {
@@ -166,11 +205,14 @@ struct WorkspacePresetsPopoverView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .troveNoFocusRing()
 
                     if deletable {
-                        Button {
-                            appState.deleteWorkspacePreset(id: preset.id)
+                        Button(role: .destructive) {
+                            if let onRequestDeletePreset {
+                                onRequestDeletePreset(preset)
+                            } else {
+                                _ = appState.deleteWorkspacePreset(id: preset.id)
+                            }
                         } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: 11, weight: .medium))
@@ -179,7 +221,6 @@ struct WorkspacePresetsPopoverView: View {
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
-                        .troveNoFocusRing()
                         .opacity(isHovered ? 1.0 : 0.45)
                         .help(TroveL10n.t("preset.v095.delete_help", fallback: "删除此自定义场景"))
                         .accessibilityLabel(TroveL10n.f("preset.v095.delete_a11y", fallback: "删除自定义场景 %@", preset.name))
@@ -233,7 +274,6 @@ struct WorkspacePresetsPopoverView: View {
                             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .troveNoFocusRing()
                     .accessibilityLabel(symbol)
                     .help(symbol)
                 }
@@ -246,7 +286,6 @@ struct WorkspacePresetsPopoverView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .troveNoFocusRing()
 
                 Spacer()
 
@@ -256,7 +295,6 @@ struct WorkspacePresetsPopoverView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .disabled(!canSaveDraft)
-                .troveNoFocusRing()
             }
         }
         .padding(10)
@@ -282,7 +320,6 @@ struct WorkspacePresetsPopoverView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .troveNoFocusRing()
         }
     }
 

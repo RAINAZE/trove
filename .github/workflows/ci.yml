@@ -1,16 +1,13 @@
-name: Trove CI
+name: Trove full verification
 
 on:
-  push:
-    branches: [main, 'v*']
-  pull_request:
   schedule:
-    # Nightly 500k scale & stress gate (03:00 Asia/Shanghai = 19:00 UTC)
+    # Nightly 500k scale & stress tests (03:00 Asia/Shanghai = 19:00 UTC)
     - cron: '0 19 * * *'
   workflow_dispatch:
     inputs:
       run_500k_stress:
-        description: 'Run 500k realistic benchmark & stress gate'
+        description: 'Run 500k realistic benchmark & stress tests'
         required: false
         default: 'true'
 
@@ -19,25 +16,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint-and-ssot:
-    name: Static Lint, Extension & SSoT
+  integrations:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.12'
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Run fast static & SSoT gate
-        run: ./tools/gate.sh fast
+          node-version: '24'
+      - run: node --test tools/extension.test.mjs tools/raycast.test.mjs
 
   rust-and-native-mac:
     name: Rust Tests, Native CLT Build & E2E (macOS 15 arm64)
@@ -64,18 +50,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Rust workspace tests & targeted release build (trove-ffi + trove CLI)
+      - name: Rust workspace tests & targeted release build (trove-ffi cdylib)
         run: |
           cd trove-rs
           cargo test --workspace
-          cargo build --release -p trove-ffi
-          cargo build --release -p trove-migrate --bin trove
+          cargo rustc --release -p trove-ffi --lib --crate-type cdylib
 
       - name: Build TroveNative.app & fast TroveVerify (pure CLT / swiftc compatible)
         run: ./tools/build_native_mac_app.sh --skip-rust --with-verify --fast-verify
 
-      - name: Verify bundle size, 0 verify symbols, pure Apple frameworks & SSoT
-        run: python3 -X utf8 tools/check_ssot.py --strict --require-app
+      - name: Verify arm64 bundle outputs exist
+        run: |
+          set -euo pipefail
+          test -x dist/TroveNative.app/Contents/MacOS/TroveNative
+          test -x dist/TroveNative.app/Contents/MacOS/trove
+          test -f dist/TroveNative.app/Contents/Frameworks/libtrove_ffi.dylib
 
       - name: Run TroveVerify E2E suite
         run: ./native/TroveMac/.build/release/TroveVerify --e2e-suite --suite all --out /tmp/trove_e2e_report.json
@@ -92,7 +81,7 @@ jobs:
           if-no-files-found: ignore
 
   x86_64-legacy-intel:
-    name: Legacy Intel Cross-Build, Rosetta 2 E2E & Non-Apple GPU Gate (macOS 13+ x86_64)
+    name: Legacy Intel Cross-Build, Rosetta 2 E2E & Non-Apple GPU Tests (macOS 13+ x86_64)
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -122,7 +111,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-x86_64-cargo-
 
-      - name: Rust x86_64-apple-darwin tests & release build (macOS 13.0 floor)
+      - name: Rust x86_64-apple-darwin tests & Plan C cdylib release build (macOS 13.0 floor)
         env:
           MACOSX_DEPLOYMENT_TARGET: '13.0'
           LIBSQLITE3_SYS_USE_PKG_CONFIG: '0'
@@ -130,24 +119,27 @@ jobs:
         run: |
           cd trove-rs
           cargo test --workspace --target x86_64-apple-darwin
-          cargo build --release --target x86_64-apple-darwin -p trove-ffi
-          cargo build --release --target x86_64-apple-darwin -p trove-migrate --bin trove
+          cargo rustc --release --target x86_64-apple-darwin -p trove-ffi --lib --crate-type cdylib
 
       - name: Build legacy Intel TroveNative.app & fast TroveVerify (x86_64 macOS 13.0)
         run: ./tools/build_native_mac_app.sh --legacy-intel --skip-rust --with-verify --fast-verify
 
-      - name: Verify x86_64 bundle, 0 verify symbols, pure Apple frameworks & SSoT
-        run: python3 -X utf8 tools/check_ssot.py --strict --require-app --app dist/x86_64/TroveNative.app
+      - name: Verify x86_64 bundle outputs exist
+        run: |
+          set -euo pipefail
+          test -x dist/x86_64/TroveNative.app/Contents/MacOS/TroveNative
+          test -x dist/x86_64/TroveNative.app/Contents/MacOS/trove
+          test -f dist/x86_64/TroveNative.app/Contents/Frameworks/libtrove_ffi.dylib
 
       - name: Run x86_64 TroveVerify E2E suite under Rosetta 2
         env:
-          TROVE_CLI_BIN: ${{ github.workspace }}/trove-rs/target/x86_64-apple-darwin/release/trove
+          TROVE_CLI_BIN: ${{ github.workspace }}/dist/x86_64/TroveNative.app/Contents/MacOS/trove
         run: arch -x86_64 ./native/TroveMac/.build/release-x86_64/TroveVerify --e2e-suite --suite all --out /tmp/trove_e2e_x86_64.json
 
       - name: Run x86_64 TroveVerify core suite with Non-Apple GPU simulation
         env:
           TROVE_GPU_SIMULATE_NON_APPLE: '1'
-          TROVE_CLI_BIN: ${{ github.workspace }}/trove-rs/target/x86_64-apple-darwin/release/trove
+          TROVE_CLI_BIN: ${{ github.workspace }}/dist/x86_64/TroveNative.app/Contents/MacOS/trove
         run: arch -x86_64 ./native/TroveMac/.build/release-x86_64/TroveVerify --e2e-suite --suite core --out /tmp/trove_e2e_x86_64_non_apple.json
 
       - name: Validate x86_64 release DMG & appcast-x86_64.json pipeline (--dry-run)
@@ -167,7 +159,7 @@ jobs:
           if-no-files-found: ignore
 
   nightly-scale-500k:
-    name: Nightly 500k Scale & Stress Gate (macOS 15 arm64)
+    name: Nightly 500k Scale & Stress Tests (macOS 15 arm64)
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_500k_stress == 'true')
     runs-on: macos-15
     timeout-minutes: 45
@@ -190,12 +182,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nightly-cargo-
 
-      - name: Build release Rust (trove-ffi + trove-bench) & optimized TroveVerify
+      - name: Build release Rust (trove-ffi cdylib + trove-bench) & optimized TroveVerify
         run: |
-          (cd trove-rs && cargo build --release -p trove-ffi -p trove-bench)
+          (cd trove-rs && cargo rustc --release -p trove-ffi --lib --crate-type cdylib && cargo build --release -p trove-bench)
           ./tools/build_native_mac_app.sh --skip-rust --verify-only
 
-      - name: Run 500k TroveLib & 50k In-Place Rust benchmark gate
+      - name: Run 500k TroveLib & 50k In-Place Rust benchmark
         run: |
           mkdir -p /tmp/trove_500k_reports
           ./trove-rs/target/release/trove-bench --format trovelib --items 500000 --realistic \

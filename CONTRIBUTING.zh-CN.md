@@ -12,9 +12,9 @@
 | --- | --- |
 | `native/TroveMac/` | macOS 原生客户端（`arm64` macOS 15+ 与 `x86_64` macOS 13+），Swift + Metal，纯命令行工具可编译 |
 | `trove-rs/` | Rust 11-crate 引擎、内置 `trove` CLI、HTTP 服务、MCP 服务与 C-ABI 桥接层 |
-| `extension/` | Chromium Manifest V3 浏览器采集扩展 v4，原生 ES/CSS，无需打包器（21 站适配） |
+| `extension/` | Chromium Manifest V3 浏览器采集扩展 v5，原生 ES/CSS，无需打包器（21 站适配） |
 | `integrations/raycast/` | 官方 Raycast 扩展（3 条命令，基于内置 `trove` CLI 与 `trove://`） |
-| `tools/` | 构建、双架构发行、契约校验与分级门禁脚本 |
+| `tools/` | 构建、双架构发行、契约校验与定向测试脚本 |
 | `src/` | 早期 Python / Web / Electron 版本，**已进入维护冻结态**，仅接受安全与回归修复 |
 
 ---
@@ -31,27 +31,15 @@
 
 ## 构建与校验
 
-提交变更前，按改动范围运行对应门禁：
+请根据改动范围选择验证命令。
 
 ```bash
-# 1. 静态语法、扩展与 SSoT 契约校验（约 1 秒，每次提交必跑）
-./tools/gate.sh fast
-
-# 2. 修改 Swift 客户端后运行
-./tools/gate.sh swift
-
-# 3. 修改 Rust 引擎或 FFI 后运行
-./tools/gate.sh rust
-
-# 4. Legacy Intel x86_64 与非 Apple GPU（BC7 L0 / .managed）回归校验
-./tools/gate.sh intel --simulate-non-apple
-
-# 5. 单独构建生产版桌面应用（Apple Silicon 或 Legacy Intel）
-./tools/build_native_mac_app.sh
+python3 -X utf8 tools/sync_version.py --check
+python3 -X utf8 tools/build_l10n.py --check
+node --test tools/extension.test.mjs tools/raycast.test.mjs
+cargo test --locked --manifest-path trove-rs/Cargo.toml --workspace
+./tools/build_native_mac_app.sh --dev-app --dev-ffi
 ./tools/build_native_mac_app.sh --legacy-intel
-
-# 6. 跨栈或发版前全量校验
-./tools/gate.sh release
 ```
 
 > 在未安装完整 Xcode 的机器上，请勿运行 `swift build`，统一使用 `./tools/build_native_mac_app.sh`。
@@ -62,7 +50,7 @@
 
 动笔前建议通读 [AGENTS.md](AGENTS.md)。以下是评审时重点核对的原则：
 
-1. **保持零第三方 Swift 依赖**：`TroveNative.app` 只链接 Apple 系统框架、系统 `/usr/lib/*` 与 `libtrove_ffi.a`，不引入 Python 运行时。
+1. **保持零第三方 Swift 依赖**：`TroveNative.app` 只链接 Apple 系统框架、系统 `/usr/lib/*` 与 `libtrove_ffi.dylib`，不引入 Python 运行时。
 2. **兼容纯命令行工具构建**：Swift 源码不使用 `@Observable` 宏，改用 `ObservableObject`、`@Published` 或 `@ViewState`。本地化不使用 `.xcstrings`，新增文案须在 `en.lproj` 与 `zh-Hans.lproj` 保持 1:1 键对齐。
 3. **测试与生产严格分离**：验证与压测代码统一放在 `native/TroveMac/Verify/`，生产包内验证符号必须为 0。
 4. **C-ABI 单一事实源**：接口声明统一维护在 `trove-rs/crates/trove-ffi/include/`，构建脚本会自动同步到 Swift 侧，无需手动复制。
@@ -76,6 +64,6 @@
 ## 提交 Pull Request
 
 1. Fork 本仓库，从 `main` 切出独立分支。
-2. 保持单次变更主题单一；涉及界面文案或公开行为时，同步更新中英文 `.lproj` 与相关文档。
-3. 运行 `./tools/gate.sh fast` 以及对应的 `swift` / `rust` 门禁。
+2. 保持单次变更主题单一；涉及界面文案或公开行为时，同步更新中英文 `Resources/Strings/*.json` 与相关文档。
+3. 记录本次改动涉及的验证结果。
 4. 按 PR 模板写明改动背景与本地验证结果，提交审核。

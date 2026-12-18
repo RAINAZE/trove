@@ -909,6 +909,10 @@ pub fn apply_planned_bundles_in_tx(
                     "DELETE FROM assets WHERE id = ?1",
                     params![sec_id],
                 )?;
+                crate::tx::assets::cleanup_workflow_kv_for_deleted_assets_in_tx(
+                    tx,
+                    std::slice::from_ref(sec_id),
+                )?;
                 report.members_absorbed += 1;
                 report.touched_asset_ids.push(sec_id.clone());
             }

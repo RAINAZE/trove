@@ -1,8 +1,7 @@
 //! Orthogonal 3D Asset Taxonomy SSoT (`AssetDomain` x `AssetRepresentation` x `AssetTraits`),
 //! plus `CardGrammar`, `CompoundKind`, `AssetSubtype`, executable blacklist, and wire packing.
 //!
-//! Single source of truth mirrored into Swift (`Core/AssetTaxonomy.swift`) and verified by
-//! `tools/check_ssot.py::inspect_taxonomy_ssot()`.
+//! Single source of truth mirrored into Swift (`Core/AssetTaxonomy.swift`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -682,6 +681,240 @@ pub fn traits_to_names(mask: u64) -> Vec<&'static str> {
     out
 }
 
+/// Schema v4 extension trait bitmask constants (`u64`) for traits beyond the 64-bit `trait_bits`.
+/// Persisted in `assets.traits_ext` (`INTEGER NOT NULL DEFAULT 0`) and stored sparsely in RAM
+/// so `ItemRecord` remains strictly frozen at 424 bytes.
+pub mod trait_ext_bits {
+    /// C2PA provenance verified with matching Hard Binding (bytes intact).
+    pub const C2PA_HARD_BINDING_OK: u64 = 1 << 0;
+    /// C2PA provenance detected tampering (Hard Binding or signature/chain mismatch).
+    pub const C2PA_TAMPERED: u64 = 1 << 1;
+    /// Visual saliency focal point (`focal_x`/`focal_y`) computed by Vision / analyzer.
+    pub const HAS_SALIENCY_FOCAL: u64 = 1 << 2;
+    /// Zero-tag audio MIR features (Camelot key / BPM / stereo phase) extracted.
+    pub const HAS_AUDIO_MIR: u64 = 1 << 3;
+    /// Asset participates in one or more `asset_refs` (transclusions / external backlinks).
+    pub const HAS_EXTERNAL_REFS: u64 = 1 << 4;
+    /// Asset participates in a saved `visual_trails` exploration trail.
+    pub const HAS_VISUAL_TRAIL: u64 = 1 << 5;
+    /// Asset has moodboard edge connections (`moodboard_edges`).
+    pub const HAS_MOODBOARD_EDGES: u64 = 1 << 6;
+    /// Asset has archival preservation fixity record (`asset_preservation`).
+    pub const HAS_PRESERVATION_RECORD: u64 = 1 << 7;
+    /// Asset has perceptual color distribution (`Sliced-W2` / multi-swatch histogram).
+    pub const HAS_COLOR_HISTOGRAM: u64 = 1 << 8;
+    /// Asset has active cloud-sync conflict copy requiring user review.
+    pub const HAS_SYNC_CONFLICT: u64 = 1 << 9;
+}
+
+/// Named Schema v4 extension traits `(bit_index, canonical_key)`.
+pub const TRAIT_EXT_NAMES: &[(u8, &str)] = &[
+    (0, "c2pa_hard_binding_ok"),
+    (1, "c2pa_tampered"),
+    (2, "has_saliency_focal"),
+    (3, "has_audio_mir"),
+    (4, "has_external_refs"),
+    (5, "has_visual_trail"),
+    (6, "has_moodboard_edges"),
+    (7, "has_preservation_record"),
+    (8, "has_color_histogram"),
+    (9, "has_sync_conflict"),
+];
+
+/// Look up an extension trait bitmask (`AssetTraitsExt`) by canonical key or alias.
+pub fn trait_ext_bit_from_name(name: &str) -> Option<u64> {
+    let low = name.trim().to_ascii_lowercase();
+    for &(bit, key) in TRAIT_EXT_NAMES {
+        if key == low {
+            return Some(1u64 << bit);
+        }
+    }
+    match low.as_str() {
+        "c2pa_intact" | "hard_binding" => Some(trait_ext_bits::C2PA_HARD_BINDING_OK),
+        "tampered" => Some(trait_ext_bits::C2PA_TAMPERED),
+        "saliency" | "focal" => Some(trait_ext_bits::HAS_SALIENCY_FOCAL),
+        "audio_mir" | "mir" => Some(trait_ext_bits::HAS_AUDIO_MIR),
+        "backlinks" | "refs" => Some(trait_ext_bits::HAS_EXTERNAL_REFS),
+        "trail" | "trails" => Some(trait_ext_bits::HAS_VISUAL_TRAIL),
+        "edges" => Some(trait_ext_bits::HAS_MOODBOARD_EDGES),
+        "preservation" | "fixity" => Some(trait_ext_bits::HAS_PRESERVATION_RECORD),
+        "color_hist" | "sliced_w2" => Some(trait_ext_bits::HAS_COLOR_HISTOGRAM),
+        "sync_conflict" => Some(trait_ext_bits::HAS_SYNC_CONFLICT),
+        _ => None,
+    }
+}
+
+/// Convert an extension traits bitmask into its list of canonical keys.
+pub fn traits_ext_to_names(mask: u64) -> Vec<&'static str> {
+    if mask == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for &(bit, key) in TRAIT_EXT_NAMES {
+        if (mask & (1u64 << bit)) != 0 {
+            out.push(key);
+        }
+    }
+    out
+}
+
+/// Strongly-typed 64-bit extension bitmask (`Schema v4` `assets.traits_ext`), providing
+/// 64 additional orthogonal trait slots without expanding `ItemRecord` (frozen at 424 B).
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AssetTraitsExt(pub u64);
+
+impl AssetTraitsExt {
+    pub const EMPTY: Self = Self(0);
+
+    #[inline]
+    pub const fn new(bits: u64) -> Self {
+        Self(bits)
+    }
+
+    #[inline]
+    pub const fn from_i64(bits: i64) -> Self {
+        Self(bits as u64)
+    }
+
+    #[inline]
+    pub const fn bits(self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    pub const fn as_i64(self) -> i64 {
+        self.0 as i64
+    }
+
+    #[inline]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    pub const fn contains(self, mask: u64) -> bool {
+        (self.0 & mask) == mask
+    }
+
+    #[inline]
+    pub const fn intersects(self, mask: u64) -> bool {
+        (self.0 & mask) != 0
+    }
+
+    #[inline]
+    pub const fn contains_ext(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    #[inline]
+    pub const fn with(self, mask: u64) -> Self {
+        Self(self.0 | mask)
+    }
+
+    #[inline]
+    pub const fn without(self, mask: u64) -> Self {
+        Self(self.0 & !mask)
+    }
+
+    #[inline]
+    pub fn insert(&mut self, mask: u64) {
+        self.0 |= mask;
+    }
+
+    #[inline]
+    pub fn remove(&mut self, mask: u64) {
+        self.0 &= !mask;
+    }
+
+    #[inline]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    #[inline]
+    pub const fn intersection(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    #[inline]
+    pub fn from_name(name: &str) -> Option<Self> {
+        trait_ext_bit_from_name(name).map(Self)
+    }
+
+    pub fn to_names(self) -> Vec<&'static str> {
+        traits_ext_to_names(self.0)
+    }
+}
+
+impl From<u64> for AssetTraitsExt {
+    #[inline]
+    fn from(bits: u64) -> Self {
+        Self(bits)
+    }
+}
+
+impl From<AssetTraitsExt> for u64 {
+    #[inline]
+    fn from(v: AssetTraitsExt) -> Self {
+        v.0
+    }
+}
+
+impl std::ops::BitOr for AssetTraitsExt {
+    type Output = Self;
+    #[inline]
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
+    }
+}
+
+impl std::ops::BitOr<u64> for AssetTraitsExt {
+    type Output = Self;
+    #[inline]
+    fn bitor(self, rhs: u64) -> Self {
+        Self(self.0 | rhs)
+    }
+}
+
+impl std::ops::BitOrAssign for AssetTraitsExt {
+    #[inline]
+    fn bitor_assign(&mut self, rhs: Self) {
+        self.0 |= rhs.0;
+    }
+}
+
+impl std::ops::BitOrAssign<u64> for AssetTraitsExt {
+    #[inline]
+    fn bitor_assign(&mut self, rhs: u64) {
+        self.0 |= rhs;
+    }
+}
+
+impl std::ops::BitAnd for AssetTraitsExt {
+    type Output = Self;
+    #[inline]
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
+    }
+}
+
+impl std::ops::BitAnd<u64> for AssetTraitsExt {
+    type Output = Self;
+    #[inline]
+    fn bitand(self, rhs: u64) -> Self {
+        Self(self.0 & rhs)
+    }
+}
+
+impl std::ops::BitAndAssign for AssetTraitsExt {
+    #[inline]
+    fn bitand_assign(&mut self, rhs: Self) {
+        self.0 &= rhs.0;
+    }
+}
+
 /// Pack `AssetDomain` (bits `0..=3`) + `AssetRepresentation` (bits `4..=5`) into 1 wire byte.
 #[inline]
 pub const fn pack_domain_repr(domain: AssetDomain, repr: AssetRepresentation) -> u8 {
@@ -799,12 +1032,15 @@ pub fn classify_ext_v3(ext_lower: &str) -> ExtClassificationV3 {
     }
     match e {
         // --- D1: Visual2d ---
-        "jpg" | "jpeg" | "bmp" | "jxl" | "qoi" => {
+        "jpg" | "jpeg" | "bmp" | "jxl" | "qoi" | "jp2" | "j2k" => {
             ExtClassificationV3::atomic(D::Visual2d, S::RasterImage, G::VisualCanvas, 0)
         }
-        "png" | "tif" | "tiff" | "avif" | "heic" | "heif" | "tga" => {
+        "png" | "webp" | "tif" | "tiff" | "avif" | "heic" | "heif" | "heics" | "hif" | "tga" => {
             ExtClassificationV3::atomic(D::Visual2d, S::RasterImage, G::VisualCanvas, tb::HAS_ALPHA)
         }
+        "dpx" => ExtClassificationV3::atomic(
+            D::Visual2d, S::RasterImage, G::VisualCanvas, tb::HDR | tb::WIDE_GAMUT,
+        ),
         "ico" | "icns" => {
             ExtClassificationV3::atomic(D::Visual2d, S::IconAsset, G::VisualCanvas, tb::HAS_ALPHA)
         }
@@ -835,11 +1071,12 @@ pub fn classify_ext_v3(ext_lower: &str) -> ExtClassificationV3 {
         ),
 
         // --- D2: MotionVideo ---
-        "gif" | "webp" | "apng" => ExtClassificationV3::atomic(
+        "gif" | "apng" => ExtClassificationV3::atomic(
             D::MotionVideo, S::AnimatedImage, G::VisualCanvas, tb::ANIMATED | tb::HAS_ALPHA,
         ),
-        "mp4" | "mov" | "avi" | "mkv" | "webm" | "m4v" | "wmv" | "flv" | "mpg" | "mpeg" | "3gp"
-        | "mxf" | "r3d" | "braw" => ExtClassificationV3::atomic(
+        "mp4" | "mov" | "qt" | "avi" | "mkv" | "webm" | "m4v" | "wmv" | "flv" | "mpg" | "mpeg"
+        | "3gp" | "mxf" | "r3d" | "braw" | "m2ts" | "mts" | "ogv" | "ivf" | "crm" | "nev"
+        | "insv" => ExtClassificationV3::atomic(
             D::MotionVideo, S::VideoClip, G::VisualCanvas, tb::ANIMATED | tb::HAS_AUDIO,
         ),
         "lottie" | "riv" => ExtClassificationV3::atomic(
@@ -851,8 +1088,8 @@ pub fn classify_ext_v3(ext_lower: &str) -> ExtClassificationV3 {
         ),
 
         // --- D3: AudioSound ---
-        "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "aiff" | "aif" | "wma"
-        | "caf" | "alac" => ExtClassificationV3::atomic(
+        "mp3" | "wav" | "flac" | "aac" | "m4a" | "m4b" | "m4r" | "ogg" | "oga" | "opus"
+        | "aiff" | "aif" | "aifc" | "wma" | "caf" | "alac" => ExtClassificationV3::atomic(
             D::AudioSound, S::AudioTrack, G::AudioWaveform,
             tb::AUDIO_WAVEFORM | tb::HAS_AUDIO | tb::TRANSCRIBABLE,
         ),
@@ -865,16 +1102,16 @@ pub fn classify_ext_v3(ext_lower: &str) -> ExtClassificationV3 {
             D::Spatial3d, S::HdriEnv, G::VisualCanvas, tb::HDR | tb::WIDE_GAMUT | tb::HDRI_360,
         ),
         "glb" | "gltf" | "usdz" | "usd" | "usdc" | "usda" | "obj" | "fbx" | "stl" | "dae"
-        | "ply" | "abc" | "3mf" | "scn" => {
+        | "ply" | "abc" | "3mf" | "scn" | "3ds" => {
             ExtClassificationV3::atomic(D::Spatial3d, S::MeshModel, G::VisualCanvas, tb::SCENE_3D)
         }
         "blend" | "c4d" => ExtClassificationV3::atomic(
             D::Spatial3d, S::DccScene, G::VisualCanvas, tb::SCENE_3D | tb::CAD_DCC_SOURCE,
         ),
-        "mtlx" | "sbsar" => {
+        "mtlx" | "sbsar" | "mtl" => {
             ExtClassificationV3::atomic(D::Spatial3d, S::PbrMaterial, G::VisualCanvas, tb::PBR_MATERIAL)
         }
-        "splat" => ExtClassificationV3::atomic(
+        "splat" | "spz" => ExtClassificationV3::atomic(
             D::Spatial3d, S::GaussianSplat, G::VisualCanvas, tb::SCENE_3D | tb::GAUSSIAN_SPLAT,
         ),
         "vdb" => ExtClassificationV3::atomic(
@@ -888,14 +1125,16 @@ pub fn classify_ext_v3(ext_lower: &str) -> ExtClassificationV3 {
         "abr" | "brush" | "brushset" | "sut" => {
             ExtClassificationV3::atomic(D::CreativeAi, S::BrushPack, G::VisualCanvas, tb::BRUSH_PACK)
         }
-        "ase" | "aco" | "clr" | "swatches" => {
+        "ase" | "aco" | "clr" | "swatches" | "gpl" => {
             ExtClassificationV3::atomic(D::CreativeAi, S::PaletteSwatch, G::SwatchAtom, tb::PALETTE_SWATCH)
         }
-        "glsl" | "wgsl" | "metal" | "hlsl" | "frag" => ExtClassificationV3::atomic(
-            D::CreativeAi, S::ShaderCode, G::CodeSnippet,
-            tb::SHADER_LIVE | tb::CODE_SNIPPET | tb::READABLE_TEXT,
-        ),
-        "safetensors" | "ckpt" | "gguf" | "onnx" => ExtClassificationV3::atomic(
+        "glsl" | "wgsl" | "metal" | "hlsl" | "frag" | "vert" | "fsh" | "vsh" | "msl" | "fx" => {
+            ExtClassificationV3::atomic(
+                D::CreativeAi, S::ShaderCode, G::CodeSnippet,
+                tb::SHADER_LIVE | tb::CODE_SNIPPET | tb::READABLE_TEXT,
+            )
+        }
+        "safetensors" | "ckpt" | "gguf" | "onnx" | "pt" | "pth" => ExtClassificationV3::atomic(
             D::CreativeAi, S::AigcModel, G::VisualCanvas, tb::AIGC_MODEL | tb::HAS_AI_META,
         ),
 
@@ -918,10 +1157,10 @@ pub fn classify_ext_v3(ext_lower: &str) -> ExtClassificationV3 {
         "epub" | "cbz" | "cbr" => ExtClassificationV3::atomic(
             D::TextCode, S::EbookComic, G::VisualCanvas, tb::EBOOK_SPREAD | tb::READABLE_TEXT,
         ),
-        "txt" | "md" | "csv" => {
+        "txt" | "md" | "csv" | "tsv" => {
             ExtClassificationV3::atomic(D::TextCode, S::MarkdownNote, G::TypoText, tb::READABLE_TEXT)
         }
-        "srt" | "vtt" | "ass" => ExtClassificationV3::atomic(
+        "srt" | "vtt" | "ass" | "ssa" => ExtClassificationV3::atomic(
             D::TextCode, S::MarkdownNote, G::TypoText, tb::TIMED_SUBTITLE | tb::READABLE_TEXT,
         ),
         "prompt" => ExtClassificationV3::atomic(
@@ -939,7 +1178,7 @@ pub fn classify_ext_v3(ext_lower: &str) -> ExtClassificationV3 {
             D::WebArchive, AssetRepresentation::Reference, S::WebBookmark, G::VisualCanvas,
             tb::WEB_BOOKMARK | tb::EXTERNAL_REF,
         ),
-        "html" | "htm" | "webarchive" | "mhtml" => ExtClassificationV3::atomic(
+        "html" | "htm" | "webarchive" | "mhtml" | "mht" => ExtClassificationV3::atomic(
             D::WebArchive, S::WebArchive, G::VisualCanvas, tb::SANDBOX_ACTIVE | tb::READABLE_TEXT,
         ),
         "zip" | "eaglepack" | "trovepack" => ExtClassificationV3::atomic(
@@ -991,6 +1230,308 @@ pub fn classify_virtual_payload_kind(payload_kind: &str) -> ExtClassificationV3 
     }
 }
 
+/// Static archival format obsolescence risk tier (OAIS / Format Obsolescence Watch).
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormatObsolescenceRisk {
+    /// Open, ISO/IETF/W3C-standardized, widely implemented archival formats (20+ year longevity).
+    #[default]
+    Low = 0,
+    /// Mainstream industry formats with broad decoder support or vendor-specific RAW/container variants.
+    Moderate = 1,
+    /// Proprietary, vendor-locked, or single-ecosystem creative source formats with 10–20 year risk.
+    High = 2,
+    /// Discontinued, deprecated, or endangered legacy formats requiring proactive archival migration.
+    Legacy = 3,
+}
+
+impl FormatObsolescenceRisk {
+    #[inline]
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    #[inline]
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Low,
+            1 => Self::Moderate,
+            2 => Self::High,
+            _ => Self::Legacy,
+        }
+    }
+
+    #[inline]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Moderate => "moderate",
+            Self::High => "high",
+            Self::Legacy => "legacy",
+        }
+    }
+
+    #[inline]
+    pub const fn label_zh(self) -> &'static str {
+        match self {
+            Self::Low => "低风险（开放归档）",
+            Self::Moderate => "中等风险（主流稳定）",
+            Self::High => "高风险（专有受限）",
+            Self::Legacy => "遗留高危（急需迁移）",
+        }
+    }
+
+    #[inline]
+    pub const fn label_en(self) -> &'static str {
+        match self {
+            Self::Low => "Low (Archival Open)",
+            Self::Moderate => "Moderate (Mainstream)",
+            Self::High => "High (Proprietary)",
+            Self::Legacy => "Legacy (Endangered)",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "0" | "low" | "archival_open" => Some(Self::Low),
+            "1" | "moderate" | "mainstream_stable" => Some(Self::Moderate),
+            "2" | "high" | "proprietary_at_risk" => Some(Self::High),
+            "3" | "legacy" | "legacy_endangered" => Some(Self::Legacy),
+            _ => None,
+        }
+    }
+}
+
+/// Static format obsolescence assessment + recommended open archival companion format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatObsolescenceInfo {
+    pub risk: FormatObsolescenceRisk,
+    pub recommended_target: Option<&'static str>,
+    pub reason: &'static str,
+}
+
+impl FormatObsolescenceInfo {
+    #[inline]
+    const fn new(
+        risk: FormatObsolescenceRisk,
+        recommended_target: Option<&'static str>,
+        reason: &'static str,
+    ) -> Self {
+        Self {
+            risk,
+            recommended_target,
+            reason,
+        }
+    }
+}
+
+/// Zero-allocation O(1) static format obsolescence radar covering every known extension in
+/// `KNOWN_EXT_TABLE` (and common aliases), returning risk tier + recommended archival target format.
+#[inline]
+pub fn classify_format_obsolescence(ext_lower: &str) -> FormatObsolescenceInfo {
+    use FormatObsolescenceRisk as R;
+    let e = ext_lower.trim().trim_start_matches('.');
+    if e.is_empty() {
+        return FormatObsolescenceInfo::new(R::Moderate, None, "unknown_extension");
+    }
+    match e.to_ascii_lowercase().as_str() {
+        // --- Low: Open / ISO / IETF / W3C / Khronos / ASWF archival standards ---
+        "png" | "jpg" | "jpeg" | "tif" | "tiff" | "svg" | "exr" | "dng" | "bmp" | "qoi"
+        | "apng" | "jp2" | "j2k" | "dpx" => {
+            FormatObsolescenceInfo::new(R::Low, None, "open_archival_image")
+        }
+
+        "mp4" | "mkv" | "webm" | "mxf" | "ogv" | "ivf" => {
+            FormatObsolescenceInfo::new(R::Low, None, "open_standard_video_container")
+        }
+
+        "wav" | "flac" | "aiff" | "aif" | "aifc" | "ogg" | "oga" | "opus" | "mp3" | "mid"
+        | "midi" => {
+            FormatObsolescenceInfo::new(R::Low, None, "open_archival_audio")
+        }
+
+        "glb" | "gltf" | "usd" | "usda" | "usdc" | "usdz" | "obj" | "mtl" | "stl" | "ply"
+        | "abc" | "3mf" | "vdb" | "mtlx" | "hdr" => {
+            FormatObsolescenceInfo::new(R::Low, None, "open_standard_3d_spatial")
+        }
+
+        "ttf" | "otf" | "ttc" | "otc" | "woff" | "woff2" => {
+            FormatObsolescenceInfo::new(R::Low, None, "open_standard_typography")
+        }
+
+        "pdf" | "epub" | "cbz" | "txt" | "md" | "csv" | "tsv" | "srt" | "vtt" | "json" | "yaml"
+        | "yml" | "toml" | "css" | "scss" | "js" | "jsx" | "ts" | "tsx" | "py" | "swift"
+        | "rs" | "go" | "c" | "h" | "cpp" | "hpp" | "sql" | "xml" | "html" | "htm"
+        | "prompt" | "glsl" | "wgsl" | "hlsl" | "metal" | "frag" | "vert" | "fsh" | "vsh"
+        | "msl" | "fx" | "gpl" => {
+            FormatObsolescenceInfo::new(R::Low, None, "open_text_or_document_standard")
+        }
+
+        "cube" | "zip" | "trovepack" | "safetensors" | "onnx" | "gguf" => {
+            FormatObsolescenceInfo::new(R::Low, None, "open_exchange_or_archive_format")
+        }
+
+        // --- Moderate: Mainstream formats or vendor-specific RAWs with clear open archival targets ---
+        "webp" | "avif" | "jxl" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("png"), "modern_compressed_image")
+        }
+        "heic" | "heif" | "heics" | "hif" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("png/tiff"), "patent_encumbered_heif")
+        }
+        "gif" => FormatObsolescenceInfo::new(R::Moderate, Some("apng/mp4"), "legacy_palette_animation"),
+        "ico" | "icns" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("png"), "platform_icon_container")
+        }
+        "tga" => FormatObsolescenceInfo::new(R::Moderate, Some("png/tiff"), "unstandardized_tga"),
+
+        // Vendor Camera RAW -> Adobe/ISO DNG archival target
+        "raw" | "cr2" | "cr3" | "nef" | "arw" | "orf" | "rw2" | "raf" | "pef" | "iiq"
+        | "3fr" | "srw" | "gpr" | "x3f" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("dng"), "vendor_camera_raw")
+        }
+
+        "mov" | "qt" | "m4v" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("mp4/mkv"), "quicktime_container")
+        }
+        "mpg" | "mpeg" | "m2ts" | "mts" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("mp4/mkv"), "older_mpeg_stream")
+        }
+        "lottie" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("mp4/svg"), "runtime_vector_animation")
+        }
+
+        "aac" | "m4a" | "m4b" | "m4r" | "alac" | "caf" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("flac/wav"), "ecosystem_audio_container")
+        }
+
+        "dae" => FormatObsolescenceInfo::new(R::Moderate, Some("glb/gltf"), "aging_collada_schema"),
+        "blend" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("glb/usd"), "version_sensitive_dcc_scene")
+        }
+        "splat" | "spz" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("ply"), "evolving_gaussian_splat_format")
+        }
+
+        "3dl" | "look" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("cube"), "vendor_lut_variant")
+        }
+
+        "docx" | "xlsx" | "pptx" | "rtf" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("pdf"), "office_editable_document")
+        }
+        "ass" | "ssa" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("vtt/srt"), "styled_subtitle_script")
+        }
+        "7z" => FormatObsolescenceInfo::new(R::Moderate, Some("zip"), "solid_compressed_archive"),
+        "url" | "webloc" | "mhtml" | "mht" => {
+            FormatObsolescenceInfo::new(R::Moderate, Some("html/pdf"), "external_or_composite_web_ref")
+        }
+
+        // --- High: Proprietary / vendor-locked creative sources ---
+        "psd" | "psb" => {
+            FormatObsolescenceInfo::new(R::High, Some("tiff/png"), "proprietary_photoshop_source")
+        }
+        "ai" => FormatObsolescenceInfo::new(R::High, Some("svg/pdf"), "proprietary_illustrator_source"),
+        "sketch" | "fig" | "afdesign" | "afphoto" | "pxd" => {
+            FormatObsolescenceInfo::new(R::High, Some("svg/png/pdf"), "proprietary_design_source")
+        }
+        "indd" | "afpub" => {
+            FormatObsolescenceInfo::new(R::High, Some("pdf"), "proprietary_print_layout")
+        }
+        "procreate" | "clip" | "kra" | "aseprite" => {
+            FormatObsolescenceInfo::new(R::High, Some("png/tiff"), "proprietary_illustration_source")
+        }
+
+        "r3d" | "braw" | "crm" | "nev" | "insv" => {
+            FormatObsolescenceInfo::new(R::High, Some("mkv/exr"), "proprietary_cinema_raw")
+        }
+        "riv" | "svga" | "pag" => {
+            FormatObsolescenceInfo::new(R::High, Some("mp4/webm"), "proprietary_runtime_motion")
+        }
+
+        "fbx" | "c4d" | "scn" | "3ds" => {
+            FormatObsolescenceInfo::new(R::High, Some("glb/usd"), "proprietary_3d_format")
+        }
+        "sbsar" => {
+            FormatObsolescenceInfo::new(R::High, Some("mtlx/png"), "proprietary_procedural_material")
+        }
+
+        "abr" | "brush" | "brushset" | "sut" => {
+            FormatObsolescenceInfo::new(R::High, Some("png"), "proprietary_brush_pack")
+        }
+        "ase" | "aco" | "clr" | "swatches" => {
+            FormatObsolescenceInfo::new(R::High, Some("json"), "proprietary_color_swatch")
+        }
+        "ckpt" | "pt" | "pth" => {
+            FormatObsolescenceInfo::new(R::High, Some("safetensors"), "legacy_pickle_model_weights")
+        }
+
+        "key" | "numbers" | "pages" => {
+            FormatObsolescenceInfo::new(R::High, Some("pdf"), "apple_iwork_proprietary_doc")
+        }
+        "rar" | "cbr" => {
+            FormatObsolescenceInfo::new(R::High, Some("zip/cbz"), "proprietary_rar_archive")
+        }
+        "webarchive" => {
+            FormatObsolescenceInfo::new(R::High, Some("html/pdf"), "apple_proprietary_webarchive")
+        }
+        "eaglepack" => {
+            FormatObsolescenceInfo::new(R::High, Some("trovepack"), "vendor_specific_pack")
+        }
+
+        // --- Legacy: Discontinued / deprecated / endangered formats ---
+        "flv" | "wmv" | "avi" | "3gp" => {
+            FormatObsolescenceInfo::new(R::Legacy, Some("mp4/mkv"), "deprecated_legacy_video")
+        }
+        "wma" => FormatObsolescenceInfo::new(R::Legacy, Some("flac/wav"), "deprecated_legacy_audio"),
+        "xd" => {
+            FormatObsolescenceInfo::new(R::Legacy, Some("svg/pdf/png"), "discontinued_adobe_xd")
+        }
+        "eps" => {
+            FormatObsolescenceInfo::new(R::Legacy, Some("svg/pdf"), "deprecated_postscript_eps")
+        }
+        "eot" => FormatObsolescenceInfo::new(R::Legacy, Some("woff2/ttf"), "deprecated_ie_font"),
+        "dfont" => {
+            FormatObsolescenceInfo::new(R::Legacy, Some("ttf/otf"), "deprecated_classic_mac_font")
+        }
+        "doc" | "xls" | "ppt" => {
+            FormatObsolescenceInfo::new(R::Legacy, Some("pdf"), "legacy_binary_ole_office")
+        }
+
+        _ => FormatObsolescenceInfo::new(R::Moderate, None, "unclassified_format"),
+    }
+}
+
+/// Convenience helper returning just the `FormatObsolescenceRisk` tier for an extension.
+#[inline]
+pub fn format_obsolescence_risk(ext_lower: &str) -> FormatObsolescenceRisk {
+    classify_format_obsolescence(ext_lower).risk
+}
+
+/// Decoder routing is distinct from the user-facing domain. Animated images
+/// belong to MotionVideo but must never enter a video container decoder.
+fn preview_group(c: &ExtClassificationV3) -> &'static str {
+    use AssetDomain as D;
+    use AssetSubtype as S;
+    match (c.domain, c.subtype) {
+        (_, S::CameraRaw) => "raw",
+        (_, S::DesignSource | S::PrintLayout | S::IllustrationSource) => "design",
+        (_, S::AnimatedImage) | (D::Visual2d, _) => "image",
+        (_, S::InteractiveMotion) => "interactive",
+        (D::MotionVideo, _) => "video",
+        (D::AudioSound, _) => "audio",
+        (D::Spatial3d, _) => "3d",
+        (D::CreativeAi, _) => "creative",
+        (D::Typography, _) => "font",
+        (D::TextCode, S::CodeSnippet) => "code",
+        (D::TextCode, _) => "doc",
+        (D::WebArchive, _) => "web",
+        (D::Unknown, _) => "unknown",
+    }
+}
+
 /// Complete JSON manifest of taxonomy enums, traits, and `KNOWN_EXT_TABLE` for Swift startup hydration
 /// (`summary_json["extTable"]` / `workflow_get_json("taxonomy")`) so Swift never drifts from Rust.
 pub fn taxonomy_manifest_json() -> Value {
@@ -1036,12 +1577,17 @@ pub fn taxonomy_manifest_json() -> Value {
         .iter()
         .map(|&(bit, key)| json!({ "bit": bit, "key": key }))
         .collect();
+    let traits_ext: Vec<Value> = TRAIT_EXT_NAMES
+        .iter()
+        .map(|&(bit, key)| json!({ "bit": bit, "key": key }))
+        .collect();
     let ext_entries: Vec<Value> = crate::KNOWN_EXT_TABLE
         .iter()
         .enumerate()
         .skip(1)
         .map(|(code, &ext)| {
             let c = classify_ext_v3(ext);
+            let obs = classify_format_obsolescence(ext);
             json!({
                 "code": code,
                 "ext": ext,
@@ -1049,10 +1595,13 @@ pub fn taxonomy_manifest_json() -> Value {
                 "representation": c.representation as u8,
                 "subtype": c.subtype as u8,
                 "cardGrammar": c.card_grammar as u8,
+                "previewGroup": preview_group(&c),
                 "defaultTraitsLo": (c.default_traits & 0xFFFF_FFFF) as u32,
                 "defaultTraitsHi": (c.default_traits >> 32) as u32,
                 "legacyFormat": crate::format_key_lower(ext),
                 "legacyMediaKind": crate::media_kind_code_lower(ext),
+                "obsolescenceRisk": obs.risk.key(),
+                "recommendedArchivalFormat": obs.recommended_target,
             })
         })
         .collect();
@@ -1064,6 +1613,7 @@ pub fn taxonomy_manifest_json() -> Value {
         "compoundKinds": compound_kinds,
         "subtypes": subtypes,
         "traits": traits,
+        "traitsExt": traits_ext,
         "extTable": crate::KNOWN_EXT_TABLE,
         "extClassifications": ext_entries,
         "rejectedExecutableExts": REJECTED_EXECUTABLE_EXTS,
@@ -1186,5 +1736,81 @@ mod tests {
             assert_eq!(c.subtype, AssetSubtype::CodeSnippet, "expected CodeSnippet for {code_ext}");
             assert!(crate::ext_code_lower(code_ext) >= 168, "{code_ext} must be appended at >=168");
         }
+    }
+
+    #[test]
+    fn asset_traits_ext_bitmask_roundtrip_and_names() {
+        assert_eq!(std::mem::size_of::<AssetTraitsExt>(), 8);
+        assert!(AssetTraitsExt::EMPTY.is_empty());
+
+        let mut ext = AssetTraitsExt::EMPTY
+            .with(trait_ext_bits::C2PA_HARD_BINDING_OK)
+            .with(trait_ext_bits::HAS_AUDIO_MIR);
+        assert!(!ext.is_empty());
+        assert!(ext.contains(trait_ext_bits::C2PA_HARD_BINDING_OK));
+        assert!(ext.contains(trait_ext_bits::HAS_AUDIO_MIR));
+        assert!(!ext.contains(trait_ext_bits::C2PA_TAMPERED));
+
+        ext.insert(trait_ext_bits::HAS_EXTERNAL_REFS);
+        assert_eq!(
+            ext.to_names(),
+            vec!["c2pa_hard_binding_ok", "has_audio_mir", "has_external_refs"]
+        );
+        ext.remove(trait_ext_bits::HAS_AUDIO_MIR);
+        assert!(!ext.contains(trait_ext_bits::HAS_AUDIO_MIR));
+
+        for &(bit, key) in TRAIT_EXT_NAMES {
+            assert_eq!(trait_ext_bit_from_name(key), Some(1u64 << bit));
+            assert_eq!(AssetTraitsExt::from_name(key), Some(AssetTraitsExt::new(1u64 << bit)));
+        }
+        assert_eq!(
+            AssetTraitsExt::from_name("saliency"),
+            Some(AssetTraitsExt::new(trait_ext_bits::HAS_SALIENCY_FOCAL))
+        );
+        let combined = AssetTraitsExt::new(trait_ext_bits::HAS_VISUAL_TRAIL)
+            | trait_ext_bits::HAS_MOODBOARD_EDGES;
+        assert!(combined.contains(trait_ext_bits::HAS_VISUAL_TRAIL | trait_ext_bits::HAS_MOODBOARD_EDGES));
+        let manifest = taxonomy_manifest_json();
+        assert_eq!(
+            manifest["traitsExt"].as_array().map(|a| a.len()),
+            Some(TRAIT_EXT_NAMES.len())
+        );
+    }
+
+    #[test]
+    fn format_obsolescence_table_covers_all_known_extensions() {
+        for &ext in crate::KNOWN_EXT_TABLE.iter().skip(1) {
+            let info = classify_format_obsolescence(ext);
+            assert_ne!(
+                info.reason, "unclassified_format",
+                "KNOWN_EXT_TABLE extension `.{ext}` must have an explicit obsolescence rating"
+            );
+            assert_eq!(
+                FormatObsolescenceRisk::from_key(info.risk.key()),
+                Some(info.risk)
+            );
+            assert_eq!(FormatObsolescenceRisk::from_u8(info.risk.as_u8()), info.risk);
+            if matches!(
+                info.risk,
+                FormatObsolescenceRisk::High | FormatObsolescenceRisk::Legacy
+            ) {
+                assert!(
+                    info.recommended_target.is_some(),
+                    "High/Legacy format `.{ext}` must provide a recommended archival target"
+                );
+            }
+        }
+        assert_eq!(format_obsolescence_risk("png"), FormatObsolescenceRisk::Low);
+        assert_eq!(format_obsolescence_risk(".PNG"), FormatObsolescenceRisk::Low);
+        assert_eq!(format_obsolescence_risk("dng"), FormatObsolescenceRisk::Low);
+        assert_eq!(format_obsolescence_risk("cr3"), FormatObsolescenceRisk::Moderate);
+        assert_eq!(classify_format_obsolescence("cr3").recommended_target, Some("dng"));
+        assert_eq!(format_obsolescence_risk("psd"), FormatObsolescenceRisk::High);
+        assert_eq!(classify_format_obsolescence("psd").recommended_target, Some("tiff/png"));
+        assert_eq!(format_obsolescence_risk("flv"), FormatObsolescenceRisk::Legacy);
+        assert_eq!(format_obsolescence_risk("xd"), FormatObsolescenceRisk::Legacy);
+        assert_eq!(format_obsolescence_risk("eot"), FormatObsolescenceRisk::Legacy);
+        assert_eq!(format_obsolescence_risk("wma"), FormatObsolescenceRisk::Legacy);
+        assert_eq!(format_obsolescence_risk("unknown_future_ext"), FormatObsolescenceRisk::Moderate);
     }
 }

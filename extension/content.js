@@ -50,6 +50,51 @@
       );
       return true;
     }
+    if (msg.type === 'trove:web-annotation') {
+      if (!T.enabled) { reply({ ok: false, off: true }); return false; }
+      if (!T.collectWebAnnotation) { reply({ ok: false, error: tr('errAnnotationModuleMissing', 'Web Annotation module not loaded') }); return false; }
+      T.collectWebAnnotation(msg).then(
+        function (r) { reply(r); },
+        function (e) { reply({ ok: false, error: String((e && e.message) || e) }); }
+      );
+      return true;
+    }
+    if (msg.type === 'trove:find-similar') {
+      if (!T.enabled) { reply({ ok: false, off: true }); return false; }
+      const rawUrl = msg.srcUrl || msg.linkUrl || '';
+      let targetUrl = /^https?:/i.test(rawUrl) ? rawUrl : '';
+      let targetTitle = document.title || '';
+      if (!targetUrl && msg.fromContext && lastTarget && T.resolveSource) {
+        const resolved = T.resolveSource(lastTarget);
+        if (resolved && /^https?:/i.test(resolved.url || '')) {
+          targetUrl = resolved.url;
+          if (resolved.title) targetTitle = resolved.title;
+        }
+      }
+      if (!targetUrl && /^https?:/i.test(location.href)) {
+        targetUrl = location.href;
+      }
+      T.send({
+        type: 'findSimilar',
+        url: targetUrl,
+        title: targetTitle,
+        query: targetTitle,
+        topK: 5
+      }).then(
+        function (r) {
+          if (r && r.ok) {
+            if (T.showSimilarOverlay) T.showSimilarOverlay(r.matches || [], tr('similarOverlayTitle', 'Similar Assets in Trove'));
+          } else if (r && r.error && T.toast) {
+            T.toast(r.error);
+          }
+          reply(r || { ok: false, matches: [] });
+        },
+        function (e) {
+          reply({ ok: false, matches: [], error: String((e && e.message) || e) });
+        }
+      );
+      return true;
+    }
     if (msg.type === 'trove:capture-video-frame') {
       if (!T.enabled) { reply({ ok: false, off: true }); return false; }
       if (!T.captureCurrentVideoFrame) { reply({ ok: false, error: tr('errVideoModuleMissing', 'Video capture module not loaded') }); return false; }

@@ -1,0 +1,138 @@
+{
+  "banner.network_offline.title": {
+    "en": "Network Volume Disconnected — Read-Only Preview",
+    "zh-Hans": "网络卷已断开 — 只读预览"
+  },
+  "banner.network_offline.title_server": {
+    "en": "Network Volume %@ Disconnected — Read-Only Preview",
+    "zh-Hans": "网络卷 %@ 已断开 — 只读预览"
+  },
+  "banner.trovelib_network_ro.title": {
+    "en": "Network .trovelib Read-Only Protection",
+    "zh-Hans": "网络卷 .trovelib 只读保护"
+  },
+  "inplace.del.network_trash_warning": {
+    "en": "This item resides on a network volume (SMB/NFS/NAS). Network shares often do not support macOS System Trash; if moving to Trash fails, Trove will immediately abort and preserve your original files instead of permanently deleting them. Prefer \"Hide from Trove Index Only\".",
+    "zh-Hans": "当前素材位于网络卷（SMB/NFS/NAS）：网络共享卷通常不支持 macOS 系统废纸篓。若移至废纸篓失败，Trove 将立即中止并保留原文件，绝不会降级执行永久删除。建议优先使用「仅从 Trove 索引隐藏」。"
+  },
+  "netvol.action.reconnect": {
+    "en": "Reconnect Network Volume",
+    "zh-Hans": "重新连接网络卷"
+  },
+  "netvol.err.cancelled": {
+    "en": "Network volume reconnection was cancelled",
+    "zh-Hans": "已取消连接网络卷"
+  },
+  "netvol.err.invalid_url": {
+    "en": "Invalid network volume URL: %@",
+    "zh-Hans": "无效的网络卷地址：%@"
+  },
+  "netvol.err.missing_url": {
+    "en": "No remount address is recorded for this network volume. Press ⌘K in Finder to reconnect the server and try again.",
+    "zh-Hans": "未记录该网络卷的重连地址，请在 Finder 按 ⌘K 连接服务器后重试"
+  },
+  "netvol.err.mount_failed": {
+    "en": "Failed to mount network volume (error %d): %@",
+    "zh-Hans": "连接网络卷失败（错误码 %d）：%@"
+  },
+  "netvol.err.mount_point_unavailable": {
+    "en": "The network volume mounted, but its local mount path could not be resolved.",
+    "zh-Hans": "网络卷已连接，但未能解析本地挂载路径"
+  },
+  "netvol.err.user_action_required": {
+    "en": "Reconnecting a network volume must be initiated explicitly by the user.",
+    "zh-Hans": "网络卷重连必须由用户主动触发"
+  },
+  "netvol.profile.auto": {
+    "en": "Auto",
+    "zh-Hans": "自动"
+  },
+  "netvol.profile.auto_desc": {
+    "en": "Automatically detects SMB/NFS/NAS mounts and enables low-RTT reconciliation and periodic polling.",
+    "zh-Hans": "自动识别 SMB/NFS/NAS 网络挂载并启用低 RTT 对账与定时轮询。"
+  },
+  "netvol.profile.off": {
+    "en": "Off",
+    "zh-Hans": "关闭"
+  },
+  "netvol.profile.off_desc": {
+    "en": "Disables network volume optimizations and polling, treating the path as a regular local disk.",
+    "zh-Hans": "停用网络卷优化与轮询，仅按常规本地磁盘处理。"
+  },
+  "netvol.profile.on": {
+    "en": "Always On",
+    "zh-Hans": "始终开启"
+  },
+  "netvol.profile.on_desc": {
+    "en": "Forces network volume reconciliation policies (useful for certain FUSE or virtual mounts).",
+    "zh-Hans": "强制按网络卷策略对账（适用于部分 FUSE/虚拟盘或远程挂载）。"
+  },
+  "netvol.toast.no_bookmark": {
+    "en": "No remount bookmark found for this network volume. Reconnect in Finder (⌘K) and click Rescan.",
+    "zh-Hans": "未找到此网络卷的重连书签，请在 Finder 按 ⌘K 重新挂载后点按「重新扫描」"
+  },
+  "netvol.toast.offline_prompt_reconnect": {
+    "en": "The network volume is disconnected and kept in read-only preview. Click \"Reconnect Network Volume\" to restore access.",
+    "zh-Hans": "网络卷当前已断开，已保留只读预览索引；点按「重新连接网络卷」可恢复挂载"
+  },
+  "netvol.toast.no_confirmation": {
+    "en": "The change was not confirmed. The previous setting is still shown.",
+    "zh-Hans": "未收到保存确认，已保留原设置"
+  },
+  "netvol.toast.profile_update_failed": {
+    "en": "Failed to update network volume mode: %@",
+    "zh-Hans": "更新网络卷模式失败：%@"
+  },
+  "netvol.toast.profile_updated": {
+    "en": "Network volume mode set to \"%@\"",
+    "zh-Hans": "网络卷模式已设为「%@」"
+  },
+  "netvol.toast.reconnect_cancelled": {
+    "en": "Network volume reconnection cancelled",
+    "zh-Hans": "已取消重新连接网络卷"
+  },
+  "netvol.toast.reconnect_failed": {
+    "en": "Unable to reconnect network volume: %@",
+    "zh-Hans": "无法重新连接网络卷：%@"
+  },
+  "netvol.toast.reconnected": {
+    "en": "Reconnected network volume \"%@\" and restored access",
+    "zh-Hans": "已重新连接网络卷「%@」并恢复访问"
+  },
+  "netvol.toast.reconnecting": {
+    "en": "Reconnecting network volume \"%@\"…",
+    "zh-Hans": "正在重新连接网络卷「%@」…"
+  },
+  "readonly.network_volume_offline": {
+    "en": "The network volume is disconnected (read-only preview): your local index stays browsable. Click \"Reconnect Network Volume\" to remount and resume writing.",
+    "zh-Hans": "网络卷当前已断开（只读预览态）：本地索引仍可浏览，点按「重新连接网络卷」恢复挂载与写入"
+  },
+  "readonly.network_volume_offline_server": {
+    "en": "Network volume \"%@\" is disconnected (read-only preview): your local index stays browsable. Click \"Reconnect Network Volume\" to remount and resume writing.",
+    "zh-Hans": "网络卷「%@」当前已断开（只读预览态）：本地索引仍可浏览，点按「重新连接网络卷」恢复挂载与写入"
+  },
+  "readonly.trovelib_on_network_forbidden": {
+    "en": "This .trovelib library on a network volume is protected in read-only mode: concurrent SMB/NFS locking can corrupt SQLite databases. Mount the folder In-Place or move the .trovelib bundle to local storage instead.",
+    "zh-Hans": "网络卷上的 .trovelib 原生库已强制进入只读保护：SMB/NFS 并发锁可能导致 SQLite 损坏，请改用「原位挂载」或移至本机磁盘"
+  },
+  "wizard.mount.nas_badge": {
+    "en": "NAS / Network Volume",
+    "zh-Hans": "网络卷 · NAS"
+  },
+  "wizard.mount.nas_desc": {
+    "en": "SMB / NFS / NAS network share detected: your catalog index and thumbnails are cached locally in Application Support with low-RTT reconciliation and offline read-only protection — zero private files written to the NAS.",
+    "zh-Hans": "检测到 SMB / NFS / NAS 网络共享卷：目录索引与缩略图独立缓存在本机 Application Support，自动启用低 RTT 增量对账与离线只读保护，绝不向 NAS 写入私有文件。"
+  },
+  "wizard.mount.nas_title": {
+    "en": "Network Volume Mode · Local Index Cache, Low-RTT Reconcile",
+    "zh-Hans": "网络卷模式 · 本地索引缓存在本机，低延迟对账"
+  },
+  "wizard.mount.net_profile.help": {
+    "en": "Treat this folder as a network volume: Auto detects SMB/NFS automatically; Always On forces low-RTT reconciliation and periodic polling.",
+    "zh-Hans": "按网络卷策略处理此目录：「自动」识别 SMB/NFS；「始终开启」强制低 RTT 对账与定时轮询；「关闭」按常规本地盘处理。"
+  },
+  "wizard.mount.net_profile.label": {
+    "en": "Network Volume",
+    "zh-Hans": "网络卷策略"
+  }
+}

@@ -1,412 +1,28 @@
 import SwiftUI
 
-// MARK: - Video Workspace Lens State & Filter Models
-
-enum VideoWallDisplayMode: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
-    case grid = "grid"
-    case filmstrip = "filmstrip"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .grid: return TroveL10n.t("video.lens.mode.grid", fallback: "网格")
-        case .filmstrip: return TroveL10n.t("video.lens.mode.filmstrip", fallback: "胶片条带")
-        }
-    }
-
-    var sfSymbol: String {
-        switch self {
-        case .grid: return "square.grid.2x2"
-        case .filmstrip: return "film"
-        }
-    }
-}
-
-enum VideoAspectRatioFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case all = "all"
-    case landscape16x9 = "16:9"
-    case vertical9x16 = "9:16"
-    case cinemaWide = "2.39:1"
-    case square1x1 = "1:1"
-    case classic4x3 = "4:3"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("video.lens.ratio.all", fallback: "全部")
-        case .landscape16x9: return "16:9"
-        case .vertical9x16: return "9:16"
-        case .cinemaWide: return "2.39:1"
-        case .square1x1: return "1:1"
-        case .classic4x3: return "4:3"
-        }
-    }
-
-    var queryToken: String? {
-        switch self {
-        case .all: return nil
-        case .landscape16x9: return "ratio:16:9"
-        case .vertical9x16: return "ratio:9:16"
-        case .cinemaWide: return "ratio:2.39:1"
-        case .square1x1: return "ratio:1:1"
-        case .classic4x3: return "ratio:4:3"
-        }
-    }
-}
-
-enum VideoDurationFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case all = "all"
-    case micro = "lt5s"
-    case short = "5_15s"
-    case medium = "15_60s"
-    case long = "1_5m"
-    case extended = "gt5m"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("video.lens.duration.all", fallback: "时长")
-        case .micro: return "<5s"
-        case .short: return "5–15s"
-        case .medium: return "15–60s"
-        case .long: return "1–5m"
-        case .extended: return ">5m"
-        }
-    }
-
-    var queryToken: String? {
-        switch self {
-        case .all: return nil
-        case .micro: return "duration<5s"
-        case .short: return "duration:5s..15s"
-        case .medium: return "duration:15s..60s"
-        case .long: return "duration:60s..300s"
-        case .extended: return "duration>=300s"
-        }
-    }
-}
-
-enum VideoFPSFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case all = "all"
-    case cinema24 = "24"
-    case pal25 = "25"
-    case ntsc30 = "30"
-    case smooth50_60 = "50_60"
-    case highFrame120Plus = "120+"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("video.lens.fps.all", fallback: "帧率")
-        case .cinema24: return "24 fps"
-        case .pal25: return "25 fps"
-        case .ntsc30: return "30 fps"
-        case .smooth50_60: return "50–60 fps"
-        case .highFrame120Plus: return "120+ fps"
-        }
-    }
-
-    var compactLabel: String {
-        switch self {
-        case .all: return TroveL10n.t("video.lens.fps.all", fallback: "帧率")
-        case .cinema24: return "24p"
-        case .pal25: return "25p"
-        case .ntsc30: return "30p"
-        case .smooth50_60: return "50–60p"
-        case .highFrame120Plus: return "120+"
-        }
-    }
-
-    var queryToken: String? {
-        switch self {
-        case .all: return nil
-        case .cinema24: return "fps:23.5..24.5"
-        case .pal25: return "fps:24.5..25.5"
-        case .ntsc30: return "fps:29.5..30.5"
-        case .smooth50_60: return "fps:49.5..60.5"
-        case .highFrame120Plus: return "fps>=119"
-        }
-    }
-}
-
-enum VideoResolutionFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case all = "all"
-    case uhd8k = "8k"
-    case uhd4k = "4k"
-    case qhd2k = "2k"
-    case fhd1080p = "1080p"
-    case hd720OrLess = "le720p"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("video.lens.res.all", fallback: "分辨率")
-        case .uhd8k: return "8K"
-        case .uhd4k: return "4K"
-        case .qhd2k: return "2K"
-        case .fhd1080p: return "1080p"
-        case .hd720OrLess: return "≤720p"
-        }
-    }
-
-    var queryToken: String? {
-        switch self {
-        case .all: return nil
-        case .uhd8k: return "res:8k"
-        case .uhd4k: return "res:4k"
-        case .qhd2k: return "res:2k"
-        case .fhd1080p: return "res:1080p"
-        case .hd720OrLess: return "h<=720"
-        }
-    }
-}
-
-enum VideoCodecFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case all = "all"
-    case prores = "prores"
-    case hevc = "hevc"
-    case h264 = "h264"
-    case av1 = "av1"
-    case vp9 = "vp9"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("video.lens.codec.all", fallback: "全部编码")
-        case .prores: return "ProRes"
-        case .hevc: return "HEVC / H.265"
-        case .h264: return "H.264 / AVC"
-        case .av1: return "AV1"
-        case .vp9: return "VP9 / WebM"
-        }
-    }
-
-    var compactLabel: String {
-        switch self {
-        case .all: return ""
-        case .prores: return "ProRes"
-        case .hevc: return "HEVC"
-        case .h264: return "H.264"
-        case .av1: return "AV1"
-        case .vp9: return "VP9"
-        }
-    }
-
-    var queryToken: String? {
-        switch self {
-        case .all: return nil
-        case .prores: return "codec:prores"
-        case .hevc: return "codec:hevc"
-        case .h264: return "codec:h264"
-        case .av1: return "codec:av1"
-        case .vp9: return "codec:vp9"
-        }
-    }
-}
-
-enum VideoAudioPresenceFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case all = "all"
-    case withAudio = "with_audio"
-    case silent = "silent"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("video.lens.audio.all", fallback: "全部音轨")
-        case .withAudio: return TroveL10n.t("video.lens.tech.has_audio", fallback: "有声")
-        case .silent: return TroveL10n.t("video.lens.tech.silent", fallback: "静音")
-        }
-    }
-
-    var queryToken: String? {
-        switch self {
-        case .all: return nil
-        case .withAudio: return "hasaudio:true"
-        case .silent: return "silent:true"
-        }
-    }
-}
-
-enum VideoWatchStatusFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case all = "all"
-    case unwatched = "unwatched"
-    case watched = "watched"
-    case frequent = "frequent"
-    case stale30d = "stale30d"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("video.lens.watch.all", fallback: "全部观看状态")
-        case .unwatched: return TroveL10n.t("video.lens.watch.unwatched", fallback: "未观看")
-        case .watched: return TroveL10n.t("video.lens.watch.watched", fallback: "已观看")
-        case .frequent: return TroveL10n.t("video.lens.watch.frequent", fallback: "常看 (≥3 次)")
-        case .stale30d: return TroveL10n.t("video.lens.watch.stale30d", fallback: "30 天未看")
-        }
-    }
-
-    var compactLabel: String {
-        switch self {
-        case .all: return ""
-        case .unwatched: return TroveL10n.t("video.lens.watch.unwatched", fallback: "未观看")
-        case .watched: return TroveL10n.t("video.lens.watch.watched", fallback: "已观看")
-        case .frequent: return TroveL10n.t("video.lens.watch.frequent_short", fallback: "常看")
-        case .stale30d: return TroveL10n.t("video.lens.watch.stale30d", fallback: "30 天未看")
-        }
-    }
-
-    var queryToken: String? {
-        switch self {
-        case .all: return nil
-        case .unwatched: return "unwatched:true"
-        case .watched: return "watched:true"
-        case .frequent: return "playcount>=3"
-        case .stale30d: return "lastviewed>=30"
-        }
-    }
-}
-
-/// Observable Video Workspace Lens state shared by `VideoLensTopBarView`, `AppState`, and `MetalWallHostView`.
-/// Strictly uses `ObservableObject` + `@Published` (zero `@Observable` macro per AGENTS.md).
-@MainActor
-final class VideoLensState: ObservableObject {
-    @Published var displayMode: VideoWallDisplayMode = .grid {
-        didSet {
-            guard displayMode != oldValue else { return }
-            if shouldPersistPreferences {
-                UserDefaults.standard.set(displayMode.rawValue, forKey: Self.displayModeKey)
-            }
-            onDisplayModeChanged?()
-        }
-    }
-    @Published var hoverAudioEnabled: Bool = false {
-        didSet {
-            guard hoverAudioEnabled != oldValue else { return }
-            if shouldPersistPreferences {
-                UserDefaults.standard.set(hoverAudioEnabled, forKey: Self.hoverAudioKey)
-            }
-            onHoverAudioChanged?()
-        }
-    }
-
-    @Published var aspectRatio: VideoAspectRatioFilter = .all { didSet { notifyFilterChangedIfNeeded(oldValue != aspectRatio) } }
-    @Published var duration: VideoDurationFilter = .all { didSet { notifyFilterChangedIfNeeded(oldValue != duration) } }
-    @Published var fps: VideoFPSFilter = .all { didSet { notifyFilterChangedIfNeeded(oldValue != fps) } }
-    @Published var resolution: VideoResolutionFilter = .all { didSet { notifyFilterChangedIfNeeded(oldValue != resolution) } }
-    @Published var codec: VideoCodecFilter = .all { didSet { notifyFilterChangedIfNeeded(oldValue != codec) } }
-    @Published var audioPresence: VideoAudioPresenceFilter = .all { didSet { notifyFilterChangedIfNeeded(oldValue != audioPresence) } }
-    @Published var watchStatus: VideoWatchStatusFilter = .all { didSet { notifyFilterChangedIfNeeded(oldValue != watchStatus) } }
-
-    @Published var requireHDR: Bool = false { didSet { notifyFilterChangedIfNeeded(oldValue != requireHDR) } }
-    @Published var requireLog: Bool = false { didSet { notifyFilterChangedIfNeeded(oldValue != requireLog) } }
-    @Published var requireAlpha: Bool = false { didSet { notifyFilterChangedIfNeeded(oldValue != requireAlpha) } }
-    @Published var requireBookmarks: Bool = false { didSet { notifyFilterChangedIfNeeded(oldValue != requireBookmarks) } }
-    @Published var requireTranscript: Bool = false { didSet { notifyFilterChangedIfNeeded(oldValue != requireTranscript) } }
-
-    var shouldPersistPreferences: Bool = true
-    var onFiltersChanged: (() -> Void)?
-    var onDisplayModeChanged: (() -> Void)?
-    var onHoverAudioChanged: (() -> Void)?
-
-    private var suppressFilterNotification: Bool = false
-    private static let displayModeKey = "trove.v09.videoLens.displayMode"
-    private static let hoverAudioKey = "trove.v09.videoLens.hoverAudioEnabled"
-
-    init() {
-        if let raw = UserDefaults.standard.string(forKey: Self.displayModeKey),
-           let saved = VideoWallDisplayMode(rawValue: raw) {
-            self.displayMode = saved
-        }
-        if UserDefaults.standard.object(forKey: Self.hoverAudioKey) != nil {
-            self.hoverAudioEnabled = UserDefaults.standard.bool(forKey: Self.hoverAudioKey)
-        }
-    }
-
-    var activeTechFilterCount: Int {
-        var c = 0
-        if requireHDR { c += 1 }
-        if requireLog { c += 1 }
-        if requireAlpha { c += 1 }
-        if audioPresence != .all { c += 1 }
-        if watchStatus != .all { c += 1 }
-        if requireBookmarks { c += 1 }
-        if requireTranscript { c += 1 }
-        if codec != .all { c += 1 }
-        return c
-    }
-
-    var isAnyFilterActive: Bool {
-        aspectRatio != .all
-            || duration != .all
-            || fps != .all
-            || resolution != .all
-            || activeTechFilterCount > 0
-    }
-
-    /// Emits canonical Rust query DSL tokens consumed by `trove-core/src/query.rs`.
-    func buildQueryFilterTokens() -> [String] {
-        var tokens: [String] = []
-        if let t = aspectRatio.queryToken { tokens.append(t) }
-        if let t = duration.queryToken { tokens.append(t) }
-        if let t = fps.queryToken { tokens.append(t) }
-        if let t = resolution.queryToken { tokens.append(t) }
-        if let t = codec.queryToken { tokens.append(t) }
-        if let t = audioPresence.queryToken { tokens.append(t) }
-        if let t = watchStatus.queryToken { tokens.append(t) }
-        if requireHDR { tokens.append("has:hdr") }
-        if requireLog { tokens.append("has:log") }
-        if requireAlpha { tokens.append("has:alpha") }
-        if requireBookmarks { tokens.append("has:bookmarks") }
-        if requireTranscript { tokens.append("has:transcript") }
-        return tokens
-    }
-
-    func buildQueryFilterString() -> String {
-        buildQueryFilterTokens().joined(separator: " ")
-    }
-
-    func resetFilters() {
-        guard isAnyFilterActive else { return }
-        suppressFilterNotification = true
-        aspectRatio = .all
-        duration = .all
-        fps = .all
-        resolution = .all
-        codec = .all
-        audioPresence = .all
-        watchStatus = .all
-        requireHDR = false
-        requireLog = false
-        requireAlpha = false
-        requireBookmarks = false
-        requireTranscript = false
-        suppressFilterNotification = false
-        onFiltersChanged?()
-    }
-
-    private func notifyFilterChangedIfNeeded(_ changed: Bool) {
-        guard changed, !suppressFilterNotification else { return }
-        onFiltersChanged?()
-    }
-}
-
 // MARK: - Video Lens Layer-2 Liquid Glass Top Bar
 
 /// Contextual Layer-2 floating Liquid Glass control bar for the Video Workspace Lens.
 /// Fits strictly inside Trove's 2-layer floating chrome budget matching `FontLensTopBarView` & `LUTLensTopBarView`.
 struct VideoLensTopBarView: View {
-    @ObservedObject var appState: AppState
+    let appState: AppState
     @ObservedObject var videoLens: VideoLensState
     @ObservedObject var lensState: WorkspaceLensState
+    @ObservedObject private var searchDSL: SearchDSLStore
     var maxWidth: CGFloat
+
+    init(
+        appState: AppState,
+        videoLens: VideoLensState,
+        lensState: WorkspaceLensState,
+        maxWidth: CGFloat
+    ) {
+        self.appState = appState
+        self.videoLens = videoLens
+        self.lensState = lensState
+        self._searchDSL = ObservedObject(wrappedValue: appState.searchDSL)
+        self.maxWidth = maxWidth
+    }
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -498,9 +114,9 @@ struct VideoLensTopBarView: View {
     private var aspectRatioPills: some View {
         HStack(spacing: 2) {
             ForEach(VideoAspectRatioFilter.allCases) { ratio in
-                let isActive = videoLens.aspectRatio == ratio
+                let isActive = videoLens.filters.aspect == ratio
                 Button {
-                    videoLens.aspectRatio = ratio
+                    videoLens.filters.aspect = ratio
                 } label: {
                     Text(ratio.label)
                         .font(.system(size: 11, weight: isActive ? .semibold : .medium))
@@ -532,9 +148,9 @@ struct VideoLensTopBarView: View {
         Menu {
             ForEach(VideoAspectRatioFilter.allCases) { ratio in
                 Button {
-                    videoLens.aspectRatio = ratio
+                    videoLens.filters.aspect = ratio
                 } label: {
-                    if videoLens.aspectRatio == ratio {
+                    if videoLens.filters.aspect == ratio {
                         Label(ratio.label, systemImage: "checkmark")
                     } else {
                         Text(ratio.label)
@@ -544,10 +160,10 @@ struct VideoLensTopBarView: View {
         } label: {
             filterMenuLabel(
                 icon: "aspectratio",
-                title: videoLens.aspectRatio == .all
+                title: videoLens.filters.aspect == .all
                     ? TroveL10n.t("video.lens.ratio.menu", fallback: "画幅")
-                    : videoLens.aspectRatio.label,
-                isActive: videoLens.aspectRatio != .all
+                    : videoLens.filters.aspect.label,
+                isActive: videoLens.filters.aspect != .all
             )
         }
         .menuStyle(.borderlessButton)
@@ -560,9 +176,9 @@ struct VideoLensTopBarView: View {
         Menu {
             ForEach(VideoDurationFilter.allCases) { item in
                 Button {
-                    videoLens.duration = item
+                    videoLens.filters.duration = item
                 } label: {
-                    if videoLens.duration == item {
+                    if videoLens.filters.duration == item {
                         Label(
                             item == .all ? TroveL10n.t("video.lens.filter.any", fallback: "不限") : item.label,
                             systemImage: "checkmark"
@@ -575,8 +191,8 @@ struct VideoLensTopBarView: View {
         } label: {
             filterMenuLabel(
                 icon: "clock",
-                title: videoLens.duration.label,
-                isActive: videoLens.duration != .all
+                title: videoLens.filters.duration.label,
+                isActive: videoLens.filters.duration != .all
             )
         }
         .menuStyle(.borderlessButton)
@@ -587,10 +203,10 @@ struct VideoLensTopBarView: View {
         Menu {
             ForEach(VideoFPSFilter.allCases) { item in
                 Button {
-                    videoLens.fps = item
+                    videoLens.filters.fps = item
                 } label: {
                     let txt = item == .all ? TroveL10n.t("video.lens.filter.any", fallback: "不限") : item.label
-                    if videoLens.fps == item {
+                    if videoLens.filters.fps == item {
                         Label(txt, systemImage: "checkmark")
                     } else {
                         Text(txt)
@@ -600,8 +216,8 @@ struct VideoLensTopBarView: View {
         } label: {
             filterMenuLabel(
                 icon: "speedometer",
-                title: videoLens.fps.compactLabel,
-                isActive: videoLens.fps != .all
+                title: videoLens.filters.fps.compactLabel,
+                isActive: videoLens.filters.fps != .all
             )
         }
         .menuStyle(.borderlessButton)
@@ -612,10 +228,10 @@ struct VideoLensTopBarView: View {
         Menu {
             ForEach(VideoResolutionFilter.allCases) { item in
                 Button {
-                    videoLens.resolution = item
+                    videoLens.filters.resolution = item
                 } label: {
                     let txt = item == .all ? TroveL10n.t("video.lens.filter.any", fallback: "不限") : item.label
-                    if videoLens.resolution == item {
+                    if videoLens.filters.resolution == item {
                         Label(txt, systemImage: "checkmark")
                     } else {
                         Text(txt)
@@ -625,8 +241,8 @@ struct VideoLensTopBarView: View {
         } label: {
             filterMenuLabel(
                 icon: "4k.tv",
-                title: videoLens.resolution.label,
-                isActive: videoLens.resolution != .all
+                title: videoLens.filters.resolution.label,
+                isActive: videoLens.filters.resolution != .all
             )
         }
         .menuStyle(.borderlessButton)
@@ -636,20 +252,20 @@ struct VideoLensTopBarView: View {
     // MARK: - Technical Spec Multi-Toggle Menu
 
     private var techMultiMenu: some View {
-        let count = videoLens.activeTechFilterCount
+        let count = videoLens.filters.techTokens.count
         let title: String = {
             if count == 0 {
                 return TroveL10n.t("video.lens.tech.title", fallback: "规格")
             }
             if count == 1 {
-                if videoLens.requireHDR { return "HDR" }
-                if videoLens.requireLog { return "Log" }
-                if videoLens.requireAlpha { return "Alpha" }
-                if videoLens.audioPresence != .all { return videoLens.audioPresence.label }
-                if videoLens.watchStatus != .all { return videoLens.watchStatus.compactLabel }
-                if videoLens.requireBookmarks { return TroveL10n.t("video.lens.tech.has_markers", fallback: "含标记") }
-                if videoLens.requireTranscript { return TroveL10n.t("video.lens.tech.has_subtitles", fallback: "含字幕") }
-                if videoLens.codec != .all { return videoLens.codec.compactLabel }
+                if videoLens.filters.hdr { return "HDR" }
+                if videoLens.filters.log { return "Log" }
+                if videoLens.filters.alpha { return "Alpha" }
+                if videoLens.filters.audio != .all { return videoLens.filters.audio.label }
+                if videoLens.filters.watch != .all { return videoLens.filters.watch.compactLabel }
+                if videoLens.filters.bookmarks { return TroveL10n.t("video.lens.tech.has_markers", fallback: "含标记") }
+                if videoLens.filters.transcript { return TroveL10n.t("video.lens.tech.has_subtitles", fallback: "含字幕") }
+                if videoLens.filters.codec != .all { return videoLens.filters.codec.compactLabel }
             }
             return TroveL10n.f("video.lens.tech.count", fallback: "规格 +%d", count)
         }()
@@ -659,9 +275,9 @@ struct VideoLensTopBarView: View {
                 ForEach(VideoWatchStatusFilter.allCases) { item in
                     techToggleItem(
                         title: item.label,
-                        isOn: videoLens.watchStatus == item
+                        isOn: videoLens.filters.watch == item
                     ) {
-                        videoLens.watchStatus = (videoLens.watchStatus == item && item != .all) ? .all : item
+                        videoLens.filters.watch = (videoLens.filters.watch == item && item != .all) ? .all : item
                     }
                 }
             }
@@ -669,54 +285,54 @@ struct VideoLensTopBarView: View {
             Section(TroveL10n.t("video.lens.tech.section.color_alpha", fallback: "色彩与通道")) {
                 techToggleItem(
                     title: "HDR",
-                    isOn: videoLens.requireHDR
-                ) { videoLens.requireHDR.toggle() }
+                    isOn: videoLens.filters.hdr
+                ) { videoLens.filters.hdr.toggle() }
 
                 techToggleItem(
                     title: TroveL10n.t("video.lens.tech.log", fallback: "Log 灰度素材"),
-                    isOn: videoLens.requireLog
-                ) { videoLens.requireLog.toggle() }
+                    isOn: videoLens.filters.log
+                ) { videoLens.filters.log.toggle() }
 
                 techToggleItem(
                     title: TroveL10n.t("video.lens.tech.alpha", fallback: "Alpha 透明通道"),
-                    isOn: videoLens.requireAlpha
-                ) { videoLens.requireAlpha.toggle() }
+                    isOn: videoLens.filters.alpha
+                ) { videoLens.filters.alpha.toggle() }
             }
 
             Section(TroveL10n.t("video.lens.tech.section.audio", fallback: "音轨状态")) {
                 techToggleItem(
                     title: TroveL10n.t("video.lens.tech.has_audio", fallback: "有声"),
-                    isOn: videoLens.audioPresence == .withAudio
+                    isOn: videoLens.filters.audio == .withAudio
                 ) {
-                    videoLens.audioPresence = (videoLens.audioPresence == .withAudio) ? .all : .withAudio
+                    videoLens.filters.audio = (videoLens.filters.audio == .withAudio) ? .all : .withAudio
                 }
 
                 techToggleItem(
                     title: TroveL10n.t("video.lens.tech.silent", fallback: "静音"),
-                    isOn: videoLens.audioPresence == .silent
+                    isOn: videoLens.filters.audio == .silent
                 ) {
-                    videoLens.audioPresence = (videoLens.audioPresence == .silent) ? .all : .silent
+                    videoLens.filters.audio = (videoLens.filters.audio == .silent) ? .all : .silent
                 }
             }
 
             Section(TroveL10n.t("video.lens.tech.section.annotations", fallback: "标记与字幕")) {
                 techToggleItem(
                     title: TroveL10n.t("video.lens.tech.has_markers", fallback: "含标记"),
-                    isOn: videoLens.requireBookmarks
-                ) { videoLens.requireBookmarks.toggle() }
+                    isOn: videoLens.filters.bookmarks
+                ) { videoLens.filters.bookmarks.toggle() }
 
                 techToggleItem(
                     title: TroveL10n.t("video.lens.tech.has_subtitles", fallback: "含字幕"),
-                    isOn: videoLens.requireTranscript
-                ) { videoLens.requireTranscript.toggle() }
+                    isOn: videoLens.filters.transcript
+                ) { videoLens.filters.transcript.toggle() }
             }
 
             Section(TroveL10n.t("video.lens.tech.section.codec", fallback: "视频编码")) {
                 ForEach(VideoCodecFilter.allCases) { item in
                     techToggleItem(
                         title: item.label,
-                        isOn: videoLens.codec == item
-                    ) { videoLens.codec = item }
+                        isOn: videoLens.filters.codec == item
+                    ) { videoLens.filters.codec = item }
                 }
             }
         } label: {
@@ -850,7 +466,7 @@ struct VideoLensTopBarView: View {
         }
         .help(
             isActive
-                ? TroveL10n.t("video.lens.shuffle.active_help", fallback: "随机漫游已开启（再次点击换一批顺序，点 × 或右键退出）")
+                ? TroveL10n.t("video.lens.shuffle.active_help", fallback: "随机漫游已开启（再次点按换一批顺序，点 × 或右键退出）")
                 : TroveL10n.t("video.lens.shuffle.help", fallback: "以随机顺序漫游当前筛选范围内的视频")
         )
         .accessibilityLabel(TroveL10n.t("video.lens.shuffle", fallback: "随机漫游"))
@@ -954,8 +570,8 @@ struct VideoLensTopBarView: View {
         .accessibilityLabel(videoLens.hoverAudioEnabled ? "关闭悬停原声试听" : "开启悬停原声试听")
         .help(
             videoLens.hoverAudioEnabled
-                ? TroveL10n.t("video.lens.hover_audio.on_help", fallback: "已开启悬停原声试听（点击关闭；关闭时仍可按住 ⌥ 临时试听）")
-                : TroveL10n.t("video.lens.hover_audio.off_help", fallback: "悬停预览静音（点击开启原声，或悬停时按住 ⌥ 临时试听）")
+                ? TroveL10n.t("video.lens.hover_audio.on_help", fallback: "已开启悬停原声试听（点按关闭；关闭时仍可按住 ⌥ 临时试听）")
+                : TroveL10n.t("video.lens.hover_audio.off_help", fallback: "悬停预览静音（点按开启原声，或悬停时按住 ⌥ 临时试听）")
         )
     }
 

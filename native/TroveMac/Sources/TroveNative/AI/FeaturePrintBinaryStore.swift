@@ -2,22 +2,22 @@ import Accelerate
 import Foundation
 @preconcurrency import Vision
 
-/// Compact mmap-friendly binary store for Apple Vision image FeaturePrint vectors:
-/// - macOS 14+: `VNGenerateImageFeaturePrintRequestRevision2` (768-d) in `prints_v8_rev2.bin`
-/// - macOS 13:  `VNGenerateImageFeaturePrintRequestRevision1` (2048-d) in `prints_v8_rev1.bin`
-/// Replaces the legacy 4× bloated JSON+Base64 `prints_v7.archive` while keeping Rev 1 and Rev 2
-/// caches strictly isolated by filename, binary header revision, and vector dimensionality.
+/// Partitioned out-of-library Rust mmap `VecIndex` store for Apple Vision image FeaturePrint vectors:
+/// - macOS 14+: `VNGenerateImageFeaturePrintRequestRevision2` (768-d)
+/// - macOS 13:  `VNGenerateImageFeaturePrintRequestRevision1` (2048-d)
 ///
-/// Binary layout (little-endian):
-/// - `[0..4]`   Magic `"TVFP"` (`0x54, 0x56, 0x46, 0x50`)
-/// - `[4..8]`   Format version `UInt32 = 2`
-/// - `[8..12]`  Vision request revision `UInt32` (`2` for Rev 2 on macOS 14+, `1` for Rev 1 on macOS 13)
-/// - `[12..16]` Vector dimension `UInt32` (`768` for Rev 2, `2048` for Rev 1)
-/// - `[16..20]` Entry count `UInt32`
-/// - Per entry (`entryCount` times):
-///   - `idLen: UInt16` + UTF-8 `itemId` bytes
-/// - Followed by contiguous raw L2-normalized `Float32` matrix (`entryCount * dim * 4` bytes).
+/// P0-08 & P0-03 invariants:
+/// - **Zero resident Swift `[Float]` matrix**: eliminates the 1.54 GiB (Rev 2) / 4.10 GiB (Rev 1)
+///   500k heap matrix by storing and searching quantized vectors strictly in Rust mmap `VecIndex`
+///   under `STATE_DIR/vision/<libKey>/vec/` (`TroveVecIndexHandle`), with only a bounded write-batch
+///   buffer (`<= 64` vectors ≈ 192 KiB) in Swift RAM.
+/// - **Seamless zero-spike migration**: streams legacy `prints_v8_rev*.bin` (2048-row chunks ≈ 6 MiB peak)
+///   and `prints_v7.archive` directly into `vec/` and removes obsolete monolithic files after verification.
+/// - **Private Vault zero-leak gate**: refuses to persist or return Private Vault assets via
+///   `VaultCacheGate.shared` and supports immediate RAM + `VecIndex` + metadata purge on lock.
 final class FeaturePrintBinaryStore: @unchecked Sendable {
+    static let vecDirectoryName = "vec"
+    static let vecMetaFilename = "vec_meta.json"
     static let rev2BinaryFilename = "prints_v8_rev2.bin"
     static let rev1BinaryFilename = "prints_v8_rev1.bin"
     static let legacyArchiveFilename = "prints_v7.archive"
@@ -30,7 +30,7 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
         return VNGenerateImageFeaturePrintRequestRevision1
     }
 
-    /// Revision-keyed cache filename so Rev 1 (2048-d) and Rev 2 (768-d) files never collide.
+    /// Revision-keyed legacy cache filename so Rev 1 (2048-d) and Rev 2 (768-d) files never collide.
     static var binaryFilename: String {
         binaryFilename(forRevision: targetRevision)
     }
@@ -73,13 +73,30 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
         return "Rev 1"
     }
 
+    private struct VecMetaDoc: Codable {
+        var version: Int
+        var revision: Int
+        var dim: Int
+        var itemIds: [String]
+        var updatedAt: Double
+    }
+
+    private static let vecMetaVersion = 1
     private static let magic: [UInt8] = [0x54, 0x56, 0x46, 0x50] // "TVFP"
     private static let formatVersion: UInt32 = 2
+    private static let maxPendingUpserts = 64
+    private static let vecIndexFileNames = [
+        "header.bin", "uids.bin", "bits.bin", "int8.bin", "scales.bin", "tombstones.bin", "wal.bin",
+    ]
 
     private let lock = NSLock()
-    private var idToRow: [String: Int] = [:]
-    private var rowIds: [String] = []
-    private var matrix: [Float] = [] // row-major, L2-normalized Float32 vectors [count * dim]
+    private var vecIndex: TroveVecIndexHandle?
+    private var indexedIds: Set<String> = []
+    private var uidToItemId: [UInt64: String] = [:]
+    /// Bounded write-coalescing buffer (`<= 64` vectors ≈ 192 KiB) flushed into Rust mmap `VecIndex`.
+    private var pendingUpserts: [String: [Float]] = [:]
+    private var upsertsSinceCompact: Int = 0
+    private var metaDirty: Bool = false
     private var dim: Int = 0
     private var storedRevision: Int = FeaturePrintBinaryStore.targetRevision
     private var loadedDir: URL?
@@ -90,7 +107,7 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
     }
 
     func count() -> Int {
-        lock.withLock { rowIds.count }
+        lock.withLock { indexedIds.count }
     }
 
     func dimension() -> Int {
@@ -102,17 +119,80 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
     }
 
     func contains(_ itemId: String) -> Bool {
-        lock.withLock { idToRow[itemId] != nil }
+        guard !itemId.isEmpty else { return false }
+        if VaultCacheGate.shared.isVaultAsset(itemId: itemId) {
+            return false
+        }
+        return lock.withLock { indexedIds.contains(itemId) }
     }
 
     func vector(for itemId: String) -> [Float]? {
-        lock.withLock {
-            guard let row = idToRow[itemId], dim > 0 else { return nil }
-            let start = row * dim
-            let end = start + dim
-            guard start >= 0 && end <= matrix.count else { return nil }
-            return Array(matrix[start..<end])
+        guard !itemId.isEmpty, !VaultCacheGate.shared.isLockedVaultAsset(itemId: itemId) else {
+            return nil
         }
+        let (pending, handle, hasId): ([Float]?, TroveVecIndexHandle?, Bool) = lock.withLock {
+            if let p = pendingUpserts[itemId] {
+                return (p, nil, true)
+            }
+            return (nil, vecIndex, indexedIds.contains(itemId))
+        }
+        if let pending { return pending }
+        guard hasId, let handle else { return nil }
+        return handle.getVector(itemUid: TroveLibraryHandle.itemUid(forId: itemId))
+    }
+
+    /// Bounded O(|itemIds| * dim) batch vector fetch directly from Rust mmap `VecIndex`
+    /// (used by `SmartCullingEngine` burst clustering without materializing a full-library matrix).
+    func vectorMatrix(for itemIds: [String]) -> (ids: [String], matrix: [Float], dim: Int) {
+        guard !itemIds.isEmpty else { return ([], [], dimension()) }
+        flushPendingUpserts()
+
+        let (handle, activeDim, validIds): (TroveVecIndexHandle?, Int, [String]) = lock.withLock {
+            guard dim > 0 else { return (nil, 0, []) }
+            var seen = Set<String>(minimumCapacity: itemIds.count)
+            var out: [String] = []
+            out.reserveCapacity(itemIds.count)
+            for iid in itemIds where !iid.isEmpty && seen.insert(iid).inserted {
+                guard indexedIds.contains(iid),
+                      !VaultCacheGate.shared.isVaultAsset(itemId: iid)
+                else { continue }
+                out.append(iid)
+            }
+            return (vecIndex, dim, out)
+        }
+        guard activeDim > 0, !validIds.isEmpty, let handle else {
+            return ([], [], activeDim)
+        }
+
+        let uids = validIds.map { TroveLibraryHandle.itemUid(forId: $0) }
+        let fetched = handle.getVectorsBatch(uids: uids)
+        guard !fetched.isEmpty else { return ([], [], activeDim) }
+
+        var outIds: [String] = []
+        var outMat: [Float] = []
+        outIds.reserveCapacity(fetched.count)
+        outMat.reserveCapacity(fetched.count * activeDim)
+        for (idx, iid) in validIds.enumerated() {
+            if let vec = fetched[uids[idx]], vec.count == activeDim {
+                outIds.append(iid)
+                outMat.append(contentsOf: vec)
+            }
+        }
+        return (outIds, outMat, activeDim)
+    }
+
+    /// Bounded compatibility snapshot capped at `maxItems` so callers can never materialize a multi-GB matrix.
+    func matrixSnapshot(maxItems: Int = 4096) -> (ids: [String], matrix: [Float], dim: Int) {
+        let subsetIds: [String] = lock.withLock {
+            guard dim > 0, !indexedIds.isEmpty else { return [] }
+            let cap = max(0, maxItems)
+            if indexedIds.count <= cap {
+                return Array(indexedIds)
+            }
+            return Array(indexedIds.prefix(cap))
+        }
+        guard !subsetIds.isEmpty else { return ([], [], dimension()) }
+        return vectorMatrix(for: subsetIds)
     }
 
     func setVector(
@@ -125,9 +205,15 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
         guard !rawVec.isEmpty,
               !itemId.isEmpty,
               revision == Self.targetRevision,
-              Self.isValidDimension(rawVec.count, forRevision: revision)
+              Self.isValidDimension(rawVec.count, forRevision: revision),
+              !VaultCacheGate.shared.shouldBlockDiskWrite(itemId: itemId)
         else { return }
+
         let vec = AICoreMLSupport.l2Normalize(rawVec)
+        let uid = TroveLibraryHandle.itemUid(forId: itemId)
+
+        var batchToFlush: (handle: TroveVecIndexHandle?, dir: URL?, dim: Int, uids: [UInt64], flat: [Float])? = nil
+
         lock.withLock {
             if let expectedDir, loadedDir != expectedDir { return }
             if let expectedGen, generation != expectedGen { return }
@@ -137,46 +223,135 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
             } else if vec.count != dim {
                 return
             }
-            if let existingRow = idToRow[itemId] {
-                let start = existingRow * dim
-                for i in 0..<dim {
-                    matrix[start + i] = vec[i]
+
+            indexedIds.insert(itemId)
+            uidToItemId[uid] = itemId
+            pendingUpserts[itemId] = vec
+            metaDirty = true
+
+            if pendingUpserts.count >= Self.maxPendingUpserts {
+                var uids: [UInt64] = []
+                var flat: [Float] = []
+                uids.reserveCapacity(pendingUpserts.count)
+                flat.reserveCapacity(pendingUpserts.count * dim)
+                for (pid, pvec) in pendingUpserts {
+                    guard pvec.count == dim, !VaultCacheGate.shared.shouldBlockDiskWrite(itemId: pid) else { continue }
+                    uids.append(TroveLibraryHandle.itemUid(forId: pid))
+                    flat.append(contentsOf: pvec)
                 }
-            } else {
-                let row = rowIds.count
-                idToRow[itemId] = row
-                rowIds.append(itemId)
-                matrix.append(contentsOf: vec)
+                pendingUpserts.removeAll(keepingCapacity: true)
+                batchToFlush = (vecIndex, loadedDir, dim, uids, flat)
+            }
+        }
+
+        if let batch = batchToFlush, !batch.uids.isEmpty {
+            let activeHandle = batch.handle ?? ensureVecHandle(forDir: batch.dir, dim: batch.dim)
+            if let activeHandle {
+                _ = activeHandle.upsertBatch(itemUids: batch.uids, vectorsFlat: batch.flat)
+                lock.withLock {
+                    upsertsSinceCompact += batch.uids.count
+                }
             }
         }
     }
 
-    func matrixSnapshot() -> (ids: [String], matrix: [Float], dim: Int) {
-        lock.withLock { (rowIds, matrix, dim) }
-    }
-
     func clear() {
-        lock.withLock {
+        let oldHandle: TroveVecIndexHandle? = lock.withLock {
             generation &+= 1
+            let h = vecIndex
+            vecIndex = nil
             loadedDir = nil
-            idToRow.removeAll()
-            rowIds.removeAll()
-            matrix.removeAll()
+            indexedIds.removeAll()
+            uidToItemId.removeAll()
+            pendingUpserts.removeAll()
+            upsertsSinceCompact = 0
+            metaDirty = false
             dim = 0
             storedRevision = Self.targetRevision
+            return h
         }
+        oldHandle?.close()
     }
 
     func clearPrints(for dir: URL?) {
-        lock.withLock {
+        let oldHandle: TroveVecIndexHandle? = lock.withLock {
             generation &+= 1
+            let h = vecIndex
+            vecIndex = nil
             loadedDir = dir
-            idToRow.removeAll()
-            rowIds.removeAll()
-            matrix.removeAll()
+            indexedIds.removeAll()
+            uidToItemId.removeAll()
+            pendingUpserts.removeAll()
+            upsertsSinceCompact = 0
+            metaDirty = false
             dim = 0
             storedRevision = Self.targetRevision
+            return h
         }
+        oldHandle?.close()
+    }
+
+    /// P0-03: Immediately purges any Private Vault FeaturePrint vectors from RAM, Rust mmap `VecIndex`, and metadata.
+    @discardableResult
+    func purgeVaultAssets(itemIds: Set<String>) -> Int {
+        guard !itemIds.isEmpty else { return count() }
+
+        let work: (
+            handle: TroveVecIndexHandle?,
+            dir: URL?,
+            removedUids: [UInt64],
+            remainingIds: [String],
+            activeDim: Int,
+            activeRev: Int,
+            remainingCount: Int
+        ) = lock.withLock {
+            var removedUids: [UInt64] = []
+            removedUids.reserveCapacity(itemIds.count)
+            for iid in itemIds {
+                let hadPending = pendingUpserts.removeValue(forKey: iid) != nil
+                let hadIndexed = indexedIds.remove(iid) != nil
+                let uid = TroveLibraryHandle.itemUid(forId: iid)
+                uidToItemId.removeValue(forKey: uid)
+                if hadPending || hadIndexed {
+                    removedUids.append(uid)
+                }
+            }
+            if !removedUids.isEmpty {
+                metaDirty = true
+            }
+            return (
+                vecIndex,
+                loadedDir,
+                removedUids,
+                Array(indexedIds),
+                dim,
+                storedRevision,
+                indexedIds.count
+            )
+        }
+
+        if !work.removedUids.isEmpty {
+            if let handle = work.handle {
+                _ = handle.removeBatch(itemUids: work.removedUids)
+                _ = handle.compact()
+            }
+            if let dir = work.dir, work.activeDim > 0 {
+                let doc = VecMetaDoc(
+                    version: Self.vecMetaVersion,
+                    revision: work.activeRev,
+                    dim: work.activeDim,
+                    itemIds: work.remainingIds,
+                    updatedAt: Date().timeIntervalSince1970
+                )
+                try? Self.writeVecMeta(doc, to: dir.appendingPathComponent(Self.vecMetaFilename))
+                lock.withLock {
+                    if loadedDir == dir {
+                        metaDirty = false
+                    }
+                }
+            }
+        }
+        return work.remainingCount
     }
 
     /// Computes a Vision FeaturePrint (Rev 2 on macOS 14+, Rev 1 on macOS 13) L2-normalized Float vector.
@@ -235,129 +410,249 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
         return AICoreMLSupport.l2Normalize(vec)
     }
 
-    /// Loads the revision-keyed binary store (`prints_v8_rev2.bin` on macOS 14+, `prints_v8_rev1.bin`
-    /// on macOS 13) or seamlessly migrates matching-revision entries from legacy `prints_v7.archive`.
+    /// Loads the partitioned out-of-library Rust mmap `VecIndex` (`STATE_DIR/vision/<libKey>/vec/`),
+    /// or seamlessly stream-migrates legacy `prints_v8_rev*.bin` / `prints_v7.archive` with zero multi-GB RAM spikes.
     func load(from dir: URL) -> Int? {
         let activeRev = Self.targetRevision
-        let alreadyLoaded: Int? = lock.withLock {
-            if loadedDir == dir && storedRevision == activeRev { return rowIds.count }
+        let expectedDim = Self.expectedVectorDimension(forRevision: activeRev)
+        guard expectedDim > 0 else { return nil }
+
+        let (alreadyLoaded, prevHandle, loadGen): (Int?, TroveVecIndexHandle?, UInt64) = lock.withLock {
+            if loadedDir == dir && storedRevision == activeRev && (vecIndex != nil || !indexedIds.isEmpty) {
+                return (indexedIds.count, nil, generation)
+            }
             generation &+= 1
+            let oldH = vecIndex
+            vecIndex = nil
             loadedDir = dir
             storedRevision = activeRev
-            idToRow.removeAll()
-            rowIds.removeAll()
-            matrix.removeAll()
-            dim = 0
-            return nil
+            indexedIds.removeAll()
+            uidToItemId.removeAll()
+            pendingUpserts.removeAll()
+            upsertsSinceCompact = 0
+            metaDirty = false
+            dim = expectedDim
+            return (nil, oldH, generation)
         }
+        prevHandle?.close()
         if let c = alreadyLoaded { return c }
 
-        let binURL = dir.appendingPathComponent(Self.binaryFilename(forRevision: activeRev))
-        if let parsed = Self.readBinaryFile(at: binURL, expectedRevision: activeRev) {
-            return commitLoaded(
-                ids: parsed.ids,
-                matrix: parsed.matrix,
-                dim: parsed.dim,
-                revision: parsed.revision,
-                expectedDir: dir
-            )
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let vecDir = dir.appendingPathComponent(Self.vecDirectoryName, isDirectory: true)
+        let metaURL = dir.appendingPathComponent(Self.vecMetaFilename)
+        let existingMeta = Self.readVecMeta(at: metaURL)
+
+        // Reset stale VecIndex if OS Vision revision / vector dimensionality changed (e.g., Rev 1 -> Rev 2).
+        if let existingMeta, (existingMeta.revision != activeRev || existingMeta.dim != expectedDim) {
+            Self.wipeVecIndexFiles(in: vecDir)
+            try? fm.removeItem(at: metaURL)
         }
 
-        // Seamless one-time migration from legacy JSON+Base64 `prints_v7.archive`.
-        let legacyURL = dir.appendingPathComponent(Self.legacyArchiveFilename)
-        if FileManager.default.fileExists(atPath: legacyURL.path),
-           let migrated = Self.migrateLegacyArchive(from: legacyURL, expectedRevision: activeRev)
+        guard let handle = Self.openOrResetVecIndex(at: vecDir, dim: expectedDim) else {
+            fputs("[FeaturePrintBinaryStore] failed opening mmap VecIndex at \(vecDir.path)\n", stderr)
+            return lock.withLock { (loadedDir == dir && generation == loadGen) ? 0 : nil }
+        }
+
+        // Fast path: partitioned mmap VecIndex + matching metadata sidecar already populated (0 float32 RAM!).
+        if let meta = existingMeta,
+           meta.revision == activeRev,
+           meta.dim == expectedDim,
+           !meta.itemIds.isEmpty,
+           (handle.stats()?.aliveCount ?? 0) > 0
         {
-            if !migrated.ids.isEmpty && migrated.dim > 0 {
-                try? Self.writeBinaryFile(
-                    ids: migrated.ids,
-                    matrix: migrated.matrix,
-                    dim: migrated.dim,
-                    revision: activeRev,
-                    to: binURL
-                )
-                try? FileManager.default.removeItem(at: legacyURL)
-            } else if #available(macOS 14.0, *) {
-                try? FileManager.default.removeItem(at: legacyURL)
+            var cleanIds: [String] = []
+            cleanIds.reserveCapacity(meta.itemIds.count)
+            var vaultUidsToPurge: [UInt64] = []
+            for iid in meta.itemIds where !iid.isEmpty {
+                if VaultCacheGate.shared.isVaultAsset(itemId: iid) {
+                    vaultUidsToPurge.append(TroveLibraryHandle.itemUid(forId: iid))
+                } else {
+                    cleanIds.append(iid)
+                }
             }
-            return commitLoaded(
-                ids: migrated.ids,
-                matrix: migrated.matrix,
-                dim: migrated.dim,
+            if !vaultUidsToPurge.isEmpty {
+                _ = handle.removeBatch(itemUids: vaultUidsToPurge)
+                _ = handle.compact()
+                let updatedDoc = VecMetaDoc(
+                    version: Self.vecMetaVersion,
+                    revision: activeRev,
+                    dim: expectedDim,
+                    itemIds: cleanIds,
+                    updatedAt: Date().timeIntervalSince1970
+                )
+                try? Self.writeVecMeta(updatedDoc, to: metaURL)
+            }
+            return commitLoadedHandle(
+                handle: handle,
+                ids: cleanIds,
+                dim: expectedDim,
                 revision: activeRev,
-                expectedDir: dir
+                expectedDir: dir,
+                expectedGen: loadGen
             )
         }
 
-        return lock.withLock { loadedDir == dir ? rowIds.count : nil }
+        // Migration path 1: stream-migrate legacy monolithic `prints_v8_rev*.bin` in bounded 2048-row chunks (~6 MiB peak).
+        let binURL = dir.appendingPathComponent(Self.binaryFilename(forRevision: activeRev))
+        if fm.fileExists(atPath: binURL.path),
+           let migratedIds = Self.streamMigrateLegacyBinary(
+               from: binURL,
+               expectedRevision: activeRev,
+               expectedDim: expectedDim,
+               into: handle
+           )
+        {
+            if !migratedIds.isEmpty {
+                _ = handle.compact()
+            }
+            let doc = VecMetaDoc(
+                version: Self.vecMetaVersion,
+                revision: activeRev,
+                dim: expectedDim,
+                itemIds: migratedIds,
+                updatedAt: Date().timeIntervalSince1970
+            )
+            try? Self.writeVecMeta(doc, to: metaURL)
+            if migratedIds.isEmpty || (handle.stats()?.aliveCount ?? 0) > 0 {
+                try? fm.removeItem(at: binURL)
+            }
+            return commitLoadedHandle(
+                handle: handle,
+                ids: migratedIds,
+                dim: expectedDim,
+                revision: activeRev,
+                expectedDir: dir,
+                expectedGen: loadGen
+            )
+        }
+
+        // Migration path 2: legacy JSON+Base64 `prints_v7.archive`.
+        let legacyURL = dir.appendingPathComponent(Self.legacyArchiveFilename)
+        if fm.fileExists(atPath: legacyURL.path),
+           let migratedIds = Self.streamMigrateLegacyArchive(
+               from: legacyURL,
+               expectedRevision: activeRev,
+               expectedDim: expectedDim,
+               into: handle
+           )
+        {
+            if !migratedIds.isEmpty {
+                _ = handle.compact()
+            }
+            let doc = VecMetaDoc(
+                version: Self.vecMetaVersion,
+                revision: activeRev,
+                dim: expectedDim,
+                itemIds: migratedIds,
+                updatedAt: Date().timeIntervalSince1970
+            )
+            try? Self.writeVecMeta(doc, to: metaURL)
+            if !migratedIds.isEmpty || Self.targetRevision >= 2 {
+                try? fm.removeItem(at: legacyURL)
+            }
+            return commitLoadedHandle(
+                handle: handle,
+                ids: migratedIds,
+                dim: expectedDim,
+                revision: activeRev,
+                expectedDir: dir,
+                expectedGen: loadGen
+            )
+        }
+
+        // Fresh empty library store: bind open handle ready for incremental upserts.
+        return commitLoadedHandle(
+            handle: handle,
+            ids: [],
+            dim: expectedDim,
+            revision: activeRev,
+            expectedDir: dir,
+            expectedGen: loadGen
+        )
     }
 
-    private func commitLoaded(
+    private func commitLoadedHandle(
+        handle: TroveVecIndexHandle,
         ids: [String],
-        matrix loadedMat: [Float],
         dim loadedDim: Int,
         revision loadedRev: Int,
-        expectedDir: URL
+        expectedDir: URL,
+        expectedGen: UInt64
     ) -> Int? {
-        lock.withLock {
-            guard loadedDir == expectedDir else { return nil }
+        let shouldCloseHandle: Bool = lock.withLock {
+            guard loadedDir == expectedDir, generation == expectedGen else {
+                return true
+            }
             guard loadedRev == Self.targetRevision,
                   storedRevision == loadedRev,
                   Self.isValidDimension(loadedDim, forRevision: loadedRev)
             else {
-                return rowIds.count
+                return true
             }
-            if ids.isEmpty || loadedDim <= 0 || loadedMat.count != ids.count * loadedDim {
-                return rowIds.count
-            }
-            if rowIds.isEmpty {
-                dim = loadedDim
-                rowIds = ids
-                matrix = loadedMat
-                idToRow.removeAll(keepingCapacity: true)
-                idToRow.reserveCapacity(ids.count)
-                for (row, iid) in ids.enumerated() {
-                    idToRow[iid] = row
-                }
-            } else if dim == loadedDim {
-                for (idx, iid) in ids.enumerated() where idToRow[iid] == nil {
-                    let row = rowIds.count
-                    idToRow[iid] = row
-                    rowIds.append(iid)
-                    let s = idx * loadedDim
-                    matrix.append(contentsOf: loadedMat[s..<(s + loadedDim)])
+            self.vecIndex = handle
+            self.dim = loadedDim
+            if !ids.isEmpty {
+                self.indexedIds.reserveCapacity(self.indexedIds.count + ids.count)
+                self.uidToItemId.reserveCapacity(self.uidToItemId.count + ids.count)
+                for iid in ids where !iid.isEmpty {
+                    self.indexedIds.insert(iid)
+                    self.uidToItemId[TroveLibraryHandle.itemUid(forId: iid)] = iid
                 }
             }
-            return rowIds.count
+            return false
         }
+        if shouldCloseHandle {
+            handle.close()
+            return nil
+        }
+        return lock.withLock { (loadedDir == expectedDir && generation == expectedGen) ? indexedIds.count : nil }
     }
 
     func save(to dir: URL, expectedGen: UInt64? = nil) {
-        let snap: (ids: [String], matrix: [Float], dim: Int, revision: Int)? = lock.withLock {
+        flushPendingUpserts(expectedDir: dir, expectedGen: expectedGen)
+
+        let snap: (
+            handle: TroveVecIndexHandle?,
+            ids: [String],
+            dim: Int,
+            revision: Int,
+            shouldCompact: Bool,
+            shouldWriteMeta: Bool
+        )? = lock.withLock {
             guard loadedDir == dir else { return nil }
             if let expectedGen, generation != expectedGen { return nil }
-            guard Self.isValidDimension(dim, forRevision: storedRevision),
-                  !rowIds.isEmpty,
-                  matrix.count == rowIds.count * dim
-            else { return nil }
-            return (rowIds, matrix, dim, storedRevision)
+            guard Self.isValidDimension(dim, forRevision: storedRevision) else { return nil }
+            let compact = upsertsSinceCompact > 0
+            let writeMeta = metaDirty
+            upsertsSinceCompact = 0
+            metaDirty = false
+            return (vecIndex, Array(indexedIds), dim, storedRevision, compact, writeMeta)
         }
         guard let snap else { return }
-        let file = dir.appendingPathComponent(Self.binaryFilename(forRevision: snap.revision))
-        do {
-            try Self.writeBinaryFile(
-                ids: snap.ids,
-                matrix: snap.matrix,
-                dim: snap.dim,
+
+        if snap.shouldCompact, let handle = snap.handle {
+            _ = handle.compact()
+        }
+        if snap.shouldWriteMeta {
+            let doc = VecMetaDoc(
+                version: Self.vecMetaVersion,
                 revision: snap.revision,
-                to: file
+                dim: snap.dim,
+                itemIds: snap.ids,
+                updatedAt: Date().timeIntervalSince1970
             )
-        } catch {
-            fputs("[FeaturePrintBinaryStore] failed saving binary prints to \(file.path): \(error.localizedDescription)\n", stderr)
+            let metaURL = dir.appendingPathComponent(Self.vecMetaFilename)
+            do {
+                try Self.writeVecMeta(doc, to: metaURL)
+            } catch {
+                fputs("[FeaturePrintBinaryStore] failed saving vec metadata to \(metaURL.path): \(error.localizedDescription)\n", stderr)
+            }
         }
     }
 
-    /// Blazing-fast Accelerate SIMD cosine/L2 similarity search against all stored Rev 2 vectors.
+    /// Blazing-fast Rust mmap `VecIndex` cosine/L2 similarity search (zero Swift float32 heap matrix).
     /// Returns ascending Euclidean distance (`sqrt(max(0, 2 - 2*cos))`, comparable to Vision's distance).
     func searchNearest(
         queryVector: [Float],
@@ -365,31 +660,50 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
         allowedIds: Set<String>? = nil,
         limit: Int = 48
     ) -> [(id: String, distance: Float, cosine: Float)] {
-        let snap = matrixSnapshot()
-        guard !snap.ids.isEmpty, snap.dim == queryVector.count, snap.matrix.count == snap.ids.count * snap.dim else {
-            return []
-        }
-        let q = AICoreMLSupport.l2Normalize(queryVector)
-        let n = snap.ids.count
-        let d = snap.dim
+        guard limit > 0, !queryVector.isEmpty else { return [] }
+        if let allowedIds, allowedIds.isEmpty { return [] }
 
-        var cosines = [Float](repeating: 0, count: n)
-        snap.matrix.withUnsafeBufferPointer { mPtr in
-            q.withUnsafeBufferPointer { qPtr in
-                cosines.withUnsafeMutableBufferPointer { oPtr in
-                    guard let mp = mPtr.baseAddress, let qp = qPtr.baseAddress, let op = oPtr.baseAddress else { return }
-                    vDSP_mmul(mp, 1, qp, 1, op, 1, vDSP_Length(n), 1, vDSP_Length(d))
-                }
+        flushPendingUpserts()
+
+        let (handle, activeDim, uidMap): (TroveVecIndexHandle?, Int, [UInt64: String]) = lock.withLock {
+            guard dim == queryVector.count, !indexedIds.isEmpty else {
+                return (nil, 0, [:])
             }
+            return (vecIndex, dim, uidToItemId)
         }
+        guard activeDim == queryVector.count, let handle else { return [] }
+
+        let q = AICoreMLSupport.l2Normalize(queryVector)
+        var allowedUids: [UInt64]? = nil
+        if let allowedIds {
+            var uids: [UInt64] = []
+            uids.reserveCapacity(allowedIds.count)
+            for iid in allowedIds where !iid.isEmpty && iid != excludeItemId {
+                guard !VaultCacheGate.shared.isVaultAsset(itemId: iid) else { continue }
+                uids.append(TroveLibraryHandle.itemUid(forId: iid))
+            }
+            guard !uids.isEmpty else { return [] }
+            allowedUids = uids
+        }
+
+        let fetchK = min(5000, max(limit + 32, limit * 2))
+        let hits = handle.searchScopedRRF(
+            queryVec: q,
+            topK: fetchK,
+            coarseK: max(fetchK * 4, 1024),
+            allowedUids: allowedUids
+        )
+        guard !hits.isEmpty else { return [] }
 
         var scored: [(id: String, distance: Float, cosine: Float)] = []
-        scored.reserveCapacity(min(n, max(limit * 2, 64)))
-        for i in 0..<n {
-            let iid = snap.ids[i]
+        scored.reserveCapacity(min(limit, hits.count))
+        for hit in hits {
+            guard let iid = uidMap[hit.itemUid], !iid.isEmpty else { continue }
             if iid == excludeItemId { continue }
             if let allowedIds, !allowedIds.contains(iid) { continue }
-            let cosVal = max(-1.0, min(1.0, cosines[i]))
+            if VaultCacheGate.shared.isVaultAsset(itemId: iid) { continue }
+            let rawCos = hit.cosine ?? hit.score
+            let cosVal = max(-1.0, min(1.0, rawCos))
             let l2Dist = sqrt(max(0.0, 2.0 - 2.0 * cosVal))
             scored.append((iid, l2Dist, cosVal))
         }
@@ -400,17 +714,165 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
         return scored
     }
 
-    // MARK: - Binary Serialization & Legacy Migration
+    /// Zero-matrix near-duplicate clustering directly inside Rust mmap `VecIndex` (`mode: "near_duplicates"`).
+    func findNearDuplicates(
+        minCosine: Float = 0.90,
+        allowedIds: Set<String>? = nil,
+        maxGroups: Int = 200
+    ) -> [SemanticNearDuplicateCluster] {
+        guard maxGroups > 0 else { return [] }
+        if let allowedIds, allowedIds.count < 2 { return [] }
 
-    private static func readBinaryFile(
-        at url: URL,
-        expectedRevision: Int = FeaturePrintBinaryStore.targetRevision
-    ) -> (ids: [String], matrix: [Float], dim: Int, revision: Int)? {
+        flushPendingUpserts()
+
+        let (handle, uidMap, totalCount): (TroveVecIndexHandle?, [UInt64: String], Int) = lock.withLock {
+            (vecIndex, uidToItemId, indexedIds.count)
+        }
+        guard totalCount >= 2, let handle else { return [] }
+
+        var allowedUids: [UInt64]? = nil
+        if let allowedIds {
+            var uids: [UInt64] = []
+            uids.reserveCapacity(allowedIds.count)
+            for iid in allowedIds where !iid.isEmpty && !VaultCacheGate.shared.isVaultAsset(itemId: iid) {
+                uids.append(TroveLibraryHandle.itemUid(forId: iid))
+            }
+            guard uids.count >= 2 else { return [] }
+            allowedUids = uids
+        }
+
+        let groups = handle.findNearDuplicates(
+            threshold: max(0.0, min(1.0, minCosine)),
+            maxGroups: maxGroups,
+            allowedUids: allowedUids
+        )
+        guard !groups.isEmpty else { return [] }
+
+        var clusters: [SemanticNearDuplicateCluster] = []
+        clusters.reserveCapacity(groups.count)
+        for g in groups {
+            var ids: [String] = []
+            ids.reserveCapacity(g.uids.count)
+            for u in g.uids {
+                guard let iid = uidMap[u],
+                      !iid.isEmpty,
+                      !VaultCacheGate.shared.isVaultAsset(itemId: iid)
+                else { continue }
+                if let allowedIds, !allowedIds.contains(iid) { continue }
+                ids.append(iid)
+            }
+            guard ids.count >= 2 else { continue }
+            clusters.append(SemanticNearDuplicateCluster(
+                itemIds: ids,
+                minPairwiseCosine: g.minScore,
+                avgCosine: g.avgScore
+            ))
+        }
+        clusters.sort { $0.avgCosine > $1.avgCosine }
+        return clusters
+    }
+
+    // MARK: - Internal VecIndex Flush & Handle Management
+
+    private func flushPendingUpserts(expectedDir: URL? = nil, expectedGen: UInt64? = nil) {
+        let batch: (handle: TroveVecIndexHandle?, dir: URL?, dim: Int, uids: [UInt64], flat: [Float])? = lock.withLock {
+            if let expectedDir, loadedDir != expectedDir { return nil }
+            if let expectedGen, generation != expectedGen { return nil }
+            guard !pendingUpserts.isEmpty, dim > 0 else { return nil }
+
+            var uids: [UInt64] = []
+            var flat: [Float] = []
+            uids.reserveCapacity(pendingUpserts.count)
+            flat.reserveCapacity(pendingUpserts.count * dim)
+            for (pid, pvec) in pendingUpserts {
+                guard pvec.count == dim, !VaultCacheGate.shared.shouldBlockDiskWrite(itemId: pid) else { continue }
+                uids.append(TroveLibraryHandle.itemUid(forId: pid))
+                flat.append(contentsOf: pvec)
+            }
+            pendingUpserts.removeAll(keepingCapacity: true)
+            return (vecIndex, loadedDir, dim, uids, flat)
+        }
+        guard let batch, !batch.uids.isEmpty else { return }
+        if let activeHandle = batch.handle ?? ensureVecHandle(forDir: batch.dir, dim: batch.dim) {
+            _ = activeHandle.upsertBatch(itemUids: batch.uids, vectorsFlat: batch.flat)
+            lock.withLock {
+                upsertsSinceCompact += batch.uids.count
+            }
+        }
+    }
+
+    private func ensureVecHandle(forDir dir: URL?, dim expectedDim: Int) -> TroveVecIndexHandle? {
+        guard let dir, expectedDim > 0 else { return nil }
+        if let existing = lock.withLock({ loadedDir == dir ? vecIndex : nil }) {
+            return existing
+        }
+        let vecDir = dir.appendingPathComponent(Self.vecDirectoryName, isDirectory: true)
+        guard let opened = Self.openOrResetVecIndex(at: vecDir, dim: expectedDim) else {
+            return nil
+        }
+        let adopted: TroveVecIndexHandle? = lock.withLock {
+            guard loadedDir == dir else { return nil }
+            if let already = vecIndex {
+                return already
+            }
+            vecIndex = opened
+            return opened
+        }
+        if adopted !== opened {
+            opened.close()
+        }
+        return adopted
+    }
+
+    private static func openOrResetVecIndex(at vecDir: URL, dim: Int) -> TroveVecIndexHandle? {
+        guard dim > 0 else { return nil }
+        try? FileManager.default.createDirectory(at: vecDir, withIntermediateDirectories: true)
+        if let h = TroveVecIndexHandle(indexDir: vecDir.path, dim: UInt32(dim)) {
+            return h
+        }
+        // Recover cleanly from dimension mismatch (Rev 1 <-> Rev 2) or truncated index files.
+        wipeVecIndexFiles(in: vecDir)
+        try? FileManager.default.createDirectory(at: vecDir, withIntermediateDirectories: true)
+        return TroveVecIndexHandle(indexDir: vecDir.path, dim: UInt32(dim))
+    }
+
+    private static func wipeVecIndexFiles(in vecDir: URL) {
+        let fm = FileManager.default
+        for name in vecIndexFileNames {
+            try? fm.removeItem(at: vecDir.appendingPathComponent(name))
+        }
+    }
+
+    // MARK: - Metadata Sidecar & Streaming Legacy Migration
+
+    private static func readVecMeta(at url: URL) -> VecMetaDoc? {
+        guard let data = try? Data(contentsOf: url),
+              let doc = try? JSONDecoder().decode(VecMetaDoc.self, from: data),
+              doc.version == vecMetaVersion
+        else { return nil }
+        return doc
+    }
+
+    private static func writeVecMeta(_ doc: VecMetaDoc, to url: URL) throws {
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(doc)
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// Streams legacy `prints_v8_rev*.bin` directly from mmap into Rust `VecIndex` in bounded 2048-vector
+    /// chunks (~6 MiB peak RAM instead of materializing a 1.54 GiB Swift `[Float]` array).
+    private static func streamMigrateLegacyBinary(
+        from url: URL,
+        expectedRevision: Int,
+        expectedDim: Int,
+        into handle: TroveVecIndexHandle
+    ) -> [String]? {
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
               data.count >= 20
         else { return nil }
 
-        return data.withUnsafeBytes { raw -> (ids: [String], matrix: [Float], dim: Int, revision: Int)? in
+        return data.withUnsafeBytes { raw -> [String]? in
             guard let base = raw.baseAddress else { return nil }
             let bytes = base.assumingMemoryBound(to: UInt8.self)
             for i in 0..<4 where bytes[i] != magic[i] { return nil }
@@ -436,16 +898,17 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
             let count = Int(readU32(16))
             guard ver == formatVersion,
                   rev == UInt32(expectedRevision),
+                  d == expectedDim,
                   isValidDimension(d, forRevision: expectedRevision),
                   count >= 0
             else {
                 return nil
             }
             if count == 0 {
-                return ([], [], d, expectedRevision)
+                return []
             }
 
-            // Overflow-safe upper bound check BEFORE reserveCapacity so a corrupt 20-byte header cannot OOM.
+            // Overflow-safe upper bound check BEFORE allocating ID array.
             let (vecBytesPerRow, ov1) = d.multipliedReportingOverflow(by: MemoryLayout<Float>.size)
             let (minBytesPerEntry, ov2) = vecBytesPerRow.addingReportingOverflow(2)
             let (minPayloadBytes, ov3) = count.multipliedReportingOverflow(by: minBytesPerEntry)
@@ -455,8 +918,8 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
             }
 
             var cursor = 20
-            var ids: [String] = []
-            ids.reserveCapacity(count)
+            var rawIds: [String] = []
+            rawIds.reserveCapacity(count)
             for _ in 0..<count {
                 guard cursor + 2 <= data.count else { return nil }
                 let idLen = Int(readU16(cursor))
@@ -464,7 +927,7 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
                 guard cursor + idLen <= data.count else { return nil }
                 let strData = Data(bytes: base.advanced(by: cursor), count: idLen)
                 guard let idStr = String(data: strData, encoding: .utf8) else { return nil }
-                ids.append(idStr)
+                rawIds.append(idStr)
                 cursor += idLen
             }
 
@@ -473,131 +936,85 @@ final class FeaturePrintBinaryStore: @unchecked Sendable {
             let (endCursor, ovE) = cursor.addingReportingOverflow(matrixBytes)
             guard !ovF, !ovM, !ovE, endCursor <= data.count else { return nil }
 
-            var mat = [Float](repeating: 0, count: floatCount)
-            mat.withUnsafeMutableBytes { dst in
-                dst.copyBytes(from: UnsafeRawBufferPointer(start: base.advanced(by: cursor), count: matrixBytes))
+            let matrixBase = base.advanced(by: cursor)
+            let chunkRows = 2048
+            var keptIds: [String] = []
+            keptIds.reserveCapacity(count)
+            var chunkUids: [UInt64] = []
+            var chunkVecs: [Float] = []
+            var rowScratch = [Float](repeating: 0, count: d)
+            chunkUids.reserveCapacity(chunkRows)
+            chunkVecs.reserveCapacity(chunkRows * d)
+
+            var offset = 0
+            while offset < count {
+                let end = min(count, offset + chunkRows)
+                chunkUids.removeAll(keepingCapacity: true)
+                chunkVecs.removeAll(keepingCapacity: true)
+
+                for row in offset..<end {
+                    let iid = rawIds[row]
+                    guard !iid.isEmpty, !VaultCacheGate.shared.isVaultAsset(itemId: iid) else { continue }
+                    let rowPtr = matrixBase.advanced(by: row * vecBytesPerRow)
+                    rowScratch.withUnsafeMutableBytes { dst in
+                        dst.copyBytes(from: UnsafeRawBufferPointer(start: rowPtr, count: vecBytesPerRow))
+                    }
+                    keptIds.append(iid)
+                    chunkUids.append(TroveLibraryHandle.itemUid(forId: iid))
+                    chunkVecs.append(contentsOf: rowScratch)
+                }
+
+                if !chunkUids.isEmpty {
+                    _ = handle.upsertBatch(itemUids: chunkUids, vectorsFlat: chunkVecs)
+                }
+                offset = end
             }
-            return (ids, mat, d, expectedRevision)
+
+            return keptIds
         }
     }
 
-    private static func writeBinaryFile(
-        ids: [String],
-        matrix: [Float],
-        dim: Int,
-        revision: Int = FeaturePrintBinaryStore.targetRevision,
-        to url: URL
-    ) throws {
-        guard isValidDimension(dim, forRevision: revision),
-              matrix.count == ids.count * dim
-        else {
-            throw NSError(
-                domain: "FeaturePrintBinaryStore",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "FeaturePrint dimension/revision mismatch (rev=\(revision), dim=\(dim))"]
-            )
-        }
-        let dir = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-
-        var header = Data()
-        header.reserveCapacity(20 + ids.count * 24)
-        header.append(contentsOf: magic)
-
-        func appendU32(_ val: UInt32) {
-            var le = val.littleEndian
-            withUnsafeBytes(of: &le) { header.append(contentsOf: $0) }
-        }
-        func appendU16(_ val: UInt16) {
-            var le = val.littleEndian
-            withUnsafeBytes(of: &le) { header.append(contentsOf: $0) }
-        }
-
-        appendU32(formatVersion)
-        appendU32(UInt32(revision))
-        appendU32(UInt32(dim))
-        appendU32(UInt32(ids.count))
-
-        for iid in ids {
-            let utf8 = Array(iid.utf8)
-            let clampedLen = min(utf8.count, Int(UInt16.max))
-            appendU16(UInt16(clampedLen))
-            header.append(contentsOf: utf8.prefix(clampedLen))
-        }
-
-        let tmpURL = dir.appendingPathComponent(".\(url.lastPathComponent).tmp.\(UUID().uuidString)")
-        let fd = open(tmpURL.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-        guard fd >= 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        var succeeded = false
-        defer {
-            close(fd)
-            if !succeeded {
-                try? FileManager.default.removeItem(at: tmpURL)
-            }
-        }
-
-        func writeAll(_ ptr: UnsafeRawPointer, count: Int) throws {
-            var written = 0
-            while written < count {
-                let chunk = min(count - written, 8 * 1024 * 1024)
-                let n = Darwin.write(fd, ptr.advanced(by: written), chunk)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-                }
-                written += n
-            }
-        }
-
-        try header.withUnsafeBytes { raw in
-            if let base = raw.baseAddress, !header.isEmpty {
-                try writeAll(base, count: header.count)
-            }
-        }
-        let matBytes = matrix.count * MemoryLayout<Float>.size
-        if matBytes > 0 {
-            try matrix.withUnsafeBytes { raw in
-                if let base = raw.baseAddress {
-                    try writeAll(base, count: matBytes)
-                }
-            }
-        }
-
-        if Darwin.rename(tmpURL.path, url.path) != 0 {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        succeeded = true
-    }
-
-    private static func migrateLegacyArchive(
+    private static func streamMigrateLegacyArchive(
         from url: URL,
-        expectedRevision: Int = FeaturePrintBinaryStore.targetRevision
-    ) -> (ids: [String], matrix: [Float], dim: Int)? {
+        expectedRevision: Int,
+        expectedDim: Int,
+        into handle: TroveVecIndexHandle
+    ) -> [String]? {
         guard let data = try? Data(contentsOf: url),
               let rawDict = try? JSONDecoder().decode([String: Data].self, from: data)
         else { return nil }
 
-        var ids: [String] = []
-        var mat: [Float] = []
-        var detectedDim = 0
-        ids.reserveCapacity(rawDict.count)
+        let chunkRows = 512
+        var keptIds: [String] = []
+        keptIds.reserveCapacity(rawDict.count)
+        var chunkUids: [UInt64] = []
+        var chunkVecs: [Float] = []
+        chunkUids.reserveCapacity(chunkRows)
+        chunkVecs.reserveCapacity(chunkRows * expectedDim)
 
         for (iid, blob) in rawDict {
-            guard let obs = try? NSKeyedUnarchiver.unarchivedObject(ofClass: VNFeaturePrintObservation.self, from: blob),
+            guard !iid.isEmpty,
+                  !VaultCacheGate.shared.isVaultAsset(itemId: iid),
+                  let obs = try? NSKeyedUnarchiver.unarchivedObject(ofClass: VNFeaturePrintObservation.self, from: blob),
                   obs.requestRevision == expectedRevision,
                   let vec = extractNormalizedFloatVector(from: obs),
-                  isValidDimension(vec.count, forRevision: expectedRevision)
+                  vec.count == expectedDim
             else { continue }
-            if detectedDim == 0 {
-                detectedDim = vec.count
-            } else if vec.count != detectedDim {
-                continue
+
+            keptIds.append(iid)
+            chunkUids.append(TroveLibraryHandle.itemUid(forId: iid))
+            chunkVecs.append(contentsOf: vec)
+
+            if chunkUids.count >= chunkRows {
+                _ = handle.upsertBatch(itemUids: chunkUids, vectorsFlat: chunkVecs)
+                chunkUids.removeAll(keepingCapacity: true)
+                chunkVecs.removeAll(keepingCapacity: true)
             }
-            ids.append(iid)
-            mat.append(contentsOf: vec)
         }
-        return (ids, mat, detectedDim)
+
+        if !chunkUids.isEmpty {
+            _ = handle.upsertBatch(itemUids: chunkUids, vectorsFlat: chunkVecs)
+        }
+        return keptIds
     }
 }

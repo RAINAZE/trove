@@ -411,7 +411,7 @@ final class TroveDiagnostics: @unchecked Sendable {
         )
     }
 
-    private static func resolveCatalogSQLiteURL(
+    static func resolveCatalogSQLiteURL(
         libraryPath: String,
         libraryKind: LibraryKind,
         libraryKey: String?
@@ -554,6 +554,7 @@ final class TroveDiagnostics: @unchecked Sendable {
         lines.append("App Version: \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
         lines.append("Safe Mode Launch: \(Self.launchedInSafeMode)")
         lines.append("Active Safe Mode: \(appState.isSafeModeActive)")
+        lines.append("Crash-Loop Recovery Active: \(LaunchSentinel.shared.didTriggerCrashLoopRecovery) (recentCrashes=\(LaunchSentinel.shared.recentCrashCount))")
         lines.append("Language: \(TroveL10n.activeLanguageCode) (pref=\(TroveL10n.preference.rawValue))")
         lines.append("")
         lines.append("--- System & Hardware ---")
@@ -626,9 +627,14 @@ final class TroveDiagnostics: @unchecked Sendable {
         let privateNames = collectPrivateFolderNames(appState: appState)
         let extraPaths = collectExtraRedactedPaths(appState: appState, ingest: activeIngest)
         let reportText = buildRedactedReport(appState: appState)
-        let libPath = appState.libraryPath
-        let libKind = appState.libraryKind
+        let fallbackSkippedPath = LaunchSentinel.shared.skippedLibraryPath ?? ""
+        let libPath = appState.libraryPath.isEmpty ? fallbackSkippedPath : appState.libraryPath
+        let libKind: LibraryKind = appState.libraryPath.isEmpty
+            ? (AppState.detectLibraryKind(libPath) ?? appState.libraryKind)
+            : appState.libraryKind
         let libKey = appState.currentVaultLibraryKey
+        let crashLoopActive = LaunchSentinel.shared.didTriggerCrashLoopRecovery
+        let recentCrashCount = LaunchSentinel.shared.recentCrashCount
         let privacyStats = await appState.computePrivacyFirewallStats()
 
         // Capture redacted MainActor snapshots for Watch, MCP, and preferences (zero raw paths or tokens).
@@ -669,6 +675,8 @@ final class TroveDiagnostics: @unchecked Sendable {
             "hdrDisplayMode": appState.displayOptions.hdrDisplayMode.rawValue,
             "syncSafeMode": appState.syncSafeMode,
             "xmpMode": appState.xmpMode.rawValue,
+            "crashLoopRecoveryActive": crashLoopActive,
+            "recentCrashCount": recentCrashCount,
         ]
         let configJSONData = try? JSONSerialization.data(
             withJSONObject: configPayload,

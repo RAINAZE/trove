@@ -307,6 +307,11 @@ private func runClipboardPaste4TierAndSelfGuard(tempRoot: URL) async -> E2ECaseR
         let rP4Url = await ClipboardService.paste(into: appState, pasteboard: pb, showToast: false)
         let p4UrlOk = rP4Url.handled && rP4Url.source == .remoteURL && rP4Url.importedCount == 1
 
+        let receipts = [rP1, rSelfDup, rP2Png, rP2Tiff, rP3Svg, rP4Url]
+        let actual = receipts.flatMap(\.importedIds)
+        try E2EProbeUtil.expect(receipts.allSatisfy { $0.importedIds.count == $0.importedCount }
+            && Set(actual).count == actual.count && Set(actual) == Set(lib.allItemIds()) && rSelfBlocked.importedIds.isEmpty,
+            "paste returned a missing, duplicate or unrelated asset ID")
         let passed = p1Ok && selfBlockOk && selfDupOk && p2PngOk && p2TiffOk && p3SvgOk && p4UrlOk
         return ProbeCaseOutcome(
             passed: passed,

@@ -1,0 +1,230 @@
+{
+  "customerDelivery.customer": {
+    "en": "Client delivery",
+    "zh-Hans": "客户交付"
+  },
+  "customerDelivery.review": {
+    "en": "Review package",
+    "zh-Hans": "选片包"
+  },
+  "customerDelivery.responses": {
+    "en": "Client feedback",
+    "zh-Hans": "客户回传"
+  },
+  "customerDelivery.versions": {
+    "en": "Versions",
+    "zh-Hans": "交付版本"
+  },
+  "customerDelivery.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "customerDelivery.packageTitle": {
+    "en": "Create an offline review gallery",
+    "zh-Hans": "制作离线选片包"
+  },
+  "customerDelivery.privacy": {
+    "en": "The gallery contains numbered JPEG previews up to 1,600 px. It leaves out originals, filenames, embedded metadata and private assets. Exclude private items and files without a readable preview before creating the gallery.",
+    "zh-Hans": "选片包仅含编号的 JPEG 预览，长边最多 1,600 像素，不含原片、文件名、原始元数据或私密素材。请先移除私密素材和无法预览的条目。"
+  },
+  "customerDelivery.source": {
+    "en": "Use",
+    "zh-Hans": "素材范围"
+  },
+  "customerDelivery.selection": {
+    "en": "Current selection",
+    "zh-Hans": "当前选区"
+  },
+  "customerDelivery.project": {
+    "en": "Current project",
+    "zh-Hans": "当前项目"
+  },
+  "customerDelivery.watermark": {
+    "en": "Watermark text",
+    "zh-Hans": "水印文字"
+  },
+  "customerDelivery.optional": {
+    "en": "Leave blank for no watermark. The watermark is drawn onto each preview.",
+    "zh-Hans": "留空则不加水印。水印会直接绘制在每张预览图上。"
+  },
+  "customerDelivery.packageDone": {
+    "en": "Review gallery ready",
+    "zh-Hans": "选片包已生成"
+  },
+  "customerDelivery.sendFolder": {
+    "en": "Send the entire folder. Ask your client to open index.html, download their selections and send the JSON file back to you.",
+    "zh-Hans": "请发送整个文件夹，让客户打开 index.html，完成选片后下载结果并将 JSON 文件发回。"
+  },
+  "customerDelivery.open": {
+    "en": "Open gallery",
+    "zh-Hans": "打开选片页"
+  },
+  "customerDelivery.reveal": {
+    "en": "Show in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "customerDelivery.empty": {
+    "en": "Select assets or open a project with available assets first.",
+    "zh-Hans": "请先选择素材，或打开含有可用素材的项目。"
+  },
+  "customerDelivery.build": {
+    "en": "Create package",
+    "zh-Hans": "生成选片包"
+  },
+  "customerDelivery.folder": {
+    "en": "Choose a location for a new review folder outside the library.",
+    "zh-Hans": "请选择库外目录，选片包会放入新建的子文件夹。"
+  },
+  "customerDelivery.building": {
+    "en": "Rendering previews…",
+    "zh-Hans": "正在生成预览…"
+  },
+  "customerDelivery.importTitle": {
+    "en": "Check feedback before applying",
+    "zh-Hans": "核对客户反馈"
+  },
+  "customerDelivery.chooseResponse": {
+    "en": "Open selections…",
+    "zh-Hans": "打开选片结果…"
+  },
+  "customerDelivery.checking": {
+    "en": "Checking item numbers and local changes…",
+    "zh-Hans": "正在核对编号与本地修改…"
+  },
+  "customerDelivery.conflictHelp": {
+    "en": "Each row compares your mark with the client's choice. Conflicts start unchecked. Select a conflict only if you want to apply the client's feedback. Notes alone leave your marks intact.",
+    "zh-Hans": "逐项比较本地标记和客户选择。冲突默认不勾选，确认要采用客户反馈时再勾选。仅有备注时保留原标记。"
+  },
+  "customerDelivery.noChoices": {
+    "en": "This file contains no marks or notes.",
+    "zh-Hans": "这份结果没有标记或备注。"
+  },
+  "customerDelivery.noteOnly": {
+    "en": "Note only",
+    "zh-Hans": "仅有备注"
+  },
+  "customerDelivery.apply": {
+    "en": "Create review task",
+    "zh-Hans": "建立审片任务"
+  },
+  "customerDelivery.imported": {
+    "en": "Review task created. Open Review to apply approved marks to the library.",
+    "zh-Hans": "已建立审片任务。可在审片中将核准的标记应用到库。"
+  },
+  "customerDelivery.importHelp": {
+    "en": "Open the JSON file downloaded from a gallery created in this library. You can review the differences and choose which marks and notes to apply.",
+    "zh-Hans": "打开客户从本库选片包下载的 JSON 文件，核对差异后勾选要应用的标记与备注。"
+  },
+  "customerDelivery.ready": {
+    "en": "Ready",
+    "zh-Hans": "可应用"
+  },
+  "customerDelivery.conflict": {
+    "en": "Local changes",
+    "zh-Hans": "本地有修改"
+  },
+  "customerDelivery.failed": {
+    "en": "Failed",
+    "zh-Hans": "上次失败"
+  },
+  "customerDelivery.failure.missing": {
+    "en": "Source was missing",
+    "zh-Hans": "上次缺少源文件"
+  },
+  "customerDelivery.failure.cloud": {
+    "en": "Source was in the cloud",
+    "zh-Hans": "上次未下载原件"
+  },
+  "customerDelivery.failure.blocked": {
+    "en": "Blocked at preflight",
+    "zh-Hans": "上次预检未通过"
+  },
+  "customerDelivery.failure.cancelled": {
+    "en": "Previously cancelled",
+    "zh-Hans": "上次已取消"
+  },
+  "customerDelivery.failure.output": {
+    "en": "Previous export failed",
+    "zh-Hans": "上次输出失败"
+  },
+  "customerDelivery.unavailable": {
+    "en": "Unavailable",
+    "zh-Hans": "不可用"
+  },
+  "customerDelivery.unchanged": {
+    "en": "Unchanged",
+    "zh-Hans": "未变"
+  },
+  "customerDelivery.modified": {
+    "en": "Modified",
+    "zh-Hans": "已修改"
+  },
+  "customerDelivery.added": {
+    "en": "Added",
+    "zh-Hans": "新增"
+  },
+  "customerDelivery.noVersions": {
+    "en": "Complete a file export to keep its version here. Versions are retained after the task receipt expires. Private items are excluded.",
+    "zh-Hans": "完成文件导出后，版本会保存在这里。任务回执到期后仍可查看版本。私密素材不计入版本。"
+  },
+  "customerDelivery.baseline": {
+    "en": "Compare with",
+    "zh-Hans": "对比版本"
+  },
+  "customerDelivery.previous": {
+    "en": "Previous delivery",
+    "zh-Hans": "原交付范围"
+  },
+  "customerDelivery.reuse": {
+    "en": "Reuse this version’s export settings",
+    "zh-Hans": "沿用该版本的导出设置"
+  },
+  "customerDelivery.changeHelp": {
+    "en": "Clear the checkbox to use current export settings. Changes include previously failed items. Original numbers are kept. Unavailable items are skipped and existing files are preserved.",
+    "zh-Hans": "取消勾选即可使用当前文件导出设置。补交包含上次失败的素材，保留原编号，跳过不可用项，不覆盖已有文件。"
+  },
+  "customerDelivery.chooseFolder": {
+    "en": "Choose folder…",
+    "zh-Hans": "更换目录…"
+  },
+  "customerDelivery.all": {
+    "en": "Export full set",
+    "zh-Hans": "整套重发"
+  },
+  "customerDelivery.changes": {
+    "en": "Export changes only",
+    "zh-Hans": "仅补交变化项"
+  },
+  "customerDelivery.settings": {
+    "en": "Check the destination and size under Files before continuing.",
+    "zh-Hans": "请先在文件导出中检查保存位置和尺寸设置。"
+  },
+  "customerDelivery.changed": {
+    "en": "The library or its marks changed. Reopen the comparison.",
+    "zh-Hans": "素材或本地标记已变化，请重新核对。"
+  },
+  "customerDelivery.versionSaveFailed": {
+    "en": "Exported files were kept, but the delivery version could not be saved.",
+    "zh-Hans": "已保留导出的文件，但未能保存交付版本。"
+  },
+  "customerDelivery.destination": {
+    "en": "Choose a new folder outside the library. Existing folders cannot be replaced.",
+    "zh-Hans": "请选择库外的新目录，不能覆盖已有目录。"
+  },
+  "customerDelivery.invalid": {
+    "en": "This selection file is invalid. Check the package, item numbers and notes, or ask the client for a new download.",
+    "zh-Hans": "选片文件无效。请检查选片包、编号和备注，或让客户重新下载。"
+  },
+  "customerDelivery.wrongLibrary": {
+    "en": "This library has no matching review package. Open the library that created the package.",
+    "zh-Hans": "当前库没有对应的选片包，请切换到生成选片包的库。"
+  },
+  "customerDelivery.badPreview": {
+    "en": "Cannot preview item %d. Check whether it is private, offline or missing a readable image.",
+    "zh-Hans": "无法生成第 %d 项预览。请检查素材是否私密、离线或缺少可解码的图像。"
+  },
+  "customerDelivery.removed": {
+    "en": "Removed",
+    "zh-Hans": "已移出"
+  }
+}

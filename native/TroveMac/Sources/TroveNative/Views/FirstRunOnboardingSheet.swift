@@ -9,43 +9,28 @@ import SwiftUI
 final class FirstRunOnboardingController: ObservableObject {
     static let shared = FirstRunOnboardingController()
 
-    private static let completedDefaultsKey = "trove.v095.hasCompletedFirstRunOnboarding"
+    private static let completedDefaultsKey = "trove.onboarding.completed"
 
     @Published var isPresented: Bool = false
     @Published private(set) var hasCompleted: Bool
 
     private var didEvaluateAutoPresent: Bool = false
+    private var pendingPostDismissAction: (@MainActor () -> Void)? = nil
 
     private init() {
         self.hasCompleted = UserDefaults.standard.bool(forKey: Self.completedDefaultsKey)
     }
 
+    /// Deliberately quiet on first launch: never auto-presents a blocking modal sheet 450 ms after
+    /// launch over the Day-0 welcome screen. Users can open the 3-step guide on demand from the
+    /// welcome screen, Help menu, or Settings.
     func presentOnFirstLaunchIfNeeded(appState: AppState) {
-        #if TROVE_VERIFY
-        return
-        #else
-        guard !didEvaluateAutoPresent else { return }
         didEvaluateAutoPresent = true
-        guard !hasCompleted,
-              !appState.isSafeModeActive,
-              appState.shouldPersistUserPreferences,
-              !PrivacyVaultController.shared.isPrivacyShieldActive
-        else { return }
-        // Slight delay so the main window finishes initial layout before presenting the sheet.
-        Task { @MainActor [weak self, weak appState] in
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            guard let self, let appState, !self.hasCompleted else { return }
-            guard appState.shouldPersistUserPreferences,
-                  !appState.isSafeModeActive,
-                  !PrivacyVaultController.shared.isPrivacyShieldActive
-            else { return }
-            self.isPresented = true
-        }
-        #endif
     }
 
     func present() {
         guard !PrivacyVaultController.shared.isPrivacyShieldActive else { return }
+        pendingPostDismissAction = nil
         isPresented = true
     }
 
@@ -53,6 +38,21 @@ final class FirstRunOnboardingController: ObservableObject {
         hasCompleted = true
         UserDefaults.standard.set(true, forKey: Self.completedDefaultsKey)
         isPresented = false
+    }
+
+    /// Schedules a follow-up presentation (such as `LibrarySetupWizardSheet`) to fire only after
+    /// the onboarding sheet finishes dismissing, avoiding macOS SwiftUI dual-sheet drop races.
+    func dismissAndPerform(_ action: @escaping @MainActor () -> Void) {
+        pendingPostDismissAction = action
+        markCompletedAndDismiss()
+    }
+
+    func consumePendingPostDismissAction() {
+        guard let action = pendingPostDismissAction else { return }
+        pendingPostDismissAction = nil
+        DispatchQueue.main.async {
+            action()
+        }
     }
 }
 
@@ -84,11 +84,11 @@ struct FirstRunOnboardingSheet: View {
         var shortTitle: String {
             switch self {
             case .libraryModes:
-                return TroveL10n.t("onboarding.step1.tab", fallback: "三模资源库")
+                return TroveL10n.t("onboarding.step1.tab", fallback: "素材库方式")
             case .shortcutsAndPrivacy:
-                return TroveL10n.t("onboarding.step2.tab", fallback: "快捷键与隐私")
+                return TroveL10n.t("onboarding.step2.tab", fallback: "审片与隐私")
             case .ecosystemQuickStart:
-                return TroveL10n.t("onboarding.step3.tab", fallback: "扩展、CLI 与 MCP")
+                return TroveL10n.t("onboarding.step3.tab", fallback: "扩展与协同")
             }
         }
 
@@ -103,11 +103,11 @@ struct FirstRunOnboardingSheet: View {
         var headline: String {
             switch self {
             case .libraryModes:
-                return TroveL10n.t("onboarding.step1.headline", fallback: "按你的方式管理每一份灵感资产")
+                return TroveL10n.t("onboarding.step1.headline", fallback: "按你的习惯安放每一份创作素材")
             case .shortcutsAndPrivacy:
-                return TroveL10n.t("onboarding.step2.headline", fallback: "全键盘流畅审片，隐私零泄漏隔离")
+                return TroveL10n.t("onboarding.step2.headline", fallback: "流畅审片，私密空间自动隔离")
             case .ecosystemQuickStart:
-                return TroveL10n.t("onboarding.step3.headline", fallback: "打通浏览器、终端与 AI Agent 工作流")
+                return TroveL10n.t("onboarding.step3.headline", fallback: "连接浏览器、命令行与 AI 助手")
             }
         }
 
@@ -116,17 +116,17 @@ struct FirstRunOnboardingSheet: View {
             case .libraryModes:
                 return TroveL10n.t(
                     "onboarding.step1.subtitle",
-                    fallback: "自由选择单包托管库、原位零污染文件夹或直连既有 Eagle 资源库，所有索引与缓存均保存在库外。"
+                    fallback: "直连现有文件夹、新建带版本保护的素材库，或无损迁入 Eagle 资源库，原文件始终安全。"
                 )
             case .shortcutsAndPrivacy:
                 return TroveL10n.t(
                     "onboarding.step2.subtitle",
-                    fallback: "毫秒级快速跳转与触控 ID 私密空间，锁定时全库、搜索、Spotlight 与 MCP 接口均自动隔离。"
+                    fallback: "全键盘快速筛选与触控 ID 私密空间，锁定时自动从搜索、Spotlight 与外部助手隐藏。"
                 )
             case .ecosystemQuickStart:
                 return TroveL10n.t(
                     "onboarding.step3.subtitle",
-                    fallback: "无需 Python 或额外守护进程，随时启用浏览器采集扩展、内置 trove 命令行工具与 MCP 2.5 服务。"
+                    fallback: "按需启用浏览器采集扩展、终端工具或外部 AI 助手，随时可在设置中管理。"
                 )
             }
         }
@@ -284,84 +284,117 @@ struct FirstRunOnboardingSheet: View {
         }
     }
 
-    // Step 1: Three Library Modes & In-Place Zero-Pollution Promise
+    // Step 1: Four Library Modes & Creator-First Promise (full-card hit targets matching Welcome)
     private var step1LibraryModesContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                onboardingModeCard(
-                    symbol: "shippingbox.fill",
-                    tint: .accentColor,
-                    title: TroveL10n.t("onboarding.mode.managed.title", fallback: "原生托管库 (.trovelib)"),
-                    badge: TroveL10n.t("onboarding.mode.managed.badge", fallback: "推荐"),
-                    points: [
-                        TroveL10n.t("onboarding.mode.managed.p1", fallback: "单包便携，支持 APFS 零拷贝版本留痕"),
-                        TroveL10n.t("onboarding.mode.managed.p2", fallback: "外部编辑自动保存历史快照"),
-                        TroveL10n.t("onboarding.mode.managed.p3", fallback: "支持 iCloud Drive 与 Sync-Safe 同步"),
-                    ]
-                )
-
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 10),
+                    GridItem(.flexible(), spacing: 10),
+                ],
+                spacing: 10
+            ) {
                 onboardingModeCard(
                     symbol: "folder.badge.gearshape",
                     tint: .teal,
-                    title: TroveL10n.t("onboarding.mode.inplace.title", fallback: "原位文件夹 (In-Place)"),
-                    badge: TroveL10n.t("onboarding.mode.inplace.badge", fallback: "零污染"),
+                    title: TroveL10n.t("onboarding.mode.inplace.title", fallback: "直连现有文件夹"),
+                    badge: TroveL10n.t("onboarding.mode.inplace.badge", fallback: "零改动"),
                     points: [
-                        TroveL10n.t("onboarding.mode.inplace.p1", fallback: "100% 不写入私有隐藏文件，不改目录结构"),
-                        TroveL10n.t("onboarding.mode.inplace.p2", fallback: "重命名默认仅改显示别名，不动原文件名"),
-                        TroveL10n.t("onboarding.mode.inplace.p3", fallback: "删除默认仅索引隐藏，移废纸篓需二次确认"),
-                    ]
+                        TroveL10n.t("onboarding.mode.inplace.p1", fallback: "不写入隐藏文件，保留原有目录结构"),
+                        TroveL10n.t("onboarding.mode.inplace.p3", fallback: "删除默认仅从索引隐藏，可随时还原"),
+                    ],
+                    action: {
+                        FirstRunOnboardingController.shared.dismissAndPerform {
+                            appState.openSetupWizard(.mountInPlace)
+                        }
+                        onDismiss()
+                    }
+                )
+
+                onboardingModeCard(
+                    symbol: "shippingbox.fill",
+                    tint: .accentColor,
+                    title: TroveL10n.t("onboarding.mode.managed.title", fallback: "带版本保护的素材库"),
+                    badge: TroveL10n.t("onboarding.mode.managed.badge", fallback: "推荐"),
+                    points: [
+                        TroveL10n.t("onboarding.mode.managed.p1", fallback: "单包收纳，支持版本历史与完整撤销"),
+                        TroveL10n.t("onboarding.mode.managed.p3", fallback: "原生支持 iCloud Drive 多机同步"),
+                    ],
+                    action: {
+                        FirstRunOnboardingController.shared.dismissAndPerform {
+                            appState.openSetupWizard(.create)
+                        }
+                        onDismiss()
+                    }
                 )
 
                 onboardingModeCard(
                     symbol: "arrow.triangle.2.circlepath.circle.fill",
                     tint: .orange,
-                    title: TroveL10n.t("onboarding.mode.eagle.title", fallback: "兼容 Eagle (.library)"),
-                    badge: TroveL10n.t("onboarding.mode.eagle.badge", fallback: "免转换"),
+                    title: TroveL10n.t("onboarding.mode.eagle.title", fallback: "从 Eagle 无损迁入"),
+                    badge: TroveL10n.t("onboarding.mode.eagle.badge", fallback: "原库不动"),
                     points: [
-                        TroveL10n.t("onboarding.mode.eagle.p1", fallback: "直接打开既有 .library，自动避让 Eagle 并发写锁"),
-                        TroveL10n.t("onboarding.mode.eagle.p2", fallback: "随时可一键无损迁移为原生 .trovelib"),
-                        TroveL10n.t("onboarding.mode.eagle.p3", fallback: "保持原库零私有文件污染"),
-                    ]
+                        TroveL10n.t("onboarding.mode.eagle.p1", fallback: "保留原有目录、标签与评分，原库保持只读不变"),
+                        TroveL10n.t("onboarding.mode.eagle.p2", fallback: "同盘迁移无需额外占盘空间，几秒即可验证"),
+                    ],
+                    action: {
+                        FirstRunOnboardingController.shared.dismissAndPerform {
+                            appState.openSetupWizard(.migrate(preselectedSource: nil))
+                        }
+                        onDismiss()
+                    }
+                )
+
+                onboardingModeCard(
+                    symbol: "photo.on.rectangle.angled",
+                    tint: .pink,
+                    title: TroveL10n.t("onboarding.mode.apple_photos.title", fallback: "连接 Apple 照片图库"),
+                    badge: TroveL10n.t("onboarding.mode.apple_photos.badge", fallback: "只读直连"),
+                    points: [
+                        TroveL10n.t("onboarding.mode.apple_photos.p1", fallback: "零拷贝直读系统「照片」原库，绝不改动原图"),
+                        TroveL10n.t("onboarding.mode.apple_photos.p2", fallback: "支持人物、相簿与本地语义快速检索"),
+                    ],
+                    action: {
+                        FirstRunOnboardingController.shared.dismissAndPerform {
+                            appState.openSetupWizard(.mountApplePhotos)
+                        }
+                        onDismiss()
+                    }
                 )
             }
 
             onboardingCalloutBanner(
                 icon: "checkmark.shield.fill",
                 tint: .teal,
-                title: TroveL10n.t("onboarding.zero_pollution.title", fallback: "原位零污染与库外派生承诺"),
+                title: TroveL10n.t("onboarding.zero_pollution.title", fallback: "原文件始终安全"),
                 message: TroveL10n.t(
                     "onboarding.zero_pollution.body",
-                    fallback: "缩略图缓存、语义/人脸索引、AI 模型、日志与锁文件全部保存在库外应用支持目录（Application Support/Trove），永远不会污染你的原始素材文件夹。"
+                    fallback: "缩略图缓存、本地搜索索引与模型文件全部存放在应用支持目录，不会污染你的原始素材文件夹。"
                 )
             )
 
             if appState.libHandle == nil {
-                HStack(spacing: 10) {
-                    Button {
-                        onDismiss()
-                        appState.openSetupWizard(.create)
-                    } label: {
-                        Label(
-                            TroveL10n.t("onboarding.action.create_lib", fallback: "新建 .trovelib 资源库…"),
-                            systemImage: "plus.circle"
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    Button {
-                        onDismiss()
-                        appState.openSetupWizard(.mountInPlace)
-                    } label: {
-                        Label(
-                            TroveL10n.t("onboarding.action.mount_inplace", fallback: "挂载现有本地文件夹…"),
-                            systemImage: "folder.badge.plus"
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                HStack(spacing: 12) {
+                    Text(TroveL10n.t("onboarding.mode.click_card_hint", fallback: "点按上方任一卡片即可立即开始"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
                     Spacer()
+
+                    Button {
+                        FirstRunOnboardingController.shared.dismissAndPerform {
+                            DemoLibraryGenerator.openBuiltInDemoLibrary(in: appState)
+                        }
+                        onDismiss()
+                    } label: {
+                        Label(
+                            TroveL10n.t("welcome.action.demo_library", fallback: "先逛逛内置演示库"),
+                            systemImage: "sparkles"
+                        )
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .foregroundStyle(Color.accentColor)
                 }
             }
         }
@@ -372,53 +405,19 @@ struct FirstRunOnboardingSheet: View {
         tint: Color,
         title: String,
         badge: String,
-        points: [String]
+        points: [String],
+        action: @escaping () -> Void
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: TroveGlassTokens.cardRadius, style: .continuous)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 4)
-                Text(badge)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(tint.opacity(0.14), in: Capsule())
-            }
-
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(points, id: \.self) { point in
-                    Label {
-                        Text(point)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "checkmark")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(tint)
-                    }
-                }
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 196, alignment: .topLeading)
-        .background(cardFill, in: shape)
-        .overlay(
-            shape
-                .strokeBorder(cardBorder, lineWidth: strokeWidth)
-                .allowsHitTesting(false)
+        OnboardingModeCardButton(
+            symbol: symbol,
+            tint: tint,
+            title: title,
+            badge: badge,
+            points: points,
+            cardFill: cardFill,
+            cardBorder: cardBorder,
+            strokeWidth: strokeWidth,
+            action: action
         )
     }
 
@@ -507,10 +506,10 @@ struct FirstRunOnboardingSheet: View {
                     tint: .teal,
                     title: TroveL10n.t("onboarding.eco.ext.title", fallback: "浏览器采集扩展（Chrome / Arc / Edge）"),
                     subtitle: ingest.serverState.isRunning
-                        ? TroveL10n.f("onboarding.eco.ext.running", fallback: "本机回环采集服务运行中（127.0.0.1:%d），支持网页原图、长截图与视频截帧", Int(ingest.activePort))
-                        : TroveL10n.t("onboarding.eco.ext.ready", fallback: "零 Python 内嵌 127.0.0.1 回环服务，可在「采集与监控」设置页一键配对扩展")
+                        ? TroveL10n.t("onboarding.eco.ext.running_plain", fallback: "本地采集服务已就绪，支持网页原图、长截图与视频截帧")
+                        : TroveL10n.t("onboarding.eco.ext.ready", fallback: "在「采集与监控」设置页生成 6 位配对 PIN 码即可连接浏览器扩展")
                 ) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         if hasExtDir {
                             Button(TroveL10n.t("onboarding.eco.ext.reveal", fallback: "打开扩展目录")) {
                                 ingest.revealExtensionDirectory()
@@ -519,8 +518,10 @@ struct FirstRunOnboardingSheet: View {
                             .controlSize(.small)
                         }
                         Button(TroveL10n.t("onboarding.eco.ext.settings", fallback: "采集设置…")) {
+                            FirstRunOnboardingController.shared.dismissAndPerform {
+                                appState.openSettings(tab: .ingest)
+                            }
                             onDismiss()
-                            appState.openSettings(tab: .ingest)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -529,18 +530,18 @@ struct FirstRunOnboardingSheet: View {
 
                 Divider().padding(.horizontal, 12)
 
-                // Row 2: Single-Bundle `trove` CLI
+                // Row 2: Built-in `trove` CLI
                 onboardingActionRow(
                     symbol: "terminal.fill",
                     tint: .accentColor,
-                    title: TroveL10n.t("onboarding.eco.cli.title", fallback: "单包内置 trove 命令行工具"),
+                    title: TroveL10n.t("onboarding.eco.cli.title", fallback: "内置 trove 命令行工具"),
                     subtitle: cliInstaller.status.isInstalledForTrove
-                        ? TroveL10n.f("onboarding.eco.cli.installed", fallback: "已安装至 %@，可在终端直接运行 trove search / stats / export", cliInstaller.selectedLocation.displayLabel)
-                        : TroveL10n.t("onboarding.eco.cli.not_installed", fallback: "一键软链内置 trove CLI 至 ~/.local/bin 或 /usr/local/bin，无需单独安装")
+                        ? TroveL10n.f("onboarding.eco.cli.installed", fallback: "已安装至 %@，可在终端直接检索、统计与导出素材", cliInstaller.selectedLocation.displayLabel)
+                        : TroveL10n.t("onboarding.eco.cli.not_installed", fallback: "一键安装内置命令行工具，便于在终端或自动化脚本中检索素材")
                 ) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         if cliInstaller.isBundledCLIAvailable && !cliInstaller.status.isInstalledForTrove {
-                            Button(TroveL10n.t("onboarding.eco.cli.install_btn", fallback: "一键安装 CLI")) {
+                            Button(TroveL10n.t("onboarding.eco.cli.install_btn", fallback: "安装 CLI")) {
                                 _ = cliInstaller.install(appState: appState)
                             }
                             .buttonStyle(.borderedProminent)
@@ -561,19 +562,21 @@ struct FirstRunOnboardingSheet: View {
 
                 Divider().padding(.horizontal, 12)
 
-                // Row 3: MCP 2.5 AI Agent Integration
+                // Row 3: MCP AI Agent Integration
                 onboardingActionRow(
                     symbol: "cpu",
                     tint: .orange,
-                    title: TroveL10n.t("onboarding.eco.mcp.title", fallback: "MCP 2.5 · AI Agent 原生接入"),
+                    title: TroveL10n.t("onboarding.eco.mcp.title", fallback: "外部 AI 助手接入 (MCP)"),
                     subtitle: TroveL10n.t(
                         "onboarding.eco.mcp.sub",
-                        fallback: "支持分级工具集（core / curate / full）与受控目录白名单，一键写入 Claude、Cursor、VS Code、Windsurf 与 Codex 配置"
+                        fallback: "默认仅提交待审提案，经你批准后才写入；支持一键配置 Claude、Cursor、VS Code 与 Codex"
                     )
                 ) {
                     Button(TroveL10n.t("onboarding.eco.mcp.open_btn", fallback: "配置 MCP…")) {
+                        FirstRunOnboardingController.shared.dismissAndPerform {
+                            appState.openSettings(tab: .mcp)
+                        }
                         onDismiss()
-                        appState.openSettings(tab: .mcp)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -697,5 +700,80 @@ struct FirstRunOnboardingSheet: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+    }
+}
+
+private struct OnboardingModeCardButton: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+    let badge: String
+    let points: [String]
+    let cardFill: Color
+    let cardBorder: Color
+    let strokeWidth: CGFloat
+    let action: () -> Void
+    @ViewState private var isHovered: Bool = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: TroveGlassTokens.cardRadius, style: .continuous)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: symbol)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 4)
+                    Text(badge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(tint.opacity(0.14), in: Capsule())
+                }
+
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 2)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(isHovered ? tint : Color.secondary.opacity(0.6))
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(points, id: \.self) { point in
+                        Label {
+                            Text(point)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "checkmark")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(tint)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+            .background(isHovered ? TroveGlassTokens.innerCardHoverFill : cardFill, in: shape)
+            .overlay(
+                shape
+                    .strokeBorder(isHovered ? tint.opacity(0.55) : cardBorder, lineWidth: isHovered ? max(1.0, strokeWidth) : strokeWidth)
+                    .allowsHitTesting(false)
+            )
+            .contentShape(shape)
+        }
+        .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: true))
+        .onHover { isHovered = $0 }
+        .accessibilityLabel("\(title)，\(badge)")
     }
 }

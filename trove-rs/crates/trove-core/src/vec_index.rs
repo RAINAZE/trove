@@ -1,10 +1,13 @@
-//! Pure-Rust zero-dependency `mmap` append-only vector engine for 500k+ semantic & face search:
-//! - 1-bit sign-quantized binary codes resident in RAM (`dim/8` B/vec -> ~48 MiB @ 500k×768d)
-//!   for ARM64 `CNT` Hamming coarse ranking (`< 5ms` @ 500k)
-//! - Symmetric INT8 vectors memory-mapped read-only (`int8.bin`, ~0 resident RSS until paged)
-//!   for exact cosine fine re-ranking
-//! - Crash-safe append-only WAL (`wal.bin` with CRC32) for O(1) incremental upserts/overwrites
-//! - Pre-filtered scoped search (zero `NO_MCP` / folder-scope leakage) + Hybrid RRF fusion.
+//! Pure-Rust zero-dependency `mmap` append-only vector engine (`VecIndex v2`) for 500k+ semantic,
+//! face, and Sliced-W2 color search:
+//! - Deterministic 2-round blockwise FWHT orthogonal rotation (`768 = 3×256`, general power-of-two blocks)
+//! - 1-bit RaBitQ residual codes + 4-bit asymmetric bit-plane FastScan unbiased distance estimation
+//! - Adaptive IVF-1024 contiguous inverted buckets with strict Private Vault centroid zero-leakage isolation
+//! - Memory-mapped rotated symmetric INT8 vectors (`int8.bin`, NEON-accelerated exact cosine fine rerank)
+//! - Transparent automatic v1 -> v2 on-disk migration + crash-safe CRC32 WAL (`VWL2` / `VWD1`)
+//! - Orthogonal QR null-space recipe search with multi-mode anti-mean-collapse
+//! - Fast Incremental Cholesky DPP (search diversity / Warburg resonance / MCP 16-tile convex hull)
+//! - Pure-Rust SNN + deterministic weighted Leiden `cluster_graph`.
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -13,14 +16,29 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::vec_cluster::{
+    build_snn_graph, run_leiden, ClusterGraphConfig, ClusterGraphMember, ClusterGraphResult,
+};
+use crate::vec_dpp::{select_dpp_mode, DppConfig};
+use crate::vec_rabitq::{
+    dot_f32_f32_fast, dot_f32_i8_fast, encode_rabitq_residual, nearest_centroid_idx, normalize_f32,
+    quantize_unit_i8, train_spherical_kmeans, FwhtRotator, RabitqQuery4Bit, DEFAULT_FWHT_SEED,
+};
+
 const HEADER_MAGIC: &[u8; 8] = b"TRV_VEC1";
-const HEADER_VERSION: u32 = 1;
-const HEADER_SIZE: usize = 32;
-const WAL_REC_MAGIC: &[u8; 4] = b"VWL1";
+const HEADER_VERSION_V1: u32 = 1;
+const HEADER_VERSION_V2: u32 = 2;
+const HEADER_SIZE_V1: usize = 32;
+const HEADER_SIZE_V2: usize = 64;
+const WAL_REC_MAGIC_V1: &[u8; 4] = b"VWL1";
+const WAL_REC_MAGIC_V2: &[u8; 4] = b"VWL2";
 /// Compact CRC32-protected `OP_DELETE` tombstone WAL record: `magic(4) + uid(8) + crc32(4) = 16 B`.
 const WAL_DEL_MAGIC: &[u8; 4] = b"VWD1";
 const WAL_DEL_REC_SIZE: usize = 4 + 8 + 4;
 const WAL_COMPACT_THRESHOLD: usize = 4096;
+const IVF_MAGIC: &[u8; 4] = b"IVF2";
+const VAULT_EXCL_MAGIC: &[u8; 4] = b"VEX1";
+const DEFAULT_IVF_MIN_BUILD: usize = 2048;
 /// Maximum item UIDs per FFI `get_vectors_batch` lookup (matches v0.9.5 contract).
 pub const MAX_GET_VECTORS_BATCH: usize = 2048;
 
@@ -34,6 +52,11 @@ pub struct VecIndexStats {
     pub wal_pending: usize,
     pub binary_bytes: usize,
     pub mmap_bytes: usize,
+    pub format_version: u32,
+    pub ivf_buckets: usize,
+    pub ivf_bucketed_slots: usize,
+    pub rabitq_bytes: usize,
+    pub centroid_excluded_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,6 +67,8 @@ pub struct VecSearchHit {
     pub cosine: Option<f32>,
     pub vec_rank: Option<usize>,
     pub fts_rank: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpp_role: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -53,11 +78,54 @@ pub struct VecRecipeTerm {
     pub weight: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VecRecipeMode {
+    Linear,
+    Orthogonal,
+}
+
+impl VecRecipeMode {
+    pub fn from_str_opt(raw: Option<&str>) -> Self {
+        match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("orthogonal") | Some("ortho") | Some("nullspace") | Some("qr") => Self::Orthogonal,
+            _ => Self::Linear,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct VecRecipeOptions {
+    pub mode: VecRecipeMode,
+    /// Orthogonal subspace concept erasure strength `gamma` in `[0, 1]` (default `0.95`).
+    pub erasure_gamma: f32,
+    /// Mild negative repulsion coefficient `eta` in `[0, 0.5]` (default `0.15`).
+    pub repel_eta: f32,
+    /// Minimum pairwise cosine below which multi-style positive terms split into sub-modes (default `0.55`).
+    pub multi_mode_threshold: f32,
+    /// Maximum sub-modes for anti-mean-collapse MaxSim (default `3`, `1` disables splitting).
+    pub max_modes: usize,
+}
+
+impl Default for VecRecipeOptions {
+    fn default() -> Self {
+        Self {
+            mode: VecRecipeMode::Linear,
+            erasure_gamma: 0.95,
+            repel_eta: 0.15,
+            multi_mode_threshold: 0.55,
+            max_modes: 3,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VecRecipeSearchResult {
     pub hits: Vec<VecSearchHit>,
     pub missing_uids: Vec<u64>,
+    #[serde(default)]
+    pub mode_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,6 +141,13 @@ pub struct VecCluster {
 pub struct VecClusterResult {
     pub clusters: Vec<VecCluster>,
     pub unclustered_uids: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VecFusionMode {
+    #[default]
+    Rrf,
+    Calibrated,
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +173,22 @@ impl<'a> Default for VecSearchOptions<'a> {
             fts_weight: 1.0,
         }
     }
+}
+
+/// Extended zero-slot v2 search options preserving full backwards compatibility with `VecSearchOptions`.
+#[derive(Debug, Clone, Default)]
+pub struct VecSearchV2Options<'a> {
+    pub base: VecSearchOptions<'a>,
+    /// Complement exclusion set (e.g. locked Private Vault UIDs — avoids sending 499k allowed UIDs).
+    pub exclude_uids: Option<&'a HashSet<u64>>,
+    /// Optional IVF bucket probe count override (`None` = adaptive based on `ivf_k`, `top_k`, `coarse_k`).
+    pub nprobe: Option<usize>,
+    /// Optional raw lexical BM25F scores `(uid, score)` for calibrated fusion.
+    pub lexical_scores: Option<&'a [(u64, f32)]>,
+    /// Fusion mode (`Rrf` default, or `Calibrated` z-score + BM25F saturation).
+    pub fusion_mode: VecFusionMode,
+    /// Optional Fast Incremental Cholesky DPP post-reranking (`SearchDiversify`, `WarburgResonance`, `McpConvexHull`).
+    pub dpp: Option<DppConfig>,
 }
 
 // ============================================================================
@@ -222,94 +313,12 @@ impl Drop for ReadOnlyMmap {
 }
 
 // ============================================================================
-// CRC32 + Quantization Helpers
+// CRC32 + Quantization / Cosine Helpers
 // ============================================================================
 
 #[inline]
 fn crc32_ieee(data: &[u8]) -> u32 {
     crc32fast::hash(data)
-}
-
-#[inline]
-fn normalize_and_quantize(vec_f32: &[f32], words_per_bin: usize, out_bits: &mut [u64], out_i8: &mut [i8]) -> f32 {
-    let dim = vec_f32.len();
-    let mut norm_sq = 0.0f32;
-    for &v in vec_f32 {
-        if v.is_finite() {
-            norm_sq += v * v;
-        }
-    }
-    let inv_norm = if norm_sq > 1e-12 {
-        1.0 / norm_sq.sqrt()
-    } else {
-        0.0
-    };
-
-    for w in out_bits.iter_mut().take(words_per_bin) {
-        *w = 0;
-    }
-
-    let mut max_abs = 0.0f32;
-    for d in 0..dim {
-        let v = if vec_f32[d].is_finite() {
-            vec_f32[d] * inv_norm
-        } else {
-            0.0
-        };
-        let a = v.abs();
-        if a > max_abs {
-            max_abs = a;
-        }
-        if v >= 0.0 {
-            out_bits[d >> 6] |= 1u64 << (d & 63);
-        }
-    }
-
-    let scale = if max_abs > 1e-12 {
-        max_abs / 127.0
-    } else {
-        1.0 / 127.0
-    };
-    let inv_scale = 1.0 / scale;
-    for d in 0..dim {
-        let v = if vec_f32[d].is_finite() {
-            vec_f32[d] * inv_norm
-        } else {
-            0.0
-        };
-        out_i8[d] = (v * inv_scale).round().clamp(-127.0, 127.0) as i8;
-    }
-    scale
-}
-
-#[inline]
-fn quantize_query(query_f32: &[f32], words_per_bin: usize) -> (Vec<f32>, Vec<u64>) {
-    let dim = query_f32.len();
-    let mut norm_sq = 0.0f32;
-    for &v in query_f32 {
-        if v.is_finite() {
-            norm_sq += v * v;
-        }
-    }
-    let inv_norm = if norm_sq > 1e-12 {
-        1.0 / norm_sq.sqrt()
-    } else {
-        0.0
-    };
-    let mut q_norm = vec![0.0f32; dim];
-    let mut q_bits = vec![0u64; words_per_bin];
-    for d in 0..dim {
-        let v = if query_f32[d].is_finite() {
-            query_f32[d] * inv_norm
-        } else {
-            0.0
-        };
-        q_norm[d] = v;
-        if v >= 0.0 {
-            q_bits[d >> 6] |= 1u64 << (d & 63);
-        }
-    }
-    (q_norm, q_bits)
 }
 
 #[inline]
@@ -321,30 +330,8 @@ fn hamming_words(a: &[u64], b: &[u64]) -> u32 {
     dist
 }
 
-#[inline]
-fn dot_f32_i8(q_norm: &[f32], v_i8: &[i8], scale: f32) -> f32 {
-    let mut acc0 = 0.0f32;
-    let mut acc1 = 0.0f32;
-    let mut acc2 = 0.0f32;
-    let mut acc3 = 0.0f32;
-    let n = q_norm.len().min(v_i8.len());
-    let chunks = n / 4;
-    for c in 0..chunks {
-        let base = c * 4;
-        acc0 += q_norm[base] * (v_i8[base] as f32);
-        acc1 += q_norm[base + 1] * (v_i8[base + 1] as f32);
-        acc2 += q_norm[base + 2] * (v_i8[base + 2] as f32);
-        acc3 += q_norm[base + 3] * (v_i8[base + 3] as f32);
-    }
-    let mut tail = 0.0f32;
-    for i in (chunks * 4)..n {
-        tail += q_norm[i] * (v_i8[i] as f32);
-    }
-    ((acc0 + acc1) + (acc2 + acc3) + tail) * scale
-}
-
 /// Exact cosine similarity between two symmetric INT8 quantized vectors (scale factors cancel out).
-/// Safe against `i32` overflow for all supported dimensions (`dim <= 16_384`, max sum `2.64e8 < i32::MAX`).
+/// Because `Q` is orthogonal, `cosine(Q a, Q b) == cosine(a, b)` directly in rotated space.
 #[inline]
 fn cosine_i8_i8(a: &[i8], b: &[i8]) -> f32 {
     let n = a.len().min(b.len());
@@ -389,9 +376,21 @@ fn cosine_i8_i8(a: &[i8], b: &[i8]) -> f32 {
     }
 }
 
-/// Conservative 1-bit sign-quantized Hamming distance upper bound for cosine `>= threshold`.
-/// Uses Charikar's `p = acos(threshold) / pi` plus non-isotropy & 4.5-sigma slack so >99.99% of
-/// true near-duplicates pass coarse filtering while >99% of unrelated pairs are pruned in O(1) popcnt.
+#[inline]
+fn pack_sign_bits_from_i8(row: &[i8], words_per_bin: usize, out_bits: &mut [u64]) -> usize {
+    for w in out_bits.iter_mut().take(words_per_bin) {
+        *w = 0;
+    }
+    let mut ones = 0usize;
+    for (d, &q) in row.iter().enumerate() {
+        if q >= 0 {
+            out_bits[d >> 6] |= 1u64 << (d & 63);
+            ones += 1;
+        }
+    }
+    ones
+}
+
 #[inline]
 fn coarse_hamming_limit(dim: usize, threshold: f32) -> u32 {
     let t = threshold.clamp(-1.0, 1.0);
@@ -415,31 +414,47 @@ fn dsu_find(parent: &mut [usize], mut x: usize) -> usize {
 }
 
 // ============================================================================
-// Main VecIndex Engine
+// Main VecIndex v2 Engine
 // ============================================================================
 
 pub struct VecIndex {
     dir: PathBuf,
     dim: usize,
     words_per_bin: usize,
-    /// Number of slots committed in the base mmapped files (`uids.bin` / `bits.bin` / `scales.bin` / `int8.bin`).
+    rotator: FwhtRotator,
+    /// Number of slots committed in the base mmapped files (`uids.bin` / `bits.bin` / `scales.bin` / `rabitq.bin` / `int8.bin`).
     base_slots: usize,
     /// All slot UIDs (`0..base_slots` from base + `base_slots..` from WAL).
     uids: Vec<u64>,
-    /// Resident 1-bit binary codes (`total_slots * words_per_bin` u64 words).
+    /// Resident 1-bit RaBitQ residual codes (`total_slots * words_per_bin` u64 words).
     bits: Vec<u64>,
     /// Per-slot INT8 dequantization scale (`total_slots` f32).
     scales: Vec<f32>,
+    /// Per-slot RaBitQ unbiased rescaling factors `[f_rescale, popcnt_f32]` (`total_slots` entries = 8 B/vec).
+    rabitq_factors: Vec<[f32; 2]>,
     /// Alive bitmask (1 bit per slot; cleared on overwrite/delete).
     alive_bits: Vec<u64>,
     /// Latest live slot index for each `item_uid`.
     uid_to_slot: HashMap<u64, usize>,
-    /// Memory-mapped INT8 matrix for `[0..base_slots]`.
+    /// Memory-mapped rotated INT8 matrix for `[0..base_slots]`.
     mmap_int8: ReadOnlyMmap,
-    /// Small resident INT8 tail buffer for uncommitted WAL entries `[base_slots..]`.
+    /// Small resident rotated INT8 tail buffer for uncommitted WAL entries `[base_slots..]`.
     wal_int8: Vec<i8>,
     /// Number of uncommitted `OP_DELETE` (`VWD1`) tombstones currently appended to `wal.bin`.
     wal_delete_ops: usize,
+    /// IVF-1024 bucket count (`0` when unbucketed).
+    ivf_k: usize,
+    /// Flattened rotated unit centroids (`ivf_k * dim` f32).
+    ivf_centroids: Vec<f32>,
+    /// Contiguous base-slot offset table (`ivf_k + 1` u32; bucket `b` spans `offsets[b]..offsets[b+1]`).
+    ivf_offsets: Vec<u32>,
+    /// Number of contiguous public slots covered by IVF buckets (`[0..ivf_bucketed_slots]`).
+    /// Vault-excluded base slots sit isolated in `[ivf_bucketed_slots..base_slots]` with zero centroid!
+    ivf_bucketed_slots: usize,
+    /// UIDs strictly excluded from IVF centroid training & bucketing (Private Vault / `ai_indexing_allowed = 0`).
+    centroid_excluded_uids: HashSet<u64>,
+    /// Minimum public vector count required before building IVF buckets on `compact()`.
+    ivf_min_build: usize,
 }
 
 impl VecIndex {
@@ -448,19 +463,24 @@ impl VecIndex {
             return Err(format!("invalid vector dimension: {dim}"));
         }
         fs::create_dir_all(index_dir).map_err(|e| format!("create vec index dir failed: {e}"))?;
-        let words_per_bin = (dim + 63) / 64;
+        let words_per_bin = dim.div_ceil(64);
         let hdr_path = index_dir.join("header.bin");
 
+        let mut header_ver = HEADER_VERSION_V2;
         let mut header_count: u64 = 0;
+        let mut rot_seed = DEFAULT_FWHT_SEED;
+        let mut header_ivf_k: usize = 0;
+        let mut header_ivf_bucketed: usize = 0;
+
         if hdr_path.is_file() {
             let hdr = fs::read(&hdr_path).map_err(|e| format!("read vec header failed: {e}"))?;
-            if hdr.len() >= HEADER_SIZE && &hdr[0..8] == HEADER_MAGIC {
+            if hdr.len() >= HEADER_SIZE_V1 && &hdr[0..8] == HEADER_MAGIC {
                 let ver = u32::from_le_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]);
                 let file_dim = u32::from_le_bytes([hdr[12], hdr[13], hdr[14], hdr[15]]) as usize;
                 let count = u64::from_le_bytes([
                     hdr[20], hdr[21], hdr[22], hdr[23], hdr[24], hdr[25], hdr[26], hdr[27],
                 ]);
-                if ver != HEADER_VERSION {
+                if ver != HEADER_VERSION_V1 && ver != HEADER_VERSION_V2 {
                     return Err(format!("unsupported vec index version: {ver}"));
                 }
                 if file_dim != dim {
@@ -468,16 +488,43 @@ impl VecIndex {
                         "vec index dimension mismatch: disk={file_dim}, requested={dim}"
                     ));
                 }
+                header_ver = ver;
                 header_count = count;
+                if ver == HEADER_VERSION_V2 && hdr.len() >= HEADER_SIZE_V2 {
+                    let stored_crc = u32::from_le_bytes([hdr[60], hdr[61], hdr[62], hdr[63]]);
+                    if stored_crc == crc32_ieee(&hdr[..60]) {
+                        let s = u64::from_le_bytes([
+                            hdr[32], hdr[33], hdr[34], hdr[35], hdr[36], hdr[37], hdr[38], hdr[39],
+                        ]);
+                        if s != 0 {
+                            rot_seed = s;
+                        }
+                        header_ivf_k =
+                            u32::from_le_bytes([hdr[40], hdr[41], hdr[42], hdr[43]]) as usize;
+                        header_ivf_bucketed = usize::try_from(u64::from_le_bytes([
+                            hdr[44], hdr[45], hdr[46], hdr[47], hdr[48], hdr[49], hdr[50], hdr[51],
+                        ]))
+                        .unwrap_or(0);
+                    }
+                }
             }
         } else {
-            write_header_atomic(&hdr_path, dim, words_per_bin, 0)?;
+            write_header_v2_atomic(&hdr_path, dim, words_per_bin, 0, rot_seed, 0, 0, 0)?;
         }
+
+        // Seamless automatic v1 -> v2 migration (preserves all live base + WAL vectors & rotates into FWHT/RaBitQ space)
+        if header_ver == HEADER_VERSION_V1 {
+            return Self::open_and_migrate_v1(index_dir, dim, words_per_bin, header_count);
+        }
+
+        let rotator = FwhtRotator::new(dim, rot_seed);
+        let centroid_excluded_uids = load_vault_excluded(index_dir);
 
         let mut base_slots = 0usize;
         let mut uids = Vec::new();
         let mut bits = Vec::new();
         let mut scales = Vec::new();
+        let mut rabitq_factors = Vec::new();
 
         if header_count > 0 {
             let uid_bytes = fs::read(index_dir.join("uids.bin"))
@@ -486,6 +533,7 @@ impl VecIndex {
                 .map_err(|e| format!("read bits.bin failed: {e}"))?;
             let scale_bytes = fs::read(index_dir.join("scales.bin"))
                 .map_err(|e| format!("read scales.bin failed: {e}"))?;
+            let rabitq_bytes = fs::read(index_dir.join("rabitq.bin")).unwrap_or_default();
             let int8_file_bytes = fs::metadata(index_dir.join("int8.bin"))
                 .map(|m| usize::try_from(m.len()).unwrap_or(usize::MAX))
                 .unwrap_or(0);
@@ -493,10 +541,13 @@ impl VecIndex {
             let word_row_bytes = words_per_bin
                 .checked_mul(8)
                 .ok_or_else(|| "vec index word row bytes overflow".to_string())?;
-            let avail = (uid_bytes.len() / 8)
+            let mut avail = (uid_bytes.len() / 8)
                 .min(bit_bytes.len() / word_row_bytes)
                 .min(scale_bytes.len() / 4)
                 .min(int8_file_bytes / dim);
+            if !rabitq_bytes.is_empty() {
+                avail = avail.min(rabitq_bytes.len() / 8);
+            }
             base_slots = usize::try_from(header_count)
                 .unwrap_or(usize::MAX)
                 .min(avail);
@@ -517,6 +568,7 @@ impl VecIndex {
             uids.reserve_exact(base_slots);
             bits.reserve_exact(bit_cap);
             scales.reserve_exact(base_slots);
+            rabitq_factors.reserve_exact(base_slots);
 
             for ch in uid_bytes[..uid_end].chunks_exact(8) {
                 uids.push(u64::from_le_bytes([
@@ -531,6 +583,15 @@ impl VecIndex {
             for ch in scale_bytes[..scale_end].chunks_exact(4) {
                 scales.push(f32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
             }
+            if rabitq_bytes.len() >= base_slots * 8 {
+                for ch in rabitq_bytes[..base_slots * 8].chunks_exact(8) {
+                    let f_res = f32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
+                    let pop = f32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]);
+                    rabitq_factors.push([f_res, pop]);
+                }
+            } else {
+                rabitq_factors.resize(base_slots, [0.0, 0.0]);
+            }
         }
 
         let expected_int8_bytes = base_slots
@@ -542,21 +603,41 @@ impl VecIndex {
             uids.truncate(base_slots);
             bits.truncate(base_slots.saturating_mul(words_per_bin));
             scales.truncate(base_slots);
+            rabitq_factors.truncate(base_slots);
         }
+
+        // Load optional IVF-1024 bucket structure
+        let (ivf_k, ivf_centroids, ivf_offsets, ivf_bucketed_slots) =
+            if header_ivf_k > 0 && header_ivf_bucketed <= base_slots {
+                match load_ivf_file(index_dir, dim, header_ivf_k, base_slots) {
+                    Some((k, c, off, buck)) => (k, c, off, buck),
+                    None => (0, Vec::new(), Vec::new(), 0),
+                }
+            } else {
+                (0, Vec::new(), Vec::new(), 0)
+            };
 
         let mut idx = Self {
             dir: index_dir.to_path_buf(),
             dim,
             words_per_bin,
+            rotator,
             base_slots,
             uids,
             bits,
             scales,
+            rabitq_factors,
             alive_bits: Vec::new(),
             uid_to_slot: HashMap::with_capacity(base_slots),
             mmap_int8,
             wal_int8: Vec::new(),
             wal_delete_ops: 0,
+            ivf_k,
+            ivf_centroids,
+            ivf_offsets,
+            ivf_bucketed_slots,
+            centroid_excluded_uids,
+            ivf_min_build: DEFAULT_IVF_MIN_BUILD,
         };
 
         // Rebuild alive_bits & uid_to_slot from base slots
@@ -574,14 +655,267 @@ impl VecIndex {
         Ok(idx)
     }
 
+    /// Seamlessly upgrade a legacy `header.bin v1` directory into `VecIndex v2` (FWHT + RaBitQ).
+    fn open_and_migrate_v1(
+        index_dir: &Path,
+        dim: usize,
+        words_per_bin: usize,
+        header_count: u64,
+    ) -> Result<Self, String> {
+        let mut base_slots = 0usize;
+        let mut v1_uids: Vec<u64> = Vec::new();
+        let mut v1_scales: Vec<f32> = Vec::new();
+        let mut v1_int8: Vec<i8> = Vec::new();
+
+        if header_count > 0 {
+            let uid_bytes = fs::read(index_dir.join("uids.bin")).unwrap_or_default();
+            let bit_bytes = fs::read(index_dir.join("bits.bin")).unwrap_or_default();
+            let scale_bytes = fs::read(index_dir.join("scales.bin")).unwrap_or_default();
+            let int8_bytes = fs::read(index_dir.join("int8.bin")).unwrap_or_default();
+            let word_row_bytes = words_per_bin
+                .checked_mul(8)
+                .ok_or_else(|| "vec v1 migration word row overflow".to_string())?;
+            let avail = (uid_bytes.len() / 8)
+                .min(bit_bytes.len() / word_row_bytes)
+                .min(scale_bytes.len() / 4)
+                .min(int8_bytes.len() / dim);
+            base_slots = usize::try_from(header_count)
+                .unwrap_or(usize::MAX)
+                .min(avail);
+            v1_uids.reserve_exact(base_slots);
+            v1_scales.reserve_exact(base_slots);
+            v1_int8.reserve_exact(base_slots * dim);
+            for ch in uid_bytes[..base_slots * 8].chunks_exact(8) {
+                v1_uids.push(u64::from_le_bytes([
+                    ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7],
+                ]));
+            }
+            for ch in scale_bytes[..base_slots * 4].chunks_exact(4) {
+                v1_scales.push(f32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
+            }
+            for &b in &int8_bytes[..base_slots * dim] {
+                v1_int8.push(b as i8);
+            }
+        }
+
+        let mut live_map: HashMap<u64, usize> = HashMap::with_capacity(base_slots);
+        for slot in 0..base_slots {
+            live_map.insert(v1_uids[slot], slot);
+        }
+
+        // Replay legacy v1 WAL (`VWL1` / `VWD1`)
+        let wal_path = index_dir.join("wal.bin");
+        if wal_path.is_file() {
+            if let Ok(data) = fs::read(&wal_path) {
+                let rec_sz_v1 = 4 + 8 + 4 + (words_per_bin * 8) + dim + 4;
+                let mut pos = 0usize;
+                while pos + 4 <= data.len() {
+                    let magic = &data[pos..pos + 4];
+                    if magic == WAL_REC_MAGIC_V1 {
+                        if pos + rec_sz_v1 > data.len() {
+                            break;
+                        }
+                        let rec = &data[pos..pos + rec_sz_v1];
+                        let stored_crc = u32::from_le_bytes([
+                            rec[rec_sz_v1 - 4],
+                            rec[rec_sz_v1 - 3],
+                            rec[rec_sz_v1 - 2],
+                            rec[rec_sz_v1 - 1],
+                        ]);
+                        if crc32_ieee(&rec[..rec_sz_v1 - 4]) != stored_crc {
+                            break;
+                        }
+                        let uid = u64::from_le_bytes([
+                            rec[4], rec[5], rec[6], rec[7], rec[8], rec[9], rec[10], rec[11],
+                        ]);
+                        let scale = f32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
+                        let i8_start = 16 + words_per_bin * 8;
+                        let slot = v1_uids.len();
+                        v1_uids.push(uid);
+                        v1_scales.push(scale);
+                        for &b in &rec[i8_start..i8_start + dim] {
+                            v1_int8.push(b as i8);
+                        }
+                        live_map.insert(uid, slot);
+                        pos += rec_sz_v1;
+                    } else if magic == WAL_DEL_MAGIC {
+                        if pos + WAL_DEL_REC_SIZE > data.len() {
+                            break;
+                        }
+                        let rec = &data[pos..pos + WAL_DEL_REC_SIZE];
+                        let stored_crc = u32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
+                        if crc32_ieee(&rec[..12]) != stored_crc {
+                            break;
+                        }
+                        let uid = u64::from_le_bytes([
+                            rec[4], rec[5], rec[6], rec[7], rec[8], rec[9], rec[10], rec[11],
+                        ]);
+                        live_map.remove(&uid);
+                        pos += WAL_DEL_REC_SIZE;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+
+        let rotator = FwhtRotator::new(dim, DEFAULT_FWHT_SEED);
+        let centroid_excluded_uids = load_vault_excluded(index_dir);
+        let mut idx = Self {
+            dir: index_dir.to_path_buf(),
+            dim,
+            words_per_bin,
+            rotator,
+            base_slots: 0,
+            uids: Vec::new(),
+            bits: Vec::new(),
+            scales: Vec::new(),
+            rabitq_factors: Vec::new(),
+            alive_bits: Vec::new(),
+            uid_to_slot: HashMap::new(),
+            mmap_int8: ReadOnlyMmap::empty(),
+            wal_int8: Vec::new(),
+            wal_delete_ops: 0,
+            ivf_k: 0,
+            ivf_centroids: Vec::new(),
+            ivf_offsets: Vec::new(),
+            ivf_bucketed_slots: 0,
+            centroid_excluded_uids,
+            ivf_min_build: DEFAULT_IVF_MIN_BUILD,
+        };
+
+        if live_map.is_empty() {
+            write_header_v2_atomic(
+                &index_dir.join("header.bin"),
+                dim,
+                words_per_bin,
+                0,
+                DEFAULT_FWHT_SEED,
+                0,
+                0,
+                0,
+            )?;
+            let _ = fs::remove_file(&wal_path);
+            return Ok(idx);
+        }
+
+        let mut ordered_live: Vec<(u64, usize)> = live_map.into_iter().collect();
+        ordered_live.sort_unstable_by_key(|&(uid, _)| uid);
+
+        let n = ordered_live.len();
+        idx.uids.reserve_exact(n);
+        idx.bits.reserve_exact(n * words_per_bin);
+        idx.scales.reserve_exact(n);
+        idx.rabitq_factors.reserve_exact(n);
+        idx.wal_int8.reserve_exact(n * dim);
+        idx.ensure_alive_capacity(n);
+
+        let mut raw_f32 = vec![0.0f32; dim];
+        let mut unit_f32 = vec![0.0f32; dim];
+        let mut rot_f32 = vec![0.0f32; dim];
+        let mut scratch = vec![0.0f32; dim];
+        let mut tmp_bits = vec![0u64; words_per_bin];
+        let mut tmp_i8 = vec![0i8; dim];
+
+        for (uid, old_slot) in ordered_live {
+            let scale = v1_scales[old_slot];
+            let row = &v1_int8[old_slot * dim..(old_slot + 1) * dim];
+            for d in 0..dim {
+                raw_f32[d] = (row[d] as f32) * scale;
+            }
+            let nonzero = normalize_f32(&raw_f32, &mut unit_f32);
+            if nonzero {
+                idx.rotator
+                    .rotate_with_scratch(&unit_f32, &mut rot_f32, &mut scratch);
+            } else {
+                rot_f32.fill(0.0);
+            }
+            let (f_res, pop) = encode_rabitq_residual(&rot_f32, None, words_per_bin, &mut tmp_bits);
+            let new_scale = quantize_unit_i8(&rot_f32, &mut tmp_i8);
+
+            let slot = idx.uids.len();
+            idx.uids.push(uid);
+            idx.bits.extend_from_slice(&tmp_bits);
+            idx.scales.push(new_scale);
+            idx.rabitq_factors.push([f_res, pop]);
+            idx.wal_int8.extend_from_slice(&tmp_i8);
+            idx.uid_to_slot.insert(uid, slot);
+            idx.set_alive(slot, true);
+        }
+
+        idx.compact()?;
+        Ok(idx)
+    }
+
     #[inline]
     pub fn dim(&self) -> usize {
         self.dim
     }
 
-    /// Read-only lookup of a stored vector (dequantized from INT8 back to L2-normalized `f32`),
-    /// useful for similar-item search in `trove-mcp` and Swift `SemanticSearchEngine` without
-    /// duplicating vector storage.
+    #[inline]
+    pub fn ivf_k(&self) -> usize {
+        self.ivf_k
+    }
+
+    #[inline]
+    pub fn ivf_centroids(&self) -> &[f32] {
+        &self.ivf_centroids
+    }
+
+    #[inline]
+    pub fn ivf_bucketed_slots(&self) -> usize {
+        self.ivf_bucketed_slots
+    }
+
+    #[inline]
+    pub fn set_ivf_min_build(&mut self, min_build: usize) {
+        self.ivf_min_build = min_build.max(32);
+    }
+
+    /// Replace the set of UIDs excluded from IVF centroid training/bucketing (e.g. Private Vault).
+    pub fn set_centroid_excluded<I: IntoIterator<Item = u64>>(
+        &mut self,
+        uids: I,
+    ) -> Result<(), String> {
+        self.centroid_excluded_uids = uids.into_iter().collect();
+        save_vault_excluded(&self.dir, &self.centroid_excluded_uids)
+    }
+
+    /// Mark additional UIDs as excluded from IVF centroids (Vault isolation).
+    pub fn mark_centroid_excluded(&mut self, uids: &[u64]) -> Result<usize, String> {
+        let mut added = 0usize;
+        for &u in uids {
+            if self.centroid_excluded_uids.insert(u) {
+                added += 1;
+            }
+        }
+        if added > 0 {
+            save_vault_excluded(&self.dir, &self.centroid_excluded_uids)?;
+        }
+        Ok(added)
+    }
+
+    /// Remove UIDs from centroid exclusion list.
+    pub fn clear_centroid_excluded(&mut self, uids: &[u64]) -> Result<usize, String> {
+        let mut removed = 0usize;
+        for &u in uids {
+            if self.centroid_excluded_uids.remove(&u) {
+                removed += 1;
+            }
+        }
+        if removed > 0 {
+            save_vault_excluded(&self.dir, &self.centroid_excluded_uids)?;
+        }
+        Ok(removed)
+    }
+
+    #[inline]
+    pub fn centroid_excluded_count(&self) -> usize {
+        self.centroid_excluded_uids.len()
+    }
+
+    /// Read-only lookup of a stored vector (dequantized from rotated INT8 and inverse-FWHT rotated
+    /// back to original L2-normalized `f32`).
     pub fn get_vector_f32(&self, item_uid: u64) -> Option<Vec<f32>> {
         let &slot = self.uid_to_slot.get(&item_uid)?;
         if !self.is_alive(slot) {
@@ -589,10 +923,31 @@ impl VecIndex {
         }
         let scale = self.scales[slot];
         let row = self.int8_row(slot);
-        Some(row.iter().map(|&q| (q as f32) * scale).collect())
+        if !row.iter().any(|&q| q != 0) {
+            return Some(vec![0.0f32; self.dim]);
+        }
+        let rot: Vec<f32> = row.iter().map(|&q| (q as f32) * scale).collect();
+        let mut orig = vec![0.0f32; self.dim];
+        self.rotator.unrotate(&rot, &mut orig);
+        Some(orig)
     }
 
-    /// Alias of [`Self::get_vector_f32`] dequantizing stored INT8 + scale from mmap/WAL for an alive UID.
+    /// Read-only lookup in rotated space (zero unrotation cost for internal DPP / cosine math).
+    #[inline]
+    fn get_rotated_unit_f32(&self, slot: usize) -> Vec<f32> {
+        let scale = self.scales[slot];
+        let row = self.int8_row(slot);
+        let mut v: Vec<f32> = row.iter().map(|&q| (q as f32) * scale).collect();
+        let mut out = vec![0.0f32; self.dim];
+        if normalize_f32(&v, &mut out) {
+            out
+        } else {
+            v.fill(0.0);
+            v
+        }
+    }
+
+    /// Alias of [`Self::get_vector_f32`].
     #[inline]
     pub fn get_vector(&self, item_uid: u64) -> Option<Vec<f32>> {
         self.get_vector_f32(item_uid)
@@ -617,16 +972,7 @@ impl VecIndex {
         out
     }
 
-    /// Positive/negative visual recipe search (`Σ w_i · v_i + text_weight · query_vec`) and
-    /// moodboard centroid retrieval.
-    ///
-    /// - Dequantizes each alive term vector to exact unit length in `f64`, scales by `weight`,
-    ///   and optionally overlays L2-normalized `text_vec_f32 * text_weight`.
-    /// - Missing/tombstoned term UIDs are reported in `missing_uids` (deduplicated, first-seen order).
-    /// - If the resulting composite vector has near-zero norm (e.g. cancelled `A - A`, all missing,
-    ///   or zero stored vectors), returns empty `hits` cleanly without NaN or bogus cosine=0 matches.
-    /// - When `exclude_term_uids` is `true`, all input term UIDs are excluded from both vector
-    ///   coarse/fine ranking and lexical RRF fusion with zero extra full-index allocations.
+    /// Positive/negative visual recipe search (`VecRecipeMode::Linear`, backwards-compatible signature).
     pub fn recipe_search(
         &self,
         terms: &[VecRecipeTerm],
@@ -634,6 +980,34 @@ impl VecIndex {
         text_weight: f32,
         exclude_term_uids: bool,
         opts: &VecSearchOptions<'_>,
+    ) -> Result<VecRecipeSearchResult, String> {
+        let v2_opts = VecSearchV2Options {
+            base: opts.clone(),
+            ..Default::default()
+        };
+        self.recipe_search_v2(
+            terms,
+            text_vec_f32,
+            text_weight,
+            exclude_term_uids,
+            &VecRecipeOptions::default(),
+            &v2_opts,
+        )
+    }
+
+    /// Enhanced visual recipe search supporting:
+    /// - `VecRecipeMode::Linear`: exact weighted centroid `Σ w_i v_i + w_t q_text`
+    /// - `VecRecipeMode::Orthogonal`: Modified Gram-Schmidt QR tangent-space negative concept erasure
+    ///   plus automatic multi-mode splitting (`max_modes <= 3`, MaxSim aggregation) to prevent
+    ///   multi-style moodboards from collapsing to an unrelated mean!
+    pub fn recipe_search_v2(
+        &self,
+        terms: &[VecRecipeTerm],
+        text_vec_f32: Option<&[f32]>,
+        text_weight: f32,
+        exclude_term_uids: bool,
+        recipe_opts: &VecRecipeOptions,
+        opts: &VecSearchV2Options<'_>,
     ) -> Result<VecRecipeSearchResult, String> {
         if let Some(tv) = text_vec_f32 {
             if tv.len() != self.dim {
@@ -645,7 +1019,6 @@ impl VecIndex {
             }
         }
 
-        let mut acc = vec![0.0f64; self.dim];
         let mut missing_uids = Vec::new();
         let mut missing_seen: HashSet<u64> = HashSet::new();
         let mut excluded_uids: HashSet<u64> = if exclude_term_uids {
@@ -653,7 +1026,12 @@ impl VecIndex {
         } else {
             HashSet::new()
         };
+        if let Some(ext_ex) = opts.exclude_uids {
+            excluded_uids.extend(ext_ex.iter().copied());
+        }
 
+        // Collect rotated unit vectors in f64 directly from int8_row (isometric under orthogonal Q!)
+        let mut all_terms_rot: Vec<(u64, f64, Vec<f64>)> = Vec::with_capacity(terms.len());
         for term in terms {
             if exclude_term_uids {
                 excluded_uids.insert(term.item_uid);
@@ -680,59 +1058,669 @@ impl VecIndex {
             if norm_sq_i64 <= 0 {
                 continue;
             }
-            let factor = (term.weight as f64) / (norm_sq_i64 as f64).sqrt();
-            for (a, &q) in acc.iter_mut().zip(row.iter()) {
-                *a += (q as f64) * factor;
-            }
+            let inv_n = 1.0 / (norm_sq_i64 as f64).sqrt();
+            let v_rot: Vec<f64> = row.iter().map(|&q| (q as f64) * inv_n).collect();
+            all_terms_rot.push((term.item_uid, term.weight as f64, v_rot));
         }
 
-        if let Some(tv) = text_vec_f32 {
+        // Rotate optional text vector into the same FWHT space
+        let text_rot_f64: Option<Vec<f64>> = if let Some(tv) = text_vec_f32 {
             if text_weight.is_finite() && text_weight != 0.0 {
-                let mut norm_sq = 0.0f64;
-                for &v in tv {
-                    if v.is_finite() {
-                        let vf = v as f64;
-                        norm_sq += vf * vf;
-                    }
+                let mut u = vec![0.0f32; self.dim];
+                if normalize_f32(tv, &mut u) {
+                    let mut r = vec![0.0f32; self.dim];
+                    self.rotator.rotate(&u, &mut r);
+                    Some(r.into_iter().map(|x| x as f64).collect())
+                } else {
+                    None
                 }
-                if norm_sq > 1e-12 {
-                    let factor = (text_weight as f64) / norm_sq.sqrt();
-                    for (a, &v) in acc.iter_mut().zip(tv.iter()) {
-                        if v.is_finite() {
-                            *a += (v as f64) * factor;
-                        }
-                    }
-                }
+            } else {
+                None
             }
-        }
+        } else {
+            None
+        };
 
-        let comp_norm_sq: f64 = acc.iter().map(|&x| x * x).sum();
-        if !comp_norm_sq.is_finite() || comp_norm_sq <= 1e-12 {
-            return Ok(VecRecipeSearchResult {
-                hits: Vec::new(),
-                missing_uids,
-            });
-        }
-
-        let inv_norm = 1.0 / comp_norm_sq.sqrt();
-        let composite: Vec<f32> = acc.iter().map(|&x| (x * inv_norm) as f32).collect();
-        let exclude_ref = if excluded_uids.is_empty() {
+        let merged_exclude = if excluded_uids.is_empty() {
             None
         } else {
             Some(&excluded_uids)
         };
-        let hits = self.search_scoped_rrf_inner(&composite, opts, exclude_ref)?;
-        Ok(VecRecipeSearchResult { hits, missing_uids })
+
+        // Branch 1: Classic Linear mode (exact backwards compatibility)
+        if recipe_opts.mode == VecRecipeMode::Linear {
+            let mut acc = vec![0.0f64; self.dim];
+            for (_, w, v) in &all_terms_rot {
+                for (a, &x) in acc.iter_mut().zip(v.iter()) {
+                    *a += x * (*w);
+                }
+            }
+            if let Some(ref tr) = text_rot_f64 {
+                let tw = text_weight as f64;
+                for (a, &x) in acc.iter_mut().zip(tr.iter()) {
+                    *a += x * tw;
+                }
+            }
+            let norm_sq: f64 = acc.iter().map(|&x| x * x).sum();
+            if !norm_sq.is_finite() || norm_sq <= 1e-12 {
+                return Ok(VecRecipeSearchResult {
+                    hits: Vec::new(),
+                    missing_uids,
+                    mode_count: 0,
+                });
+            }
+            let inv = 1.0 / norm_sq.sqrt();
+            let q_rot: Vec<f32> = acc.iter().map(|&x| (x * inv) as f32).collect();
+            let hits = self.search_rotated_v2(&q_rot, opts, merged_exclude)?;
+            return Ok(VecRecipeSearchResult {
+                hits,
+                missing_uids,
+                mode_count: 1,
+            });
+        }
+
+        // Branch 2: Orthogonal QR Null-Space Concept Erasure + Multi-Mode Anti-Mean-Collapse
+        let mut pos_terms: Vec<(u64, f64, &Vec<f64>)> = Vec::new();
+        let mut neg_terms: Vec<(u64, f64, &Vec<f64>)> = Vec::new();
+        for (uid, w, v) in &all_terms_rot {
+            if *w > 0.0 {
+                pos_terms.push((*uid, *w, v));
+            } else if *w < 0.0 {
+                neg_terms.push((*uid, w.abs(), v));
+            }
+        }
+
+        // Build orthonormal basis U_- of negative subspace via Modified Gram-Schmidt (2-pass re-ortho)
+        let mut neg_basis: Vec<Vec<f64>> = Vec::with_capacity(neg_terms.len().min(16));
+        let mut neg_weighted_sum = vec![0.0f64; self.dim];
+        let mut neg_w_tot = 0.0f64;
+        for &(_, w_abs, v) in &neg_terms {
+            neg_w_tot += w_abs;
+            for (dst, &x) in neg_weighted_sum.iter_mut().zip(v.iter()) {
+                *dst += x * w_abs;
+            }
+            if neg_basis.len() < 16 {
+                let mut u = v.clone();
+                for _pass in 0..2 {
+                    for b in &neg_basis {
+                        let proj: f64 = u.iter().zip(b.iter()).map(|(a, c)| a * c).sum();
+                        for (ui, &bi) in u.iter_mut().zip(b.iter()) {
+                            *ui -= proj * bi;
+                        }
+                    }
+                }
+                let n2: f64 = u.iter().map(|&x| x * x).sum();
+                if n2 > 1e-10 {
+                    let inv = 1.0 / n2.sqrt();
+                    for x in &mut u {
+                        *x *= inv;
+                    }
+                    neg_basis.push(u);
+                }
+            }
+        }
+        if neg_w_tot > 1e-12 {
+            let n2: f64 = neg_weighted_sum.iter().map(|&x| x * x).sum();
+            if n2 > 1e-12 {
+                let inv = 1.0 / n2.sqrt();
+                for x in &mut neg_weighted_sum {
+                    *x *= inv;
+                }
+            }
+        }
+
+        let gamma = (recipe_opts.erasure_gamma as f64).clamp(0.0, 1.0);
+        let eta = (recipe_opts.repel_eta as f64).clamp(0.0, 0.5);
+        let tw = if text_weight.is_finite() {
+            text_weight as f64
+        } else {
+            0.0
+        };
+
+        let project_query = |base_pos: &[f64]| -> Option<Vec<f32>> {
+            let mut q = base_pos.to_vec();
+            if let Some(ref tr) = text_rot_f64 {
+                for (qi, &ti) in q.iter_mut().zip(tr.iter()) {
+                    *qi += tw * ti;
+                }
+            }
+            // Project out negative concept subspace: `q <- q - gamma * U_- (U_-^T q)`
+            if gamma > 0.0 && !neg_basis.is_empty() {
+                for b in &neg_basis {
+                    let proj: f64 = q.iter().zip(b.iter()).map(|(a, c)| a * c).sum();
+                    for (qi, &bi) in q.iter_mut().zip(b.iter()) {
+                        *qi -= gamma * proj * bi;
+                    }
+                }
+            }
+            // Gentle controlled repulsion along normalized negative centroid
+            if eta > 0.0 && neg_w_tot > 1e-12 {
+                for (qi, &ni) in q.iter_mut().zip(neg_weighted_sum.iter()) {
+                    *qi -= eta * ni;
+                }
+            }
+            let n2: f64 = q.iter().map(|&x| x * x).sum();
+            if !n2.is_finite() || n2 <= 1e-10 {
+                return None;
+            }
+            let inv = 1.0 / n2.sqrt();
+            Some(q.into_iter().map(|x| (x * inv) as f32).collect())
+        };
+
+        // Determine whether multi-style positive terms should split into coherent sub-modes
+        let max_modes = recipe_opts.max_modes.clamp(1, 6);
+        let split_thresh = (recipe_opts.multi_mode_threshold as f64).clamp(-1.0, 0.99);
+        let mut mode_queries: Vec<Vec<f32>> = Vec::new();
+
+        if pos_terms.is_empty() {
+            // Pure text + negative concept erasure
+            if text_rot_f64.is_some() {
+                let zero_pos = vec![0.0f64; self.dim];
+                if let Some(q) = project_query(&zero_pos) {
+                    mode_queries.push(q);
+                }
+            }
+        } else {
+            let mut min_pair_cos = 1.0f64;
+            if pos_terms.len() >= 2 && max_modes >= 2 {
+                for i in 0..pos_terms.len() {
+                    for j in (i + 1)..pos_terms.len() {
+                        let c: f64 = pos_terms[i]
+                            .2
+                            .iter()
+                            .zip(pos_terms[j].2.iter())
+                            .map(|(a, b)| a * b)
+                            .sum();
+                        if c < min_pair_cos {
+                            min_pair_cos = c;
+                        }
+                    }
+                }
+            }
+
+            if pos_terms.len() >= 2 && max_modes >= 2 && min_pair_cos < split_thresh {
+                // Deterministic furthest-point seeding to preserve distinct visual modes (anti-mean-collapse)
+                let mut seed_indices: Vec<usize> = Vec::with_capacity(max_modes);
+                // First seed: highest weight, tie-break lowest UID
+                let first_seed = pos_terms
+                    .iter()
+                    .enumerate()
+                    .max_by(|(_, a), (_, b)| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                    .map(|(i, _)| i)
+                    .unwrap_or(0);
+                seed_indices.push(first_seed);
+
+                while seed_indices.len() < max_modes && seed_indices.len() < pos_terms.len() {
+                    let mut best_cand: Option<(usize, f64)> = None;
+                    for i in 0..pos_terms.len() {
+                        if seed_indices.contains(&i) {
+                            continue;
+                        }
+                        let mut max_sim_to_seeds = f64::NEG_INFINITY;
+                        for &si in &seed_indices {
+                            let c: f64 = pos_terms[i]
+                                .2
+                                .iter()
+                                .zip(pos_terms[si].2.iter())
+                                .map(|(a, b)| a * b)
+                                .sum();
+                            if c > max_sim_to_seeds {
+                                max_sim_to_seeds = c;
+                            }
+                        }
+                        if max_sim_to_seeds < split_thresh {
+                            let is_better = match best_cand {
+                                None => true,
+                                Some((bi, bsim)) => {
+                                    max_sim_to_seeds < bsim - 1e-9
+                                        || ((max_sim_to_seeds - bsim).abs() <= 1e-9
+                                            && pos_terms[i].0 < pos_terms[bi].0)
+                                }
+                            };
+                            if is_better {
+                                best_cand = Some((i, max_sim_to_seeds));
+                            }
+                        }
+                    }
+                    match best_cand {
+                        Some((next_s, _)) => seed_indices.push(next_s),
+                        None => break,
+                    }
+                }
+
+                // Assign each positive term to its nearest seed and compute per-mode unit centroid
+                let mut mode_acc: Vec<Vec<f64>> = vec![vec![0.0f64; self.dim]; seed_indices.len()];
+                for (_, w, v) in &pos_terms {
+                    let mut best_m = 0usize;
+                    let mut best_c = f64::NEG_INFINITY;
+                    for (m_idx, &si) in seed_indices.iter().enumerate() {
+                        let c: f64 = v
+                            .iter()
+                            .zip(pos_terms[si].2.iter())
+                            .map(|(a, b)| a * b)
+                            .sum();
+                        if c > best_c {
+                            best_c = c;
+                            best_m = m_idx;
+                        }
+                    }
+                    for (dst, &x) in mode_acc[best_m].iter_mut().zip(v.iter()) {
+                        *dst += x * (*w);
+                    }
+                }
+                for acc in mode_acc {
+                    let n2: f64 = acc.iter().map(|&x| x * x).sum();
+                    if n2 > 1e-12 {
+                        let inv = 1.0 / n2.sqrt();
+                        let unit: Vec<f64> = acc.into_iter().map(|x| x * inv).collect();
+                        if let Some(q) = project_query(&unit) {
+                            mode_queries.push(q);
+                        }
+                    }
+                }
+            } else {
+                // Single coherent positive mode
+                let mut acc = vec![0.0f64; self.dim];
+                for (_, w, v) in &pos_terms {
+                    for (dst, &x) in acc.iter_mut().zip(v.iter()) {
+                        *dst += x * (*w);
+                    }
+                }
+                let n2: f64 = acc.iter().map(|&x| x * x).sum();
+                if n2 > 1e-12 {
+                    let inv = 1.0 / n2.sqrt();
+                    for x in &mut acc {
+                        *x *= inv;
+                    }
+                    if let Some(q) = project_query(&acc) {
+                        mode_queries.push(q);
+                    }
+                }
+            }
+        }
+
+        if mode_queries.is_empty() {
+            return Ok(VecRecipeSearchResult {
+                hits: Vec::new(),
+                missing_uids,
+                mode_count: 0,
+            });
+        }
+
+        if mode_queries.len() == 1 {
+            let hits = self.search_rotated_v2(&mode_queries[0], opts, merged_exclude)?;
+            return Ok(VecRecipeSearchResult {
+                hits,
+                missing_uids,
+                mode_count: 1,
+            });
+        }
+
+        // Multi-mode MaxSim aggregation (no mean collapse!)
+        let mode_count = mode_queries.len();
+        let mut sub_opts = opts.clone();
+        sub_opts.dpp = None; // apply optional DPP once after MaxSim merge
+        sub_opts.base.fts_ranked = None;
+        sub_opts.lexical_scores = None;
+        sub_opts.base.top_k = opts.base.top_k.max(64).min(20_000);
+
+        let mut max_scores: HashMap<u64, f32> = HashMap::new();
+        for mq in &mode_queries {
+            let sub_hits = self.search_rotated_v2(mq, &sub_opts, merged_exclude)?;
+            for h in sub_hits {
+                let s = h.cosine.unwrap_or(h.score);
+                max_scores
+                    .entry(h.item_uid)
+                    .and_modify(|prev| {
+                        if s > *prev {
+                            *prev = s;
+                        }
+                    })
+                    .or_insert(s);
+            }
+        }
+
+        let mut merged_fine: Vec<(u64, f32)> = max_scores.into_iter().collect();
+        merged_fine.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+        let hits = self.finalize_ranked_hits(merged_fine, opts, merged_exclude);
+        Ok(VecRecipeSearchResult {
+            hits,
+            missing_uids,
+            mode_count,
+        })
     }
 
-    /// Deterministic greedy cohesion clustering of a subset of `item_uids` (e.g. Moodboard cards)
-    /// into semantic clusters (`len >= 2`) with medoid `centroid_uid` and average pairwise cosine.
+    /// Pure-Rust Shared Nearest Neighbor (SNN) + deterministic weighted Leiden graph clustering.
     ///
-    /// Invariants:
-    /// - 100% permutation-invariant: shuffling `item_uids` produces identical `clusters` & `unclustered_uids`.
-    /// - Exact disjoint partition: every unique input UID appears in either one cluster or `unclustered_uids`.
-    /// - Missing, tombstoned, zero-norm, singleton, and `max_clusters`-overflow UIDs land in `unclustered_uids`.
-    /// - Resistant to single-linkage bridge chaining via density-ordered medoid neighborhood extraction.
+    /// - When `item_uids` is empty, clusters all alive non-zero vectors (optionally restricted by `allowed_uids`).
+    /// - 100% permutation-invariant, avoids `O(N^2)` dense matrices for large `N` via parallel RaBitQ candidate search.
+    pub fn cluster_graph(
+        &self,
+        item_uids: &[u64],
+        cfg: &ClusterGraphConfig,
+    ) -> ClusterGraphResult {
+        let mut unique_uids: Vec<u64> = if item_uids.is_empty() {
+            self.uid_to_slot
+                .iter()
+                .filter_map(|(&u, &s)| self.is_alive(s).then_some(u))
+                .collect()
+        } else {
+            item_uids.to_vec()
+        };
+        unique_uids.sort_unstable();
+        unique_uids.dedup();
+
+        if unique_uids.is_empty() {
+            return ClusterGraphResult {
+                clusters: Vec::new(),
+                unclustered_uids: Vec::new(),
+                members: Vec::new(),
+            };
+        }
+        let min_cluster_size = cfg.min_cluster_size.max(2);
+        if cfg.max_clusters == 0 || unique_uids.len() < min_cluster_size {
+            let members = unique_uids
+                .iter()
+                .map(|&uid| ClusterGraphMember {
+                    item_uid: uid,
+                    cluster_id: 0,
+                    rank_in_cluster: 0,
+                    member_score: 0.0,
+                    cluster_avg_score: 0.0,
+                })
+                .collect();
+            return ClusterGraphResult {
+                clusters: Vec::new(),
+                unclustered_uids: unique_uids,
+                members,
+            };
+        }
+
+        let min_cos = if cfg.min_cosine.is_finite() {
+            cfg.min_cosine.clamp(0.0, 0.999)
+        } else {
+            0.55
+        };
+        let knn_k = cfg.knn_k.clamp(2, 64);
+
+        let mut active_uids: Vec<u64> = Vec::with_capacity(unique_uids.len());
+        let mut active_slots: Vec<usize> = Vec::with_capacity(unique_uids.len());
+        let mut unclustered: Vec<u64> = Vec::new();
+
+        for uid in unique_uids {
+            let Some(&slot) = self.uid_to_slot.get(&uid) else {
+                unclustered.push(uid);
+                continue;
+            };
+            if !self.is_alive(slot) {
+                unclustered.push(uid);
+                continue;
+            }
+            let row = self.int8_row(slot);
+            if !row.iter().any(|&q| q != 0) {
+                unclustered.push(uid);
+                continue;
+            }
+            active_uids.push(uid);
+            active_slots.push(slot);
+        }
+
+        let m = active_slots.len();
+        if m < min_cluster_size {
+            unclustered.extend(active_uids);
+            unclustered.sort_unstable();
+            let members = unclustered
+                .iter()
+                .map(|&uid| ClusterGraphMember {
+                    item_uid: uid,
+                    cluster_id: 0,
+                    rank_in_cluster: 0,
+                    member_score: 0.0,
+                    cluster_avg_score: 0.0,
+                })
+                .collect();
+            return ClusterGraphResult {
+                clusters: Vec::new(),
+                unclustered_uids: unclustered,
+                members,
+            };
+        }
+
+        // Build sparse directed Top-K cosine neighbor lists
+        let knn_lists: Vec<Vec<(usize, f32)>> = if m <= 4096 {
+            let scan_one = |i: usize| -> Vec<(usize, f32)> {
+                let row_i = self.int8_row(active_slots[i]);
+                let mut nbrs: Vec<(usize, f32)> = Vec::new();
+                for j in 0..m {
+                    if i == j {
+                        continue;
+                    }
+                    let c = cosine_i8_i8(row_i, self.int8_row(active_slots[j]));
+                    if c >= min_cos {
+                        nbrs.push((j, c));
+                    }
+                }
+                if nbrs.len() > knn_k {
+                    nbrs.select_nth_unstable_by(knn_k, |a, b| {
+                        b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+                    });
+                    nbrs.truncate(knn_k);
+                }
+                nbrs.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                nbrs
+            };
+            if m >= 128 {
+                (0..m).into_par_iter().map(scan_one).collect()
+            } else {
+                (0..m).map(scan_one).collect()
+            }
+        } else {
+            // Large scale (> 4k..100k): parallel 4-bit RaBitQ coarse top-C inside active set -> exact INT8 kNN
+            let mut slot_to_local: HashMap<usize, usize> = HashMap::with_capacity(m);
+            for (li, &sl) in active_slots.iter().enumerate() {
+                slot_to_local.insert(sl, li);
+            }
+            let wpb = self.words_per_bin;
+            // Pack normalized sign bits & RaBitQ zero-centroid factors for active subset
+            let mut sub_bits = vec![0u64; m * wpb];
+            let mut sub_factors = vec![[0.0f32; 2]; m];
+            for (li, &sl) in active_slots.iter().enumerate() {
+                let v_rot = self.get_rotated_unit_f32(sl);
+                let (fr, pop) = encode_rabitq_residual(
+                    &v_rot,
+                    None,
+                    wpb,
+                    &mut sub_bits[li * wpb..(li + 1) * wpb],
+                );
+                sub_factors[li] = [fr, pop];
+            }
+            let coarse_cap = (knn_k * 6).clamp(64, 256).min(m);
+            (0..m)
+                .into_par_iter()
+                .map(|i| {
+                    let q_rot = self.get_rotated_unit_f32(active_slots[i]);
+                    let rq = RabitqQuery4Bit::from_rotated_unit(q_rot, wpb);
+                    let mut ests: Vec<(f32, usize)> = Vec::with_capacity(m);
+                    for j in 0..m {
+                        if i == j {
+                            continue;
+                        }
+                        let [fr, pop] = sub_factors[j];
+                        let est = rq.estimate_dot(&sub_bits[j * wpb..(j + 1) * wpb], fr, pop, 0.0);
+                        ests.push((est, j));
+                    }
+                    if ests.len() > coarse_cap {
+                        ests.select_nth_unstable_by(coarse_cap, |a, b| {
+                            b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+                        });
+                        ests.truncate(coarse_cap);
+                    }
+                    let row_i = self.int8_row(active_slots[i]);
+                    let mut nbrs: Vec<(usize, f32)> = Vec::new();
+                    for (_, j) in ests {
+                        let c = cosine_i8_i8(row_i, self.int8_row(active_slots[j]));
+                        if c >= min_cos {
+                            nbrs.push((j, c));
+                        }
+                    }
+                    if nbrs.len() > knn_k {
+                        nbrs.select_nth_unstable_by(knn_k, |a, b| {
+                            b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+                        });
+                        nbrs.truncate(knn_k);
+                    }
+                    nbrs.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                    nbrs
+                })
+                .collect()
+        };
+
+        let adj = build_snn_graph(&knn_lists, min_cos, cfg.use_snn);
+        let comm = run_leiden(&adj, cfg.resolution);
+
+        let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (i, &c) in comm.iter().enumerate() {
+            groups.entry(c).or_default().push(i);
+        }
+
+        // Compute medoids & intra-cluster cosine scores
+        struct ScoredCluster {
+            cluster: VecCluster,
+            member_scores: Vec<(u64, f32)>,
+        }
+        let mut raw: Vec<ScoredCluster> = Vec::new();
+        for (_, members) in groups {
+            if members.len() < min_cluster_size {
+                for idx in members {
+                    unclustered.push(active_uids[idx]);
+                }
+                continue;
+            }
+            let k = members.len();
+            let mut sum_per_member = vec![0.0f64; k];
+            let mut total_pair_cos = 0.0f64;
+            let mut pair_count = 0usize;
+
+            if k <= 256 {
+                for a in 0..k {
+                    let ra = self.int8_row(active_slots[members[a]]);
+                    for b in (a + 1)..k {
+                        let rb = self.int8_row(active_slots[members[b]]);
+                        let c = cosine_i8_i8(ra, rb).clamp(-1.0, 1.0) as f64;
+                        sum_per_member[a] += c;
+                        sum_per_member[b] += c;
+                        total_pair_cos += c;
+                        pair_count += 1;
+                    }
+                }
+            } else {
+                // O(k * dim) centroid approximation for huge clusters (>256 members)
+                let mut cent = vec![0.0f64; self.dim];
+                for &mi in &members {
+                    let v = self.get_rotated_unit_f32(active_slots[mi]);
+                    for (dst, &x) in cent.iter_mut().zip(v.iter()) {
+                        *dst += x as f64;
+                    }
+                }
+                let n2: f64 = cent.iter().map(|&x| x * x).sum();
+                let inv = if n2 > 1e-12 { 1.0 / n2.sqrt() } else { 0.0 };
+                let cent_f32: Vec<f32> = cent.into_iter().map(|x| (x * inv) as f32).collect();
+                for (pos, &mi) in members.iter().enumerate() {
+                    let sl = active_slots[mi];
+                    let c = dot_f32_i8_fast(&cent_f32, self.int8_row(sl), self.scales[sl])
+                        .clamp(-1.0, 1.0) as f64;
+                    sum_per_member[pos] = c * ((k - 1) as f64);
+                    total_pair_cos += c;
+                }
+                pair_count = k;
+            }
+
+            let denom = (k - 1).max(1) as f64;
+            let mut scored_members: Vec<(u64, f64)> = members
+                .iter()
+                .enumerate()
+                .map(|(pos, &idx)| (active_uids[idx], sum_per_member[pos] / denom))
+                .collect();
+            scored_members.sort_by(|a, b| {
+                if (a.1 - b.1).abs() <= 1e-9 {
+                    a.0.cmp(&b.0)
+                } else {
+                    b.1.total_cmp(&a.1)
+                }
+            });
+
+            let uids_out: Vec<u64> = scored_members.iter().map(|&(u, _)| u).collect();
+            let centroid_uid = uids_out[0];
+            let avg_score = if pair_count > 0 {
+                (total_pair_cos / (pair_count as f64)) as f32
+            } else {
+                0.0
+            };
+            let member_scores: Vec<(u64, f32)> = scored_members
+                .into_iter()
+                .map(|(u, s)| (u, s as f32))
+                .collect();
+            raw.push(ScoredCluster {
+                cluster: VecCluster {
+                    uids: uids_out,
+                    centroid_uid,
+                    avg_score,
+                },
+                member_scores,
+            });
+        }
+
+        raw.sort_by(|a, b| {
+            b.cluster
+                .uids
+                .len()
+                .cmp(&a.cluster.uids.len())
+                .then_with(|| b.cluster.avg_score.total_cmp(&a.cluster.avg_score))
+                .then_with(|| a.cluster.centroid_uid.cmp(&b.cluster.centroid_uid))
+        });
+
+        if raw.len() > cfg.max_clusters {
+            for dropped in raw.drain(cfg.max_clusters..) {
+                unclustered.extend(dropped.cluster.uids);
+            }
+        }
+        unclustered.sort_unstable();
+
+        let mut clusters = Vec::with_capacity(raw.len());
+        let mut flat_members = Vec::with_capacity(m + unclustered.len());
+        for (c_idx, sc) in raw.into_iter().enumerate() {
+            let cid = (c_idx + 1) as u32;
+            let c_avg = sc.cluster.avg_score;
+            for (rank, (uid, m_score)) in sc.member_scores.into_iter().enumerate() {
+                flat_members.push(ClusterGraphMember {
+                    item_uid: uid,
+                    cluster_id: cid,
+                    rank_in_cluster: (rank + 1) as u32,
+                    member_score: m_score,
+                    cluster_avg_score: c_avg,
+                });
+            }
+            clusters.push(sc.cluster);
+        }
+        for &uid in &unclustered {
+            flat_members.push(ClusterGraphMember {
+                item_uid: uid,
+                cluster_id: 0,
+                rank_in_cluster: 0,
+                member_score: 0.0,
+                cluster_avg_score: 0.0,
+            });
+        }
+
+        ClusterGraphResult {
+            clusters,
+            unclustered_uids: unclustered,
+            members: flat_members,
+        }
+    }
+
+    /// Deterministic greedy cohesion clustering of a subset of `item_uids` (e.g. Moodboard cards).
     pub fn cluster_uids(
         &self,
         item_uids: &[u64],
@@ -792,21 +1780,25 @@ impl VecIndex {
             };
         }
 
-        // Pairwise exact INT8 cosine graph (`cos >= thresh`), with optional 1-bit Hamming prefilter for m > 1024.
         let use_hamming = m > 1024;
         let wpb = self.words_per_bin;
         let max_hamming = coarse_hamming_limit(self.dim, thresh);
         let mut active_bits: Vec<u64> = Vec::new();
         let mut is_skewed: Vec<bool> = Vec::new();
         if use_hamming {
-            active_bits.reserve_exact(m * wpb);
+            active_bits.resize(m * wpb, 0);
             is_skewed.reserve_exact(m);
             let skew_lo = (self.dim * 15) / 100;
             let skew_hi = (self.dim * 85) / 100;
-            for &slot in &active_slots {
-                let b_slice = &self.bits[slot * wpb..(slot + 1) * wpb];
-                active_bits.extend_from_slice(b_slice);
-                let ones: usize = b_slice.iter().map(|w| w.count_ones() as usize).sum();
+            for (i, &slot) in active_slots.iter().enumerate() {
+                let dst = &mut active_bits[i * wpb..(i + 1) * wpb];
+                let ones = if self.ivf_k > 0 && slot < self.ivf_bucketed_slots {
+                    pack_sign_bits_from_i8(self.int8_row(slot), wpb, dst)
+                } else {
+                    let b_slice = &self.bits[slot * wpb..(slot + 1) * wpb];
+                    dst.copy_from_slice(b_slice);
+                    b_slice.iter().map(|w| w.count_ones() as usize).sum()
+                };
                 is_skewed.push(ones < skew_lo || ones > skew_hi);
             }
         }
@@ -842,8 +1834,6 @@ impl VecIndex {
             adj[j].push(i);
         }
 
-        // Order candidate seed edges by descending cosine similarity, tie-breaking canonically by (i, j)
-        // (`active_uids` is strictly sorted ascending, guaranteeing 100% permutation invariance).
         edges.sort_by(|a, b| {
             if (a.2 - b.2).abs() <= 1e-9 {
                 a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
@@ -852,9 +1842,6 @@ impl VecIndex {
             }
         });
 
-        // Strongest-edge-seeded average-linkage greedy clustering:
-        // Every added member must maintain `avg_cos(candidate, cluster) >= thresh`, which mathematically
-        // guarantees cohesive clusters (`avg_score >= thresh`) and prevents bridge-node chaining.
         let mut assigned = vec![false; m];
         let mut raw_clusters: Vec<VecCluster> = Vec::new();
         let mut in_candidates = vec![false; m];
@@ -912,7 +1899,6 @@ impl VecIndex {
 
                 assigned[next_member] = true;
                 let row_new = self.int8_row(active_slots[next_member]);
-                // Update existing unassigned candidates incrementally with the new member.
                 for &c in &candidates {
                     if !assigned[c] {
                         cand_sum[c] +=
@@ -920,7 +1906,6 @@ impl VecIndex {
                     }
                 }
                 members.push(next_member);
-                // Add any newly reachable unassigned neighbors of `next_member`.
                 for &nbr in &adj[next_member] {
                     if assigned[nbr] || in_candidates[nbr] {
                         continue;
@@ -1011,12 +1996,7 @@ impl VecIndex {
         }
     }
 
-    /// Find semantically near-duplicate clusters directly over the quantized mmap/WAL vector store
-    /// using 1-bit Hamming coarse prefiltering + exact INT8 cosine similarity + Union-Find clustering.
-    ///
-    /// Returns up to `max_groups` clusters sorted by average pairwise cosine descending; each cluster
-    /// contains `(item_uid, member_avg_cosine)` pairs sorted by descending centrality.
-    /// Memory is strictly O(N) (zero N×N matrix allocation), safe and fast on 50k+ libraries.
+    /// Find semantically near-duplicate clusters directly over rotated quantized vectors.
     pub fn find_near_duplicates(
         &self,
         threshold: f32,
@@ -1043,7 +2023,6 @@ impl VecIndex {
             None => self.uid_to_slot.len(),
         };
 
-        // Pack alive (and optionally scoped) slots into cache-friendly contiguous arrays.
         let mut active_slots: Vec<usize> = Vec::with_capacity(expected_n);
         for slot in 0..self.uids.len() {
             if !self.is_alive(slot) {
@@ -1061,20 +2040,24 @@ impl VecIndex {
             return Vec::new();
         }
 
-        let mut active_bits: Vec<u64> = Vec::with_capacity(n * wpb);
+        let mut active_bits: Vec<u64> = vec![0u64; n * wpb];
         let mut is_skewed: Vec<bool> = Vec::with_capacity(n);
         let skew_lo = (self.dim * 15) / 100;
         let skew_hi = (self.dim * 85) / 100;
-        for &slot in &active_slots {
-            let b_slice = &self.bits[slot * wpb..(slot + 1) * wpb];
-            active_bits.extend_from_slice(b_slice);
-            let ones: usize = b_slice.iter().map(|w| w.count_ones() as usize).sum();
+        for (i, &slot) in active_slots.iter().enumerate() {
+            let dst = &mut active_bits[i * wpb..(i + 1) * wpb];
+            let ones = if self.ivf_k > 0 && slot < self.ivf_bucketed_slots {
+                pack_sign_bits_from_i8(self.int8_row(slot), wpb, dst)
+            } else {
+                let b_slice = &self.bits[slot * wpb..(slot + 1) * wpb];
+                dst.copy_from_slice(b_slice);
+                b_slice.iter().map(|w| w.count_ones() as usize).sum()
+            };
             is_skewed.push(ones < skew_lo || ones > skew_hi);
         }
 
         let max_hamming = coarse_hamming_limit(self.dim, thresh);
 
-        // Stage 1 + 2: 1-bit Hamming coarse prefilter -> exact INT8 cosine verification.
         let mut edges: Vec<(usize, usize, f32)> = if n <= EXACT_ALL_PAIRS_CAP {
             let scan_row = |i: usize| -> Vec<(usize, usize, f32)> {
                 let bits_i = &active_bits[i * wpb..(i + 1) * wpb];
@@ -1113,7 +2096,6 @@ impl VecIndex {
                 (0..n).flat_map(scan_row).collect()
             }
         } else {
-            // Multi-table bit-projection LSH for huge libraries (> 65k..500k+) so runtime & RAM stay O(N).
             let bits_per_key: usize = if thresh >= 0.90 { 10 } else { 8 };
             let num_tables: usize = 24;
             let num_buckets = 1usize << bits_per_key;
@@ -1151,7 +2133,6 @@ impl VecIndex {
                         if blen < 2 {
                             continue;
                         }
-                        // Guard degenerate buckets while keeping full scan on normal buckets
                         let stride_cap = if blen > 1024 { 256 } else { blen };
                         for a_pos in 0..blen {
                             let i = bucket[a_pos];
@@ -1167,8 +2148,8 @@ impl VecIndex {
                                         continue;
                                     }
                                 }
-                                let row_i =
-                                    *row_i_cache.get_or_insert_with(|| self.int8_row(active_slots[i]));
+                                let row_i = *row_i_cache
+                                    .get_or_insert_with(|| self.int8_row(active_slots[i]));
                                 let row_j = self.int8_row(active_slots[j]);
                                 let cos = cosine_i8_i8(row_i, row_j);
                                 if cos >= thresh {
@@ -1191,7 +2172,6 @@ impl VecIndex {
             return Vec::new();
         }
 
-        // Stage 3: Union-Find clustering ordered by strongest cosine edges first.
         edges.sort_by(|a, b| {
             b.2.total_cmp(&a.2)
                 .then_with(|| a.0.cmp(&b.0))
@@ -1222,7 +2202,6 @@ impl VecIndex {
             }
         }
 
-        // Compute exact member & group pairwise cosine statistics and rank clusters.
         let mut scored_groups: Vec<(f32, Vec<(u64, f32)>)> = Vec::with_capacity(comp_members.len());
         for (_, members) in comp_members {
             let m = members.len();
@@ -1269,8 +2248,7 @@ impl VecIndex {
     }
 
     /// Tombstone (mark deleted) existing `item_uid` entries in O(K) and durably append
-    /// CRC32-protected `OP_DELETE` (`VWD1`) tombstone records to `wal.bin` so deletions
-    /// survive crashes/restarts prior to `compact()`.
+    /// CRC32-protected `OP_DELETE` (`VWD1`) tombstone records to `wal.bin`.
     pub fn remove_batch(&mut self, item_uids: &[u64]) -> usize {
         let mut removed_uids: Vec<u64> = Vec::new();
         for &uid in item_uids {
@@ -1310,7 +2288,7 @@ impl VecIndex {
 
     #[inline]
     fn ensure_alive_capacity(&mut self, slots: usize) {
-        let need_words = (slots + 63) / 64;
+        let need_words = slots.div_ceil(64);
         if self.alive_bits.len() < need_words {
             self.alive_bits.resize(need_words, 0);
         }
@@ -1345,8 +2323,9 @@ impl VecIndex {
         }
     }
 
-    fn wal_record_size(&self) -> usize {
-        4 + 8 + 4 + (self.words_per_bin * 8) + self.dim + 4
+    fn wal_record_size_v2(&self) -> usize {
+        // magic(4) + uid(8) + scale(4) + f_rescale(4) + popcnt(4) + bits(wpb*8) + int8(dim) + crc32(4)
+        4 + 8 + 4 + 4 + 4 + (self.words_per_bin * 8) + self.dim + 4
     }
 
     fn replay_wal(&mut self) -> Result<(), String> {
@@ -1355,35 +2334,40 @@ impl VecIndex {
             return Ok(());
         }
         let data = fs::read(&wal_path).map_err(|e| format!("read wal.bin failed: {e}"))?;
-        let rec_sz = self.wal_record_size();
+        let rec_sz_v2 = self.wal_record_size_v2();
+        let rec_sz_v1 = 4 + 8 + 4 + (self.words_per_bin * 8) + self.dim + 4;
         let mut pos = 0usize;
+
         while pos + 4 <= data.len() {
             let magic = &data[pos..pos + 4];
-            if magic == WAL_REC_MAGIC {
-                if pos + rec_sz > data.len() {
-                    break; // torn tail upsert record -> stop cleanly
+            if magic == WAL_REC_MAGIC_V2 {
+                if pos + rec_sz_v2 > data.len() {
+                    break;
                 }
-                let rec = &data[pos..pos + rec_sz];
+                let rec = &data[pos..pos + rec_sz_v2];
                 let stored_crc = u32::from_le_bytes([
-                    rec[rec_sz - 4],
-                    rec[rec_sz - 3],
-                    rec[rec_sz - 2],
-                    rec[rec_sz - 1],
+                    rec[rec_sz_v2 - 4],
+                    rec[rec_sz_v2 - 3],
+                    rec[rec_sz_v2 - 2],
+                    rec[rec_sz_v2 - 1],
                 ]);
-                if crc32_ieee(&rec[..rec_sz - 4]) != stored_crc {
-                    break; // torn write -> safely ignore incomplete tail
+                if crc32_ieee(&rec[..rec_sz_v2 - 4]) != stored_crc {
+                    break;
                 }
                 let uid = u64::from_le_bytes([
                     rec[4], rec[5], rec[6], rec[7], rec[8], rec[9], rec[10], rec[11],
                 ]);
                 let scale = f32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
-                let bits_start = 16usize;
+                let f_rescale = f32::from_le_bytes([rec[16], rec[17], rec[18], rec[19]]);
+                let popcnt_f32 = f32::from_le_bytes([rec[20], rec[21], rec[22], rec[23]]);
+                let bits_start = 24usize;
                 let bits_end = bits_start + self.words_per_bin * 8;
                 let i8_end = bits_end + self.dim;
 
                 let slot = self.uids.len();
                 self.uids.push(uid);
                 self.scales.push(scale);
+                self.rabitq_factors.push([f_rescale, popcnt_f32]);
                 for ch in rec[bits_start..bits_end].chunks_exact(8) {
                     self.bits.push(u64::from_le_bytes([
                         ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7],
@@ -1397,15 +2381,60 @@ impl VecIndex {
                     self.set_alive(prev, false);
                 }
                 self.set_alive(slot, true);
-                pos += rec_sz;
+                pos += rec_sz_v2;
+            } else if magic == WAL_REC_MAGIC_V1 {
+                if pos + rec_sz_v1 > data.len() {
+                    break;
+                }
+                let rec = &data[pos..pos + rec_sz_v1];
+                let stored_crc = u32::from_le_bytes([
+                    rec[rec_sz_v1 - 4],
+                    rec[rec_sz_v1 - 3],
+                    rec[rec_sz_v1 - 2],
+                    rec[rec_sz_v1 - 1],
+                ]);
+                if crc32_ieee(&rec[..rec_sz_v1 - 4]) != stored_crc {
+                    break;
+                }
+                let uid = u64::from_le_bytes([
+                    rec[4], rec[5], rec[6], rec[7], rec[8], rec[9], rec[10], rec[11],
+                ]);
+                let scale = f32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
+                let i8_start = 16 + self.words_per_bin * 8;
+                let mut raw = vec![0.0f32; self.dim];
+                for d in 0..self.dim {
+                    raw[d] = (rec[i8_start + d] as i8 as f32) * scale;
+                }
+                let mut unit = vec![0.0f32; self.dim];
+                let mut rot = vec![0.0f32; self.dim];
+                if normalize_f32(&raw, &mut unit) {
+                    self.rotator.rotate(&unit, &mut rot);
+                }
+                let mut tmp_bits = vec![0u64; self.words_per_bin];
+                let mut tmp_i8 = vec![0i8; self.dim];
+                let (f_res, pop) =
+                    encode_rabitq_residual(&rot, None, self.words_per_bin, &mut tmp_bits);
+                let new_scale = quantize_unit_i8(&rot, &mut tmp_i8);
+                let slot = self.uids.len();
+                self.uids.push(uid);
+                self.scales.push(new_scale);
+                self.rabitq_factors.push([f_res, pop]);
+                self.bits.extend_from_slice(&tmp_bits);
+                self.wal_int8.extend_from_slice(&tmp_i8);
+                self.ensure_alive_capacity(slot + 1);
+                if let Some(prev) = self.uid_to_slot.insert(uid, slot) {
+                    self.set_alive(prev, false);
+                }
+                self.set_alive(slot, true);
+                pos += rec_sz_v1;
             } else if magic == WAL_DEL_MAGIC {
                 if pos + WAL_DEL_REC_SIZE > data.len() {
-                    break; // torn tail delete tombstone -> stop cleanly
+                    break;
                 }
                 let rec = &data[pos..pos + WAL_DEL_REC_SIZE];
                 let stored_crc = u32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
                 if crc32_ieee(&rec[..12]) != stored_crc {
-                    break; // torn write -> safely ignore incomplete tail
+                    break;
                 }
                 let uid = u64::from_le_bytes([
                     rec[4], rec[5], rec[6], rec[7], rec[8], rec[9], rec[10], rec[11],
@@ -1416,15 +2445,34 @@ impl VecIndex {
                 self.wal_delete_ops += 1;
                 pos += WAL_DEL_REC_SIZE;
             } else {
-                break; // unknown/corrupt tail magic -> stop cleanly
+                break;
+            }
+        }
+        // Self-heal torn/corrupted tail after mid-write crash (SIGKILL/power loss) so
+        // subsequent `append(true)` writes to `wal.bin` are never shadowed behind corrupt bytes.
+        if pos < data.len() {
+            if let Ok(f) = OpenOptions::new().write(true).open(&wal_path) {
+                let _ = f.set_len(pos as u64);
+                let _ = f.sync_data();
             }
         }
         Ok(())
     }
 
-    /// Append/upsert a batch of `(item_uid, f32 vector)` pairs crash-safely via `wal.bin`.
-    /// Existing `item_uid` entries are atomically superseded (previous slot tombstoned).
+    /// Append/upsert a batch of `(item_uid, f32 vector)` pairs crash-safely via `wal.bin` (`VWL2`).
     pub fn upsert_batch(&mut self, item_uids: &[u64], vectors_f32: &[f32]) -> Result<usize, String> {
+        self.upsert_batch_with_options(item_uids, vectors_f32, false)
+    }
+
+    /// Append/upsert a batch with explicit `exclude_from_centroids` Private Vault isolation flag.
+    /// When `exclude_from_centroids == true`, all UIDs in the batch are persisted in `vault_excl.bin`
+    /// BEFORE WAL commit/compaction so they can NEVER contaminate global IVF centroids.
+    pub fn upsert_batch_with_options(
+        &mut self,
+        item_uids: &[u64],
+        vectors_f32: &[f32],
+        exclude_from_centroids: bool,
+    ) -> Result<usize, String> {
         let count = item_uids.len();
         if count == 0 {
             return Ok(0);
@@ -1440,26 +2488,44 @@ impl VecIndex {
             ));
         }
 
-        let rec_sz = self.wal_record_size();
+        if exclude_from_centroids {
+            self.mark_centroid_excluded(item_uids)?;
+        }
+
+        let rec_sz = self.wal_record_size_v2();
         let mut wal_buf = Vec::with_capacity(count * rec_sz);
+        let mut tmp_unit = vec![0.0f32; self.dim];
+        let mut tmp_rot = vec![0.0f32; self.dim];
+        let mut scratch = vec![0.0f32; self.dim];
         let mut tmp_bits = vec![0u64; self.words_per_bin];
         let mut tmp_i8 = vec![0i8; self.dim];
 
         self.uids.reserve(count);
         self.bits.reserve(count * self.words_per_bin);
         self.scales.reserve(count);
+        self.rabitq_factors.reserve(count);
         self.wal_int8.reserve(count * self.dim);
         self.ensure_alive_capacity(self.uids.len() + count);
 
         for i in 0..count {
             let uid = item_uids[i];
             let v = &vectors_f32[i * self.dim..(i + 1) * self.dim];
-            let scale = normalize_and_quantize(v, self.words_per_bin, &mut tmp_bits, &mut tmp_i8);
+            if normalize_f32(v, &mut tmp_unit) {
+                self.rotator
+                    .rotate_with_scratch(&tmp_unit, &mut tmp_rot, &mut scratch);
+            } else {
+                tmp_rot.fill(0.0);
+            }
+            let (f_rescale, popcnt_f32) =
+                encode_rabitq_residual(&tmp_rot, None, self.words_per_bin, &mut tmp_bits);
+            let scale = quantize_unit_i8(&tmp_rot, &mut tmp_i8);
 
             let rec_start = wal_buf.len();
-            wal_buf.extend_from_slice(WAL_REC_MAGIC);
+            wal_buf.extend_from_slice(WAL_REC_MAGIC_V2);
             wal_buf.extend_from_slice(&uid.to_le_bytes());
             wal_buf.extend_from_slice(&scale.to_le_bytes());
+            wal_buf.extend_from_slice(&f_rescale.to_le_bytes());
+            wal_buf.extend_from_slice(&popcnt_f32.to_le_bytes());
             for &w in &tmp_bits {
                 wal_buf.extend_from_slice(&w.to_le_bytes());
             }
@@ -1473,6 +2539,7 @@ impl VecIndex {
             self.uids.push(uid);
             self.bits.extend_from_slice(&tmp_bits);
             self.scales.push(scale);
+            self.rabitq_factors.push([f_rescale, popcnt_f32]);
             self.wal_int8.extend_from_slice(&tmp_i8);
             if let Some(prev) = self.uid_to_slot.insert(uid, slot) {
                 self.set_alive(prev, false);
@@ -1480,7 +2547,6 @@ impl VecIndex {
             self.set_alive(slot, true);
         }
 
-        // Persist WAL append
         let wal_path = self.dir.join("wal.bin");
         let mut f = OpenOptions::new()
             .create(true)
@@ -1501,26 +2567,131 @@ impl VecIndex {
         Ok(count)
     }
 
-    /// Compact base segments + WAL into clean tombstoned-free mmapped files and truncate `wal.bin`.
+    /// Compact base segments + WAL into clean tombstoned-free mmapped v2 files with optional
+    /// IVF-1024 inverted buckets (strictly excluding `centroid_excluded_uids` from centroid training!).
     pub fn compact(&mut self) -> Result<(), String> {
-        let alive_count = self.uid_to_slot.len();
+        self.compact_with_excluded(None)
+    }
+
+    /// Compact with optional one-shot update to `centroid_excluded_uids`.
+    pub fn compact_with_excluded(
+        &mut self,
+        extra_excluded: Option<&HashSet<u64>>,
+    ) -> Result<(), String> {
+        if let Some(ex) = extra_excluded {
+            self.centroid_excluded_uids.extend(ex.iter().copied());
+            save_vault_excluded(&self.dir, &self.centroid_excluded_uids)?;
+        }
+
+        // 1. Partition alive slots canonically into `public_slots` and `vault_slots`
+        let mut public_slots: Vec<(u64, usize)> = Vec::new();
+        let mut vault_slots: Vec<(u64, usize)> = Vec::new();
+        for old_slot in 0..self.uids.len() {
+            if !self.is_alive(old_slot) {
+                continue;
+            }
+            let uid = self.uids[old_slot];
+            if self.centroid_excluded_uids.contains(&uid) {
+                vault_slots.push((uid, old_slot));
+            } else {
+                public_slots.push((uid, old_slot));
+            }
+        }
+        public_slots.sort_unstable_by_key(|&(uid, _)| uid);
+        vault_slots.sort_unstable_by_key(|&(uid, _)| uid);
+
+        let alive_count = public_slots.len() + vault_slots.len();
         let bit_cap = alive_count
             .checked_mul(self.words_per_bin)
             .ok_or_else(|| "vec compact bit capacity overflow".to_string())?;
+
+        // 2. Train deterministic IVF centroids strictly on `public_slots` when `>= ivf_min_build`
+        let (new_ivf_k, new_ivf_centroids, new_ivf_offsets, new_ivf_bucketed, ordered_plan): (
+            usize,
+            Vec<f32>,
+            Vec<u32>,
+            usize,
+            Vec<(usize, Option<usize>)>,
+        ) = if public_slots.len() >= self.ivf_min_build {
+            let n_pub = public_slots.len();
+            let target_k = (n_pub / 48).clamp(16, 1024);
+            let sample_n = n_pub.min((target_k * 16).clamp(1024, 16_384));
+            let mut sample_vecs = Vec::with_capacity(sample_n * self.dim);
+            // Deterministic stride sampling strictly over sorted `public_slots`
+            for s in 0..sample_n {
+                let idx_p = (s * n_pub) / sample_n;
+                let old_slot = public_slots[idx_p].1;
+                sample_vecs.extend_from_slice(&self.get_rotated_unit_f32(old_slot));
+            }
+            let (k, centroids) = train_spherical_kmeans(
+                &sample_vecs,
+                sample_n,
+                self.dim,
+                target_k,
+                8,
+                self.rotator.seed(),
+            );
+
+            // Parallel assignment of all public slots to nearest centroid
+            let assigns: Vec<usize> = public_slots
+                .par_iter()
+                .map(|&(_, old_slot)| {
+                    let v = self.get_rotated_unit_f32(old_slot);
+                    nearest_centroid_idx(&v, &centroids, k, self.dim)
+                })
+                .collect();
+
+            let mut bucket_lists: Vec<Vec<usize>> = vec![Vec::new(); k];
+            for (i, &cid) in assigns.iter().enumerate() {
+                bucket_lists[cid].push(public_slots[i].1);
+            }
+            let mut offsets: Vec<u32> = Vec::with_capacity(k + 1);
+            let mut plan: Vec<(usize, Option<usize>)> = Vec::with_capacity(alive_count);
+            let mut cursor = 0u32;
+            offsets.push(0);
+            for (cid, list) in bucket_lists.into_iter().enumerate() {
+                for old_slot in list {
+                    plan.push((old_slot, Some(cid)));
+                    cursor += 1;
+                }
+                offsets.push(cursor);
+            }
+            let bucketed = plan.len();
+            // Append isolated Vault slots with `centroid = None`
+            for &(_, old_slot) in &vault_slots {
+                plan.push((old_slot, None));
+            }
+            (k, centroids, offsets, bucketed, plan)
+        } else {
+            let mut plan: Vec<(usize, Option<usize>)> = Vec::with_capacity(alive_count);
+            for &(_, old_slot) in &public_slots {
+                plan.push((old_slot, None));
+            }
+            for &(_, old_slot) in &vault_slots {
+                plan.push((old_slot, None));
+            }
+            (0, Vec::new(), Vec::new(), 0, plan)
+        };
+
         let mut new_uids = Vec::with_capacity(alive_count);
         let mut new_bits = Vec::with_capacity(bit_cap);
         let mut new_scales = Vec::with_capacity(alive_count);
+        let mut new_rabitq = Vec::with_capacity(alive_count);
         let mut new_uid_to_slot = HashMap::with_capacity(alive_count);
 
         let tmp_uids_p = self.dir.join(".uids.bin.tmp");
         let tmp_bits_p = self.dir.join(".bits.bin.tmp");
         let tmp_scales_p = self.dir.join(".scales.bin.tmp");
+        let tmp_rabitq_p = self.dir.join(".rabitq.bin.tmp");
         let tmp_int8_p = self.dir.join(".int8.bin.tmp");
+        let tmp_ivf_p = self.dir.join(".ivf.bin.tmp");
         let cleanup_tmps = || {
             let _ = fs::remove_file(&tmp_uids_p);
             let _ = fs::remove_file(&tmp_bits_p);
             let _ = fs::remove_file(&tmp_scales_p);
+            let _ = fs::remove_file(&tmp_rabitq_p);
             let _ = fs::remove_file(&tmp_int8_p);
+            let _ = fs::remove_file(&tmp_ivf_p);
         };
 
         let write_res: Result<(), String> = (|| {
@@ -1538,40 +2709,110 @@ impl VecIndex {
                 COMPACT_BUF_CAP,
                 File::create(&tmp_scales_p).map_err(|e| format!("create tmp scales: {e}"))?,
             );
+            let mut f_r = BufWriter::with_capacity(
+                COMPACT_BUF_CAP,
+                File::create(&tmp_rabitq_p).map_err(|e| format!("create tmp rabitq: {e}"))?,
+            );
             let mut f_i = BufWriter::with_capacity(
                 COMPACT_BUF_CAP,
                 File::create(&tmp_int8_p).map_err(|e| format!("create tmp int8: {e}"))?,
             );
 
-            for old_slot in 0..self.uids.len() {
-                if !self.is_alive(old_slot) {
-                    continue;
-                }
+            let mut tmp_bits = vec![0u64; self.words_per_bin];
+            let mut tmp_vec = vec![0.0f32; self.dim];
+
+            for &(old_slot, maybe_cid) in &ordered_plan {
                 let uid = self.uids[old_slot];
                 let scale = self.scales[old_slot];
-                let b_slice = &self.bits[old_slot * self.words_per_bin..(old_slot + 1) * self.words_per_bin];
                 let i8_slice = self.int8_row(old_slot);
+
+                let (b_slice_ref, rabitq_pair): (&[u64], [f32; 2]) = if let Some(cid) = maybe_cid {
+                    for d in 0..self.dim {
+                        tmp_vec[d] = (i8_slice[d] as f32) * scale;
+                    }
+                    let cent = &new_ivf_centroids[cid * self.dim..(cid + 1) * self.dim];
+                    let (fr, pop) = encode_rabitq_residual(
+                        &tmp_vec,
+                        Some(cent),
+                        self.words_per_bin,
+                        &mut tmp_bits,
+                    );
+                    (&tmp_bits, [fr, pop])
+                } else if self.ivf_k > 0 && old_slot < self.ivf_bucketed_slots {
+                    // Previously bucketed slot becoming unbucketed -> re-encode against zero centroid
+                    for d in 0..self.dim {
+                        tmp_vec[d] = (i8_slice[d] as f32) * scale;
+                    }
+                    let (fr, pop) = encode_rabitq_residual(
+                        &tmp_vec,
+                        None,
+                        self.words_per_bin,
+                        &mut tmp_bits,
+                    );
+                    (&tmp_bits, [fr, pop])
+                } else {
+                    (
+                        &self.bits
+                            [old_slot * self.words_per_bin..(old_slot + 1) * self.words_per_bin],
+                        self.rabitq_factors[old_slot],
+                    )
+                };
 
                 let new_slot = new_uids.len();
                 new_uids.push(uid);
-                new_bits.extend_from_slice(b_slice);
+                new_bits.extend_from_slice(b_slice_ref);
                 new_scales.push(scale);
+                new_rabitq.push(rabitq_pair);
                 new_uid_to_slot.insert(uid, new_slot);
 
-                f_u.write_all(&uid.to_le_bytes()).map_err(|e| format!("write uid: {e}"))?;
-                for &w in b_slice {
-                    f_b.write_all(&w.to_le_bytes()).map_err(|e| format!("write bits: {e}"))?;
+                f_u.write_all(&uid.to_le_bytes())
+                    .map_err(|e| format!("write uid: {e}"))?;
+                for &w in b_slice_ref {
+                    f_b.write_all(&w.to_le_bytes())
+                        .map_err(|e| format!("write bits: {e}"))?;
                 }
-                f_s.write_all(&scale.to_le_bytes()).map_err(|e| format!("write scale: {e}"))?;
+                f_s.write_all(&scale.to_le_bytes())
+                    .map_err(|e| format!("write scale: {e}"))?;
+                f_r.write_all(&rabitq_pair[0].to_le_bytes())
+                    .map_err(|e| format!("write rabitq rescale: {e}"))?;
+                f_r.write_all(&rabitq_pair[1].to_le_bytes())
+                    .map_err(|e| format!("write rabitq pop: {e}"))?;
                 let raw_u8 = unsafe {
                     std::slice::from_raw_parts(i8_slice.as_ptr() as *const u8, i8_slice.len())
                 };
-                f_i.write_all(raw_u8).map_err(|e| format!("write int8: {e}"))?;
+                f_i.write_all(raw_u8)
+                    .map_err(|e| format!("write int8: {e}"))?;
             }
-            let _ = f_u.into_inner().map_err(|e| format!("flush uids: {e}"))?.sync_data();
-            let _ = f_b.into_inner().map_err(|e| format!("flush bits: {e}"))?.sync_data();
-            let _ = f_s.into_inner().map_err(|e| format!("flush scales: {e}"))?.sync_data();
-            let _ = f_i.into_inner().map_err(|e| format!("flush int8: {e}"))?.sync_data();
+            let _ = f_u
+                .into_inner()
+                .map_err(|e| format!("flush uids: {e}"))?
+                .sync_data();
+            let _ = f_b
+                .into_inner()
+                .map_err(|e| format!("flush bits: {e}"))?
+                .sync_data();
+            let _ = f_s
+                .into_inner()
+                .map_err(|e| format!("flush scales: {e}"))?
+                .sync_data();
+            let _ = f_r
+                .into_inner()
+                .map_err(|e| format!("flush rabitq: {e}"))?
+                .sync_data();
+            let _ = f_i
+                .into_inner()
+                .map_err(|e| format!("flush int8: {e}"))?
+                .sync_data();
+
+            if new_ivf_k > 0 {
+                write_ivf_file(
+                    &tmp_ivf_p,
+                    self.dim,
+                    new_ivf_k,
+                    &new_ivf_centroids,
+                    &new_ivf_offsets,
+                )?;
+            }
             Ok(())
         })();
         if let Err(e) = write_res {
@@ -1580,15 +2821,11 @@ impl VecIndex {
         }
 
         // Map the newly staged int8 segment BEFORE renaming or mutating `self.*`.
-        // On Unix, the old `self.mmap_int8` stays safely valid across `fs::rename`, and the
-        // new mmap remains valid for the moved inode after `rename(&tmp_int8_p, int8.bin)`.
         let new_slots = new_uids.len();
-        let expected_int8_bytes = new_slots
-            .checked_mul(self.dim)
-            .ok_or_else(|| {
-                cleanup_tmps();
-                "vec compact int8 byte length overflow".to_string()
-            })?;
+        let expected_int8_bytes = new_slots.checked_mul(self.dim).ok_or_else(|| {
+            cleanup_tmps();
+            "vec compact int8 byte length overflow".to_string()
+        })?;
         let new_mmap = match ReadOnlyMmap::map_file(&tmp_int8_p, expected_int8_bytes) {
             Ok(m) if m.len_bytes() == expected_int8_bytes => m,
             Ok(m) => {
@@ -1605,6 +2842,12 @@ impl VecIndex {
             }
         };
 
+        let flags = (if new_ivf_k > 0 { 1u32 } else { 0 })
+            | (if !self.centroid_excluded_uids.is_empty() {
+                2u32
+            } else {
+                0
+            });
         let commit_res: Result<(), String> = (|| {
             fs::rename(&tmp_uids_p, self.dir.join("uids.bin"))
                 .map_err(|e| format!("rename uids: {e}"))?;
@@ -1612,9 +2855,26 @@ impl VecIndex {
                 .map_err(|e| format!("rename bits: {e}"))?;
             fs::rename(&tmp_scales_p, self.dir.join("scales.bin"))
                 .map_err(|e| format!("rename scales: {e}"))?;
+            fs::rename(&tmp_rabitq_p, self.dir.join("rabitq.bin"))
+                .map_err(|e| format!("rename rabitq: {e}"))?;
             fs::rename(&tmp_int8_p, self.dir.join("int8.bin"))
                 .map_err(|e| format!("rename int8: {e}"))?;
-            write_header_atomic(&self.dir.join("header.bin"), self.dim, self.words_per_bin, new_slots)?;
+            if new_ivf_k > 0 {
+                fs::rename(&tmp_ivf_p, self.dir.join("ivf.bin"))
+                    .map_err(|e| format!("rename ivf: {e}"))?;
+            } else {
+                let _ = fs::remove_file(self.dir.join("ivf.bin"));
+            }
+            write_header_v2_atomic(
+                &self.dir.join("header.bin"),
+                self.dim,
+                self.words_per_bin,
+                new_slots,
+                self.rotator.seed(),
+                new_ivf_k,
+                new_ivf_bucketed,
+                flags,
+            )?;
             Ok(())
         })();
         if let Err(e) = commit_res {
@@ -1623,8 +2883,7 @@ impl VecIndex {
         }
         let _ = fs::remove_file(self.dir.join("wal.bin"));
 
-        // All fallible I/O and mmap succeeded; swap in-memory state atomically.
-        let mut new_alive_bits = vec![0u64; (new_slots + 63) / 64];
+        let mut new_alive_bits = vec![0u64; new_slots.div_ceil(64)];
         for slot in 0..new_slots {
             new_alive_bits[slot >> 6] |= 1u64 << (slot & 63);
         }
@@ -1632,12 +2891,17 @@ impl VecIndex {
         self.uids = new_uids;
         self.bits = new_bits;
         self.scales = new_scales;
+        self.rabitq_factors = new_rabitq;
         self.uid_to_slot = new_uid_to_slot;
         self.wal_int8.clear();
         self.wal_int8.shrink_to_fit();
         self.wal_delete_ops = 0;
         self.alive_bits = new_alive_bits;
         self.mmap_int8 = new_mmap;
+        self.ivf_k = new_ivf_k;
+        self.ivf_centroids = new_ivf_centroids;
+        self.ivf_offsets = new_ivf_offsets;
+        self.ivf_bucketed_slots = new_ivf_bucketed;
         Ok(())
     }
 
@@ -1652,24 +2916,33 @@ impl VecIndex {
             wal_pending: total_slots.saturating_sub(self.base_slots) + self.wal_delete_ops,
             binary_bytes: self.bits.len() * 8,
             mmap_bytes: self.mmap_int8.len_bytes(),
+            format_version: HEADER_VERSION_V2,
+            ivf_buckets: self.ivf_k,
+            ivf_bucketed_slots: self.ivf_bucketed_slots,
+            rabitq_bytes: self.rabitq_factors.len() * 8,
+            centroid_excluded_count: self.centroid_excluded_uids.len(),
         }
     }
 
-    /// Two-stage search: 1-bit Hamming coarse ranking (with optional `scope_uids` pre-filter)
-    /// -> mmapped INT8 cosine fine re-ranking -> optional Hybrid RRF fusion with FTS5/text ranks.
+    /// Two-stage search (`VecSearchOptions`, backwards-compatible signature).
     pub fn search_scoped_rrf(
         &self,
         query_f32: &[f32],
         opts: &VecSearchOptions<'_>,
     ) -> Result<Vec<VecSearchHit>, String> {
-        self.search_scoped_rrf_inner(query_f32, opts, None)
+        let v2 = VecSearchV2Options {
+            base: opts.clone(),
+            ..Default::default()
+        };
+        self.search_v2(query_f32, &v2)
     }
 
-    fn search_scoped_rrf_inner(
+    /// Full `VecIndex v2` search: FWHT rotation -> adaptive IVF-1024 + 4-bit RaBitQ FastScan ->
+    /// NEON rotated INT8 fine rerank -> RRF or Calibrated fusion -> optional Fast Cholesky DPP.
+    pub fn search_v2(
         &self,
         query_f32: &[f32],
-        opts: &VecSearchOptions<'_>,
-        exclude_uids: Option<&HashSet<u64>>,
+        opts: &VecSearchV2Options<'_>,
     ) -> Result<Vec<VecSearchHit>, String> {
         if query_f32.len() != self.dim {
             return Err(format!(
@@ -1678,22 +2951,74 @@ impl VecIndex {
                 self.dim
             ));
         }
-        if opts.top_k == 0 || self.uid_to_slot.is_empty() {
+        if opts.base.top_k == 0 || self.uid_to_slot.is_empty() {
             return Ok(Vec::new());
         }
-        if let Some(scope) = opts.scope_uids {
+        if let Some(scope) = opts.base.scope_uids {
+            if scope.is_empty() {
+                return Ok(Vec::new());
+            }
+        }
+        let mut q_unit = vec![0.0f32; self.dim];
+        let mut q_rot = vec![0.0f32; self.dim];
+        if normalize_f32(query_f32, &mut q_unit) {
+            self.rotator.rotate(&q_unit, &mut q_rot);
+        }
+        self.search_rotated_v2(&q_rot, opts, opts.exclude_uids)
+    }
+
+    fn search_rotated_v2(
+        &self,
+        q_rot: &[f32],
+        opts: &VecSearchV2Options<'_>,
+        exclude_uids: Option<&HashSet<u64>>,
+    ) -> Result<Vec<VecSearchHit>, String> {
+        if opts.base.top_k == 0 || self.uid_to_slot.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some(scope) = opts.base.scope_uids {
             if scope.is_empty() {
                 return Ok(Vec::new());
             }
         }
 
-        let (q_norm, q_bits) = quantize_query(query_f32, self.words_per_bin);
-        let coarse_k = opts.coarse_k.max(opts.top_k * 4).min(self.uid_to_slot.len());
+        let rq = RabitqQuery4Bit::from_rotated_unit(q_rot.to_vec(), self.words_per_bin);
+        let dpp_pool_min = opts.dpp.map_or(0, |d| (d.k * 4).clamp(64, 256));
+        let min_coarse_for_top_k = opts
+            .base
+            .top_k
+            .saturating_mul(2)
+            .max(opts.base.top_k.min(2048).saturating_mul(4));
+        let coarse_k = opts
+            .base
+            .coarse_k
+            .max(min_coarse_for_top_k)
+            .max(dpp_pool_min)
+            .min(self.uid_to_slot.len());
         let wpb = self.words_per_bin;
-        let total_slots = self.uids.len();
 
-        // Stage 1: Coarse candidate selection (either direct scope lookup or Hamming scan)
-        let mut coarse: Vec<(u32, usize)> = if let Some(scope) = opts.scope_uids {
+        // Precompute centroid dots if IVF is built (only `<= 1024` centroids -> `< 0.05 ms`)
+        let centroid_dots: Vec<f32> = if self.ivf_k > 0 {
+            (0..self.ivf_k)
+                .map(|cid| {
+                    let c = &self.ivf_centroids[cid * self.dim..(cid + 1) * self.dim];
+                    dot_f32_f32_fast(c, q_rot)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        // Stage 1: Adaptive Coarse Selection (direct small scope / IVF-1024 RaBitQ / flat parallel RaBitQ)
+        let scope_len = opts.base.scope_uids.map(|s| s.len());
+        let use_ivf = self.ivf_k > 0
+            && self.ivf_bucketed_slots > 0
+            && match scope_len {
+                None => true,
+                Some(sl) => (sl as f64) >= (self.uid_to_slot.len() as f64) * 0.08,
+            };
+
+        let mut coarse: Vec<(f32, usize)> = if let Some(scope) = opts.base.scope_uids {
             if scope.len() <= coarse_k.saturating_mul(2) {
                 scope
                     .iter()
@@ -1703,59 +3028,159 @@ impl VecIndex {
                         if !self.is_alive(slot) {
                             return None;
                         }
-                        let d = hamming_words(&q_bits, &self.bits[slot * wpb..(slot + 1) * wpb]);
-                        Some((d, slot))
+                        let base_dot = self.slot_centroid_dot(slot, &centroid_dots);
+                        let [fr, pop] = self.rabitq_factors[slot];
+                        let est =
+                            rq.estimate_dot(&self.bits[slot * wpb..(slot + 1) * wpb], fr, pop, base_dot);
+                        Some((est, slot))
                     })
                     .collect()
+            } else if use_ivf {
+                self.coarse_ivf_rabitq_scan(
+                    &rq,
+                    &centroid_dots,
+                    Some(scope),
+                    exclude_uids,
+                    coarse_k,
+                    opts.nprobe,
+                )
             } else {
-                self.coarse_hamming_scan(&q_bits, Some(scope), exclude_uids, coarse_k)
+                self.coarse_flat_rabitq_scan(
+                    &rq,
+                    &centroid_dots,
+                    Some(scope),
+                    exclude_uids,
+                    coarse_k,
+                )
             }
+        } else if use_ivf {
+            self.coarse_ivf_rabitq_scan(
+                &rq,
+                &centroid_dots,
+                None,
+                exclude_uids,
+                coarse_k,
+                opts.nprobe,
+            )
         } else {
-            self.coarse_hamming_scan(&q_bits, None, exclude_uids, coarse_k)
+            self.coarse_flat_rabitq_scan(&rq, &centroid_dots, None, exclude_uids, coarse_k)
         };
 
         if coarse.len() > coarse_k {
-            coarse.select_nth_unstable_by(coarse_k, |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            coarse.select_nth_unstable_by(coarse_k, |a, b| {
+                b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+            });
             coarse.truncate(coarse_k);
         }
 
-        // Stage 2: Exact cosine fine re-ranking directly on mmapped INT8 slice
+        // Stage 2: Exact cosine fine re-ranking directly on mmapped rotated INT8 (NEON-accelerated)
         let mut fine: Vec<(u64, f32)> = Vec::with_capacity(coarse.len());
         for (_, slot) in coarse {
             let row = self.int8_row(slot);
-            let cos = dot_f32_i8(&q_norm, row, self.scales[slot]);
+            let cos = dot_f32_i8_fast(q_rot, row, self.scales[slot]);
             fine.push((self.uids[slot], cos));
         }
         fine.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
-        // Stage 3: Pure vector result OR Hybrid RRF fusion with FTS5 ranks
-        let fts_list = opts.fts_ranked.filter(|s| !s.is_empty());
-        let Some(fts) = fts_list else {
-            fine.truncate(opts.top_k);
-            return Ok(fine
-                .into_iter()
-                .enumerate()
-                .map(|(rank, (uid, cos))| VecSearchHit {
-                    item_uid: uid,
-                    score: cos,
-                    cosine: Some(cos),
-                    vec_rank: Some(rank),
-                    fts_rank: None,
-                })
-                .collect());
+        Ok(self.finalize_ranked_hits(fine, opts, exclude_uids))
+    }
+
+    #[inline]
+    fn slot_centroid_dot(&self, slot: usize, centroid_dots: &[f32]) -> f32 {
+        if self.ivf_k == 0 || slot >= self.ivf_bucketed_slots {
+            return 0.0;
+        }
+        // Binary search `ivf_offsets` (length <= 1025 -> <= 10 steps)
+        let s32 = slot as u32;
+        let pos = self.ivf_offsets.partition_point(|&off| off <= s32);
+        let cid = pos.saturating_sub(1).min(centroid_dots.len().saturating_sub(1));
+        centroid_dots[cid]
+    }
+
+    fn coarse_ivf_rabitq_scan(
+        &self,
+        rq: &RabitqQuery4Bit,
+        centroid_dots: &[f32],
+        scope: Option<&HashSet<u64>>,
+        exclude_uids: Option<&HashSet<u64>>,
+        coarse_k: usize,
+        nprobe_override: Option<usize>,
+    ) -> Vec<(f32, usize)> {
+        let k = self.ivf_k;
+        let wpb = self.words_per_bin;
+        // Adaptive nprobe ensuring Recall@10 >= 95% on clustered and isotropic/anisotropic distributions
+        // while scaling upward for large `coarse_k` (> 10% of index) so high-top_k searches never starve.
+        let default_nprobe = if k <= 64 {
+            (k / 3).max(16).min(k)
+        } else if k <= 256 {
+            (k / 6).clamp(32, 64).min(k)
+        } else {
+            // For K=512..1024: probe ~96..128 buckets (~10% of buckets, < 0.8 ms at 500k, >96% Recall@10)
+            (k / 8).clamp(64, 144).min(k)
+        };
+        let avg_bucket = (self.ivf_bucketed_slots.max(1) / k.max(1)).max(1);
+        let min_probe = (coarse_k.saturating_mul(2) / avg_bucket).clamp(default_nprobe, k);
+        let nprobe = nprobe_override
+            .unwrap_or(min_probe)
+            .max(1)
+            .min(k);
+
+        let mut ranked_buckets: Vec<(f32, usize)> = centroid_dots
+            .iter()
+            .enumerate()
+            .map(|(cid, &d)| (d, cid))
+            .collect();
+        if nprobe < k {
+            ranked_buckets.select_nth_unstable_by(nprobe, |a, b| {
+                b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+            });
+            ranked_buckets.truncate(nprobe);
+        }
+
+        let scan_bucket = |&(base_dot, cid): &(f32, usize)| -> Vec<(f32, usize)> {
+            let start = self.ivf_offsets[cid] as usize;
+            let end = self.ivf_offsets[cid + 1] as usize;
+            let mut local = Vec::with_capacity(end.saturating_sub(start));
+            for slot in start..end {
+                if !self.is_alive(slot) {
+                    continue;
+                }
+                let uid = self.uids[slot];
+                if let Some(sc) = scope {
+                    if !sc.contains(&uid) {
+                        continue;
+                    }
+                }
+                if let Some(ex) = exclude_uids {
+                    if ex.contains(&uid) {
+                        continue;
+                    }
+                }
+                let [fr, pop] = self.rabitq_factors[slot];
+                let est =
+                    rq.estimate_dot(&self.bits[slot * wpb..(slot + 1) * wpb], fr, pop, base_dot);
+                local.push((est, slot));
+            }
+            local
         };
 
-        let rrf_k = opts.rrf_k.max(1.0);
-        let mut fused: HashMap<u64, (f32, Option<f32>, Option<usize>, Option<usize>)> =
-            HashMap::with_capacity(fine.len() + fts.len());
+        let mut out: Vec<(f32, usize)> = if nprobe >= 16 && self.ivf_bucketed_slots >= 4096 {
+            ranked_buckets
+                .par_iter()
+                .flat_map(scan_bucket)
+                .collect()
+        } else {
+            ranked_buckets.iter().flat_map(scan_bucket).collect()
+        };
 
-        for (rank, &(uid, cos)) in fine.iter().enumerate() {
-            let add = opts.vec_weight / (rrf_k + (rank as f32) + 1.0);
-            fused.insert(uid, (add, Some(cos), Some(rank), None));
-        }
-        for &(uid, frank) in fts {
-            if let Some(scope) = opts.scope_uids {
-                if !scope.contains(&uid) {
+        // Always scan isolated unbucketed tail (`[ivf_bucketed_slots..total_slots]`: Vault items when unlocked + uncommitted WAL)
+        for slot in self.ivf_bucketed_slots..self.uids.len() {
+            if !self.is_alive(slot) {
+                continue;
+            }
+            let uid = self.uids[slot];
+            if let Some(sc) = scope {
+                if !sc.contains(&uid) {
                     continue;
                 }
             }
@@ -1764,47 +3189,35 @@ impl VecIndex {
                     continue;
                 }
             }
-            let add = opts.fts_weight / (rrf_k + (frank as f32) + 1.0);
-            fused
-                .entry(uid)
-                .and_modify(|e| {
-                    e.0 += add;
-                    e.3 = Some(frank);
-                })
-                .or_insert((add, None, None, Some(frank)));
+            let [fr, pop] = self.rabitq_factors[slot];
+            let est = rq.estimate_dot(&self.bits[slot * wpb..(slot + 1) * wpb], fr, pop, 0.0);
+            out.push((est, slot));
         }
 
-        let mut out: Vec<VecSearchHit> = fused
-            .into_iter()
-            .map(|(uid, (score, cosine, vec_rank, fts_rank))| VecSearchHit {
-                item_uid: uid,
-                score,
-                cosine,
-                vec_rank,
-                fts_rank,
-            })
-            .collect();
-        out.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then_with(|| a.item_uid.cmp(&b.item_uid))
-        });
-        out.truncate(opts.top_k);
-        let _ = total_slots;
-        Ok(out)
+        if coarse_k > 0 && out.len() > coarse_k {
+            out.select_nth_unstable_by(coarse_k, |a, b| {
+                b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+            });
+            out.truncate(coarse_k);
+        }
+        out
     }
 
-    fn coarse_hamming_scan(
+    fn coarse_flat_rabitq_scan(
         &self,
-        q_bits: &[u64],
+        rq: &RabitqQuery4Bit,
+        centroid_dots: &[f32],
         scope: Option<&HashSet<u64>>,
         exclude_uids: Option<&HashSet<u64>>,
         coarse_k: usize,
-    ) -> Vec<(u32, usize)> {
+    ) -> Vec<(f32, usize)> {
         let total = self.uids.len();
         let wpb = self.words_per_bin;
-        let cmp_pair = |a: &(u32, usize), b: &(u32, usize)| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1));
-        if total < 50_000 {
+        let cmp_pair = |a: &(f32, usize), b: &(f32, usize)| {
+            b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+        };
+
+        if total < 32_768 {
             let mut out = Vec::with_capacity(self.uid_to_slot.len().min(total));
             for slot in 0..total {
                 if !self.is_alive(slot) {
@@ -1821,22 +3234,24 @@ impl VecIndex {
                         continue;
                     }
                 }
-                let d = hamming_words(q_bits, &self.bits[slot * wpb..(slot + 1) * wpb]);
-                out.push((d, slot));
+                let base_dot = self.slot_centroid_dot(slot, centroid_dots);
+                let [fr, pop] = self.rabitq_factors[slot];
+                let est =
+                    rq.estimate_dot(&self.bits[slot * wpb..(slot + 1) * wpb], fr, pop, base_dot);
+                out.push((est, slot));
             }
             return out;
         }
 
-        // Parallel chunked Hamming scan with bounded per-chunk top-`coarse_k` reduction
-        // (exact total order `(dist, slot)` preserved; avoids materializing 500k pairs in merge).
         let chunk_sz = 16_384usize;
         let num_chunks = total.div_ceil(chunk_sz);
-        let per_chunk: Vec<Vec<(u32, usize)>> = (0..num_chunks)
+        let per_chunk: Vec<Vec<(f32, usize)>> = (0..num_chunks)
             .into_par_iter()
             .map(|ci| {
                 let start = ci * chunk_sz;
                 let end = (start + chunk_sz).min(total);
-                let mut local = Vec::with_capacity((end - start).min(coarse_k.saturating_mul(2).max(256)));
+                let mut local =
+                    Vec::with_capacity((end - start).min(coarse_k.saturating_mul(2).max(256)));
                 for slot in start..end {
                     if !self.is_alive(slot) {
                         continue;
@@ -1852,8 +3267,15 @@ impl VecIndex {
                             continue;
                         }
                     }
-                    let d = hamming_words(q_bits, &self.bits[slot * wpb..(slot + 1) * wpb]);
-                    local.push((d, slot));
+                    let base_dot = self.slot_centroid_dot(slot, centroid_dots);
+                    let [fr, pop] = self.rabitq_factors[slot];
+                    let est = rq.estimate_dot(
+                        &self.bits[slot * wpb..(slot + 1) * wpb],
+                        fr,
+                        pop,
+                        base_dot,
+                    );
+                    local.push((est, slot));
                 }
                 if coarse_k > 0 && local.len() > coarse_k {
                     local.select_nth_unstable_by(coarse_k, cmp_pair);
@@ -1869,732 +3291,369 @@ impl VecIndex {
         }
         out
     }
+
+    /// Stage 3 + Stage 4: Optional Hybrid RRF / Calibrated Fusion + Optional Fast Cholesky DPP.
+    fn finalize_ranked_hits(
+        &self,
+        mut fine: Vec<(u64, f32)>,
+        opts: &VecSearchV2Options<'_>,
+        exclude_uids: Option<&HashSet<u64>>,
+    ) -> Vec<VecSearchHit> {
+        let fts_list = opts.base.fts_ranked.filter(|s| !s.is_empty());
+        let lex_scores = opts.lexical_scores.filter(|s| !s.is_empty());
+
+        let mut ranked: Vec<VecSearchHit> = if fts_list.is_none() && lex_scores.is_none() {
+            let cap = opts
+                .dpp
+                .map_or(opts.base.top_k, |d| (d.k * 4).clamp(opts.base.top_k.max(128), 256));
+            fine.truncate(cap);
+            fine.into_iter()
+                .enumerate()
+                .map(|(rank, (uid, cos))| VecSearchHit {
+                    item_uid: uid,
+                    score: cos,
+                    cosine: Some(cos),
+                    vec_rank: Some(rank),
+                    fts_rank: None,
+                    dpp_role: None,
+                })
+                .collect()
+        } else if opts.fusion_mode == VecFusionMode::Calibrated && lex_scores.is_some() {
+            // Distribution-calibrated fusion: z-score sigmoid on dense cosine + bounded saturation on BM25F
+            let ls = lex_scores.unwrap();
+            let (mu, sigma) = if fine.len() >= 4 {
+                let mean = fine.iter().map(|&(_, c)| c as f64).sum::<f64>() / (fine.len() as f64);
+                let var = fine
+                    .iter()
+                    .map(|&(_, c)| {
+                        let d = (c as f64) - mean;
+                        d * d
+                    })
+                    .sum::<f64>()
+                    / (fine.len() as f64);
+                (mean as f32, (var.sqrt() as f32).max(0.05))
+            } else {
+                (0.25f32, 0.15f32)
+            };
+            let mut pos_lex: Vec<f32> = ls
+                .iter()
+                .map(|&(_, s)| s.abs())
+                .filter(|&s| s.is_finite() && s > 0.0)
+                .collect();
+            pos_lex.sort_by(|a, b| a.total_cmp(b));
+            let tau = if pos_lex.is_empty() {
+                1.0
+            } else {
+                pos_lex[pos_lex.len() / 2].max(1e-4)
+            };
+
+            let mut fused: HashMap<u64, (f32, Option<f32>, Option<usize>, Option<usize>)> =
+                HashMap::with_capacity(fine.len() + ls.len());
+            for (rank, &(uid, cos)) in fine.iter().enumerate() {
+                let z = ((cos - mu) / sigma).max(0.0);
+                let cal_vec = 1.0 - (-0.65 * z).exp();
+                fused.insert(uid, (opts.base.vec_weight * cal_vec, Some(cos), Some(rank), None));
+            }
+            for (rank, &(uid, raw_b)) in ls.iter().enumerate() {
+                if let Some(scope) = opts.base.scope_uids {
+                    if !scope.contains(&uid) {
+                        continue;
+                    }
+                }
+                if let Some(ex) = exclude_uids {
+                    if ex.contains(&uid) {
+                        continue;
+                    }
+                }
+                let b = raw_b.abs().max(0.0);
+                let cal_lex = b / (b + tau);
+                let add = opts.base.fts_weight * cal_lex;
+                fused
+                    .entry(uid)
+                    .and_modify(|e| {
+                        e.0 += add;
+                        e.3 = Some(rank + 1);
+                    })
+                    .or_insert((add, None, None, Some(rank + 1)));
+            }
+            let mut out: Vec<VecSearchHit> = fused
+                .into_iter()
+                .map(|(uid, (score, cosine, vec_rank, fts_rank))| VecSearchHit {
+                    item_uid: uid,
+                    score,
+                    cosine,
+                    vec_rank,
+                    fts_rank,
+                    dpp_role: None,
+                })
+                .collect();
+            out.sort_by(|a, b| {
+                b.score
+                    .total_cmp(&a.score)
+                    .then_with(|| a.item_uid.cmp(&b.item_uid))
+            });
+            out
+        } else {
+            // Classic Hybrid RRF fusion
+            let rrf_k = opts.base.rrf_k.max(1.0);
+            let mut fused: HashMap<u64, (f32, Option<f32>, Option<usize>, Option<usize>)> =
+                HashMap::with_capacity(fine.len() + fts_list.map_or(0, |s| s.len()));
+            for (rank, &(uid, cos)) in fine.iter().enumerate() {
+                let add = opts.base.vec_weight / (rrf_k + (rank as f32) + 1.0);
+                fused.insert(uid, (add, Some(cos), Some(rank), None));
+            }
+            if let Some(fts) = fts_list {
+                for &(uid, frank) in fts {
+                    if let Some(scope) = opts.base.scope_uids {
+                        if !scope.contains(&uid) {
+                            continue;
+                        }
+                    }
+                    if let Some(ex) = exclude_uids {
+                        if ex.contains(&uid) {
+                            continue;
+                        }
+                    }
+                    let add = opts.base.fts_weight / (rrf_k + (frank as f32) + 1.0);
+                    fused
+                        .entry(uid)
+                        .and_modify(|e| {
+                            e.0 += add;
+                            e.3 = Some(frank);
+                        })
+                        .or_insert((add, None, None, Some(frank)));
+                }
+            }
+            let mut out: Vec<VecSearchHit> = fused
+                .into_iter()
+                .map(|(uid, (score, cosine, vec_rank, fts_rank))| VecSearchHit {
+                    item_uid: uid,
+                    score,
+                    cosine,
+                    vec_rank,
+                    fts_rank,
+                    dpp_role: None,
+                })
+                .collect();
+            out.sort_by(|a, b| {
+                b.score
+                    .total_cmp(&a.score)
+                    .then_with(|| a.item_uid.cmp(&b.item_uid))
+            });
+            out
+        };
+
+        // Optional Stage 4: Fast Incremental Cholesky DPP reranking (one kernel, 3 modes!)
+        if let Some(mut dpp_cfg) = opts.dpp {
+            let pool_cap = (dpp_cfg.k * 4).clamp(128, 256).min(ranked.len());
+            if pool_cap > 1 {
+                ranked.truncate(pool_cap);
+                let mut vec_bufs: Vec<Vec<f32>> = Vec::with_capacity(ranked.len());
+                let mut scores: Vec<f32> = Vec::with_capacity(ranked.len());
+                for h in &ranked {
+                    let v = self
+                        .uid_to_slot
+                        .get(&h.item_uid)
+                        .copied()
+                        .filter(|&sl| self.is_alive(sl))
+                        .map(|sl| self.get_rotated_unit_f32(sl))
+                        .unwrap_or_else(|| vec![0.0f32; self.dim]);
+                    vec_bufs.push(v);
+                    scores.push(h.cosine.unwrap_or(h.score));
+                }
+                let refs: Vec<&[f32]> = vec_bufs.iter().map(Vec::as_slice).collect();
+                dpp_cfg.k = dpp_cfg.k.min(opts.base.top_k).min(ranked.len());
+                let picks = select_dpp_mode(&refs, &scores, &dpp_cfg);
+                let mut out = Vec::with_capacity(picks.len());
+                for p in picks {
+                    let mut hit = ranked[p.index].clone();
+                    hit.dpp_role = Some(p.role.as_str().to_string());
+                    out.push(hit);
+                }
+                return out;
+            }
+        }
+
+        ranked.truncate(opts.base.top_k);
+        ranked
+    }
 }
 
-fn write_header_atomic(path: &Path, dim: usize, words_per_bin: usize, count: usize) -> Result<(), String> {
-    let mut buf = [0u8; HEADER_SIZE];
+// ============================================================================
+// Atomic Binary Header / IVF / Vault-Exclusion Persistence
+// ============================================================================
+
+#[allow(clippy::too_many_arguments)]
+fn write_header_v2_atomic(
+    path: &Path,
+    dim: usize,
+    words_per_bin: usize,
+    count: usize,
+    rot_seed: u64,
+    ivf_k: usize,
+    ivf_bucketed_slots: usize,
+    flags: u32,
+) -> Result<(), String> {
+    let mut buf = [0u8; HEADER_SIZE_V2];
     buf[0..8].copy_from_slice(HEADER_MAGIC);
-    buf[8..12].copy_from_slice(&HEADER_VERSION.to_le_bytes());
+    buf[8..12].copy_from_slice(&HEADER_VERSION_V2.to_le_bytes());
     buf[12..16].copy_from_slice(&(dim as u32).to_le_bytes());
     buf[16..20].copy_from_slice(&(words_per_bin as u32).to_le_bytes());
     buf[20..28].copy_from_slice(&(count as u64).to_le_bytes());
+    buf[28..32].copy_from_slice(&flags.to_le_bytes());
+    buf[32..40].copy_from_slice(&rot_seed.to_le_bytes());
+    buf[40..44].copy_from_slice(&(ivf_k as u32).to_le_bytes());
+    buf[44..52].copy_from_slice(&(ivf_bucketed_slots as u64).to_le_bytes());
+    let crc = crc32_ieee(&buf[..60]);
+    buf[60..64].copy_from_slice(&crc.to_le_bytes());
+
     let tmp = path.with_extension("bin.tmp");
     {
         let mut f = File::create(&tmp).map_err(|e| format!("create vec header tmp: {e}"))?;
-        f.write_all(&buf).map_err(|e| format!("write vec header tmp: {e}"))?;
+        f.write_all(&buf)
+            .map_err(|e| format!("write vec header tmp: {e}"))?;
         let _ = f.sync_data();
     }
     fs::rename(&tmp, path).map_err(|e| format!("rename vec header: {e}"))?;
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn make_vec(dim: usize, seed: u64) -> Vec<f32> {
-        let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1);
-        let mut v = Vec::with_capacity(dim);
-        for _ in 0..dim {
-            s ^= s >> 12;
-            s ^= s << 25;
-            s ^= s >> 27;
-            let f = ((s.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32) / ((1u32 << 24) as f32);
-            v.push(f * 2.0 - 1.0);
-        }
-        v
+fn write_ivf_file(
+    path: &Path,
+    dim: usize,
+    k: usize,
+    centroids: &[f32],
+    offsets: &[u32],
+) -> Result<(), String> {
+    let mut buf = Vec::with_capacity(16 + centroids.len() * 4 + offsets.len() * 4 + 4);
+    buf.extend_from_slice(IVF_MAGIC);
+    buf.extend_from_slice(&(k as u32).to_le_bytes());
+    buf.extend_from_slice(&(dim as u32).to_le_bytes());
+    buf.extend_from_slice(&(offsets.len() as u32).to_le_bytes());
+    for &c in centroids {
+        buf.extend_from_slice(&c.to_le_bytes());
     }
-
-    #[test]
-    fn vec_index_upsert_compact_reopen_scoped_and_rrf() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("trove_vec_idx_{}_{nanos}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-
-        let dim = 128usize;
-        let mut idx = VecIndex::open(&dir, dim).unwrap();
-        let mut uids = Vec::new();
-        let mut flat = Vec::new();
-        for i in 1..=200u64 {
-            uids.push(i);
-            flat.extend_from_slice(&make_vec(dim, i));
-        }
-        assert_eq!(idx.upsert_batch(&uids, &flat).unwrap(), 200);
-        assert_eq!(idx.stats().alive_count, 200);
-        assert_eq!(idx.stats().wal_pending, 200);
-
-        // Overwrite uid 42 with uid 7's vector -> verify tombstone & exact recall
-        let v7 = make_vec(dim, 7);
-        idx.upsert_batch(&[42], &v7).unwrap();
-        assert_eq!(idx.stats().alive_count, 200);
-        assert_eq!(idx.stats().tombstones, 1);
-
-        let hits = idx
-            .search_scoped_rrf(&v7, &VecSearchOptions { top_k: 5, ..Default::default() })
-            .unwrap();
-        assert!(hits.len() >= 2);
-        let top2: HashSet<u64> = hits[..2].iter().map(|h| h.item_uid).collect();
-        assert!(top2.contains(&7) && top2.contains(&42));
-        assert!(hits[0].score > 0.99);
-
-        // Scoped pre-filter excluding uid 7 -> uid 42 must be #1 and uid 7 must NOT appear!
-        let scope: HashSet<u64> = [42, 10, 20, 30].into_iter().collect();
-        let scoped = idx
-            .search_scoped_rrf(
-                &v7,
-                &VecSearchOptions {
-                    top_k: 5,
-                    scope_uids: Some(&scope),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        assert_eq!(scoped[0].item_uid, 42);
-        assert!(scoped.iter().all(|h| scope.contains(&h.item_uid)));
-
-        // Hybrid RRF combining vector + FTS rank
-        let fts = vec![(10u64, 0usize), (42u64, 1usize)];
-        let rrf = idx
-            .search_scoped_rrf(
-                &v7,
-                &VecSearchOptions {
-                    top_k: 5,
-                    scope_uids: Some(&scope),
-                    fts_ranked: Some(&fts),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        assert_eq!(rrf[0].item_uid, 42);
-        assert_eq!(rrf[0].fts_rank, Some(1));
-        assert!(rrf[0].cosine.unwrap() > 0.99);
-
-        // Compact + reopen from mmapped `int8.bin`
-        idx.compact().unwrap();
-        assert_eq!(idx.stats().tombstones, 0);
-        assert_eq!(idx.stats().wal_pending, 0);
-        assert_eq!(idx.stats().mmap_bytes, 200 * dim);
-        drop(idx);
-
-        let reopened = VecIndex::open(&dir, dim).unwrap();
-        assert_eq!(reopened.stats().alive_count, 200);
-        let hits2 = reopened
-            .search_scoped_rrf(&v7, &VecSearchOptions { top_k: 2, ..Default::default() })
-            .unwrap();
-        let top2_re: HashSet<u64> = hits2.iter().map(|h| h.item_uid).collect();
-        assert!(top2_re.contains(&7) && top2_re.contains(&42));
-
-        let _ = fs::remove_dir_all(&dir);
+    for &off in offsets {
+        buf.extend_from_slice(&off.to_le_bytes());
     }
-
-    fn perturb_vec(base: &[f32], noise_seed: u64, noise_scale: f32) -> Vec<f32> {
-        let n = make_vec(base.len(), noise_seed);
-        base.iter()
-            .zip(n.iter())
-            .map(|(&b, &d)| b + d * noise_scale)
-            .collect()
-    }
-
-    fn cosine_f32(a: &[f32], b: &[f32]) -> f32 {
-        let mut dot = 0.0f32;
-        let mut na = 0.0f32;
-        let mut nb = 0.0f32;
-        for (&x, &y) in a.iter().zip(b.iter()) {
-            dot += x * y;
-            na += x * x;
-            nb += y * y;
-        }
-        dot / (na.sqrt() * nb.sqrt())
-    }
-
-    #[test]
-    fn vec_index_get_vector_wal_mmap_overwrite_and_tombstone() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("trove_vec_get_{}_{nanos}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-
-        let dim = 256usize;
-        let mut idx = VecIndex::open(&dir, dim).unwrap();
-        let v1 = make_vec(dim, 101);
-        let v2 = make_vec(dim, 202);
-        idx.upsert_batch(&[10, 20], &[v1.as_slice(), v2.as_slice()].concat()).unwrap();
-
-        // Read from uncommitted WAL
-        let got1 = idx.get_vector(10).expect("uid 10 should exist in WAL");
-        assert_eq!(got1.len(), dim);
-        assert!(cosine_f32(&got1, &v1) > 0.999);
-        assert!(idx.get_vector(999).is_none());
-
-        // Overwrite uid 10 with v2
-        idx.upsert_batch(&[10], &v2).unwrap();
-        let got1_over = idx.get_vector(10).unwrap();
-        assert!(cosine_f32(&got1_over, &v2) > 0.999);
-
-        // Compact into mmap and reopen
-        idx.compact().unwrap();
-        drop(idx);
-        let mut reopened = VecIndex::open(&dir, dim).unwrap();
-        let got1_mmap = reopened.get_vector(10).expect("uid 10 should exist in mmap");
-        assert!(cosine_f32(&got1_mmap, &v2) > 0.999);
-
-        // Tombstone uid 10 -> get_vector returns None
-        assert_eq!(reopened.remove_batch(&[10]), 1);
-        assert!(reopened.get_vector(10).is_none());
-        assert!(reopened.get_vector(20).is_some());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn vec_index_find_near_duplicates_clusters_scoped_and_tombstoned() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("trove_vec_dups_{}_{nanos}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-
-        let dim = 384usize;
-        let mut idx = VecIndex::open(&dir, dim).unwrap();
-
-        // Cluster A (3 near-duplicates: 1001, 1002, 1003, cosine ~0.99)
-        let base_a = make_vec(dim, 1);
-        let a2 = perturb_vec(&base_a, 11, 0.08);
-        let a3 = perturb_vec(&base_a, 12, 0.10);
-
-        // Cluster B (2 near-duplicates: 2001, 2002, cosine ~0.96)
-        let base_b = make_vec(dim, 2);
-        let b2 = perturb_vec(&base_b, 21, 0.22);
-
-        let mut uids = vec![1001u64, 1002, 1003, 2001, 2002];
-        let mut flat = Vec::new();
-        for v in [&base_a, &a2, &a3, &base_b, &b2] {
-            flat.extend_from_slice(v);
-        }
-        // Plus 60 unrelated vectors
-        for k in 3000..3060u64 {
-            uids.push(k);
-            flat.extend_from_slice(&make_vec(dim, k));
-        }
-
-        idx.upsert_batch(&uids, &flat).unwrap();
-        idx.compact().unwrap();
-
-        // Full scan
-        let groups = idx.find_near_duplicates(0.93, 50, None);
-        assert_eq!(groups.len(), 2, "expected 2 duplicate clusters, got {groups:?}");
-        let g0_uids: HashSet<u64> = groups[0].iter().map(|&(u, _)| u).collect();
-        let g1_uids: HashSet<u64> = groups[1].iter().map(|&(u, _)| u).collect();
-        assert_eq!(g0_uids, HashSet::from([1001, 1002, 1003]));
-        assert_eq!(g1_uids, HashSet::from([2001, 2002]));
-        assert!(groups[0].iter().all(|&(_, s)| s >= 0.97));
-        assert!(groups[1].iter().all(|&(_, s)| s >= 0.93));
-
-        // max_groups = 1 keeps highest-similarity cluster first
-        let top1 = idx.find_near_duplicates(0.93, 1, None);
-        assert_eq!(top1.len(), 1);
-        let top1_uids: HashSet<u64> = top1[0].iter().map(|&(u, _)| u).collect();
-        assert_eq!(top1_uids, HashSet::from([1001, 1002, 1003]));
-
-        // allowed_uids scoping excludes cluster A completely and leaves only cluster B
-        let scope: HashSet<u64> = [2001, 2002, 3005, 3006].into_iter().collect();
-        let scoped = idx.find_near_duplicates(0.93, 50, Some(&scope));
-        assert_eq!(scoped.len(), 1);
-        let scoped_uids: HashSet<u64> = scoped[0].iter().map(|&(u, _)| u).collect();
-        assert_eq!(scoped_uids, HashSet::from([2001, 2002]));
-
-        // Tombstoning 2002 dissolves cluster B
-        idx.remove_batch(&[2002]);
-        let after_del = idx.find_near_duplicates(0.93, 50, None);
-        assert_eq!(after_del.len(), 1);
-        let remain_uids: HashSet<u64> = after_del[0].iter().map(|&(u, _)| u).collect();
-        assert_eq!(remain_uids, HashSet::from([1001, 1002, 1003]));
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn vec_index_corrupt_header_count_clamped_without_oom() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("trove_vec_oom_{}_{nanos}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-
-        let dim = 64usize;
-        let words_per_bin = (dim + 63) / 64;
-        // Write a header claiming u64::MAX slots with empty data files
-        let mut hdr = [0u8; HEADER_SIZE];
-        hdr[0..8].copy_from_slice(HEADER_MAGIC);
-        hdr[8..12].copy_from_slice(&HEADER_VERSION.to_le_bytes());
-        hdr[12..16].copy_from_slice(&(dim as u32).to_le_bytes());
-        hdr[16..20].copy_from_slice(&(words_per_bin as u32).to_le_bytes());
-        hdr[20..28].copy_from_slice(&u64::MAX.to_le_bytes());
-        fs::write(dir.join("header.bin"), hdr).unwrap();
-        fs::write(dir.join("uids.bin"), &[]).unwrap();
-        fs::write(dir.join("bits.bin"), &[]).unwrap();
-        fs::write(dir.join("scales.bin"), &[]).unwrap();
-        fs::write(dir.join("int8.bin"), &[]).unwrap();
-
-        let idx = VecIndex::open(&dir, dim).expect("corrupt huge header count must clamp cleanly");
-        assert_eq!(idx.stats().total_slots, 0);
-        assert_eq!(idx.stats().mmap_bytes, 0);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn vec_index_compact_failure_preserves_live_mmap_and_state() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("trove_vec_cmpfail_{}_{nanos}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-
-        let dim = 64usize;
-        let mut idx = VecIndex::open(&dir, dim).unwrap();
-        let v1 = make_vec(dim, 1);
-        let v2 = make_vec(dim, 2);
-        idx.upsert_batch(&[101], &v1).unwrap();
-        idx.compact().unwrap();
-        assert_eq!(idx.stats().mmap_bytes, dim);
-
-        // Add another vector in WAL, then obstruct `.int8.bin.tmp` with a directory so compact() fails
-        idx.upsert_batch(&[102], &v2).unwrap();
-        fs::create_dir_all(dir.join(".int8.bin.tmp")).unwrap();
-
-        let err = idx.compact();
-        assert!(err.is_err(), "compact must fail when temp path is a directory");
-
-        // In-memory state and old mmap MUST remain 100% intact and searchable without panic!
-        assert_eq!(idx.stats().mmap_bytes, dim);
-        assert_eq!(idx.stats().alive_count, 2);
-        let got1 = idx.get_vector(101).expect("uid 101 must still be readable from old mmap");
-        let got2 = idx.get_vector(102).expect("uid 102 must still be readable from WAL");
-        assert!(cosine_f32(&got1, &v1) > 0.99);
-        assert!(cosine_f32(&got2, &v2) > 0.99);
-        let hits = idx
-            .search_scoped_rrf(&v1, &VecSearchOptions::default())
-            .expect("search must succeed after failed compact");
-        assert_eq!(hits[0].item_uid, 101);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn v095_p1_vec_index_wal_delete_tombstones_survive_restart_and_compact() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "trove_v095_vec_wal_del_{}_{nanos}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-
-        let dim = 128usize;
-        let v1 = make_vec(dim, 11);
-        let v2 = make_vec(dim, 22);
-        let v3 = make_vec(dim, 33);
-        let v4 = make_vec(dim, 44);
-        let v2_new = make_vec(dim, 222);
-
-        // 1. Compact uids 1 & 2 into base mmap, add uids 3 & 4 in WAL, then delete uid 1 (base)
-        //    and uid 3 (WAL) WITHOUT calling compact().
-        {
-            let mut idx = VecIndex::open(&dir, dim).unwrap();
-            idx.upsert_batch(&[1, 2], &[v1.as_slice(), v2.as_slice()].concat())
-                .unwrap();
-            idx.compact().unwrap();
-            idx.upsert_batch(&[3, 4], &[v3.as_slice(), v4.as_slice()].concat())
-                .unwrap();
-
-            assert_eq!(idx.remove_batch(&[1, 3, 999]), 2);
-            assert!(idx.get_vector(1).is_none());
-            assert!(idx.get_vector(3).is_none());
-            assert!(idx.get_vector(2).is_some());
-            assert!(idx.get_vector(4).is_some());
-            assert_eq!(idx.stats().alive_count, 2);
-            assert!(idx.stats().wal_pending >= 4); // 2 WAL upserts + 2 WAL deletes
-        }
-
-        // 2. Reopen WITHOUT prior compact: deleted UIDs 1 & 3 MUST STAY DEAD (zero resurrection)!
-        {
-            let mut reopened = VecIndex::open(&dir, dim).unwrap();
-            assert_eq!(reopened.stats().alive_count, 2);
-            assert!(reopened.get_vector(1).is_none(), "base-mmap deleted uid 1 must not resurrect");
-            assert!(reopened.get_vector(3).is_none(), "WAL deleted uid 3 must not resurrect");
-            assert!(reopened.get_vector(2).is_some());
-            assert!(reopened.get_vector(4).is_some());
-            let hits = reopened
-                .search_scoped_rrf(&v1, &VecSearchOptions { top_k: 10, ..Default::default() })
-                .unwrap();
-            assert!(hits.iter().all(|h| h.item_uid != 1 && h.item_uid != 3));
-
-            // 3. Delete uid 2 then re-upsert uid 2 with a new vector, drop without compact
-            assert_eq!(reopened.remove_batch(&[2]), 1);
-            reopened.upsert_batch(&[2], &v2_new).unwrap();
-        }
-
-        // 4. Append torn tail bytes to wal.bin and reopen: all valid prior ops must replay cleanly
-        {
-            let mut f = OpenOptions::new().append(true).open(dir.join("wal.bin")).unwrap();
-            f.write_all(b"VWD1\x01\x02\x03").unwrap();
-        }
-        {
-            let mut reopened2 = VecIndex::open(&dir, dim).unwrap();
-            assert_eq!(reopened2.stats().alive_count, 2);
-            assert!(reopened2.get_vector(1).is_none());
-            assert!(reopened2.get_vector(3).is_none());
-            let got2 = reopened2.get_vector(2).expect("re-upserted uid 2 must be alive");
-            assert!(cosine_f32(&got2, &v2_new) > 0.999);
-            assert!(reopened2.get_vector(4).is_some());
-
-            // 5. Compact clears tombstones & wal_delete_ops cleanly
-            reopened2.compact().unwrap();
-            assert_eq!(reopened2.stats().alive_count, 2);
-            assert_eq!(reopened2.stats().tombstones, 0);
-            assert_eq!(reopened2.stats().wal_pending, 0);
-            assert!(!dir.join("wal.bin").exists());
-        }
-
-        // 6. Final reopen after compact confirms clean base state
-        let final_idx = VecIndex::open(&dir, dim).unwrap();
-        assert_eq!(final_idx.stats().alive_count, 2);
-        assert!(final_idx.get_vector(1).is_none());
-        assert!(final_idx.get_vector(3).is_none());
-        assert!(final_idx.get_vector(2).is_some());
-        assert!(final_idx.get_vector(4).is_some());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn v095_vec_index_get_vectors_batch_wal_mmap_dedup_missing_and_zero() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "trove_v095_vec_batch_{}_{nanos}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-
-        let dim = 64usize;
-        let mut idx = VecIndex::open(&dir, dim).unwrap();
-        let v1 = make_vec(dim, 101);
-        let v2 = make_vec(dim, 202);
-        let v3 = make_vec(dim, 303);
-        let v_zero = vec![0.0f32; dim];
-
-        // Compact 1 & 2 to base mmap, keep 3 & 4 (zero vec) in WAL
-        idx.upsert_batch(&[1, 2], &[v1.as_slice(), v2.as_slice()].concat())
-            .unwrap();
-        idx.compact().unwrap();
-        idx.upsert_batch(&[3, 4], &[v3.as_slice(), v_zero.as_slice()].concat())
-            .unwrap();
-        assert_eq!(idx.remove_batch(&[2]), 1);
-
-        // Request includes mmap alive (1), tombstoned (2), WAL alive (3), zero vec (4), missing (99), duplicates (1, 3)
-        let got = idx.get_vectors_batch(&[1, 2, 3, 1, 99, 4, 3]);
-        let got_uids: Vec<u64> = got.iter().map(|(u, _)| *u).collect();
-        assert_eq!(got_uids, vec![1, 3, 4]);
-        assert!(cosine_f32(&got[0].1, &v1) > 0.999);
-        assert!(cosine_f32(&got[1].1, &v3) > 0.999);
-        assert!(got[2].1.iter().all(|&x| x == 0.0));
-
-        // Empty batch returns empty
-        assert!(idx.get_vectors_batch(&[]).is_empty());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn v095_vec_index_recipe_search_positive_negative_text_missing_zero_and_rrf() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "trove_v095_vec_recipe_{}_{nanos}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-
-        // Construct clean orthogonal basis in 64-D so linear combinations are exact and unambiguous
-        let dim = 64usize;
-        let basis = |axis: usize| -> Vec<f32> {
-            let mut v = vec![0.0f32; dim];
-            v[axis] = 1.0;
-            v
-        };
-        let e0 = basis(0); // Style A
-        let e1 = basis(1); // Style B
-        let e2 = basis(2); // Unwanted Style C
-        let e0_plus_e1: Vec<f32> = e0.iter().zip(e1.iter()).map(|(a, b)| a + b).collect();
-        let e0_plus_e2: Vec<f32> = e0.iter().zip(e2.iter()).map(|(a, b)| a + b).collect();
-        let e0_minus_e2: Vec<f32> = e0.iter().zip(e2.iter()).map(|(a, b)| a - b).collect();
-        let e1_plus_e2: Vec<f32> = e1.iter().zip(e2.iter()).map(|(a, b)| a + b).collect();
-        let zero_vec = vec![0.0f32; dim];
-
-        let mut idx = VecIndex::open(&dir, dim).unwrap();
-        let uids = [1u64, 2, 3, 10, 11, 12, 13, 20];
-        let flat = [
-            e0.as_slice(),
-            e1.as_slice(),
-            e2.as_slice(),
-            e0_plus_e1.as_slice(),
-            e0_plus_e2.as_slice(),
-            e0_minus_e2.as_slice(),
-            e1_plus_e2.as_slice(),
-            zero_vec.as_slice(),
-        ]
-        .concat();
-        idx.upsert_batch(&uids, &flat).unwrap();
-        idx.compact().unwrap();
-
-        // 1. Positive moodboard centroid: +1.0 * uid(1) + 1.0 * uid(2), excludeTermUids=true -> uid 10 (e0+e1) wins!
-        let res_pos = idx
-            .recipe_search(
-                &[
-                    VecRecipeTerm { item_uid: 1, weight: 1.0 },
-                    VecRecipeTerm { item_uid: 2, weight: 1.0 },
-                    VecRecipeTerm { item_uid: 999, weight: 0.5 }, // missing UID
-                    VecRecipeTerm { item_uid: 999, weight: 0.2 }, // duplicate missing UID
-                ],
-                None,
-                1.0,
-                true,
-                &VecSearchOptions { top_k: 5, ..Default::default() },
-            )
-            .unwrap();
-        assert_eq!(res_pos.missing_uids, vec![999]);
-        assert!(!res_pos.hits.is_empty());
-        assert_eq!(res_pos.hits[0].item_uid, 10);
-        assert!(res_pos.hits[0].score > 0.99);
-        assert!(res_pos.hits.iter().all(|h| h.item_uid != 1 && h.item_uid != 2));
-
-        // 2. Negative recipe: +1.0 * uid(1) - 1.0 * uid(3) -> uid 12 (e0 - e2) must beat uid 11 (e0 + e2)!
-        let res_neg = idx
-            .recipe_search(
-                &[
-                    VecRecipeTerm { item_uid: 1, weight: 1.0 },
-                    VecRecipeTerm { item_uid: 3, weight: -1.0 },
-                ],
-                None,
-                1.0,
-                true,
-                &VecSearchOptions { top_k: 6, ..Default::default() },
-            )
-            .unwrap();
-        assert!(res_neg.missing_uids.is_empty());
-        assert_eq!(res_neg.hits[0].item_uid, 12);
-        let score_12 = res_neg.hits.iter().find(|h| h.item_uid == 12).unwrap().score;
-        let score_11 = res_neg.hits.iter().find(|h| h.item_uid == 11).unwrap().score;
-        assert!(score_12 > 0.95 && score_12 > score_11 + 0.8);
-
-        // 3. excludeTermUids = false allows uid 1 itself to rank high
-        let res_inc = idx
-            .recipe_search(
-                &[VecRecipeTerm { item_uid: 1, weight: 1.0 }],
-                None,
-                1.0,
-                false,
-                &VecSearchOptions { top_k: 3, ..Default::default() },
-            )
-            .unwrap();
-        assert_eq!(res_inc.hits[0].item_uid, 1);
-
-        // 4. Text vector overlay (`text_vec = e1`, `text_weight = 1.0`) combined with uid(1) (e0) -> uid 10 (e0+e1) wins!
-        let res_text = idx
-            .recipe_search(
-                &[VecRecipeTerm { item_uid: 1, weight: 1.0 }],
-                Some(&e1),
-                1.0,
-                true,
-                &VecSearchOptions { top_k: 3, ..Default::default() },
-            )
-            .unwrap();
-        assert_eq!(res_text.hits[0].item_uid, 10);
-
-        // 5. Cancelled zero composite vector (`+1 * uid(1) - 1 * uid(1)`) -> empty hits, no NaN
-        let res_cancel = idx
-            .recipe_search(
-                &[
-                    VecRecipeTerm { item_uid: 1, weight: 1.0 },
-                    VecRecipeTerm { item_uid: 1, weight: -1.0 },
-                ],
-                None,
-                1.0,
-                true,
-                &VecSearchOptions { top_k: 5, ..Default::default() },
-            )
-            .unwrap();
-        assert!(res_cancel.hits.is_empty());
-
-        // 6. Stored zero-vector term + all missing UIDs -> empty hits + missing reported
-        let res_zero = idx
-            .recipe_search(
-                &[
-                    VecRecipeTerm { item_uid: 20, weight: 1.0 },
-                    VecRecipeTerm { item_uid: 777, weight: 1.0 },
-                ],
-                None,
-                1.0,
-                true,
-                &VecSearchOptions { top_k: 5, ..Default::default() },
-            )
-            .unwrap();
-        assert!(res_zero.hits.is_empty());
-        assert_eq!(res_zero.missing_uids, vec![777]);
-
-        // 7. Scoped + lexical RRF with excluded term UIDs must not leak excluded UID via lexicalUids
-        let scope: HashSet<u64> = [1, 10, 11, 12].into_iter().collect();
-        let fts = vec![(1u64, 1usize), (11u64, 2usize)];
-        let res_rrf = idx
-            .recipe_search(
-                &[VecRecipeTerm { item_uid: 1, weight: 1.0 }],
-                Some(&e1),
-                1.0,
-                true,
-                &VecSearchOptions {
-                    top_k: 5,
-                    scope_uids: Some(&scope),
-                    fts_ranked: Some(&fts),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        assert!(res_rrf.hits.iter().all(|h| h.item_uid != 1 && scope.contains(&h.item_uid)));
-        assert!(res_rrf.hits.iter().any(|h| h.item_uid == 11 && h.fts_rank == Some(2)));
-
-        // 8. Dim mismatch on text_vec returns Err
-        let err = idx.recipe_search(&[], Some(&[1.0, 2.0]), 1.0, true, &VecSearchOptions::default());
-        assert!(err.is_err());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn v095_vec_index_cluster_uids_stability_partition_anti_chaining_and_zero_vec() {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "trove_v095_vec_cluster_{}_{nanos}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&dir);
-
-        let dim = 256usize;
-        let mut idx = VecIndex::open(&dir, dim).unwrap();
-
-        // Cluster A (4 tightly grouped vectors)
-        let base_a = make_vec(dim, 10);
-        let a2 = perturb_vec(&base_a, 11, 0.12);
-        let a3 = perturb_vec(&base_a, 12, 0.15);
-        let a4 = perturb_vec(&base_a, 13, 0.18);
-
-        // Cluster B (3 tightly grouped vectors)
-        let base_b = make_vec(dim, 20);
-        let b2 = perturb_vec(&base_b, 21, 0.14);
-        let b3 = perturb_vec(&base_b, 22, 0.16);
-
-        // Cluster C (2 vectors)
-        let base_c = make_vec(dim, 30);
-        let c2 = perturb_vec(&base_c, 31, 0.12);
-
-        // Bridge vector halfway between base_a and base_b (~0.707 cosine to each -> at threshold 0.68 it bridges A & B!)
-        let bridge: Vec<f32> = base_a
-            .iter()
-            .zip(base_b.iter())
-            .map(|(x, y)| x + y)
-            .collect();
-
-        // Outliers + zero vector + tombstoned vector
-        let outlier1 = make_vec(dim, 40);
-        let outlier2 = make_vec(dim, 50);
-        let zero_vec = vec![0.0f32; dim];
-        let dead_vec = make_vec(dim, 60);
-
-        let all_stored_uids = [
-            101u64, 102, 103, 104, 201, 202, 203, 301, 302, 401, 501, 502, 601, 701,
-        ];
-        let flat = [
-            base_a.as_slice(),
-            a2.as_slice(),
-            a3.as_slice(),
-            a4.as_slice(),
-            base_b.as_slice(),
-            b2.as_slice(),
-            b3.as_slice(),
-            base_c.as_slice(),
-            c2.as_slice(),
-            bridge.as_slice(),
-            outlier1.as_slice(),
-            outlier2.as_slice(),
-            zero_vec.as_slice(),
-            dead_vec.as_slice(),
-        ]
-        .concat();
-        idx.upsert_batch(&all_stored_uids, &flat).unwrap();
-        idx.compact().unwrap();
-        assert_eq!(idx.remove_batch(&[701]), 1);
-
-        // 1. Standard clustering with duplicates, missing UID (999), zero vec (601), tombstoned (701), outliers (501, 502)
-        let input = vec![
-            101, 102, 103, 104, 201, 202, 203, 301, 302, 501, 502, 601, 701, 999, 101, 202,
-        ];
-        let res1 = idx.cluster_uids(&input, 0.72, 12);
-        assert_eq!(res1.clusters.len(), 3, "expected 3 clusters, got {res1:?}");
-        // Largest cluster first (size 4, then 3, then 2)
-        assert_eq!(res1.clusters[0].uids.len(), 4);
-        assert_eq!(res1.clusters[1].uids.len(), 3);
-        assert_eq!(res1.clusters[2].uids.len(), 2);
-        for cl in &res1.clusters {
-            assert_eq!(cl.uids[0], cl.centroid_uid);
-            assert!(cl.avg_score >= 0.72 && cl.avg_score <= 1.01);
-        }
-        assert_eq!(res1.unclustered_uids, vec![501, 502, 601, 701, 999]);
-
-        // Exact disjoint partition check
-        let mut seen = HashSet::new();
-        for cl in &res1.clusters {
-            for &u in &cl.uids {
-                assert!(seen.insert(u), "duplicate uid {u} across clusters");
-            }
-        }
-        for &u in &res1.unclustered_uids {
-            assert!(seen.insert(u), "uid {u} both clustered and unclustered");
-        }
-        let expected_set: HashSet<u64> = input.iter().copied().collect();
-        assert_eq!(seen, expected_set);
-
-        // 2. Permutation stability: reversing & rotating input produces BIT-FOR-BIT identical output!
-        let mut rev_input = input.clone();
-        rev_input.reverse();
-        let res_rev = idx.cluster_uids(&rev_input, 0.72, 12);
-        assert_eq!(res_rev, res1);
-
-        let mut rot_input = input.clone();
-        rot_input.rotate_left(5);
-        let res_rot = idx.cluster_uids(&rot_input, 0.72, 12);
-        assert_eq!(res_rot, res1);
-
-        // 3. max_clusters truncation spills excess cluster UIDs into unclustered_uids cleanly
-        let res_cap = idx.cluster_uids(&input, 0.72, 2);
-        assert_eq!(res_cap.clusters.len(), 2);
-        assert!(res_cap.unclustered_uids.contains(&301));
-        assert!(res_cap.unclustered_uids.contains(&302));
-
-        // 4. Anti-chaining: bridge node 401 (~0.70 cos to both A and B) must NOT merge cluster A and cluster B!
-        let bridge_input = vec![101, 102, 103, 104, 201, 202, 203, 401];
-        let res_bridge = idx.cluster_uids(&bridge_input, 0.65, 12);
-        assert!(
-            res_bridge.clusters.len() >= 2,
-            "bridge node must not chain-collapse distinct clusters A and B: {res_bridge:?}"
-        );
-        // Verify 101 and 201 are in different clusters
-        let c_a = res_bridge.clusters.iter().position(|c| c.uids.contains(&101)).unwrap();
-        let c_b = res_bridge.clusters.iter().position(|c| c.uids.contains(&201)).unwrap();
-        assert_ne!(c_a, c_b, "cluster A and cluster B must stay separated");
-
-        // 5. Edge cases: empty, single UID, max_clusters = 0, threshold = 0.0 still keeps zero-vector unclustered
-        let empty = idx.cluster_uids(&[], 0.72, 12);
-        assert!(empty.clusters.is_empty() && empty.unclustered_uids.is_empty());
-        let single = idx.cluster_uids(&[101], 0.72, 12);
-        assert!(single.clusters.is_empty() && single.unclustered_uids == vec![101]);
-        let zero_cap = idx.cluster_uids(&[101, 102], 0.72, 0);
-        assert!(zero_cap.clusters.is_empty() && zero_cap.unclustered_uids == vec![101, 102]);
-        let thresh_zero = idx.cluster_uids(&[101, 102, 601], 0.0, 12);
-        assert_eq!(thresh_zero.unclustered_uids, vec![601]);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
+    let crc = crc32_ieee(&buf);
+    buf.extend_from_slice(&crc.to_le_bytes());
+    let mut f = File::create(path).map_err(|e| format!("create tmp ivf: {e}"))?;
+    f.write_all(&buf)
+        .map_err(|e| format!("write tmp ivf: {e}"))?;
+    let _ = f.sync_data();
+    Ok(())
 }
+
+fn load_ivf_file(
+    dir: &Path,
+    expected_dim: usize,
+    expected_k: usize,
+    base_slots: usize,
+) -> Option<(usize, Vec<f32>, Vec<u32>, usize)> {
+    let data = fs::read(dir.join("ivf.bin")).ok()?;
+    if data.len() < 20 || &data[0..4] != IVF_MAGIC {
+        return None;
+    }
+    let stored_crc = u32::from_le_bytes([
+        data[data.len() - 4],
+        data[data.len() - 3],
+        data[data.len() - 2],
+        data[data.len() - 1],
+    ]);
+    if crc32_ieee(&data[..data.len() - 4]) != stored_crc {
+        return None;
+    }
+    let k = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
+    let dim = u32::from_le_bytes([data[8], data[9], data[10], data[11]]) as usize;
+    let off_len = u32::from_le_bytes([data[12], data[13], data[14], data[15]]) as usize;
+    if k != expected_k || dim != expected_dim || off_len != k + 1 {
+        return None;
+    }
+    let cent_bytes = k.checked_mul(dim)?.checked_mul(4)?;
+    let off_bytes = off_len.checked_mul(4)?;
+    if data.len() != 16 + cent_bytes + off_bytes + 4 {
+        return None;
+    }
+    let mut centroids = Vec::with_capacity(k * dim);
+    for ch in data[16..16 + cent_bytes].chunks_exact(4) {
+        centroids.push(f32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
+    }
+    let mut offsets = Vec::with_capacity(off_len);
+    for ch in data[16 + cent_bytes..16 + cent_bytes + off_bytes].chunks_exact(4) {
+        offsets.push(u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
+    }
+    if offsets.first().copied() != Some(0) {
+        return None;
+    }
+    for w in offsets.windows(2) {
+        if w[1] < w[0] {
+            return None;
+        }
+    }
+    let bucketed = *offsets.last()? as usize;
+    if bucketed > base_slots {
+        return None;
+    }
+    Some((k, centroids, offsets, bucketed))
+}
+
+fn save_vault_excluded(dir: &Path, set: &HashSet<u64>) -> Result<(), String> {
+    let path = dir.join("vault_excl.bin");
+    if set.is_empty() {
+        let _ = fs::remove_file(&path);
+        return Ok(());
+    }
+    let mut sorted: Vec<u64> = set.iter().copied().collect();
+    sorted.sort_unstable();
+    let mut buf = Vec::with_capacity(8 + sorted.len() * 8 + 4);
+    buf.extend_from_slice(VAULT_EXCL_MAGIC);
+    buf.extend_from_slice(&(sorted.len() as u32).to_le_bytes());
+    for u in sorted {
+        buf.extend_from_slice(&u.to_le_bytes());
+    }
+    let crc = crc32_ieee(&buf);
+    buf.extend_from_slice(&crc.to_le_bytes());
+    let tmp = dir.join(".vault_excl.bin.tmp");
+    {
+        let mut f = File::create(&tmp).map_err(|e| format!("create vault_excl tmp: {e}"))?;
+        f.write_all(&buf)
+            .map_err(|e| format!("write vault_excl tmp: {e}"))?;
+        let _ = f.sync_data();
+    }
+    fs::rename(&tmp, &path).map_err(|e| format!("rename vault_excl: {e}"))?;
+    Ok(())
+}
+
+fn load_vault_excluded(dir: &Path) -> HashSet<u64> {
+    let path = dir.join("vault_excl.bin");
+    let Ok(data) = fs::read(&path) else {
+        return HashSet::new();
+    };
+    if data.len() < 12 || &data[0..4] != VAULT_EXCL_MAGIC {
+        return HashSet::new();
+    }
+    let stored_crc = u32::from_le_bytes([
+        data[data.len() - 4],
+        data[data.len() - 3],
+        data[data.len() - 2],
+        data[data.len() - 1],
+    ]);
+    if crc32_ieee(&data[..data.len() - 4]) != stored_crc {
+        return HashSet::new();
+    }
+    let n = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
+    if data.len() != 8 + n * 8 + 4 {
+        return HashSet::new();
+    }
+    let mut out = HashSet::with_capacity(n);
+    for ch in data[8..8 + n * 8].chunks_exact(8) {
+        out.insert(u64::from_le_bytes([
+            ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6], ch[7],
+        ]));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

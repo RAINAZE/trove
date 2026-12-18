@@ -39,8 +39,11 @@ enum MatroskaWebMDecoder {
     private static let idDisplayWidth: UInt32 = 0x54B0
     private static let idDisplayHeight: UInt32 = 0x54BA
     private static let idColour: UInt32 = 0x55B0
+    private static let idBitsPerChannel: UInt32 = 0x55B2
     private static let idTransferCharacteristics: UInt32 = 0x55BA
     private static let idPrimaries: UInt32 = 0x55BB
+    private static let idMatrixCoefficients: UInt32 = 0x55B1
+    private static let idRange: UInt32 = 0x55B9
     private static let idContentEncodings: UInt32 = 0x6D80
     private static let idContentEncoding: UInt32 = 0x6240
     private static let idContentEncodingType: UInt32 = 0x5033
@@ -59,6 +62,8 @@ enum MatroskaWebMDecoder {
         case hevc = "HEVC"
         case av1 = "AV1"
         case vp9 = "VP9"
+        case prores = "ProRes"
+        case mjpeg = "MJPEG"
 
         var cmCodecType: CMVideoCodecType {
             switch self {
@@ -66,6 +71,8 @@ enum MatroskaWebMDecoder {
             case .hevc: return kCMVideoCodecType_HEVC
             case .av1: return CMVideoCodecType(0x6176_3031) // 'av01' (kCMVideoCodecType_AV1)
             case .vp9: return CMVideoCodecType(0x7670_3039) // 'vp09' (kCMVideoCodecType_VP9)
+            case .prores: return kCMVideoCodecType_AppleProRes422HQ
+            case .mjpeg: return kCMVideoCodecType_JPEG
             }
         }
     }
@@ -97,6 +104,11 @@ enum MatroskaWebMDecoder {
         let displayWidth: Int
         let displayHeight: Int
         let isHDR: Bool
+        let bitDepth: UInt8
+        let colorPrimaries: UInt8
+        let transferCharacteristics: UInt8
+        let matrixCoefficients: UInt8
+        let fullRange: Bool
         let headerStripBytes: Data?
         let unsupportedEncoding: Bool
     }
@@ -627,6 +639,11 @@ enum MatroskaWebMDecoder {
         var displayWidth = 0
         var displayHeight = 0
         var isHDR = false
+        var bitDepth: UInt8 = 8
+        var colorPrimaries: UInt8 = 1
+        var transferCharacteristics: UInt8 = 1
+        var matrixCoefficients: UInt8 = 1
+        var fullRange = false
         var headerStripBytes: Data?
         var unsupportedEncoding = false
 
@@ -663,13 +680,25 @@ enum MatroskaWebMDecoder {
                         var cr = SliceReader(data, start: sub.dataStart, end: sub.dataEnd)
                         while cr.remaining > 0 {
                             guard let colEl = cr.readElementHeader() else { break }
-                            if colEl.id == idTransferCharacteristics {
-                                let tf = SliceReader.readUInt(data, start: colEl.dataStart, end: colEl.dataEnd)
+                            let val = SliceReader.readUInt(data, start: colEl.dataStart, end: colEl.dataEnd)
+                            switch colEl.id {
+                            case idBitsPerChannel:
+                                if val == 10 || val == 12 { bitDepth = UInt8(val) }
+                            case idTransferCharacteristics:
+                                transferCharacteristics = UInt8(min(255, val))
                                 // PQ (16) or HLG (18)
-                                if tf == 16 || tf == 18 { isHDR = true }
-                            } else if colEl.id == idPrimaries {
-                                let pr = SliceReader.readUInt(data, start: colEl.dataStart, end: colEl.dataEnd)
-                                if pr == 9 && isHDR { isHDR = true }
+                                if val == 16 || val == 18 {
+                                    isHDR = true
+                                    if bitDepth < 10 { bitDepth = 10 }
+                                }
+                            case idPrimaries:
+                                colorPrimaries = UInt8(min(255, val))
+                            case idMatrixCoefficients:
+                                matrixCoefficients = UInt8(min(255, val))
+                            case idRange:
+                                fullRange = (val == 2)
+                            default:
+                                break
                             }
                         }
                     default:
@@ -722,6 +751,8 @@ enum MatroskaWebMDecoder {
         case "V_MPEGH/ISO/HEVC": kind = .hevc
         case "V_AV1": kind = .av1
         case "V_VP9": kind = .vp9
+        case "V_PRORES": kind = .prores
+        case "V_MJPEG": kind = .mjpeg
         default: return nil
         }
 
@@ -737,6 +768,11 @@ enum MatroskaWebMDecoder {
             displayWidth: displayWidth > 0 ? displayWidth : resolvedW,
             displayHeight: displayHeight > 0 ? displayHeight : resolvedH,
             isHDR: isHDR,
+            bitDepth: bitDepth,
+            colorPrimaries: colorPrimaries,
+            transferCharacteristics: transferCharacteristics,
+            matrixCoefficients: matrixCoefficients,
+            fullRange: fullRange,
             headerStripBytes: headerStripBytes,
             unsupportedEncoding: unsupportedEncoding
         )
@@ -935,11 +971,15 @@ enum MatroskaWebMDecoder {
     // MARK: - VideoToolbox Hardware Decoding (H.264 / HEVC / AV1 / VP9)
 
     /// Register Apple's supplemental VideoToolbox decoders (VP9 & AV1) once per process so Intel Macs
-    /// lacking hardware AV1/VP9 silicon decode `.mkv`/`.webm` via VideoToolbox software/hybrid codecs.
+    /// lacking hardware AV1/VP9 silicon decode `.mkv`/`.webm`/`.mp4` via VideoToolbox software/hybrid codecs.
     private static let registerSupplementalDecodersOnce: Void = {
         VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
         VTRegisterSupplementalVideoDecoderIfAvailable(CMVideoCodecType(0x6176_3031)) // 'av01'
     }()
+
+    static func registerSupplementalDecoders() {
+        _ = registerSupplementalDecodersOnce
+    }
 
     private static func decodePacketsWithVideoToolbox(
         track: VideoTrackInfo,
@@ -1199,11 +1239,12 @@ enum MatroskaWebMDecoder {
             let av1C: Data
             if track.codecPrivate.count >= 4 {
                 av1C = track.codecPrivate
-            } else if let synthesized = synthesizeAV1C(fromKeyframe: samplePayload) {
+            } else if let synthesized = synthesizeAV1C(fromKeyframe: samplePayload, bitDepth: track.bitDepth) {
                 av1C = synthesized
             } else {
-                // Minimal AV1 Main Profile 8-bit av1C header
-                av1C = Data([0x81, 0x08, 0x0C, 0x00])
+                // Minimal AV1 av1C header honoring track bit depth (8/10/12-bit)
+                let bdByte: UInt8 = track.bitDepth >= 12 ? 0x6C : (track.bitDepth >= 10 ? 0x4C : 0x0C)
+                av1C = Data([0x81, 0x08, bdByte, 0x00])
             }
             if let desc = makeAtomFormatDescription(
                 codec: VideoCodecKind.av1.cmCodecType,
@@ -1217,18 +1258,72 @@ enum MatroskaWebMDecoder {
             return nil
 
         case .vp9:
+            // Matroska V_VP9 stores feature TLV entries (ID 1=profile, 2=level, 3=bitDepth, 4=chromaSubsampling),
+            // NOT an ISO 12-byte `vpcC` FullBox. Synthesize a valid ISO `vpcC` atom for VideoToolbox.
+            let vpcC = synthesizeVPCC(fromMatroskaPrivate: track.codecPrivate, track: track)
+            if let desc = makeAtomFormatDescription(
+                codec: VideoCodecKind.vp9.cmCodecType,
+                atomKey: "vpcC",
+                atomData: vpcC,
+                width: w,
+                height: h
+            ) {
+                return (desc, false)
+            }
             var descOut: CMVideoFormatDescription?
-            let ext: [CFString: Any] = track.codecPrivate.isEmpty ? [:] : [
-                kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: [
-                    "vpcC": track.codecPrivate as CFData,
-                ] as CFDictionary,
-            ]
             let status = CMVideoFormatDescriptionCreate(
                 allocator: kCFAllocatorDefault,
                 codecType: VideoCodecKind.vp9.cmCodecType,
                 width: w,
                 height: h,
-                extensions: ext.isEmpty ? nil : (ext as CFDictionary),
+                extensions: nil,
+                formatDescriptionOut: &descOut
+            )
+            if status == noErr, let desc = descOut {
+                return (desc, false)
+            }
+            return nil
+
+        case .prores:
+            var proresFourCC = VideoCodecKind.prores.cmCodecType
+            if track.codecPrivate.count >= 4 {
+                let s = track.codecPrivate.startIndex
+                let fcc = (UInt32(track.codecPrivate[s]) << 24)
+                    | (UInt32(track.codecPrivate[s + 1]) << 16)
+                    | (UInt32(track.codecPrivate[s + 2]) << 8)
+                    | UInt32(track.codecPrivate[s + 3])
+                if fcc == kCMVideoCodecType_AppleProRes4444
+                    || fcc == kCMVideoCodecType_AppleProRes4444XQ
+                    || fcc == kCMVideoCodecType_AppleProRes422HQ
+                    || fcc == kCMVideoCodecType_AppleProRes422
+                    || fcc == kCMVideoCodecType_AppleProRes422LT
+                    || fcc == kCMVideoCodecType_AppleProRes422Proxy
+                {
+                    proresFourCC = fcc
+                }
+            }
+            var descOut: CMVideoFormatDescription?
+            let status = CMVideoFormatDescriptionCreate(
+                allocator: kCFAllocatorDefault,
+                codecType: proresFourCC,
+                width: w,
+                height: h,
+                extensions: nil,
+                formatDescriptionOut: &descOut
+            )
+            if status == noErr, let desc = descOut {
+                return (desc, false)
+            }
+            return nil
+
+        case .mjpeg:
+            var descOut: CMVideoFormatDescription?
+            let status = CMVideoFormatDescriptionCreate(
+                allocator: kCFAllocatorDefault,
+                codecType: kCMVideoCodecType_JPEG,
+                width: w,
+                height: h,
+                extensions: nil,
                 formatDescriptionOut: &descOut
             )
             if status == noErr, let desc = descOut {
@@ -1383,8 +1478,45 @@ enum MatroskaWebMDecoder {
         return out.isEmpty ? nil : out
     }
 
+    /// Synthesizes a 12-byte ISO `vpcC` (version 1) FullBox from Matroska VP9 feature-TLV `CodecPrivate`
+    /// and EBML `Colour` metadata so 8/10/12-bit & HDR VP9 decodes accurately in VideoToolbox.
+    private static func synthesizeVPCC(fromMatroskaPrivate priv: Data, track: VideoTrackInfo) -> Data {
+        var profile: UInt8 = track.bitDepth >= 10 ? 2 : 0
+        var level: UInt8 = 31
+        var bitDepth: UInt8 = track.bitDepth
+        var chromaSubsampling: UInt8 = 1 // 4:2:0 colocated
+        var p = 0
+        while p + 2 <= priv.count {
+            let fid = priv[priv.startIndex + p]
+            let flen = Int(priv[priv.startIndex + p + 1])
+            p += 2
+            guard flen >= 1, p + flen <= priv.count else { break }
+            let v = priv[priv.startIndex + p]
+            switch fid {
+            case 1: profile = v
+            case 2: level = v
+            case 3: if v == 8 || v == 10 || v == 12 { bitDepth = v }
+            case 4: chromaSubsampling = v & 0x07
+            default: break
+            }
+            p += flen
+        }
+        let rangeBit: UInt8 = track.fullRange ? 1 : 0
+        let packedDepthChromaRange: UInt8 = ((bitDepth & 0x0F) << 4) | ((chromaSubsampling & 0x07) << 1) | rangeBit
+        return Data([
+            0x01, 0x00, 0x00, 0x00, // version=1, flags=0
+            profile,
+            level,
+            packedDepthChromaRange,
+            track.colorPrimaries,
+            track.transferCharacteristics,
+            track.matrixCoefficients,
+            0x00, 0x00, // codecIntializationDataSize = 0
+        ])
+    }
+
     /// Extracts an AV1 Sequence Header OBU (type = 1) from a raw AV1 keyframe and wraps it in an `av1C` record.
-    private static func synthesizeAV1C(fromKeyframe data: Data) -> Data? {
+    private static func synthesizeAV1C(fromKeyframe data: Data, bitDepth: UInt8 = 8) -> Data? {
         var pos = 0
         let n = data.count
         while pos < n {
@@ -1422,13 +1554,14 @@ enum MatroskaWebMDecoder {
             guard obuEnd <= n else { return nil }
 
             if obuType == 1 && obuSize >= 3 {
-                // Sequence Header OBU found: extract seq_profile (3 bits) and build 4-byte av1C header + config OBU
+                // Sequence Header OBU found: extract seq_profile (3 bits) and honor 8/10/12-bit track depth.
                 let b0 = data[data.startIndex + obuPayloadStart]
                 let seqProfile = (b0 >> 5) & 0x07
+                let bdFlags: UInt8 = bitDepth >= 12 ? 0x6C : (bitDepth >= 10 ? 0x4C : 0x0C)
                 var av1C = Data(capacity: 4 + (obuEnd - startOfOBU))
                 av1C.append(0x81) // marker=1, version=1
                 av1C.append((seqProfile << 5) | 0x08) // seq_profile + default level idx
-                av1C.append(0x0C) // 8-bit 4:2:0 defaults
+                av1C.append(bdFlags) // high_bitdepth / twelve_bit + 4:2:0 defaults
                 av1C.append(0x00)
                 av1C.append(data.subdata(in: startOfOBU..<obuEnd))
                 return av1C

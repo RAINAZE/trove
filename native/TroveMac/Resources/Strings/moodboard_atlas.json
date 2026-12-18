@@ -1,0 +1,1226 @@
+{
+  "atlas.crystallize.collection": {
+    "en": "Crystallize as Virtual Collection",
+    "zh-Hans": "结晶为虚拟合集"
+  },
+  "atlas.crystallize.collection_done": {
+    "en": "Crystallized %d items into virtual collection \"%@\"",
+    "zh-Hans": "已将 %d 项素材结晶为虚拟合集「%@」"
+  },
+  "atlas.crystallize.collection_failed": {
+    "en": "Failed to create virtual collection",
+    "zh-Hans": "创建虚拟合集失败"
+  },
+  "atlas.crystallize.empty_frame": {
+    "en": "No crystallizable items inside this frame",
+    "zh-Hans": "该分组框内暂无可结晶的素材"
+  },
+  "atlas.crystallize.recipe": {
+    "en": "Crystallize as Visual Recipe",
+    "zh-Hans": "结晶为视觉配方"
+  },
+  "atlas.crystallize.recipe_done": {
+    "en": "Crystallized %2$d items from \"%1$@\" into a Visual Recipe",
+    "zh-Hans": "已将分组「%@」中 %d 项结晶为视觉配方并开始反查"
+  },
+  "atlas.crystallize.tag": {
+    "en": "Crystallize as Tag",
+    "zh-Hans": "结晶为标签"
+  },
+  "atlas.crystallize.tag_done": {
+    "en": "Tagged %d items in frame with #%@",
+    "zh-Hans": "已为框内 %d 项素材打上标签 #%@"
+  },
+  "atlas.ctx.add_frame_here": {
+    "en": "Add Frame Here",
+    "zh-Hans": "在此添加分组框"
+  },
+  "atlas.ctx.add_note_here": {
+    "en": "Add Note Here",
+    "zh-Hans": "在此添加便签"
+  },
+  "atlas.ctx.crystallize_frame": {
+    "en": "Crystallize Frame…",
+    "zh-Hans": "一键结晶分组框…"
+  },
+  "atlas.ctx.fit_all": {
+    "en": "Fit All Nodes (⌘0)",
+    "zh-Hans": "适应全部节点 (⌘0)"
+  },
+  "atlas.ctx.lock_anchor": {
+    "en": "Lock as Spatial Anchor",
+    "zh-Hans": "锁定为空间锚点"
+  },
+  "atlas.ctx.paste": {
+    "en": "Paste Assets onto Canvas",
+    "zh-Hans": "粘贴素材到画布"
+  },
+  "atlas.ctx.reveal_in_wall": {
+    "en": "Reveal in Wall",
+    "zh-Hans": "在图墙中定位"
+  },
+  "atlas.ctx.save_landmark_here": {
+    "en": "Save Viewport as Landmark",
+    "zh-Hans": "将当前视口存为地标"
+  },
+  "atlas.ctx.unlock_anchor": {
+    "en": "Unlock Spatial Anchor",
+    "zh-Hans": "解除空间锚点"
+  },
+  "atlas.dim_filter.a11y": {
+    "en": "Canvas dim-in-place filter query",
+    "zh-Hans": "画布保位过滤关键词"
+  },
+  "atlas.dim_filter.close": {
+    "en": "Clear and close dim-in-place filter",
+    "zh-Hans": "清除并关闭保位过滤"
+  },
+  "atlas.dim_filter.match_count": {
+    "en": "%lld / %lld matched",
+    "zh-Hans": "%lld / %lld 命中"
+  },
+  "atlas.dim_filter.placeholder": {
+    "en": "Dim-in-place filter (dims non-matches without moving coordinates)…",
+    "zh-Hans": "画布保位过滤（原位压暗未命中，绝不移动坐标）…"
+  },
+  "atlas.hud.anchor_help": {
+    "en": "Anchored nodes keep fixed coordinates during similarity projection",
+    "zh-Hans": "锚点节点在执行相似投影时将保持原坐标不动"
+  },
+  "atlas.hud.crystallize": {
+    "en": "Crystallize",
+    "zh-Hans": "一键结晶"
+  },
+  "atlas.hud.crystallize_help": {
+    "en": "Crystallize frame items into a tag, virtual collection, or visual recipe",
+    "zh-Hans": "将分组框内素材一键结晶为标签、虚拟合集或视觉配方"
+  },
+  "atlas.hud.lock_anchor": {
+    "en": "Pin Anchor",
+    "zh-Hans": "设为锚点"
+  },
+  "atlas.hud.unlock_anchor": {
+    "en": "Unpin Anchor",
+    "zh-Hans": "解除锚点"
+  },
+  "atlas.landmark.default_name": {
+    "en": "Landmark %d",
+    "zh-Hans": "地标 %d"
+  },
+  "atlas.landmarks.clear_a11y": {
+    "en": "Clear landmark %lld",
+    "zh-Hans": "清除地标 %lld"
+  },
+  "atlas.landmarks.clear_help": {
+    "en": "Clear landmark ⌥%lld",
+    "zh-Hans": "清除地标 ⌥%lld"
+  },
+  "atlas.landmarks.empty_slot": {
+    "en": "Empty Slot",
+    "zh-Hans": "空槽位"
+  },
+  "atlas.landmarks.jump_help": {
+    "en": "Jump to landmark \"%@\" (⌥%lld)",
+    "zh-Hans": "瞬跳至地标「%@」(⌥%lld)"
+  },
+  "atlas.landmarks.jumped_toast": {
+    "en": "Jumped to landmark ⌥%d · %@",
+    "zh-Hans": "已切换至地标 ⌥%d · %@"
+  },
+  "atlas.landmarks.missing_toast": {
+    "en": "Landmark ⌥%d not set (press ⌃⌥%d to save current viewport)",
+    "zh-Hans": "地标 ⌥%d 尚未设置（按 ⌃⌥%d 保存当前视口）"
+  },
+  "atlas.landmarks.name_a11y": {
+    "en": "Landmark name",
+    "zh-Hans": "地标名称"
+  },
+  "atlas.landmarks.name_ph": {
+    "en": "Landmark name (optional)",
+    "zh-Hans": "地标名称（保存新槽位时使用，留空自动命名）"
+  },
+  "atlas.landmarks.save_a11y": {
+    "en": "Save viewport to landmark %lld",
+    "zh-Hans": "保存视口至地标 %lld"
+  },
+  "atlas.landmarks.save_help": {
+    "en": "Save current viewport to slot ⌥%lld (⌃⌥%lld)",
+    "zh-Hans": "将当前视口保存到槽位 ⌥%lld (⌃⌥%lld)"
+  },
+  "atlas.landmarks.saved_toast": {
+    "en": "Saved viewport landmark ⌥%d",
+    "zh-Hans": "已保存视口地标 ⌥%d"
+  },
+  "atlas.landmarks.title": {
+    "en": "Viewport Landmarks",
+    "zh-Hans": "视口空间地标"
+  },
+  "atlas.minimap.close_help": {
+    "en": "Hide Canvas Overview (M)",
+    "zh-Hans": "关闭画布总览 (M)"
+  },
+  "atlas.minimap.landmark_named_tip": {
+    "en": "Fly to \"%@\" (⌥%d)",
+    "zh-Hans": "跳转至「%@」(⌥%d)"
+  },
+  "atlas.minimap.landmark_tip": {
+    "en": "Fly to Landmark ⌥%d",
+    "zh-Hans": "跳转至地标 ⌥%d"
+  },
+  "atlas.minimap.title": {
+    "en": "Overview",
+    "zh-Hans": "画布总览"
+  },
+  "atlas.project.done_toast": {
+    "en": "Kept %1$d anchors fixed and projected %3$d nodes by %2$@ similarity (⌘Z to undo)",
+    "zh-Hans": "已保持 %d 个锚点不变，按 %@ 相似度投影 %d 个节点（支持 ⌘Z 撤销）"
+  },
+  "atlas.project.no_nodes": {
+    "en": "Need at least 2 asset nodes with unlocked nodes to project",
+    "zh-Hans": "需要至少 2 个可视化素材节点且存在未锁定节点才可执行锚点投影"
+  },
+  "atlas.toast.anchor_locked_one": {
+    "en": "Pinned node as spatial anchor",
+    "zh-Hans": "已将该节点锁定为空间锚点"
+  },
+  "atlas.toast.anchor_unlocked_one": {
+    "en": "Unpinned spatial anchor",
+    "zh-Hans": "已解除该节点的空间锚点"
+  },
+  "atlas.toast.anchors_locked": {
+    "en": "Pinned %d nodes as spatial anchors",
+    "zh-Hans": "已将 %d 个节点锁定为空间锚点"
+  },
+  "atlas.toast.anchors_unlocked": {
+    "en": "Unpinned %d spatial anchors",
+    "zh-Hans": "已解除 %d 个节点的空间锚点"
+  },
+  "atlas.toast.revealed_in_wall": {
+    "en": "Revealed asset in Library Wall",
+    "zh-Hans": "已在图墙中定位该素材"
+  },
+  "atlas.toolbar.anchor_project": {
+    "en": "Anchor Project",
+    "zh-Hans": "锚点投影"
+  },
+  "atlas.toolbar.dim_filter_a11y": {
+    "en": "Toggle dim-in-place filter bar",
+    "zh-Hans": "展开保位过滤栏"
+  },
+  "atlas.toolbar.dim_filter_help": {
+    "en": "Dim-in-place filter (dims non-matches without reflow · ⌘F)",
+    "zh-Hans": "保位过滤（原位压暗未命中节点，绝不重排坐标 · ⌘F）"
+  },
+  "atlas.toolbar.landmarks_a11y": {
+    "en": "Manage viewport landmarks",
+    "zh-Hans": "管理视口空间地标"
+  },
+  "atlas.toolbar.landmarks_help": {
+    "en": "Viewport landmarks (⌥1..⌥9 jump · ⌃⌥1..9 save)",
+    "zh-Hans": "视口空间地标（⌥1..⌥9 瞬跳 · ⌃⌥1..9 保存）"
+  },
+  "atlas.toolbar.minimap_a11y": {
+    "en": "Toggle Canvas Overview Minimap",
+    "zh-Hans": "切换空间缩略图总览"
+  },
+  "atlas.toolbar.minimap_help": {
+    "en": "Canvas Overview Minimap & Landmark Pins (M)",
+    "zh-Hans": "空间缩略图总览与地标图钉 (M)"
+  },
+  "atlas.undo.anchor_project": {
+    "en": "Anchor-Constrained Projection",
+    "zh-Hans": "锚点约束图集投影"
+  },
+  "floating_mb.click_through.a11y": {
+    "en": "Lock click-through",
+    "zh-Hans": "锁定鼠标穿透"
+  },
+  "floating_mb.click_through.badge": {
+    "en": "Click-Through Locked · Press ⌥⌘P to Unlock",
+    "zh-Hans": "已锁定穿透 · 按 ⌥⌘P 解锁"
+  },
+  "floating_mb.click_through.help": {
+    "en": "Lock click-through so pointer input passes to apps underneath (press ⌥⌘P to unlock)",
+    "zh-Hans": "锁定鼠标穿透（可直接在下方绘图软件操作，按 ⌥⌘P 解锁）"
+  },
+  "floating_mb.close.a11y": {
+    "en": "Close Floating Reference Board",
+    "zh-Hans": "关闭悬浮参考板"
+  },
+  "floating_mb.close.help": {
+    "en": "Close Floating Reference Board (⌥⌘P)",
+    "zh-Hans": "关闭悬浮参考板 (⌥⌘P)"
+  },
+  "floating_mb.drag_bar.help": {
+    "en": "Drag the grip or empty header area to move the Floating Reference Board",
+    "zh-Hans": "按住拖拽柄或顶栏空白处拖拽移动悬浮参考板"
+  },
+  "floating_mb.empty.desc": {
+    "en": "Drag the header to move · Pan & zoom freely · Stays synced with the main Moodboard",
+    "zh-Hans": "拖拽顶栏移动窗口 · 画布自由平移缩放 · 与主画板实时同步"
+  },
+  "floating_mb.empty.hidden_vault_desc": {
+    "en": "Unlock the Private Vault to restore display automatically",
+    "zh-Hans": "解锁私密空间后自动恢复显示"
+  },
+  "floating_mb.empty.hidden_vault_fmt": {
+    "en": "%lld Private Vault items hidden",
+    "zh-Hans": "已隐藏 %lld 项私密空间素材"
+  },
+  "floating_mb.empty.title": {
+    "en": "Drop assets here or click \"Add to Moodboard\" in the main window",
+    "zh-Hans": "拖入素材或点按主界面「加入情绪板」"
+  },
+  "floating_mb.opacity.help": {
+    "en": "Adjust Floating Reference Board opacity (30%–100%)",
+    "zh-Hans": "调整悬浮板透明度 (30%–100%)"
+  },
+  "floating_mb.pin.off_a11y": {
+    "en": "Pin Floating Reference Board on top",
+    "zh-Hans": "置顶悬浮参考板"
+  },
+  "floating_mb.pin.off_help": {
+    "en": "Not pinned (click to keep above all windows)",
+    "zh-Hans": "未置顶（点按置顶于所有窗口上方）"
+  },
+  "floating_mb.pin.on_a11y": {
+    "en": "Unpin Floating Reference Board",
+    "zh-Hans": "取消置顶悬浮参考板"
+  },
+  "floating_mb.pin.on_help": {
+    "en": "Pinned on top (click to unpin)",
+    "zh-Hans": "已置顶（点按取消置顶）"
+  },
+  "floating_mb.toast.locked_click_through": {
+    "en": "Reference board click-through locked; press ⌥⌘P or use the View menu to unlock",
+    "zh-Hans": "参考板已锁定鼠标穿透，按 ⌥⌘P 或从视图菜单解锁"
+  },
+  "floating_mb.toast.unlocked_click_through": {
+    "en": "Floating reference board click-through unlocked",
+    "zh-Hans": "已解除悬浮参考板锁定穿透"
+  },
+  "floating_mb.v095.click_through.global_badge": {
+    "en": "Click-Through Locked · Global ⌥⌘P Unlocks",
+    "zh-Hans": "已锁定穿透 · 全局热键 ⌥⌘P 随时解锁"
+  },
+  "floating_mb.v095.dock.expand_a11y": {
+    "en": "Expand Floating Reference Board",
+    "zh-Hans": "展开悬浮参考板"
+  },
+  "floating_mb.v095.dock.expand_help": {
+    "en": "Click to expand docked floating reference board",
+    "zh-Hans": "点按展开已磁吸收起的悬浮参考板"
+  },
+  "floating_mb.v095.dock_a11y": {
+    "en": "Dock to Screen Edge",
+    "zh-Hans": "磁吸收起至屏幕边缘"
+  },
+  "floating_mb.v095.dock_help": {
+    "en": "Collapse magnetically to nearest screen edge",
+    "zh-Hans": "磁吸收起至最近屏幕边缘"
+  },
+  "floating_mb.v095.flip_h_a11y": {
+    "en": "Toggle Horizontal Mirror Flip",
+    "zh-Hans": "切换水平镜像翻转"
+  },
+  "floating_mb.v095.flip_h_help": {
+    "en": "Flip reference canvas horizontally (H)",
+    "zh-Hans": "水平镜像翻转参考画布 (H)"
+  },
+  "floating_mb.v095.grayscale_a11y": {
+    "en": "Toggle Grayscale Value Check",
+    "zh-Hans": "切换黑白明度检查"
+  },
+  "floating_mb.v095.grayscale_help": {
+    "en": "Grayscale value check (G)",
+    "zh-Hans": "黑白明度检查 (G)"
+  },
+  "floating_mb.v095.opt.a11y": {
+    "en": "Floating reference board options",
+    "zh-Hans": "悬浮参考板选项"
+  },
+  "floating_mb.v095.opt.edge_snap": {
+    "en": "Magnetic Screen-Edge Snap",
+    "zh-Hans": "拖拽贴边磁吸对齐"
+  },
+  "floating_mb.v095.opt.global_hotkey": {
+    "en": "Enable Global Click-Through Unlock Hotkey (⌥⌘P)",
+    "zh-Hans": "启用全局穿透解锁热键 (⌥⌘P)"
+  },
+  "floating_mb.v095.opt.help": {
+    "en": "Floating board options (magnetic edge snap & global unlock hotkey)",
+    "zh-Hans": "悬浮参考板高级选项（边缘磁吸与全局解锁热键）"
+  },
+  "floating_mb.v095.opt.reset_checks": {
+    "en": "Reset Grayscale & Flip Checks",
+    "zh-Hans": "重置明度与镜像检查"
+  },
+  "floating_mb.v095.redo_a11y": {
+    "en": "Redo Floating Board Edit",
+    "zh-Hans": "重做悬浮板操作"
+  },
+  "floating_mb.v095.redo_help": {
+    "en": "Redo floating board edit (⇧⌘Z)",
+    "zh-Hans": "重做悬浮板操作 (⇧⌘Z)"
+  },
+  "floating_mb.v095.toast.locked_global": {
+    "en": "Reference board click-through locked; press ⌥⌘P globally anytime to unlock",
+    "zh-Hans": "参考板已锁定鼠标穿透，全局按 ⌥⌘P 可随时解锁"
+  },
+  "floating_mb.v095.undo_a11y": {
+    "en": "Undo Floating Board Edit",
+    "zh-Hans": "撤销悬浮板操作"
+  },
+  "floating_mb.v095.undo_help": {
+    "en": "Undo floating board edit (⌘Z)",
+    "zh-Hans": "撤销悬浮板操作 (⌘Z)"
+  },
+  "floating_mb.window_title": {
+    "en": "Trove Floating Reference Board",
+    "zh-Hans": "Trove 悬浮参考板"
+  },
+  "floating_mb.zoom_reset.help": {
+    "en": "Reset canvas zoom and center",
+    "zh-Hans": "重置画布缩放与居中"
+  },
+  "moodboard.apple_photos_no_external": {
+    "en": "Apple Photos live libraries don’t support importing external files. Drag assets from the current library instead.",
+    "zh-Hans": "Apple 照片实时挂载库不支持导入外部磁盘文件，请直接拖入当前库内素材"
+  },
+  "moodboard.connector.connect": {
+    "en": "Connect",
+    "zh-Hans": "连线"
+  },
+  "moodboard.connector.connect_help": {
+    "en": "Connect the two selected nodes with an arrow",
+    "zh-Hans": "在所选两个节点间建立带箭头连线"
+  },
+  "moodboard.connector.disconnect": {
+    "en": "Disconnect",
+    "zh-Hans": "断开连线"
+  },
+  "moodboard.connector.disconnect_help": {
+    "en": "Remove the connection between these two nodes",
+    "zh-Hans": "断开这两个节点之间的连线"
+  },
+  "moodboard.default_name": {
+    "en": "Default Moodboard",
+    "zh-Hans": "默认情绪板"
+  },
+  "moodboard.drop.import_reason": {
+    "en": "Dropped onto Moodboard",
+    "zh-Hans": "拖入情绪板"
+  },
+  "moodboard.export.a11y": {
+    "en": "Export Moodboard",
+    "zh-Hans": "导出情绪板"
+  },
+  "moodboard.export.help": {
+    "en": "Export the current moodboard as a Display P3 PNG or PDF in the background",
+    "zh-Hans": "后台导出当前情绪板为高清 Display P3 PNG 或 PDF"
+  },
+  "moodboard.export.pdf": {
+    "en": "Export PDF Board…",
+    "zh-Hans": "导出 PDF 画板…"
+  },
+  "moodboard.export.pdf_done": {
+    "en": "Exported PDF moodboard",
+    "zh-Hans": "已导出 PDF 情绪板"
+  },
+  "moodboard.export.pdf_failed": {
+    "en": "Couldn’t create PDF context",
+    "zh-Hans": "创建 PDF 上下文失败"
+  },
+  "moodboard.export.pdf_save_failed": {
+    "en": "Couldn’t save PDF: %@",
+    "zh-Hans": "保存 PDF 失败：%@"
+  },
+  "moodboard.export.pdf_title": {
+    "en": "Export Moodboard as PDF",
+    "zh-Hans": "导出情绪板 PDF"
+  },
+  "moodboard.export.png": {
+    "en": "Export High-Res PNG (2×)…",
+    "zh-Hans": "导出高清 PNG (2×)…"
+  },
+  "moodboard.export.png_done": {
+    "en": "Exported high-res PNG (%@)",
+    "zh-Hans": "已导出高清 PNG (%@)"
+  },
+  "moodboard.export.png_failed": {
+    "en": "Couldn’t create export canvas",
+    "zh-Hans": "创建导出画布失败"
+  },
+  "moodboard.export.png_save_failed": {
+    "en": "Couldn’t save PNG: %@",
+    "zh-Hans": "保存 PNG 失败：%@"
+  },
+  "moodboard.export.png_title": {
+    "en": "Export High-Res Moodboard PNG (2× · Display P3)",
+    "zh-Hans": "导出高清情绪板 PNG (2× · Display P3)"
+  },
+  "moodboard.floating.drop_reason": {
+    "en": "Dropped onto Floating Reference Board",
+    "zh-Hans": "拖入悬浮参考板"
+  },
+  "moodboard.paste_note_title": {
+    "en": "Pasted Note",
+    "zh-Hans": "粘贴便签"
+  },
+  "moodboard.redo.a11y": {
+    "en": "Redo Moodboard Edit",
+    "zh-Hans": "重做画板编辑"
+  },
+  "moodboard.redo.help": {
+    "en": "Redo moodboard edit (⇧⌘Z)",
+    "zh-Hans": "重做画板编辑 (⇧⌘Z)"
+  },
+  "moodboard.redo.help_label": {
+    "en": "Redo: %@ (⇧⌘Z)",
+    "zh-Hans": "重做：%@ (⇧⌘Z)"
+  },
+  "moodboard.s2.action.bring_front": {
+    "en": "Bring to Front",
+    "zh-Hans": "置于顶层"
+  },
+  "moodboard.s2.action.reset_rotation_help": {
+    "en": "Reset Rotation",
+    "zh-Hans": "归零旋转角度"
+  },
+  "moodboard.s2.action.rotate_left": {
+    "en": "Rotate Left 15°",
+    "zh-Hans": "左旋 15°"
+  },
+  "moodboard.s2.action.rotate_left_a11y": {
+    "en": "Rotate left 15 degrees",
+    "zh-Hans": "左旋 15 度"
+  },
+  "moodboard.s2.action.rotate_right": {
+    "en": "Rotate Right 15°",
+    "zh-Hans": "右旋 15°"
+  },
+  "moodboard.s2.action.rotate_right_a11y": {
+    "en": "Rotate right 15 degrees",
+    "zh-Hans": "右旋 15 度"
+  },
+  "moodboard.s2.action.send_back": {
+    "en": "Send to Back",
+    "zh-Hans": "置于底层"
+  },
+  "moodboard.s2.alert.delete_confirm": {
+    "en": "Delete Board",
+    "zh-Hans": "删除画板"
+  },
+  "moodboard.s2.alert.delete_msg": {
+    "en": "Only this board's layout and notes will be removed. Original assets in your library will not be deleted.",
+    "zh-Hans": "仅删除该画板排布与便签，不会删除资源库中的任何原始素材。"
+  },
+  "moodboard.s2.alert.delete_title": {
+    "en": "Delete Moodboard \"%@\"?",
+    "zh-Hans": "删除情绪板「%@」？"
+  },
+  "moodboard.s2.align.distribute_h": {
+    "en": "Distribute Horizontally",
+    "zh-Hans": "水平均匀分布"
+  },
+  "moodboard.s2.align.left": {
+    "en": "Align Left",
+    "zh-Hans": "左对齐"
+  },
+  "moodboard.s2.align.left_a11y": {
+    "en": "Align selected nodes left",
+    "zh-Hans": "所选节点左对齐"
+  },
+  "moodboard.s2.align.top": {
+    "en": "Align Top",
+    "zh-Hans": "顶对齐"
+  },
+  "moodboard.s2.align.top_a11y": {
+    "en": "Align selected nodes top",
+    "zh-Hans": "所选节点顶对齐"
+  },
+  "moodboard.s2.board_copy_name": {
+    "en": "%@ Copy",
+    "zh-Hans": "%@ 副本"
+  },
+  "moodboard.s2.board_menu.a11y": {
+    "en": "Switch or manage moodboards, current: %@",
+    "zh-Hans": "切换或管理情绪板，当前为 %@"
+  },
+  "moodboard.s2.btn.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "moodboard.s2.btn.create": {
+    "en": "Create",
+    "zh-Hans": "创建"
+  },
+  "moodboard.s2.btn.floating_board": {
+    "en": "Floating Board",
+    "zh-Hans": "悬浮参考板"
+  },
+  "moodboard.s2.btn.floating_board_help": {
+    "en": "Open in an always-on-top translucent reference board (⌥⌘P)",
+    "zh-Hans": "在置顶透明参考板中打开 (⌥⌘P)"
+  },
+  "moodboard.s2.btn.new_note": {
+    "en": "New Note",
+    "zh-Hans": "新建便签"
+  },
+  "moodboard.s2.btn.save": {
+    "en": "Save",
+    "zh-Hans": "保存"
+  },
+  "moodboard.s2.card.edit_note": {
+    "en": "Edit Note",
+    "zh-Hans": "编辑备注"
+  },
+  "moodboard.s2.card.note_ph": {
+    "en": "Add notes on lighting, composition, or color…",
+    "zh-Hans": "输入灯光、构图或色彩说明…"
+  },
+  "moodboard.s2.card.note_title": {
+    "en": "Card Note",
+    "zh-Hans": "卡片备注"
+  },
+  "moodboard.s2.card.resize_help": {
+    "en": "Drag to resize card",
+    "zh-Hans": "拖拽缩放卡片"
+  },
+  "moodboard.s2.color.lavender": {
+    "en": "Lavender",
+    "zh-Hans": "淡紫"
+  },
+  "moodboard.s2.color.light_gray": {
+    "en": "Light Gray",
+    "zh-Hans": "浅灰"
+  },
+  "moodboard.s2.color.mint": {
+    "en": "Mint",
+    "zh-Hans": "薄荷"
+  },
+  "moodboard.s2.color.sakura_pink": {
+    "en": "Sakura Pink",
+    "zh-Hans": "樱粉"
+  },
+  "moodboard.s2.color.sky_blue": {
+    "en": "Sky Blue",
+    "zh-Hans": "天蓝"
+  },
+  "moodboard.s2.color.warm_yellow": {
+    "en": "Warm Yellow",
+    "zh-Hans": "暖黄"
+  },
+  "moodboard.s2.ctx.disable_aspect_lock": {
+    "en": "Unlock Aspect Ratio",
+    "zh-Hans": "关闭等比锁定"
+  },
+  "moodboard.s2.ctx.edit_text": {
+    "en": "Edit Title & Body…",
+    "zh-Hans": "编辑标题与正文…"
+  },
+  "moodboard.s2.ctx.enable_aspect_lock": {
+    "en": "Lock Aspect Ratio",
+    "zh-Hans": "开启等比锁定"
+  },
+  "moodboard.s2.ctx.lock_node_pos": {
+    "en": "Lock Node Position",
+    "zh-Hans": "锁定节点位置"
+  },
+  "moodboard.s2.ctx.open_lightbox": {
+    "en": "View in Lightbox",
+    "zh-Hans": "在灯箱中查看"
+  },
+  "moodboard.s2.ctx.reset_angle": {
+    "en": "Reset Rotation (0°)",
+    "zh-Hans": "重置角度 (0°)"
+  },
+  "moodboard.s2.default_name": {
+    "en": "Default Moodboard",
+    "zh-Hans": "默认情绪板"
+  },
+  "moodboard.s2.editor.swatch_label": {
+    "en": "Color",
+    "zh-Hans": "色卡"
+  },
+  "moodboard.s2.editor.title": {
+    "en": "Edit Node",
+    "zh-Hans": "编辑节点内容"
+  },
+  "moodboard.s2.editor.title_ph": {
+    "en": "Title (optional)",
+    "zh-Hans": "标题（可选）"
+  },
+  "moodboard.s2.empty.add_selected": {
+    "en": "Add Selected Assets",
+    "zh-Hans": "添加已选素材"
+  },
+  "moodboard.s2.empty.add_selected_help": {
+    "en": "Add selected library assets to this moodboard",
+    "zh-Hans": "将图库中已选素材添加到情绪板"
+  },
+  "moodboard.s2.empty.add_selected_n": {
+    "en": "Add Selected (%lld)",
+    "zh-Hans": "添加已选素材 (%lld)"
+  },
+  "moodboard.s2.empty.desc": {
+    "en": "Drag files from Finder, press ⌘V to paste, insert notes or section frames, or select assets in the library and click Add Selected.",
+    "zh-Hans": "拖入 Finder 文件、按 ⌘V 粘贴已复制素材、插入便签与分组框，或在图库选中后点按「添加已选」。"
+  },
+  "moodboard.s2.empty.title": {
+    "en": "Moodboard Is Empty",
+    "zh-Hans": "情绪板暂无素材"
+  },
+  "moodboard.s2.excerpt.default_title": {
+    "en": "Book Excerpt",
+    "zh-Hans": "画册摘页"
+  },
+  "moodboard.s2.frame.default_title": {
+    "en": "Section Frame",
+    "zh-Hans": "分组区域"
+  },
+  "moodboard.s2.hud.aspect_lock_a11y": {
+    "en": "Toggle aspect ratio lock",
+    "zh-Hans": "切换等比缩放锁定"
+  },
+  "moodboard.s2.hud.aspect_lock_off": {
+    "en": "Aspect Ratio Lock: Off (Free Resize)",
+    "zh-Hans": "缩放等比锁定：关（自由拉伸）"
+  },
+  "moodboard.s2.hud.aspect_lock_on": {
+    "en": "Aspect Ratio Lock: On",
+    "zh-Hans": "缩放等比锁定：开"
+  },
+  "moodboard.s2.hud.lock_node": {
+    "en": "Lock Node",
+    "zh-Hans": "锁定节点"
+  },
+  "moodboard.s2.hud.lock_pos": {
+    "en": "Lock Position",
+    "zh-Hans": "锁定位置"
+  },
+  "moodboard.s2.hud.remove_a11y": {
+    "en": "Remove selected elements from board",
+    "zh-Hans": "从画板移除选中元素"
+  },
+  "moodboard.s2.hud.remove_help": {
+    "en": "Remove Selected from Board (⌫)",
+    "zh-Hans": "从画板移除选中项 (⌫)"
+  },
+  "moodboard.s2.hud.selected_count": {
+    "en": "%lld Selected",
+    "zh-Hans": "已选 %lld 项"
+  },
+  "moodboard.s2.hud.unlock_node": {
+    "en": "Unlock Node",
+    "zh-Hans": "解锁节点"
+  },
+  "moodboard.s2.hud.unlock_pos": {
+    "en": "Unlock Position",
+    "zh-Hans": "解锁位置"
+  },
+  "moodboard.s2.insert.frame": {
+    "en": "Add Section Frame",
+    "zh-Hans": "添加分组框"
+  },
+  "moodboard.s2.insert.note": {
+    "en": "Add Sticky Note",
+    "zh-Hans": "添加便签文字"
+  },
+  "moodboard.s2.insert.paste": {
+    "en": "Paste from Clipboard (⌘V)",
+    "zh-Hans": "粘贴剪贴板到画板 (⌘V)"
+  },
+  "moodboard.s2.insert.swatch": {
+    "en": "Extract Board Palette",
+    "zh-Hans": "提取画板主色卡"
+  },
+  "moodboard.s2.marquee.a11y": {
+    "en": "Toggle marquee selection mode",
+    "zh-Hans": "切换框选多选模式"
+  },
+  "moodboard.s2.marquee.help_off": {
+    "en": "Toggle marquee selection mode (or hold Shift to drag-select)",
+    "zh-Hans": "切换框选多选模式（也可按住 Shift 框选）"
+  },
+  "moodboard.s2.marquee.help_on": {
+    "en": "Marquee selection active (or hold Shift to drag-select)",
+    "zh-Hans": "框选模式已开启（也可随时按住 Shift 框选）"
+  },
+  "moodboard.s2.menu.delete_board": {
+    "en": "Delete Current Board…",
+    "zh-Hans": "删除当前画板…"
+  },
+  "moodboard.s2.menu.duplicate_board": {
+    "en": "Duplicate Current Board",
+    "zh-Hans": "复制当前画板"
+  },
+  "moodboard.s2.menu.new_board": {
+    "en": "New Moodboard…",
+    "zh-Hans": "新建情绪板…"
+  },
+  "moodboard.s2.menu.rename_board": {
+    "en": "Rename Current Board…",
+    "zh-Hans": "重命名当前画板…"
+  },
+  "moodboard.s2.new_board_fallback": {
+    "en": "New Moodboard",
+    "zh-Hans": "新情绪板"
+  },
+  "moodboard.s2.node.edit_content": {
+    "en": "Edit Content",
+    "zh-Hans": "编辑内容"
+  },
+  "moodboard.s2.node.jump_book": {
+    "en": "Jump to Source Book Page",
+    "zh-Hans": "回跳原书页码"
+  },
+  "moodboard.s2.node.remove": {
+    "en": "Remove from Board",
+    "zh-Hans": "从画板移除"
+  },
+  "moodboard.s2.node.resize_aspect_help": {
+    "en": "Drag to resize proportionally",
+    "zh-Hans": "拖拽等比缩放"
+  },
+  "moodboard.s2.node.resize_free_help": {
+    "en": "Drag to resize freely",
+    "zh-Hans": "拖拽自由缩放"
+  },
+  "moodboard.s2.node.view_large": {
+    "en": "View in Lightbox",
+    "zh-Hans": "查看大图"
+  },
+  "moodboard.s2.note.default_title": {
+    "en": "Note",
+    "zh-Hans": "便签"
+  },
+  "moodboard.s2.note.empty_placeholder": {
+    "en": "Empty Note",
+    "zh-Hans": "空便签"
+  },
+  "moodboard.s2.note.empty_prompt": {
+    "en": "Double-click to edit…",
+    "zh-Hans": "双击编辑内容…"
+  },
+  "moodboard.s2.note.initial_body": {
+    "en": "Double-click to edit note…",
+    "zh-Hans": "双击编辑灵感笔记…"
+  },
+  "moodboard.s2.note.initial_title": {
+    "en": "Idea Note",
+    "zh-Hans": "灵感便签"
+  },
+  "moodboard.s2.sheet.board_name_ph": {
+    "en": "Board name",
+    "zh-Hans": "画板名称"
+  },
+  "moodboard.s2.sheet.new_title": {
+    "en": "New Moodboard",
+    "zh-Hans": "新建情绪板"
+  },
+  "moodboard.s2.sheet.rename_ph": {
+    "en": "Enter a new board name",
+    "zh-Hans": "输入新的画板名称"
+  },
+  "moodboard.s2.sheet.rename_title": {
+    "en": "Rename Moodboard",
+    "zh-Hans": "重命名情绪板"
+  },
+  "moodboard.s2.swatch.board_title": {
+    "en": "Board Palette",
+    "zh-Hans": "画板主色卡"
+  },
+  "moodboard.s2.swatch.color_count": {
+    "en": "%lld colors",
+    "zh-Hans": "%lld 色"
+  },
+  "moodboard.s2.swatch.copy_help": {
+    "en": "Click to copy %@",
+    "zh-Hans": "点按复制 %@"
+  },
+  "moodboard.s2.swatch.short_title": {
+    "en": "Color Swatch",
+    "zh-Hans": "主色卡"
+  },
+  "moodboard.s2.toast.added_frame": {
+    "en": "Added section frame (double-click title to edit)",
+    "zh-Hans": "已添加分组框（双击标题可编辑）"
+  },
+  "moodboard.s2.toast.arranged_color": {
+    "en": "Arranged board images by hue and lightness",
+    "zh-Hans": "已按色相与明度无重叠排布画板图片"
+  },
+  "moodboard.s2.toast.deleted_board": {
+    "en": "Deleted moodboard \"%@\"",
+    "zh-Hans": "已删除情绪板「%@」"
+  },
+  "moodboard.s2.toast.extracted_swatch": {
+    "en": "Extracted %lld dominant colors (click any swatch to copy HEX)",
+    "zh-Hans": "已提取 %lld 个主色生成色卡（点按色块可复制 HEX）"
+  },
+  "moodboard.s2.toast.no_palette": {
+    "en": "No images with color palette data on this board",
+    "zh-Hans": "当前画板暂无含主色数据的图片素材，无法提取主色卡"
+  },
+  "moodboard.s2.toast.renamed_board": {
+    "en": "Renamed board to \"%@\"",
+    "zh-Hans": "已将画板重命名为「%@」"
+  },
+  "moodboard.s2.toolbar.add_selected": {
+    "en": "Add Selected",
+    "zh-Hans": "添加已选"
+  },
+  "moodboard.s2.toolbar.add_selected_a11y": {
+    "en": "Add selected library items to moodboard",
+    "zh-Hans": "添加图库中已选素材到情绪板"
+  },
+  "moodboard.s2.toolbar.add_selected_help_n": {
+    "en": "Add %lld selected library items to the current board",
+    "zh-Hans": "将图库中已选中的 %lld 项素材添加到当前画板"
+  },
+  "moodboard.s2.toolbar.arrange_color": {
+    "en": "By Color",
+    "zh-Hans": "按色调"
+  },
+  "moodboard.s2.toolbar.arrange_color_a11y": {
+    "en": "Auto-arrange by color",
+    "zh-Hans": "按色调自动排布"
+  },
+  "moodboard.s2.toolbar.floating_pin": {
+    "en": "Pin Floating",
+    "zh-Hans": "悬浮置顶"
+  },
+  "moodboard.s2.toolbar.floating_pin_a11y": {
+    "en": "Open floating reference board",
+    "zh-Hans": "打开悬浮置顶参考板"
+  },
+  "moodboard.s2.toolbar.floating_pin_help": {
+    "en": "Open current board in a borderless always-on-top reference window (⌥⌘P)",
+    "zh-Hans": "在无边框置顶参考板中打开当前画板 (⌥⌘P)"
+  },
+  "moodboard.s2.toolbar.insert": {
+    "en": "Insert",
+    "zh-Hans": "插入"
+  },
+  "moodboard.s2.toolbar.insert_a11y": {
+    "en": "Insert moodboard element",
+    "zh-Hans": "插入情绪板元素"
+  },
+  "moodboard.s2.toolbar.insert_help": {
+    "en": "Insert sticky notes, section frames, color swatches, or paste assets",
+    "zh-Hans": "插入便签、分组框、自动主色卡或粘贴素材"
+  },
+  "moodboard.s2.toolbar.selected_count": {
+    "en": "Selected (%lld)",
+    "zh-Hans": "已选 (%lld)"
+  },
+  "moodboard.s2.undo.add_assets": {
+    "en": "Add Assets to Board",
+    "zh-Hans": "添加素材到画板"
+  },
+  "moodboard.s2.undo.add_frame": {
+    "en": "Add Section Frame",
+    "zh-Hans": "添加分组框"
+  },
+  "moodboard.s2.undo.align": {
+    "en": "Align Nodes",
+    "zh-Hans": "对齐节点"
+  },
+  "moodboard.s2.undo.arrange_color": {
+    "en": "Arrange by Color",
+    "zh-Hans": "按色调排布"
+  },
+  "moodboard.s2.undo.create_board": {
+    "en": "Create Board \"%@\"",
+    "zh-Hans": "新建画板「%@」"
+  },
+  "moodboard.s2.undo.delete_board": {
+    "en": "Delete Board \"%@\"",
+    "zh-Hans": "删除画板「%@」"
+  },
+  "moodboard.s2.undo.extract_swatch": {
+    "en": "Extract Color Swatch",
+    "zh-Hans": "提取主色卡"
+  },
+  "moodboard.s2.undo.remove": {
+    "en": "Remove Node",
+    "zh-Hans": "移除节点"
+  },
+  "moodboard.s2.undo.rename_board": {
+    "en": "Rename Board",
+    "zh-Hans": "重命名画板"
+  },
+  "moodboard.s2.undo.reset_rotation": {
+    "en": "Reset Rotation",
+    "zh-Hans": "归零角度"
+  },
+  "moodboard.s2.undo.resize": {
+    "en": "Resize Node",
+    "zh-Hans": "调整大小"
+  },
+  "moodboard.s2.undo.rotate": {
+    "en": "Rotate Node",
+    "zh-Hans": "旋转节点"
+  },
+  "moodboard.s2.undo.toggle_aspect_lock": {
+    "en": "Toggle Aspect Lock",
+    "zh-Hans": "切换等比锁定"
+  },
+  "moodboard.s2.undo.toggle_lock": {
+    "en": "Toggle Lock",
+    "zh-Hans": "切换锁定"
+  },
+  "moodboard.s2.zoom.in": {
+    "en": "Zoom In",
+    "zh-Hans": "放大画布"
+  },
+  "moodboard.s2.zoom.out": {
+    "en": "Zoom Out",
+    "zh-Hans": "缩小画布"
+  },
+  "moodboard.s2.zoom.reset_a11y": {
+    "en": "Reset canvas zoom, currently %lld%%",
+    "zh-Hans": "重置画布缩放，当前 %lld%%"
+  },
+  "moodboard.s2.zoom.reset_help": {
+    "en": "Reset View (100%)",
+    "zh-Hans": "重置视图 (100%)"
+  },
+  "moodboard.toast.connected": {
+    "en": "Connected nodes",
+    "zh-Hans": "已建立节点连线"
+  },
+  "moodboard.toast.copied_swatch": {
+    "en": "Copied dominant color %@",
+    "zh-Hans": "已复制主色 %@"
+  },
+  "moodboard.toast.disconnected": {
+    "en": "Disconnected nodes",
+    "zh-Hans": "已断开节点连线"
+  },
+  "moodboard.toast.dropped_items": {
+    "en": "Added %d assets to moodboard",
+    "zh-Hans": "已拖入 %d 项素材到情绪板"
+  },
+  "moodboard.toast.duplicated_board": {
+    "en": "Duplicated moodboard “%@”",
+    "zh-Hans": "已复制情绪板「%@」"
+  },
+  "moodboard.toast.imported_to_board": {
+    "en": "Imported and added %d assets to moodboard",
+    "zh-Hans": "已导入并添加到情绪板 (%d 项)"
+  },
+  "moodboard.toast.pasted_items": {
+    "en": "Pasted %d assets onto moodboard",
+    "zh-Hans": "已粘贴 %d 项素材到情绪板"
+  },
+  "moodboard.toast.pasted_note": {
+    "en": "Pasted text as a board note",
+    "zh-Hans": "已粘贴文本为画板便签"
+  },
+  "moodboard.toast.redone": {
+    "en": "Redid: %@",
+    "zh-Hans": "已重做：%@"
+  },
+  "moodboard.toast.undone": {
+    "en": "Undid: %@",
+    "zh-Hans": "已撤销：%@"
+  },
+  "moodboard.undo.a11y": {
+    "en": "Undo Moodboard Edit",
+    "zh-Hans": "撤销画板编辑"
+  },
+  "moodboard.undo.bring_front": {
+    "en": "Bring to Front",
+    "zh-Hans": "置于顶层"
+  },
+  "moodboard.undo.drop": {
+    "en": "Drop Assets",
+    "zh-Hans": "拖入素材"
+  },
+  "moodboard.undo.drop_external": {
+    "en": "Drop External Assets",
+    "zh-Hans": "拖入外部素材"
+  },
+  "moodboard.undo.duplicate_board": {
+    "en": "Duplicate Moodboard",
+    "zh-Hans": "复制画板"
+  },
+  "moodboard.undo.duplicate_nodes": {
+    "en": "Duplicate Nodes",
+    "zh-Hans": "复制节点"
+  },
+  "moodboard.undo.edit_note": {
+    "en": "Edit Node Note",
+    "zh-Hans": "编辑节点备注"
+  },
+  "moodboard.undo.floating_drop": {
+    "en": "Drop Assets onto Floating Board",
+    "zh-Hans": "悬浮板拖入素材"
+  },
+  "moodboard.undo.floating_edit": {
+    "en": "Edit Floating Reference Board",
+    "zh-Hans": "悬浮参考板编辑"
+  },
+  "moodboard.undo.floating_import": {
+    "en": "Import External Assets to Floating Board",
+    "zh-Hans": "悬浮板导入外部素材"
+  },
+  "moodboard.undo.help": {
+    "en": "Undo moodboard edit (⌘Z)",
+    "zh-Hans": "撤销画板编辑 (⌘Z)"
+  },
+  "moodboard.undo.help_label": {
+    "en": "Undo: %@ (⌘Z)",
+    "zh-Hans": "撤销：%@ (⌘Z)"
+  },
+  "moodboard.undo.move": {
+    "en": "Move Nodes",
+    "zh-Hans": "移动节点"
+  },
+  "moodboard.undo.nudge": {
+    "en": "Nudge Nodes",
+    "zh-Hans": "微调节点位置"
+  },
+  "moodboard.undo.paste": {
+    "en": "Paste Assets",
+    "zh-Hans": "粘贴素材"
+  },
+  "moodboard.undo.paste_import": {
+    "en": "Paste and Import Assets",
+    "zh-Hans": "粘贴并导入素材"
+  },
+  "moodboard.undo.paste_note": {
+    "en": "Paste Note",
+    "zh-Hans": "粘贴便签"
+  },
+  "moodboard.undo.remove": {
+    "en": "Remove Nodes",
+    "zh-Hans": "移除节点"
+  },
+  "moodboard.undo.resize": {
+    "en": "Resize Nodes",
+    "zh-Hans": "调整大小"
+  },
+  "moodboard.undo.toast_redone": {
+    "en": "Redid: %@",
+    "zh-Hans": "已重做：%@"
+  },
+  "moodboard.undo.toast_undone": {
+    "en": "Undid: %@",
+    "zh-Hans": "已撤销：%@"
+  },
+  "moodboard.v095.centroid.banner_board": {
+    "en": "Moodboard “%@” Centroid Similar (%d matches)",
+    "zh-Hans": "情绪板「%@」质心反查（%d 项全库同类）"
+  },
+  "moodboard.v095.centroid.banner_selection": {
+    "en": "Board Selection Centroid (%d refs → %d matches)",
+    "zh-Hans": "画板选区质心反查（%d 项参考 → %d 项全库同类）"
+  },
+  "moodboard.v095.centroid.no_hits": {
+    "en": "No visually similar library items found (ensure these assets are semantically indexed)",
+    "zh-Hans": "未检索到与当前画板语义相近的其他素材（请确认这些素材已完成语义索引）"
+  },
+  "moodboard.v095.centroid.no_items": {
+    "en": "No image items available for centroid search",
+    "zh-Hans": "未找到可用于质心反查的图片素材"
+  },
+  "moodboard.v095.cluster.done_toast": {
+    "en": "Created %d semantic frames using the selected model",
+    "zh-Hans": "已按画面语义生成 %d 个画框分组"
+  },
+  "moodboard.v095.cluster.frame_title": {
+    "en": "Semantic Cluster %d (%d items · %d%%)",
+    "zh-Hans": "语义聚簇 %d (%d 项 · %d%%)"
+  },
+  "moodboard.v095.cluster.frame_title_hint": {
+    "en": "Cluster %d · %@ (%d · %d%%)",
+    "zh-Hans": "语义聚簇 %d · %@ (%d · %d%%)"
+  },
+  "moodboard.v095.cluster.need_two": {
+    "en": "At least 2 unlocked images on the board are required for semantic clustering",
+    "zh-Hans": "画板中至少需要 2 张未锁定的图片素材才能进行语义聚簇"
+  },
+  "moodboard.v095.cluster.no_groups": {
+    "en": "No clusters of 2 or more items formed; assets may be semantically distinct or unindexed",
+    "zh-Hans": "当前画板素材语义差异较大或尚未全部完成语义编码，未形成 2 项以上的语义分组"
+  },
+  "moodboard.v095.hud.centroid_similar": {
+    "en": "Find Similar",
+    "zh-Hans": "选区反查同类"
+  },
+  "moodboard.v095.hud.centroid_similar_a11y": {
+    "en": "Search library by selection centroid",
+    "zh-Hans": "以框选区质心反查全库同类"
+  },
+  "moodboard.v095.hud.centroid_similar_help": {
+    "en": "Find visually similar items across the library using the selected items' centroid",
+    "zh-Hans": "以当前框选素材的视觉质心反查全库同类素材"
+  },
+  "moodboard.v095.semantic.index_missing": {
+    "en": "Build the semantic index in Intelligence Hub first.",
+    "zh-Hans": "请先在「智能中心」建立语义索引"
+  },
+  "moodboard.v095.toolbar.centroid_search": {
+    "en": "Centroid Search",
+    "zh-Hans": "质心反查"
+  },
+  "moodboard.v095.toolbar.semantic_cluster": {
+    "en": "Cluster",
+    "zh-Hans": "语义聚簇"
+  },
+  "moodboard.v095.toolbar.semantic_cluster_help": {
+    "en": "Group board images into semantic Frames using the selected model (undoable with ⌘Z)",
+    "zh-Hans": "按画面语义分组并生成画框（可用 ⌘Z 撤销）"
+  },
+  "moodboard.v095.undo.semantic_cluster": {
+    "en": "Semantic Cluster",
+    "zh-Hans": "语义自动聚簇"
+  },
+  "moodboard.v100.toolbar.smart_arrange": {
+    "en": "Smart Arrange",
+    "zh-Hans": "智能排布"
+  },
+  "trails.record.auto_help": {
+    "en": "Automatically capture opened items, searches, and visual similarity pivots into this trail",
+    "zh-Hans": "开启后自动将查看大图、检索和相似探索记录为轨迹节点"
+  },
+  "trails.record.auto_off": {
+    "en": "Auto-Record",
+    "zh-Hans": "自动录制"
+  },
+  "trails.record.auto_on": {
+    "en": "Recording",
+    "zh-Hans": "录制中"
+  },
+  "trails.toast.added_assets": {
+    "en": "Added %d items to current Visual Trail",
+    "zh-Hans": "已将 %d 项加入当前探索轨迹"
+  },
+  "trails.toast.auto_record_on": {
+    "en": "Auto-recording Visual Trail (opened items, searches, and visual pivots will be captured)",
+    "zh-Hans": "已开启自动录制探索轨迹（打开大图、检索与相似探索将自动记录）"
+  },
+  "moodboard.add.missing": {
+    "en": "This moodboard no longer exists. Select another moodboard.",
+    "zh-Hans": "目标情绪板已不存在，请重新选择。"
+  },
+  "moodboard.add.empty": {
+    "en": "Select assets to add to the moodboard.",
+    "zh-Hans": "请先选择要加入情绪板的素材。"
+  },
+  "moodboard.add.done": {
+    "en": "Added %lld items to “%@”.",
+    "zh-Hans": "已添加 %lld 项到情绪板「%@」。"
+  },
+  "moodboard.add.some": {
+    "en": "Added %lld items to “%@”. Skipped %lld duplicates.",
+    "zh-Hans": "已添加 %lld 项到情绪板「%@」，跳过 %lld 项重复。"
+  },
+  "moodboard.add.already": {
+    "en": "All %lld items are already on “%@”.",
+    "zh-Hans": "所选 %lld 项已在情绪板「%@」中。"
+  }
+}

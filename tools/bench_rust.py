@@ -12,6 +12,7 @@ import argparse
 from contextlib import contextmanager
 import http.client
 import json
+import os
 import shutil
 import statistics
 import subprocess
@@ -25,12 +26,14 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS_DIR, SRC_DIR = ROOT / "tools", ROOT / "src"
 
-RUST_TARGET = ROOT / "trove-rs" / "target" / "release"
-BENCH_BIN, SERVER_BIN, MCP_BIN, FFI_LIB = (
+_CARGO_TARGET_ROOT = Path(os.environ["CARGO_TARGET_DIR"]) if os.environ.get("CARGO_TARGET_DIR") else (ROOT / "trove-rs" / "target")
+RUST_TARGET = _CARGO_TARGET_ROOT / "release"
+BENCH_BIN, SERVER_BIN, MCP_BIN, FFI_LIB, FFI_DYLIB = (
     RUST_TARGET / "trove-bench",
     RUST_TARGET / "trove-server",
     RUST_TARGET / "trove-mcp",
     RUST_TARGET / "libtrove_ffi.a",
+    RUST_TARGET / "libtrove_ffi.dylib",
 )
 VERIFY_BIN = ROOT / "native" / "TroveMac" / ".build" / "release" / "TroveVerify"
 NATIVE_APP = ROOT / "dist" / "TroveNative.app"
@@ -461,12 +464,13 @@ def _latest_mtime(paths: list[Path]) -> float:
 
 def _ensure_verify_bin() -> Path:
     reason: str | None = None
+    present_ffi = [p for p in (FFI_DYLIB, FFI_LIB) if p.is_file()]
     if not VERIFY_BIN.is_file():
         reason = "missing"
-    elif not FFI_LIB.is_file():
-        reason = "libtrove_ffi.a missing"
-    elif _latest_mtime([NATIVE_SOURCES_DIR, NATIVE_VERIFY_DIR, FFI_LIB, FFI_INCLUDE_DIR / "trove_ffi.h", FFI_INCLUDE_DIR / "module.modulemap"]) > VERIFY_BIN.stat().st_mtime:
-        reason = "stale vs Sources/TroveNative, Verify, or libtrove_ffi.a"
+    elif not present_ffi:
+        reason = "libtrove_ffi.{dylib,a} missing"
+    elif _latest_mtime([NATIVE_SOURCES_DIR, NATIVE_VERIFY_DIR, *present_ffi, FFI_INCLUDE_DIR / "trove_ffi.h", FFI_INCLUDE_DIR / "module.modulemap"]) > VERIFY_BIN.stat().st_mtime:
+        reason = "stale vs Sources/TroveNative, Verify, or libtrove_ffi"
     if reason is not None:
         print(f"[native] auto-building {VERIFY_BIN.relative_to(ROOT)} ({reason})...", flush=True)
         subprocess.run(["sh", str(BUILD_NATIVE_SH), "--verify-only"], check=True)

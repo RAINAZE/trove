@@ -14,7 +14,7 @@ use trove_types::{format_key, hex_to_rgb, oklab_dist_sq, rgb_to_oklab};
 use crate::imageio::apply_exif_orientation;
 use crate::video::probe_video;
 
-const BAD_NAME_CHARS: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+const BAD_NAME_CHARS: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*', '\0'];
 const RESERVED_NAMES: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -40,19 +40,27 @@ static PDF_MEDIABOX_RE: LazyLock<Regex> = LazyLock::new(|| {
 static PDF_ROTATE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/Rotate\s+([+-]?\d+)").unwrap());
 
 pub fn clean_name(name: &str) -> Result<String, String> {
+    clean_name_with_code(name).map_err(|(_, message)| message)
+}
+
+/// Keep the human-readable CLI message and a stable code for native localization.
+pub fn clean_name_with_code(name: &str) -> Result<String, (&'static str, String)> {
     let n = name.trim();
     if n.is_empty() {
-        return Err("名字不能为空".into());
+        return Err(("empty", "名字不能为空".into()));
     }
-    if n == "." || n == ".." || n.chars().any(|c| BAD_NAME_CHARS.contains(&c)) {
-        return Err(format!("名字里有非法字符：{name}"));
+    if n == "." || n == ".." {
+        return Err(("dots", format!("名字里有非法字符：{name}")));
     }
-    if n.trim_end_matches(&[' ', '.'][..]) != n {
-        return Err(format!("名字不能以点或空格结尾：{name}"));
+    if n.chars().any(|c| BAD_NAME_CHARS.contains(&c)) {
+        return Err(("invalid_chars", format!("名字里有非法字符：{name}")));
+    }
+    if n.ends_with('.') {
+        return Err(("trailing_dot", format!("名字不能以点或空格结尾：{name}")));
     }
     let stem = n.split('.').next().unwrap_or("").to_ascii_uppercase();
     if RESERVED_NAMES.contains(&stem.as_str()) {
-        return Err(format!("名字是系统保留名：{name}"));
+        return Err(("reserved", format!("名字是系统保留名：{name}")));
     }
     Ok(n.to_string())
 }
@@ -251,9 +259,16 @@ pub fn image_dims_stdlib(path: &Path) -> (u32, u32) {
         let h = i32::from_le_bytes([head[22], head[23], head[24], head[25]]).unsigned_abs();
         return (w, h);
     }
-    if n >= 30 && &head[0..4] == b"RIFF" && &head[8..12] == b"WEBP" {
+    if n >= 12 && &head[0..4] == b"qoif" {
+        let w = u32::from_be_bytes([head[4], head[5], head[6], head[7]]);
+        let h = u32::from_be_bytes([head[8], head[9], head[10], head[11]]);
+        if w > 0 && h > 0 {
+            return (w, h);
+        }
+    }
+    if n >= 25 && &head[0..4] == b"RIFF" && &head[8..12] == b"WEBP" {
         let fourcc = &head[12..16];
-        if fourcc == b"VP8X" {
+        if fourcc == b"VP8X" && n >= 30 {
             let w = u32::from_le_bytes([head[24], head[25], head[26], 0]) + 1;
             let h = u32::from_le_bytes([head[27], head[28], head[29], 0]) + 1;
             let has_exif = (head[20] & 0x08) != 0;
@@ -266,12 +281,12 @@ pub fn image_dims_stdlib(path: &Path) -> (u32, u32) {
             };
             return apply_exif_orientation(w, h, orient);
         }
-        if fourcc == b"VP8 " {
+        if fourcc == b"VP8 " && n >= 30 && &head[23..26] == b"\x9d\x01\x2a" {
             let w = (u16::from_le_bytes([head[26], head[27]]) & 0x3FFF) as u32;
             let h = (u16::from_le_bytes([head[28], head[29]]) & 0x3FFF) as u32;
             return (w, h);
         }
-        if fourcc == b"VP8L" {
+        if fourcc == b"VP8L" && head[20] == 0x2F {
             let bits = u32::from_le_bytes([head[21], head[22], head[23], head[24]]);
             return ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1);
         }

@@ -2,6 +2,9 @@
 //! pre-compiled hot-path evaluator (`compile_conditions`).
 
 pub mod eval;
+pub mod filters;
+pub mod mus;
+pub mod schema;
 pub mod spec;
 pub mod validate;
 
@@ -10,6 +13,14 @@ pub use eval::{
     expand_tag_ontology_term, link_kind_bit, normalize_c2pa_source, normalize_key_to_camelot,
     pbr_slot_name_to_mask, resolution_tier_name_to_rank, resolution_tier_rank, with_alnum_lower,
     AspectTarget, CompiledConditions, EvalContext, EvalItem, JsonEvalItem,
+};
+pub use mus::{
+    detect_static_contradictions, diagnose_and_relax, rule_numeric_unit_scale, MusDiagnosis,
+    RelaxationSuggestion, StaticConflict,
+};
+pub use schema::{
+    conditions_json_schema, conditions_schema_bundle, conditions_schema_bundle_json,
+    method_label_en, prop_label_en, SCHEMA_VERSION,
 };
 pub use spec::{
     canon_prop, default_rule, fields_meta, is_no_value_method, method_label, option_label,

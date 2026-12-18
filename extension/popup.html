@@ -4,105 +4,223 @@
 <meta charset="utf-8">
 <title>Trove Collector</title>
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark light;
+    --bg: #22242a;
+    --surface: #262930;
+    --surface-sub: #23262d;
+    --surface-elev: #2b2f37;
+    --surface-elev-hover: #353a44;
+    --input-bg: #1b1d22;
+    --text-primary: #eef0f3;
+    --text-body: #dfe3e9;
+    --text-secondary: #b4bccb;
+    --accent: #f0a04b;
+    --accent-hover: #f5b467;
+    --accent-on: #1b1d22;
+    --accent-soft: rgba(240,160,75,.20);
+    --accent-soft-hover: rgba(240,160,75,.30);
+    --accent-text: #f7c786;
+    --focus-ring: #f0a04b;
+    --border: #343943;
+    --border-interactive: #80899c;
+    --border-interactive-hover: #96a0b4;
+    --disabled-bg: #3b3f48;
+    --disabled-fg: #cbd2de;
+    --ok: #9fd8a8;
+    --ok-badge-bg: rgba(66,184,131,.15);
+    --ok-badge-border: rgba(66,184,131,.38);
+    --warn: #f6c978;
+    --warn-bg: rgba(240,160,75,.10);
+    --warn-border: rgba(240,160,75,.38);
+    --err: #ff9a8b;
+    --err-soft: #ffb3a7;
+    --err-bg: rgba(255,154,139,.10);
+    --err-border: rgba(255,154,139,.48);
+    --info: #bfe6ff;
+    --info-bg: rgba(56,189,248,.08);
+    --info-border: rgba(56,189,248,.38);
+    --shadow: 0 10px 24px rgba(0,0,0,.55);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f5f7;
+      --surface: #ffffff;
+      --surface-sub: #ffffff;
+      --surface-elev: #eef0f4;
+      --surface-elev-hover: #e3e6ed;
+      --input-bg: #ffffff;
+      --text-primary: #1a1d24;
+      --text-body: #1f2430;
+      --text-secondary: #4f5665;
+      --accent: #b45309;
+      --accent-hover: #9a4a06;
+      --accent-on: #ffffff;
+      --accent-soft: rgba(180,83,9,.12);
+      --accent-soft-hover: rgba(180,83,9,.20);
+      --accent-text: #9a4a06;
+      --focus-ring: #b45309;
+      --border: #d5d9e2;
+      --border-interactive: #717989;
+      --border-interactive-hover: #4f5665;
+      --disabled-bg: #e5e7eb;
+      --disabled-fg: #4f5665;
+      --ok: #15703a;
+      --ok-badge-bg: rgba(21,112,58,.10);
+      --ok-badge-border: rgba(21,112,58,.32);
+      --warn: #9a4a06;
+      --warn-bg: rgba(180,83,9,.08);
+      --warn-border: rgba(180,83,9,.32);
+      --err: #b91c1c;
+      --err-soft: #991b1b;
+      --err-bg: rgba(185,28,28,.08);
+      --err-border: rgba(185,28,28,.36);
+      --info: #0c4a6e;
+      --info-bg: rgba(2,132,199,.08);
+      --info-border: rgba(2,132,199,.32);
+      --shadow: 0 8px 20px rgba(15,23,42,.14);
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; width: 368px; background: #22242a; color: #eef0f3;
+  body { margin: 0; width: 368px; background: var(--bg); color: var(--text-primary);
          font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
-  .wrap { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-  .hd { display: flex; align-items: center; gap: 10px; }
+  button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--focus-ring); outline-offset: 2px;
+  }
+  .wrap { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .hd { display: flex; align-items: center; gap: 8px; }
   .name { font: 600 17px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; letter-spacing: .2px; }
-  .state { font-size: 12px; color: #9fd8a8; }
-  .state.off { color: #8e96a2; }
+  .state { font-size: 12px; color: var(--ok); }
+  .state.off { color: var(--text-secondary); }
   .tog { margin-left: auto; position: relative; width: 52px; height: 28px; padding: 0; border-radius: 14px;
-         border: 1px solid #4a505b; background: #1b1d22; cursor: pointer;
+         border: 1px solid var(--border-interactive); background: var(--input-bg); cursor: pointer;
          transition: background .14s ease, border-color .14s ease; }
   .tog i { position: absolute; left: 3px; top: 2px; width: 22px; height: 22px; border-radius: 50%;
-           background: #8e96a2; transition: left .14s ease, background .14s ease; }
-  .tog[aria-checked="true"] { border-color: #f0a04b; background: rgba(240,160,75,.22); }
-  .tog[aria-checked="true"] i { left: 25px; background: #f0a04b; }
-  .tog:focus-visible { outline: 2px solid #f0a04b; outline-offset: 2px; }
-  .tog.sm { width: 38px; height: 22px; border-radius: 11px; flex: none; }
-  .tog.sm i { width: 16px; height: 16px; left: 2px; top: 2px; }
-  .tog.sm[aria-checked="true"] i { left: 18px; }
-  .site-row { display: none; border: 1px solid #343943; border-radius: 10px; background: #23262d;
-              padding: 8px 10px; align-items: center; gap: 10px; }
+           background: var(--text-secondary); transition: left .14s ease, background .14s ease; }
+  .tog[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .tog[aria-checked="true"] i { left: 25px; background: var(--accent); }
+  .tog.sm { width: 42px; height: 24px; border-radius: 12px; flex: none; }
+  .tog.sm i { width: 16px; height: 16px; left: 3px; top: 3px; }
+  .tog.sm[aria-checked="true"] i { left: 21px; }
+  .site-row { display: none; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-sub);
+              padding: 8px 12px; align-items: center; gap: 8px; }
   .site-row.on { display: flex; }
-  .site-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .site-title { font-size: 12px; font-weight: 500; color: #dfe3e9; }
-  .site-host { font-size: 11px; color: #8e96a2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .card { border: 1px solid #343943; border-radius: 12px; background: #262930; padding: 12px; display: flex;
-          flex-direction: column; gap: 9px; }
-  .conn-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-  .conn { color: #9fd8a8; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .conn.bad { color: #ff9a8b; }
-  .conn.warn { color: #f6c978; }
-  .badge { display: none; flex: none; padding: 2px 6px; border-radius: 999px; font: 600 10px/1.2 -apple-system, system-ui, sans-serif;
+  .site-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .site-title { font-size: 12px; font-weight: 500; color: var(--text-body); }
+  .site-host { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); padding: 8px; display: flex;
+          flex-direction: column; gap: 8px; }
+  .conn-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .conn { color: var(--ok); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conn.bad { color: var(--err); }
+  .conn.warn { color: var(--warn); }
+  .badge { display: none; flex: none; padding: 0 8px; border-radius: 999px; font: 600 12px/1.4 -apple-system, system-ui, sans-serif;
            letter-spacing: .2px; border: 1px solid transparent; }
-  .badge.native { display: inline-block; color: #8ee6b0; background: rgba(66,184,131,.15); border-color: rgba(66,184,131,.35); }
-  .badge.legacy { display: inline-block; color: #f6c978; background: rgba(240,160,75,.14); border-color: rgba(240,160,75,.32); }
-  .addr { flex: none; color: #767e8a; font-variant-numeric: tabular-nums; font-size: 11px; }
-  .compat { display: none; padding: 6px 8px; border-radius: 8px; font-size: 11px; line-height: 1.45;
-            border: 1px solid rgba(240,160,75,.32); background: rgba(240,160,75,.1); color: #f6c978; }
+  .badge.native { display: inline-block; color: var(--ok); background: var(--ok-badge-bg); border-color: var(--ok-badge-border); }
+  .badge.legacy { display: inline-block; color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); }
+  .addr { flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .compat { display: none; padding: 8px; border-radius: 8px; font-size: 12px; line-height: 1.45;
+            border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn); }
   .compat.on { display: block; }
-  .go { padding: 11px 14px; border: 0; border-radius: 10px; background: #f0a04b; color: #1b1d22;
+  .offline-banner { display: none; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px;
+                    border: 1px solid var(--warn-border); background: var(--warn-bg); font-size: 12px; }
+  .offline-banner.on { display: flex; }
+  .offline-txt { flex: 1; min-width: 0; color: var(--warn); line-height: 1.35; }
+  .tools-box { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-sub); padding: 6px 8px; font-size: 12px; }
+  .tools-box summary { cursor: pointer; color: var(--text-secondary); user-select: none; font-weight: 500; border-radius: 4px; padding: 2px 2px; }
+  .tools-box[open] summary { margin-bottom: 8px; color: var(--text-body); }
+  .tools-grid { display: flex; flex-direction: column; gap: 8px; }
+  .mini.danger { border-color: var(--err-border); background: var(--err-bg); color: var(--err); }
+  .go { padding: 12px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-on);
         font: 600 14px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; cursor: pointer; text-align: center; }
-  .go:hover { background: #f5b467; }
-  .go:disabled { background: #3b3f48; color: #8e96a2; cursor: default; }
-  .alt { padding: 9px 12px; border: 1px solid #4a505b; border-radius: 10px; background: #2b2f37; color: #dfe3e9;
-         font: 600 13px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; cursor: pointer; text-align: center; }
-  .alt:hover { background: #353a44; border-color: #5a6170; }
-  .alt:disabled { opacity: .5; cursor: default; }
-  .quick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .quick-grid .alt { padding: 8px 6px; font-size: 12px; font-weight: 500; }
-  .quick-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-  .quick-grid-2 .alt { padding: 8px 6px; font-size: 12px; font-weight: 500; }
+  .go:hover { background: var(--accent-hover); }
+  .go:disabled { background: var(--disabled-bg); color: var(--disabled-fg); cursor: default; }
+  .alt { padding: 8px 12px; border: 1px solid var(--border-interactive); border-radius: 8px; background: var(--surface-elev); color: var(--text-body);
+         font: 600 13px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; cursor: pointer; text-align: center; }
+  .alt:hover { background: var(--surface-elev-hover); border-color: var(--border-interactive-hover); }
+  .alt:disabled { opacity: .55; cursor: default; }
+  .quick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .quick-grid .alt { padding: 8px; font-size: 12px; font-weight: 500; }
+  .quick-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .quick-grid-2 .alt { padding: 8px; font-size: 12px; font-weight: 500; }
   .folder-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-  .folder-row label { flex: none; min-width: 60px; color: #8e96a2; }
-  .folder-row select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid #454b57;
-                       background: #1b1d22; color: #eef0f3; font: 12px/1.3 -apple-system, system-ui, sans-serif; outline: none; }
-  .folder-row select:focus { border-color: #f0a04b; }
+  .folder-row label { flex: none; min-width: 64px; color: var(--text-secondary); }
+  .folder-row select { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--border-interactive);
+                       background: var(--input-bg); color: var(--text-primary); font: 12px/1.3 -apple-system, system-ui, sans-serif; }
+  .folder-row select:focus-visible { border-color: var(--accent); }
   .tag-box { position: relative; display: flex; flex-direction: column; gap: 4px; }
   .tag-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-  .tag-row label { flex: none; min-width: 60px; color: #8e96a2; }
-  .tag-row input { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid #454b57;
-                   background: #1b1d22; color: #eef0f3; font: 12px/1.3 -apple-system, system-ui, sans-serif; outline: none; }
-  .tag-row input:focus { border-color: #f0a04b; }
-  .tag-ac { display: none; position: absolute; left: 68px; right: 0; top: 34px; z-index: 30; max-height: 150px; overflow: auto;
-            background: #1b1d22; border: 1px solid #4a505b; border-radius: 8px; padding: 4px;
-            box-shadow: 0 10px 24px rgba(0,0,0,.55); }
+  .tag-row label { flex: none; min-width: 64px; color: var(--text-secondary); }
+  .tag-row input { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--border-interactive);
+                   background: var(--input-bg); color: var(--text-primary); font: 12px/1.3 -apple-system, system-ui, sans-serif; }
+  .tag-row input:focus-visible { border-color: var(--accent); }
+  .tag-ac { display: none; position: absolute; left: 72px; right: 0; top: 36px; z-index: 30; max-height: 152px; overflow: auto;
+            background: var(--input-bg); border: 1px solid var(--border-interactive); border-radius: 8px; padding: 4px;
+            box-shadow: var(--shadow); }
   .tag-ac.on { display: block; }
-  .tag-ac-it { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px;
-               border-radius: 6px; font-size: 12px; cursor: pointer; }
-  .tag-ac-it:hover, .tag-ac-it.on { background: rgba(240,160,75,.22); color: #f7c786; }
-  .tag-ac-it span:last-child { font-size: 11px; color: #8e96a2; }
-  .tip { min-height: 14px; font-size: 12px; color: #ff9a8b; }
-  .tip.ok { color: #9fd8a8; }
-  .queue { display: none; border: 1px solid rgba(240,160,75,.38); border-radius: 10px; background: rgba(240,160,75,.08);
-           padding: 8px 10px; font-size: 12px; flex-direction: column; gap: 5px; }
+  .tag-ac-it { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px;
+               border-radius: 4px; font-size: 12px; cursor: pointer; }
+  .tag-ac-it:hover, .tag-ac-it.on { background: var(--accent-soft); color: var(--accent-text); }
+  .tag-ac-it span:last-child { font-size: 12px; color: var(--text-secondary); }
+  .tip { min-height: 16px; font-size: 12px; color: var(--err); }
+  .tip.ok { color: var(--ok); }
+  .queue { display: none; border: 1px solid var(--warn-border); border-radius: 12px; background: var(--warn-bg);
+           padding: 8px 12px; font-size: 12px; flex-direction: column; gap: 4px; }
+  #queueItems { max-height: 210px; overflow-y: auto; }
+  #queueItems summary { cursor: pointer; padding: 6px 0; overflow-wrap: anywhere; font-weight: 600; }
+  #queueItems details { padding: 3px; font-size: 12px; overflow-wrap: anywhere; }
+  #queueItems input, #queueItems select { display: block; width: 100%; min-height: 26px; margin: 5px 0; }
+  #queueItems .queue-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  #queueItems .queue-actions button { min-height: 26px; }
   .queue.on { display: flex; }
-  .queue.has-err { border-color: rgba(255,154,139,.48); background: rgba(255,154,139,.08); }
+  .queue.has-err { border-color: var(--err-border); background: var(--err-bg); }
   .queue-main { display: flex; align-items: center; gap: 8px; }
-  .queue-txt { flex: 1; color: #f6c978; }
-  .queue.has-err .queue-txt { color: #ffb3a7; }
-  .queue-sub { display: none; font-size: 11px; line-height: 1.4; color: #ffb3a7; word-break: break-word; }
+  .queue-txt { flex: 1; color: var(--warn); }
+  .queue.has-err .queue-txt { color: var(--err-soft); }
+  .queue-sub { display: none; font-size: 12px; line-height: 1.4; color: var(--err-soft); word-break: break-word; }
   .queue-sub.on { display: block; }
-  .cfg { border: 1px solid #343943; border-radius: 10px; background: #23262d; padding: 8px 10px; font-size: 12px; }
-  .cfg summary { cursor: pointer; color: #aeb5c1; user-select: none; font-weight: 500; outline: none; }
-  .cfg[open] summary { margin-bottom: 8px; color: #dfe3e9; }
+  .cfg { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-sub); padding: 8px 12px; font-size: 12px; }
+  .cfg summary { cursor: pointer; color: var(--text-secondary); user-select: none; font-weight: 500; border-radius: 4px; }
+  .cfg[open] summary { margin-bottom: 8px; color: var(--text-body); }
   .cfg-grid { display: flex; flex-direction: column; gap: 8px; }
   .cfg-row { display: flex; align-items: center; gap: 8px; }
-  .cfg-row label { width: 58px; flex: none; color: #8e96a2; }
-  .cfg-row input { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 7px; border: 1px solid #454b57;
-                   background: #1b1d22; color: #eef0f3; font: 12px/1.3 -apple-system, system-ui, sans-serif; outline: none; }
-  .cfg-row input:focus { border-color: #f0a04b; }
-  .cfg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }
-  .mini { padding: 5px 10px; border-radius: 7px; border: 1px solid #4a505b; background: #2b2f37; color: #dfe3e9;
+  .cfg-row label { width: 60px; flex: none; color: var(--text-secondary); }
+  .cfg-row input { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--border-interactive);
+                   background: var(--input-bg); color: var(--text-primary); font: 12px/1.3 -apple-system, system-ui, sans-serif; }
+  .cfg-row input:focus-visible { border-color: var(--accent); }
+  .cfg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+  .mini { min-width: 24px; min-height: 24px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border-interactive);
+          background: var(--surface-elev); color: var(--text-body);
           font: 500 12px/1.2 -apple-system, system-ui, sans-serif; cursor: pointer; }
-  .mini:hover { background: #353a44; }
-  .mini.pri { border-color: #f0a04b; background: rgba(240,160,75,.18); color: #f7c786; }
-  .mini.pri:hover { background: rgba(240,160,75,.28); }
-  .foot { border-top: 1px solid #343943; padding-top: 8px; font-size: 11px; line-height: 1.7; color: #8e96a2; }
-  .foot b { color: #dfe3e9; font-weight: 600; }
+  .mini:hover { background: var(--surface-elev-hover); }
+  .mini.pri { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+  .mini.pri:hover { background: var(--accent-soft-hover); }
+  .uri-bar { display: none; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 12px;
+             background: var(--surface-sub); padding: 8px 12px; font-size: 12px; }
+  .uri-bar.on { display: flex; }
+  .uri-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .uri-lbl { color: var(--text-secondary); font-size: 12px; }
+  .uri-val { color: var(--text-body); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sim-box { display: none; flex-direction: column; gap: 8px; border: 1px solid var(--info-border);
+             border-radius: 12px; background: var(--info-bg); padding: 8px; font-size: 12px; }
+  .sim-box.on { display: flex; }
+  .sim-hd { display: flex; align-items: center; justify-content: space-between; color: var(--info); font-weight: 500; font-size: 12px; }
+  .sim-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 4px; background: var(--input-bg); }
+  .sim-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-primary); }
+  .sim-score { flex: none; font-size: 12px; color: var(--ok); font-variant-numeric: tabular-nums; }
+  .pin-box { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .pin-row { display: flex; align-items: center; gap: 8px; }
+  .pin-row label { width: 60px; flex: none; color: var(--text-secondary); }
+  .pin-row input { flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--border-interactive);
+                   background: var(--input-bg); color: var(--text-primary); font: 600 14px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+                   letter-spacing: 3px; text-align: center; }
+  .pin-row input:focus-visible { border-color: var(--accent); }
+  .pin-hint { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
+  .pin-hint.ok { color: var(--ok); }
+  .pin-hint.bad { color: var(--err); }
+  .foot { border-top: 1px solid var(--border); padding-top: 8px; font-size: 12px; line-height: 1.6; color: var(--text-secondary); }
+  .foot b { color: var(--text-body); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -119,21 +237,39 @@
       <span class="addr" id="addr"></span>
     </div>
     <div class="compat" id="compat"></div>
+    <div class="offline-banner" id="offlineBanner">
+      <span class="offline-txt" data-i18n="offlineBannerHint">Captures save to your offline queue automatically.</span>
+      <button class="mini pri" id="launchTroveBtn" type="button" data-i18n="btnLaunchTrove">Launch Trove</button>
+    </div>
     <button class="go" id="batch" data-i18n="btnBatch">Batch Download Page Images</button>
     <button class="alt" id="sel" data-i18n="btnSelect">Box-Select Images</button>
     <div class="quick-grid">
       <button class="alt" id="capRegion" data-i18n-title="btnCapRegionTitle" title="Shortcut Alt+Shift+A" data-i18n="btnCapRegion">Region Shot</button>
       <button class="alt" id="capVisible" data-i18n-title="btnCapVisibleTitle" title="Capture current visible area" data-i18n="btnCapVisible">Visible Shot</button>
-      <button class="alt" id="capFullPage" data-i18n-title="btnCapFullPageTitle" title="Scroll and stitch full-page screenshot (anti-ghosting)" data-i18n="btnCapFullPage">Full Page</button>
-    </div>
-    <div class="quick-grid">
-      <button class="alt" id="capVideoFrame" data-i18n-title="btnCapVideoFrameTitle" title="Capture current HD video frame + timestamp link" data-i18n="btnCapVideoFrame">Video Frame</button>
-      <button class="alt" id="readerMarkdown" data-i18n-title="btnReaderMarkdownTitle" title="Extract clean Reader Markdown article for FTS5/AI" data-i18n="btnReaderMarkdown">Reader MD</button>
       <button class="alt" id="bookmark" data-i18n-title="btnBookmarkTitle" title="Shortcut Alt+Shift+D" data-i18n="btnBookmark">Bookmark</button>
     </div>
-    <div class="quick-grid-2">
-      <button class="alt" id="archivePage" data-i18n-title="btnArchivePageTitle" title="Offline web archive (CSS bg/fonts inlined, scripts stripped, max 12 MiB)" data-i18n="btnArchivePage">Web Archive</button>
-      <button class="alt" id="extractPalette" data-i18n-title="btnExtractPaletteTitle" title="6-color viewport clustering + :root CSS variables" data-i18n="btnExtractPalette">Color Palette</button>
+    <details class="tools-box" id="moreToolsBox">
+      <summary data-i18n="moreToolsSummary">More Page Tools</summary>
+      <div class="tools-grid">
+        <div class="quick-grid">
+          <button class="alt" id="capFullPage" data-i18n-title="btnCapFullPageTitle" title="Scroll and stitch full-page screenshot" data-i18n="btnCapFullPage">Full Page</button>
+          <button class="alt" id="capVideoFrame" data-i18n-title="btnCapVideoFrameTitle" title="Capture current HD video frame + timestamp link" data-i18n="btnCapVideoFrame">Video Frame</button>
+          <button class="alt" id="readerMarkdown" data-i18n-title="btnReaderMarkdownTitle" title="Save clean article Markdown for search" data-i18n="btnReaderMarkdown">Reader MD</button>
+        </div>
+        <div class="quick-grid">
+          <button class="alt" id="archivePage" data-i18n-title="btnArchivePageTitle" title="Offline web archive (scripts stripped, max 12 MiB)" data-i18n="btnArchivePage">Web Archive</button>
+          <button class="alt" id="extractPalette" data-i18n-title="btnExtractPaletteTitle" title="Extract dominant colors and CSS variables" data-i18n="btnExtractPalette">Color Palette</button>
+          <button class="alt" id="webAnnotation" data-i18n-title="btnWebAnnotationTitle" title="Save selected text or page excerpt with source link" data-i18n="btnWebAnnotation">Page Highlight</button>
+        </div>
+        <button class="alt" id="findSimilar" data-i18n-title="btnFindSimilarTitle" title="Check Trove for visually or semantically similar assets before collecting" data-i18n="btnFindSimilar">Find Similar</button>
+      </div>
+    </details>
+    <div class="sim-box" id="similarBox">
+      <div class="sim-hd">
+        <span id="similarTitle" data-i18n="similarOverlayTitle">Similar Assets in Trove</span>
+        <button class="mini" id="closeSimilar" type="button" aria-label="Close" title="Close" data-i18n-aria-label="closeSimilarLabel" data-i18n-title="closeSimilarLabel">×</button>
+      </div>
+      <div id="similarList"></div>
     </div>
     <div class="folder-row">
       <label for="targetFolder" data-i18n="popupTargetFolder">Target Folder</label>
@@ -164,17 +300,37 @@
       <button class="mini" id="clearQueue" type="button" data-i18n="queueClear">Clear</button>
     </div>
     <div class="queue-sub" id="queueSub"></div>
+    <div id="queueItems"></div>
+  </div>
+  <div class="uri-bar" id="lastUriBar">
+    <div class="uri-meta">
+      <span class="uri-lbl" data-i18n="lastUriLabel">Last Canonical URI</span>
+      <span class="uri-val" id="lastUriVal"></span>
+    </div>
+    <button class="mini" id="openLastUri" type="button" data-i18n="btnOpenInTrove">Open</button>
+    <button class="mini pri" id="copyLastUri" type="button" data-i18n="btnCopyCanonicalUri">Copy URI</button>
   </div>
   <details class="cfg" id="cfgBox">
-    <summary data-i18n="cfgSummary">Connection &amp; Pairing (Auto 8770–8779 / Token)</summary>
+    <summary data-i18n="cfgSummary">Connection &amp; Pairing (6-Digit PIN / 8770–8779)</summary>
     <div class="cfg-grid">
+      <div class="pin-box">
+        <div class="pin-row">
+          <label for="pinInput" data-i18n="cfgPinLabel">6-Digit PIN</label>
+          <input id="pinInput" type="text" inputmode="numeric" maxlength="9" autocomplete="one-time-code" data-i18n-placeholder="cfgPinPlaceholder" placeholder="000000">
+          <button class="mini pri" id="pairPinBtn" type="button" data-i18n="cfgPinPair">Pair</button>
+        </div>
+        <div class="cfg-actions">
+          <button class="mini" id="reqPinBtn" type="button" data-i18n="cfgPinRequest">Request 6-Digit PIN</button>
+        </div>
+        <div class="pin-hint" id="pinHint" data-i18n="cfgPinHintIdle">One-click 6-digit PIN pairing over 127.0.0.1 (no manual token copy needed).</div>
+      </div>
       <div class="cfg-row">
         <label for="portInput" data-i18n="cfgPort">Port</label>
         <input id="portInput" type="number" min="1" max="65535" data-i18n-placeholder="cfgPortPlaceholder" placeholder="8770 (auto-fallback 8770–8779)">
       </div>
       <div class="cfg-row">
         <label for="tokenInput" data-i18n="cfgToken">Token</label>
-        <input id="tokenInput" type="password" data-i18n-placeholder="cfgTokenPlaceholder" placeholder="Optional, only needed when auth is enabled">
+        <input id="tokenInput" type="password" data-i18n-placeholder="cfgTokenPlaceholder" placeholder="Optional manual X-Trove-Token">
       </div>
       <div class="cfg-actions">
         <button class="mini" id="resetCfg" type="button" data-i18n="cfgReset">Reset</button>

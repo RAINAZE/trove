@@ -1,0 +1,166 @@
+{
+  "semantic.scope.model_changed": {
+    "en": "The model changed. Run the search again.",
+    "zh-Hans": "模型已更改，请重新搜索。"
+  },
+  "semantic.scope.dimension": {
+    "en": "Embedding dimension mismatch.",
+    "zh-Hans": "向量维度不匹配。"
+  },
+  "semantic.scope.skipped": {
+    "en": " (%d protected or deleted items skipped)",
+    "zh-Hans": "（已跳过 %d 项受保护或已删除素材）"
+  },
+  "semantic.scope.name": {
+    "en": "Name or filename",
+    "zh-Hans": "名称或文件名"
+  },
+  "semantic.scope.tag": {
+    "en": "Tags",
+    "zh-Hans": "标签"
+  },
+  "semantic.scope.folder": {
+    "en": "Folder",
+    "zh-Hans": "文件夹"
+  },
+  "semantic.scope.annotation": {
+    "en": "Notes",
+    "zh-Hans": "备注"
+  },
+  "semantic.scope.ocr": {
+    "en": "Recognized text",
+    "zh-Hans": "识别文字"
+  },
+  "semantic.scope.content": {
+    "en": "Content or metadata",
+    "zh-Hans": "内容或元数据"
+  },
+  "semantic.scope.person": {
+    "en": "People",
+    "zh-Hans": "人物"
+  },
+  "semantic.scope.keyword": {
+    "en": "Keywords",
+    "zh-Hans": "关键词"
+  },
+  "semantic.scope.reference": {
+    "en": "Reference image",
+    "zh-Hans": "参考图"
+  },
+  "semantic.scope.dense": {
+    "en": "Visual similarity",
+    "zh-Hans": "画面语义"
+  },
+  "semantic.scope.vlm": {
+    "en": "AI description",
+    "zh-Hans": "AI 描述"
+  },
+  "semantic.scope.scene": {
+    "en": "Video keyframe",
+    "zh-Hans": "视频关键帧"
+  },
+  "semantic.scope.region": {
+    "en": "Image region",
+    "zh-Hans": "图片局部"
+  },
+  "semantic.scope.radar": {
+    "en": "Visual radar",
+    "zh-Hans": "视觉雷达"
+  },
+  "semantic.scope.recipe": {
+    "en": "Visual recipe",
+    "zh-Hans": "视觉配方"
+  },
+  "semantic.scope.why": {
+    "en": "Why this result",
+    "zh-Hans": "匹配依据"
+  },
+  "semantic.scope.range": {
+    "en": "Index scope",
+    "zh-Hans": "索引范围"
+  },
+  "semantic.scope.scope": {
+    "en": "Current scope",
+    "zh-Hans": "当前范围"
+  },
+  "semantic.scope.selected": {
+    "en": "Selected only",
+    "zh-Hans": "仅所选"
+  },
+  "semantic.scope.refresh": {
+    "en": "Refresh",
+    "zh-Hans": "刷新"
+  },
+  "semantic.scope.coverage": {
+    "en": "Index coverage",
+    "zh-Hans": "索引覆盖率"
+  },
+  "semantic.scope.failed": {
+    "en": "Some items need attention",
+    "zh-Hans": "有待处理项"
+  },
+  "semantic.scope.progress": {
+    "en": "%@ of %@ indexed, %@ remaining",
+    "zh-Hans": "已索引 %@ / %@ 项，待补齐 %@ 项"
+  },
+  "semantic.scope.fill": {
+    "en": "Index remaining",
+    "zh-Hans": "补齐当前范围"
+  },
+  "semantic.scope.scopeHelp": {
+    "en": "Counts eligible assets before semantic ranking. Missing or outdated entries may be absent from visual search. Other assets keep their index.",
+    "zh-Hans": "按语义排序前允许分析的素材统计。未索引或已变更的素材可能无法按画面搜到。补齐时保留其他范围的索引。"
+  },
+  "semantic.scope.failureCount": {
+    "en": "%d unfinished items",
+    "zh-Hans": "上次未完成 %d 项"
+  },
+  "semantic.scope.retryFailed": {
+    "en": "Retry unfinished",
+    "zh-Hans": "重试未完成项"
+  },
+  "semantic.scope.collapse": {
+    "en": "Hide items",
+    "zh-Hans": "收起列表"
+  },
+  "semantic.scope.review": {
+    "en": "Review missing and failed items",
+    "zh-Hans": "查看待补齐与失败项"
+  },
+  "semantic.scope.retryOne": {
+    "en": "Retry",
+    "zh-Hans": "重试"
+  },
+  "semantic.scope.indexOne": {
+    "en": "Index",
+    "zh-Hans": "建立索引"
+  },
+  "semantic.scope.presets": {
+    "en": "Saved visual recipes",
+    "zh-Hans": "已存视觉配方"
+  },
+  "semantic.scope.nameRecipe": {
+    "en": "Recipe name",
+    "zh-Hans": "配方名称"
+  },
+  "semantic.scope.save": {
+    "en": "Save",
+    "zh-Hans": "保存"
+  },
+  "semantic.scope.empty": {
+    "en": "Add reference images or text, then save your recipe for reuse in this library.",
+    "zh-Hans": "添加参考图或叠加词后，可将配方保存在当前库中复用。"
+  },
+  "semantic.scope.invalid": {
+    "en": "A reference is unavailable or protected. The active recipe was preserved.",
+    "zh-Hans": "参考素材失效或受保护，已保留当前配方。"
+  },
+  "semantic.scope.delete": {
+    "en": "Delete recipe",
+    "zh-Hans": "删除配方"
+  },
+  "semantic.scope.confirm": {
+    "en": "Delete this saved recipe? The original assets will be kept.",
+    "zh-Hans": "删除这份已存配方？原素材会保留。"
+  }
+}

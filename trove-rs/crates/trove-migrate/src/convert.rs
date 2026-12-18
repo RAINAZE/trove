@@ -645,6 +645,9 @@ pub struct DirExportOptions {
     pub include_deleted: bool,
     #[serde(default)]
     pub dry_run: bool,
+    /// When `true`, omit Private Vault folders and all descendant assets from export.
+    #[serde(default)]
+    pub exclude_vault: bool,
 }
 
 fn default_true_bool() -> bool {
@@ -658,8 +661,49 @@ impl Default for DirExportOptions {
             write_xmp_sidecars: true,
             include_deleted: false,
             dry_run: false,
+            exclude_vault: false,
         }
     }
+}
+
+/// Expand persisted `vault_folders` (`Store::load_vault_folders`) to include all descendant folders.
+fn load_effective_vault_folder_ids(
+    store: &Store,
+    folders: &[trove_store::read::FolderRow],
+) -> HashSet<String> {
+    let mut roots: Vec<String> = store.load_vault_folders().unwrap_or_default();
+    // Also read legacy `'list'` key if present
+    if let Ok(raw) = store.conn().query_row(
+        "SELECT value_json FROM workflow_kv WHERE section = 'vault_folders' AND key = 'list'",
+        [],
+        |r| r.get::<_, String>(0),
+    ) {
+        if let Ok(extra) = serde_json::from_str::<Vec<String>>(&raw) {
+            roots.extend(extra);
+        }
+    }
+    if roots.is_empty() {
+        return HashSet::new();
+    }
+    let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+    for f in folders {
+        if let Some(pid) = f.parent_id.as_deref() {
+            children.entry(pid).or_default().push(f.id.as_str());
+        }
+    }
+    let mut out = HashSet::new();
+    let mut stack = roots;
+    while let Some(cur) = stack.pop() {
+        if cur.is_empty() || !out.insert(cur.clone()) {
+            continue;
+        }
+        if let Some(ch) = children.get(cur.as_str()) {
+            for c in ch {
+                stack.push((*c).to_string());
+            }
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -950,12 +994,20 @@ pub fn export_library_to_directory(
     };
     let proj = store.load_projection()?;
     let tag_parents = load_tag_parents_map(&store);
+    let vault_fids: HashSet<String> = if opts.exclude_vault {
+        load_effective_vault_folder_ids(&store, &proj.folders)
+    } else {
+        HashSet::new()
+    };
 
     // Build folder_id -> relative directory path
     let folder_by_id: HashMap<&str, &trove_store::read::FolderRow> =
         proj.folders.iter().map(|f| (f.id.as_str(), f)).collect();
     let mut folder_rel: HashMap<String, PathBuf> = HashMap::new();
     for f in &proj.folders {
+        if vault_fids.contains(&f.id) {
+            continue;
+        }
         let mut chain = Vec::new();
         let mut cur = Some(f.id.as_str());
         let mut seen = HashSet::new();
@@ -1006,6 +1058,9 @@ pub fn export_library_to_directory(
             .get(asset.id.as_str())
             .cloned()
             .unwrap_or_default();
+        if !vault_fids.is_empty() && asset_folder_ids.iter().any(|fid| vault_fids.contains(fid)) {
+            continue;
+        }
         let asset_folder_paths: Vec<String> = asset_folder_ids
             .iter()
             .filter_map(|fid| folder_rel.get(fid.as_str()))
@@ -1224,6 +1279,7 @@ pub fn export_library_to_directory(
         let manifest_folders: Vec<Value> = proj
             .folders
             .iter()
+            .filter(|f| !vault_fids.contains(&f.id))
             .map(|f| {
                 let rel_p = folder_rel
                     .get(f.id.as_str())
@@ -1338,6 +1394,9 @@ fn export_eagle_legacy_to_directory(
     for rec in &lib.records {
         if rec.is_deleted && !opts.include_deleted {
             skipped_deleted += 1;
+            continue;
+        }
+        if opts.exclude_vault && lib.is_item_in_vault(rec) {
             continue;
         }
         let Some(ref src_media) = rec.original else {
@@ -1476,6 +1535,9 @@ pub struct EagleExportOptions {
     pub file_mode: FileCopyMode,
     #[serde(default)]
     pub dry_run: bool,
+    /// When `true`, omit Private Vault folders and all descendant assets from export.
+    #[serde(default)]
+    pub exclude_vault: bool,
 }
 
 impl Default for EagleExportOptions {
@@ -1483,6 +1545,7 @@ impl Default for EagleExportOptions {
         Self {
             file_mode: FileCopyMode::CloneFile,
             dry_run: false,
+            exclude_vault: false,
         }
     }
 }
@@ -1587,23 +1650,49 @@ pub fn export_trovelib_to_eagle(
 
     let store = Store::open_managed(src_trovelib)?;
     let proj = store.load_projection()?;
+    let vault_fids: HashSet<String> = if opts.exclude_vault {
+        load_effective_vault_folder_ids(&store, &proj.folders)
+    } else {
+        HashSet::new()
+    };
+    let visible_folders: Vec<trove_store::read::FolderRow> = if vault_fids.is_empty() {
+        proj.folders.clone()
+    } else {
+        proj.folders
+            .iter()
+            .filter(|f| !vault_fids.contains(&f.id))
+            .cloned()
+            .collect()
+    };
+    let is_asset_excluded = |aid: &str| -> bool {
+        !vault_fids.is_empty()
+            && proj
+                .asset_folders
+                .get(aid)
+                .map(|fids| fids.iter().any(|fid| vault_fids.contains(fid)))
+                .unwrap_or(false)
+    };
 
     if opts.dry_run {
+        let visible_assets: Vec<&trove_store::AssetRow> = proj
+            .assets
+            .iter()
+            .filter(|a| !is_asset_excluded(&a.id))
+            .collect();
         return Ok(EagleExportReport {
             ok: true,
             dry_run: true,
             src_path: src_trovelib.to_string_lossy().into_owned(),
             dst_path: dst_eagle_lib.to_string_lossy().into_owned(),
-            exported_items: proj.assets.len(),
-            folders_exported: proj.folders.len(),
+            exported_items: visible_assets.len(),
+            folders_exported: visible_folders.len(),
             tags_exported: proj.tags.len(),
             smart_folders_exported: proj.smart_folders.len(),
-            missing_files: proj
-                .assets
+            missing_files: visible_assets
                 .iter()
                 .filter(|a| a.root_id != "virtual" && a.is_missing)
                 .count(),
-            total_bytes: proj.assets.iter().map(|a| a.size_bytes.max(0) as u64).sum(),
+            total_bytes: visible_assets.iter().map(|a| a.size_bytes.max(0) as u64).sum(),
             elapsed_ms: started.elapsed().as_millis() as u64,
         });
     }
@@ -1620,7 +1709,7 @@ pub fn export_trovelib_to_eagle(
     let mut guard = StagingGuard::new(staging.clone());
 
     let mut visited_f = HashSet::new();
-    let folders_tree = build_eagle_folder_tree(&proj.folders, None, &mut visited_f);
+    let folders_tree = build_eagle_folder_tree(&visible_folders, None, &mut visited_f);
     let smart_folders_json: Vec<Value> = proj
         .smart_folders
         .iter()
@@ -1712,6 +1801,9 @@ pub fn export_trovelib_to_eagle(
     let mut total_bytes = 0u64;
 
     for asset in &proj.assets {
+        if is_asset_excluded(&asset.id) {
+            continue;
+        }
         let info_dir = images_dir.join(format!("{}.info", asset.id));
         fs::create_dir_all(&info_dir)?;
         let safe_name = sanitize_filename_segment(&asset.name, &asset.id, 0);
@@ -1863,7 +1955,7 @@ pub fn export_trovelib_to_eagle(
         src_path: src_trovelib.to_string_lossy().into_owned(),
         dst_path: dst_eagle_lib.to_string_lossy().into_owned(),
         exported_items,
-        folders_exported: proj.folders.len(),
+        folders_exported: visible_folders.len(),
         tags_exported: proj.tags.len(),
         smart_folders_exported: proj.smart_folders.len(),
         missing_files,

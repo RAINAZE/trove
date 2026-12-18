@@ -56,12 +56,14 @@ private struct DualLUTStageUniformsGPU {
     var interpMode: Int32                 // offset 88: 0 = tetrahedral, 1 = trilinear
     var inputSpace: Int32                 // offset 92: LUTInputColorSpace.rawValue
     var logDirection: Int32               // offset 96: 0 = encodeRefToLog, 1 = decodeLogRefToRec709
-    var _pad0: Int32 = 0                  // offset 100
-    var _pad1: Int32 = 0                  // offset 104
-    var _pad2: Int32 = 0                  // offset 108 -> 112 bytes (16B aligned)
+    var elZoneEnabled: Int32 = 0          // offset 100
+    var zoomScale: Float = 1.0            // offset 104
+    var _pad0: Float = 0.0                // offset 108
+    var panOffsetPx: SIMD2<Float> = .zero // offset 112 (drawable pixels, flipped Y-down)
+    var _pad1: SIMD2<Float> = .zero       // offset 120 -> 128 bytes (16B aligned)
 }
 
-private final class DualLUTMetalPipelineCache: @unchecked Sendable {
+final class DualLUTMetalPipelineCache: @unchecked Sendable {
     static let shared = DualLUTMetalPipelineCache()
 
     final class DeviceBundle {
@@ -69,19 +71,34 @@ private final class DualLUTMetalPipelineCache: @unchecked Sendable {
         let commandQueue: MTLCommandQueue?
         let pipelineState: MTLRenderPipelineState?
         let sampler: MTLSamplerState?
+        let compileError: String?
 
         init(device: MTLDevice, mslSource: String) {
             self.device = device
             self.commandQueue = device.makeCommandQueue()
             self.sampler = TroveStageMetalHelpers.makeLinearClampSampler(device: device, includeR: true)
-            if let lib = try? device.makeLibrary(source: mslSource, options: nil) {
-                self.pipelineState = TroveStageMetalHelpers.makeRenderPipeline(
+            do {
+                let lib = try device.makeLibrary(source: mslSource, options: nil)
+                let pso = TroveStageMetalHelpers.makeRenderPipeline(
                     device: device,
                     library: lib,
                     fragmentName: "dual_lut_fs"
                 )
-            } else {
+                self.pipelineState = pso
+                if pso == nil {
+                    let msg = "[DualLUTCompareStageView] Metal PSO creation returned nil for fragment 'dual_lut_fs'"
+                    self.compileError = msg
+                    fputs("\(msg)\n", stderr)
+                    TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+                } else {
+                    self.compileError = nil
+                }
+            } catch {
+                let msg = "[DualLUTCompareStageView] Metal shader compile failed: \(error.localizedDescription)"
                 self.pipelineState = nil
+                self.compileError = msg
+                fputs("\(msg)\n", stderr)
+                TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
             }
         }
     }
@@ -109,8 +126,8 @@ private final class DualLUTMetalPipelineCache: @unchecked Sendable {
     }
 }
 
-private final class DualLUTMetalNSView: NSView {
-    private static let mslSource = """
+final class DualLUTMetalNSView: NSView {
+    nonisolated static let mslSource = """
     #include <metal_stdlib>
     using namespace metal;
 
@@ -126,13 +143,17 @@ private final class DualLUTMetalNSView: NSView {
         int    interpMode;
         int    inputSpace;
         int    logDirection;
-        int    _pad0;
-        int    _pad1;
-        int    _pad2;
+        int    elZoneEnabled;
+        float  zoomScale;
+        float  _pad0;
+        float2 panOffsetPx;
+        float2 _pad1;
     };
 
     \(TroveStageMetalHelpers.fullscreenQuadVertexMSL)
+    \(RenderColorSpace.mslColorScienceHelpers)
     \(LutWallRenderer.tetrahedralAndLogMSL)
+    \(MetalScopeEngine.elZoneMSL)
 
     fragment float4 dual_lut_fs(
         TroveStageQuadVSOut in [[stage_in]],
@@ -146,37 +167,61 @@ private final class DualLUTMetalNSView: NSView {
         float2 src = max(u.sourceSize, float2(1.0));
         float2 fragPx = in.uv * vp;
 
-        float scale = min(vp.x / src.x, vp.y / src.y);
-        float2 drawSize = src * scale;
-        float2 origin = (vp - drawSize) * 0.5;
+        float fitScale = min(vp.x / src.x, vp.y / src.y);
+        float z = max(1.0, u.zoomScale);
+        float2 drawSize = src * fitScale * z;
+        float2 origin = (vp - drawSize) * 0.5 + u.panOffsetPx;
         float2 imgUV = (fragPx - origin) / max(drawSize, float2(1.0));
 
         if (imgUV.x < 0.0 || imgUV.x > 1.0 || imgUV.y < 0.0 || imgUV.y > 1.0) {
             return float4(0.055, 0.055, 0.065, 1.0);
         }
 
+        float visLeft = max(0.0, origin.x);
+        float visRight = min(vp.x, origin.x + drawSize.x);
+        float splitPxX = mix(visLeft, visRight, u.splitPosition);
+
         float3 orig = srcTex.sample(samp, imgUV).rgb;
-        float3 color = orig;
+        float3 srgbColor = orig;
 
         if (u.bypass == 0) {
-            bool isLeft = (imgUV.x < u.splitPosition);
-            float3 lutIn = prepareLUTInput(orig, u.inputSpace, u.logDirection);
+            bool isLeft = (fragPx.x < splitPxX);
             if (isLeft && u.domMaxASize.w >= 2.0) {
-                float3 graded = evaluateManagedLUT(
-                    lutATex, samp, lutIn,
-                    u.domMinAIntensity.xyz, u.domMaxASize.xyz, u.domMaxASize.w, u.interpMode
+                srgbColor = evalLUT3DManaged(
+                    orig,
+                    u.domMinAIntensity.xyz,
+                    u.domMaxASize.xyz,
+                    u.domMaxASize.w,
+                    u.domMinAIntensity.w,
+                    u.inputSpace,
+                    u.interpMode,
+                    u.logDirection,
+                    lutATex,
+                    samp
                 );
-                color = mix(orig, graded, clamp(u.domMinAIntensity.w, 0.0, 1.0));
             } else if (!isLeft && u.domMaxBSize.w >= 2.0) {
-                float3 graded = evaluateManagedLUT(
-                    lutBTex, samp, lutIn,
-                    u.domMinBIntensity.xyz, u.domMaxBSize.xyz, u.domMaxBSize.w, u.interpMode
+                srgbColor = evalLUT3DManaged(
+                    orig,
+                    u.domMinBIntensity.xyz,
+                    u.domMaxBSize.xyz,
+                    u.domMaxBSize.w,
+                    u.domMinBIntensity.w,
+                    u.inputSpace,
+                    u.interpMode,
+                    u.logDirection,
+                    lutBTex,
+                    samp
                 );
-                color = mix(orig, graded, clamp(u.domMinBIntensity.w, 0.0, 1.0));
             }
         }
 
-        float splitPxX = origin.x + u.splitPosition * drawSize.x;
+        // Convert sRGB/Rec.709 LUT output accurately into Display P3 OETF for `.bgra8Unorm` Display P3 layer
+        // (eliminates ~25% oversaturation caused by writing sRGB code values directly to a Display P3 surface).
+        float3 color = troveSRGBEncodedToDisplayP3Encoded(srgbColor);
+        if (u.elZoneEnabled != 0) {
+            color = troveELZoneFalseColorEncodedP3(color);
+        }
+
         if (u.bypass == 0 && abs(fragPx.x - splitPxX) < 1.3) {
             color = float3(1.0, 1.0, 1.0);
         }
@@ -209,11 +254,30 @@ private final class DualLUTMetalNSView: NSView {
     private var interpMode: LUTInterpolationMode = .tetrahedral
     private var inputSpace: LUTInputColorSpace = .sRGB
     private var logDirection: LUTLogPipelineDirection = .encodeRefToLog
+    private var elZoneEnabled: Bool = false
+    private var lastScopeMode: MetalScopeMode = .off
+    weak var scopeController: MetalScopeSurfaceController? = nil
 
     private var needsRender = false
     private var renderScheduled = false
     private var lastReportedSize: CGSize = .zero
     var onSourceSizeChanged: ((CGSize) -> Void)?
+    var onSplitPositionChanged: ((Double) -> Void)?
+    var onCameraChanged: ((CGFloat, CGSize) -> Void)?
+
+    // Lightweight 2D inspection camera (1.0x .. 8.0x) for shadow noise & skin-tone grading review
+    private var zoomScale: CGFloat = 1.0
+    private var panOffsetPt: CGSize = .zero
+    private var lastResetToken: Int = 0
+    private var isPinching: Bool = false
+    private var rawPinchLogZoom: Double = 0.0
+    private var isDraggingSplit: Bool = false
+    private var isDraggingPan: Bool = false
+    private var dragStartPt: CGPoint = .zero
+    private var dragStartPan: CGSize = .zero
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { false }
 
     private let refQueue = DispatchQueue(label: "com.trove.compare.duallut.ref", qos: .userInitiated)
 
@@ -285,9 +349,23 @@ private final class DualLUTMetalNSView: NSView {
         bypass: Bool,
         interpMode: LUTInterpolationMode,
         inputSpace: LUTInputColorSpace,
-        logDirection: LUTLogPipelineDirection
+        logDirection: LUTLogPipelineDirection,
+        elZoneEnabled: Bool,
+        scopeMode: MetalScopeMode,
+        scopeController: MetalScopeSurfaceController?,
+        resetZoomToken: Int = 0
     ) {
         var changed = false
+        self.scopeController = scopeController
+        if resetZoomToken != lastResetToken {
+            lastResetToken = resetZoomToken
+            if abs(zoomScale - 1.0) > 0.001 || panOffsetPt != .zero {
+                zoomScale = 1.0
+                panOffsetPt = .zero
+                onCameraChanged?(1.0, .zero)
+                changed = true
+            }
+        }
         if abs(self.intensityA - intensityA) > 0.0001 { self.intensityA = intensityA; changed = true }
         if abs(self.intensityB - intensityB) > 0.0001 { self.intensityB = intensityB; changed = true }
         if abs(self.splitPosition - splitPosition) > 0.0001 { self.splitPosition = splitPosition; changed = true }
@@ -295,6 +373,11 @@ private final class DualLUTMetalNSView: NSView {
         if self.interpMode != interpMode { self.interpMode = interpMode; changed = true }
         if self.inputSpace != inputSpace { self.inputSpace = inputSpace; changed = true }
         if self.logDirection != logDirection { self.logDirection = logDirection; changed = true }
+        if self.elZoneEnabled != elZoneEnabled { self.elZoneEnabled = elZoneEnabled; changed = true }
+        if self.lastScopeMode != scopeMode {
+            self.lastScopeMode = scopeMode
+            if scopeMode != .off { changed = true }
+        }
 
         if let renderer {
             if let lutA {
@@ -438,6 +521,8 @@ private final class DualLUTMetalNSView: NSView {
         let dMaxB = entryB?.asset.domainMax ?? SIMD3<Float>(1, 1, 1)
         let szB = Float(entryB?.asset.size ?? 0)
 
+        let backingScaleX = Float(ml.drawableSize.width / max(1.0, bounds.width))
+        let backingScaleY = Float(ml.drawableSize.height / max(1.0, bounds.height))
         var uniforms = DualLUTStageUniformsGPU(
             viewportSize: SIMD2<Float>(Float(ml.drawableSize.width), Float(ml.drawableSize.height)),
             sourceSize: SIMD2<Float>(Float(srcTex.width), Float(srcTex.height)),
@@ -449,7 +534,10 @@ private final class DualLUTMetalNSView: NSView {
             bypass: bypass ? 1 : 0,
             interpMode: interpMode.rawValue,
             inputSpace: inputSpace.rawValue,
-            logDirection: logDirection.rawValue
+            logDirection: logDirection.rawValue,
+            elZoneEnabled: elZoneEnabled ? 1 : 0,
+            zoomScale: Float(zoomScale),
+            panOffsetPx: SIMD2<Float>(Float(panOffsetPt.width) * backingScaleX, Float(panOffsetPt.height) * backingScaleY)
         )
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<DualLUTStageUniformsGPU>.stride, index: 0)
         enc.setFragmentTexture(srcTex, index: 0)
@@ -460,6 +548,197 @@ private final class DualLUTMetalNSView: NSView {
         enc.endEncoding()
         cmdBuf.present(drawable)
         cmdBuf.commit()
+
+        if let sc = scopeController, sc.mode != .off {
+            let dualParams = MetalScopeLUTParams(
+                lutA: entryA?.texture3D,
+                domainMinA: dMinA,
+                domainMaxA: dMaxA,
+                sizeA: szA,
+                intensityA: intensityA,
+                lutB: entryB?.texture3D,
+                domainMinB: dMinB,
+                domainMaxB: dMaxB,
+                sizeB: szB,
+                intensityB: intensityB,
+                isDualOverlay: !bypass,
+                bypass: bypass,
+                interpMode: interpMode.rawValue,
+                inputSpace: inputSpace.rawValue,
+                logDirection: logDirection.rawValue
+            )
+            sc.updateFrameSource(texture: srcTex, encoding: .encodedSRGB, isHDR: false, lutParams: dualParams)
+        }
+    }
+
+    // MARK: - 2D Inspection Zoom / Pan & Split-Wipe Interactions
+
+    private func plateMetricsInPoints(forZoom z: CGFloat) -> (drawW: CGFloat, drawH: CGFloat, originX: CGFloat, originY: CGFloat) {
+        let vw = max(1.0, bounds.width)
+        let vh = max(1.0, bounds.height)
+        let sw = max(1.0, lastReportedSize.width > 0 ? lastReportedSize.width : vw)
+        let sh = max(1.0, lastReportedSize.height > 0 ? lastReportedSize.height : vh)
+        let fit = min(vw / sw, vh / sh)
+        let drawW = sw * fit * z
+        let drawH = sh * fit * z
+        let ox = (vw - drawW) * 0.5 + panOffsetPt.width
+        let oy = (vh - drawH) * 0.5 + panOffsetPt.height
+        return (drawW, drawH, ox, oy)
+    }
+
+    private func clampedPan(_ raw: CGSize, forZoom z: CGFloat) -> CGSize {
+        guard z > 1.001 else { return .zero }
+        let vw = max(1.0, bounds.width)
+        let vh = max(1.0, bounds.height)
+        let sw = max(1.0, lastReportedSize.width > 0 ? lastReportedSize.width : vw)
+        let sh = max(1.0, lastReportedSize.height > 0 ? lastReportedSize.height : vh)
+        let fit = min(vw / sw, vh / sh)
+        let drawW = sw * fit * z
+        let drawH = sh * fit * z
+        let maxX = max(0.0, (drawW - vw) * 0.5)
+        let maxY = max(0.0, (drawH - vh) * 0.5)
+        return CGSize(
+            width: min(maxX, max(-maxX, raw.width)),
+            height: min(maxY, max(-maxY, raw.height))
+        )
+    }
+
+    private func applyAnchoredZoom(_ nextRaw: CGFloat, anchor pt: CGPoint) {
+        let nextZ = min(8.0, max(1.0, nextRaw))
+        let oldZ = max(1.0, zoomScale)
+        let ratio = nextZ / oldZ
+        let cx = pt.x - bounds.width * 0.5
+        let cy = pt.y - bounds.height * 0.5
+        let rawPan = CGSize(
+            width: cx - (cx - panOffsetPt.width) * ratio,
+            height: cy - (cy - panOffsetPt.height) * ratio
+        )
+        zoomScale = nextZ
+        panOffsetPt = clampedPan(rawPan, forZoom: nextZ)
+        onCameraChanged?(zoomScale, panOffsetPt)
+        scheduleRender()
+    }
+
+    override func magnify(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if event.phase == .began || !isPinching {
+            isPinching = true
+            rawPinchLogZoom = log(max(1.0, Double(zoomScale)))
+        }
+        let deltaLog = max(-0.35, min(0.35, Double(event.magnification)))
+        if abs(deltaLog) > 1e-6 {
+            rawPinchLogZoom = max(0.0, min(log(8.0), rawPinchLogZoom + deltaLog))
+            applyAnchoredZoom(CGFloat(exp(rawPinchLogZoom)), anchor: pt)
+        }
+        if event.phase == .ended || event.phase == .cancelled {
+            isPinching = false
+            if zoomScale <= 1.035 {
+                zoomScale = 1.0
+                panOffsetPt = .zero
+                onCameraChanged?(1.0, .zero)
+                scheduleRender()
+            }
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let mods = event.modifierFlags
+        if mods.contains(.command) || mods.contains(.option) {
+            let pt = convert(event.locationInWindow, from: nil)
+            if !event.hasPreciseScrollingDeltas {
+                guard abs(event.scrollingDeltaY) > 0.001 else { return }
+                let step = CGFloat(pow(2.0, 1.0 / 3.0))
+                let nextZ = event.scrollingDeltaY > 0 ? zoomScale * step : zoomScale / step
+                applyAnchoredZoom(nextZ, anchor: pt)
+            } else {
+                let deltaLog = max(-0.25, min(0.25, Double(event.scrollingDeltaY) * 0.0085))
+                if abs(deltaLog) > 1e-6 {
+                    applyAnchoredZoom(zoomScale * CGFloat(exp(deltaLog)), anchor: pt)
+                }
+            }
+            return
+        }
+        if zoomScale > 1.01 {
+            let raw = CGSize(
+                width: panOffsetPt.width + event.scrollingDeltaX,
+                height: panOffsetPt.height + event.scrollingDeltaY
+            )
+            let nextPan = clampedPan(raw, forZoom: zoomScale)
+            if nextPan != panOffsetPt {
+                panOffsetPt = nextPan
+                onCameraChanged?(zoomScale, panOffsetPt)
+                scheduleRender()
+            }
+            return
+        }
+        super.scrollWheel(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if event.clickCount == 2 {
+            if zoomScale > 1.04 {
+                zoomScale = 1.0
+                panOffsetPt = .zero
+                onCameraChanged?(1.0, .zero)
+                scheduleRender()
+            } else {
+                applyAnchoredZoom(2.0, anchor: pt)
+            }
+            return
+        }
+
+        let m = plateMetricsInPoints(forZoom: zoomScale)
+        let visLeft = max(0.0, m.originX)
+        let visRight = min(bounds.width, m.originX + m.drawW)
+        let splitX = visLeft + (visRight - visLeft) * CGFloat(splitPosition)
+
+        if !bypass && (abs(pt.x - splitX) <= 22.0 || zoomScale <= 1.01) {
+            isDraggingSplit = true
+            isDraggingPan = false
+            let f = Float(max(0.02, min(0.98, (pt.x - visLeft) / max(1.0, visRight - visLeft))))
+            splitPosition = f
+            onSplitPositionChanged?(Double(f))
+            scheduleRender()
+            return
+        }
+
+        isDraggingSplit = false
+        if zoomScale > 1.01 {
+            isDraggingPan = true
+            dragStartPt = pt
+            dragStartPan = panOffsetPt
+        } else {
+            isDraggingPan = false
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if isDraggingSplit && !bypass {
+            let m = plateMetricsInPoints(forZoom: zoomScale)
+            let visLeft = max(0.0, m.originX)
+            let visRight = min(bounds.width, m.originX + m.drawW)
+            let f = Float(max(0.02, min(0.98, (pt.x - visLeft) / max(1.0, visRight - visLeft))))
+            splitPosition = f
+            onSplitPositionChanged?(Double(f))
+            scheduleRender()
+            return
+        }
+        if isDraggingPan && zoomScale > 1.01 {
+            let raw = CGSize(
+                width: dragStartPan.width + (pt.x - dragStartPt.x),
+                height: dragStartPan.height + (pt.y - dragStartPt.y)
+            )
+            panOffsetPt = clampedPan(raw, forZoom: zoomScale)
+            onCameraChanged?(zoomScale, panOffsetPt)
+            scheduleRender()
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        isDraggingSplit = false
+        isDraggingPan = false
     }
 
     func releaseGPU() {
@@ -491,29 +770,43 @@ private struct DualLUTMetalRepresentable: NSViewRepresentable {
     let interpMode: LUTInterpolationMode
     let inputSpace: LUTInputColorSpace
     let logDirection: LUTLogPipelineDirection
+    let elZoneEnabled: Bool
+    let scopeMode: MetalScopeMode
+    let scopeController: MetalScopeSurfaceController
+    let resetZoomToken: Int
     let onSourceSizeChanged: (CGSize) -> Void
+    let onSplitPositionChanged: (Double) -> Void
+    let onCameraChanged: (CGFloat, CGSize) -> Void
 
     func makeNSView(context: Context) -> DualLUTMetalNSView {
         let v = DualLUTMetalNSView(frame: .zero, sharedRenderer: sharedRenderer)
         v.onSourceSizeChanged = onSourceSizeChanged
+        v.onSplitPositionChanged = onSplitPositionChanged
+        v.onCameraChanged = onCameraChanged
         v.syncState(
             lutA: lutA, keyA: keyA, lutB: lutB, keyB: keyB,
             referencePath: referencePath,
             intensityA: intensityA, intensityB: intensityB,
             splitPosition: splitPosition, bypass: bypass,
-            interpMode: interpMode, inputSpace: inputSpace, logDirection: logDirection
+            interpMode: interpMode, inputSpace: inputSpace, logDirection: logDirection,
+            elZoneEnabled: elZoneEnabled, scopeMode: scopeMode, scopeController: scopeController,
+            resetZoomToken: resetZoomToken
         )
         return v
     }
 
     func updateNSView(_ nsView: DualLUTMetalNSView, context: Context) {
         nsView.onSourceSizeChanged = onSourceSizeChanged
+        nsView.onSplitPositionChanged = onSplitPositionChanged
+        nsView.onCameraChanged = onCameraChanged
         nsView.syncState(
             lutA: lutA, keyA: keyA, lutB: lutB, keyB: keyB,
             referencePath: referencePath,
             intensityA: intensityA, intensityB: intensityB,
             splitPosition: splitPosition, bypass: bypass,
-            interpMode: interpMode, inputSpace: inputSpace, logDirection: logDirection
+            interpMode: interpMode, inputSpace: inputSpace, logDirection: logDirection,
+            elZoneEnabled: elZoneEnabled, scopeMode: scopeMode, scopeController: scopeController,
+            resetZoomToken: resetZoomToken
         )
     }
 
@@ -523,6 +816,13 @@ private struct DualLUTMetalRepresentable: NSViewRepresentable {
 }
 
 struct DualLUTCompareStageView: View {
+    /// P0-06 self-test hook for `TroveVerify` to assert non-nil Dual-LUT Metal PSO compilation.
+    nonisolated static func verifyMetalPipeline(device: MTLDevice? = TroveMetalCapabilities.sharedDevice) -> (ok: Bool, error: String?) {
+        guard let dev = device else { return (false, "No MTLDevice available") }
+        let bundle = DualLUTMetalPipelineCache.shared.bundle(for: dev, mslSource: DualLUTMetalNSView.mslSource)
+        let ok = (bundle.pipelineState != nil && bundle.sampler != nil && bundle.commandQueue != nil)
+        return (ok, bundle.compileError ?? (ok ? nil : "DualLUTCompareStageView PSO bundle incomplete"))
+    }
     struct LibraryImageCandidate: Identifiable, Equatable, Sendable {
         let id: String
         let itemIdx: UInt32
@@ -545,12 +845,19 @@ struct DualLUTCompareStageView: View {
     var vaultFilter: StageVaultFilter = .none
     let onToast: (String, ToastSeverity) -> Void
 
+    @StateObject private var scopeController = MetalScopeSurfaceController()
+    @StateObject private var scopeShortcutMonitor = StageScopeShortcutMonitor()
+    @StateObject private var hostWindowRef = StageHostWindowRef()
+
     @ViewState private var lutAAsset: LUT3DAsset? = nil
     @ViewState private var lutBAsset: LUT3DAsset? = nil
     @ViewState private var isLoading: Bool = true
     @ViewState private var loadError: String? = nil
 
     @ViewState private var splitPosition: Double = 0.5
+    @ViewState private var zoomScale: CGFloat = 1.0
+    @ViewState private var panOffsetPt: CGSize = .zero
+    @ViewState private var resetZoomToken: Int = 0
     @ViewState private var intensityA: Double = 1.0
     @ViewState private var intensityB: Double = 1.0
     @ViewState private var bypass: Bool = false
@@ -704,7 +1011,11 @@ struct DualLUTCompareStageView: View {
                     TroveEmptyStateCard(systemImage: "exclamationmark.triangle.fill", title: loadError, tint: .orange)
                 } else {
                     GeometryReader { geo in
-                        let imgRect = Self.aspectFitRect(sourceSize: sourcePixelSize, in: geo.size)
+                        let baseRect = Self.aspectFitRect(sourceSize: sourcePixelSize, in: geo.size)
+                        let zoomedW = baseRect.width * zoomScale
+                        let originX = (geo.size.width - zoomedW) * 0.5 + panOffsetPt.width
+                        let visLeft = max(0.0, originX)
+                        let visRight = min(geo.size.width, originX + zoomedW)
                         ZStack {
                             DualLUTMetalRepresentable(
                                 lutA: lutAAsset,
@@ -720,12 +1031,21 @@ struct DualLUTCompareStageView: View {
                                 interpMode: interpMode,
                                 inputSpace: inputSpace,
                                 logDirection: logDirection,
-                                onSourceSizeChanged: { sourcePixelSize = $0 }
+                                elZoneEnabled: scopeController.elZoneEnabled,
+                                scopeMode: scopeController.mode,
+                                scopeController: scopeController,
+                                resetZoomToken: resetZoomToken,
+                                onSourceSizeChanged: { sourcePixelSize = $0 },
+                                onSplitPositionChanged: { splitPosition = $0 },
+                                onCameraChanged: { z, pan in
+                                    zoomScale = z
+                                    panOffsetPt = pan
+                                }
                             )
 
                             if !bypass {
-                                let rawX = imgRect.minX + imgRect.width * CGFloat(splitPosition)
-                                let handleX = max(imgRect.minX + 14, min(imgRect.maxX - 14, rawX))
+                                let rawX = visLeft + max(1.0, visRight - visLeft) * CGFloat(splitPosition)
+                                let handleX = max(visLeft + 14, min(visRight - 14, rawX))
                                 VStack {
                                     Spacer()
                                     HStack(spacing: 4) {
@@ -740,19 +1060,32 @@ struct DualLUTCompareStageView: View {
                                     .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
                                     Spacer()
                                 }
-                                .position(x: handleX, y: imgRect.midY)
+                                .position(x: handleX, y: geo.size.height * 0.5)
                                 .allowsHitTesting(false)
                             }
                         }
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { val in
-                                    guard !bypass else { return }
-                                    let f = Double((val.location.x - imgRect.minX) / max(1.0, imgRect.width))
-                                    splitPosition = max(0.02, min(0.98, f))
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if zoomScale > 1.01 {
+                            Button {
+                                resetZoomToken &+= 1
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(String(format: "%.1f×", zoomScale))
+                                        .font(.caption2.monospacedDigit().weight(.semibold))
+                                    Text(TroveL10n.t("compare.s2.fit.title", fallback: "适应"))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
                                 }
-                        )
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(Color.black.opacity(0.65), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(10)
+                            .help(TroveL10n.t("compare.s2.fit.help", fallback: "恢复适应窗口缩放 (双击画布可切换 2× / 适应)"))
+                        }
                     }
                     .overlay(alignment: .topLeading) {
                         Text(
@@ -777,6 +1110,9 @@ struct DualLUTCompareStageView: View {
                                 .background(Color.black.opacity(0.65), in: Capsule())
                                 .padding(10)
                         }
+                    }
+                    .overlay {
+                        MetalScopeOverlayHUD(controller: scopeController, alignment: .bottomLeading)
                     }
                 }
             }
@@ -864,7 +1200,25 @@ struct DualLUTCompareStageView: View {
             .troveDarkStageGlassCard(cornerRadius: 12, interactive: false)
         }
         .task(id: "\(lutAURL.path)|\(lutBURL.path)") {
+            scopeController.labelA = "A · \(lutATitle)"
+            scopeController.labelB = "B · \(lutBTitle)"
             await loadBothLUTs()
+            if let a = lutAAsset { scopeController.labelA = "A · \(a.title)" }
+            if let b = lutBAsset { scopeController.labelB = "B · \(b.title)" }
+        }
+        .background(
+            StageHostWindowAccessor(ref: hostWindowRef) { win in
+                scopeShortcutMonitor.hostWindow = win
+            }
+            .allowsHitTesting(false)
+        )
+        .onAppear {
+            scopeShortcutMonitor.hostWindow = hostWindowRef.window ?? NSApp.keyWindow
+            scopeShortcutMonitor.attach(scopeController: scopeController)
+        }
+        .onDisappear {
+            scopeShortcutMonitor.detach()
+            scopeController.releaseGPU()
         }
         .troveOnChange(of: vaultFilter) { _, _ in
             libraryPlates = []
@@ -1081,1763 +1435,6 @@ struct DualLUTCompareStageView: View {
                 } else {
                     onToast(TroveL10n.t("compare.lut.toast.link_failed", fallback: "记录 lut_reference 关联失败，请检查库写权限"), .error)
                 }
-            }
-        }
-    }
-}
-
-// MARK: - 2. Camelot / BPM / UCS v8.2 Harmonic Compatibility Matcher & Recommendation Strip
-
-struct CamelotCode: Equatable, Hashable, Sendable {
-    let number: Int   // 1...12
-    let letter: String // "A" (minor) or "B" (major)
-
-    var label: String { "\(number)\(letter)" }
-
-    /// Parses either Camelot (`"8A"`, `"12B"`) or standard musical notation (`"Am"`, `"C major"`, `"F#m"`, `"Bb"`).
-    static func parse(_ raw: String?) -> CamelotCode? {
-        guard let raw else { return nil }
-        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty else { return nil }
-        let upper = s.uppercased()
-
-        // 1. Direct Camelot notation (e.g. "8A", "12B", "08A")
-        if let last = upper.last, last == "A" || last == "B" {
-            let numStr = String(upper.dropLast()).trimmingCharacters(in: .whitespaces)
-            if let num = Int(numStr), (1...12).contains(num) {
-                return CamelotCode(number: num, letter: String(last))
-            }
-        }
-
-        // 2. Standard musical key notation -> Camelot wheel mapping
-        let cleaned = upper
-            .replacingOccurrences(of: "MINOR", with: "M")
-            .replacingOccurrences(of: "MIN", with: "M")
-            .replacingOccurrences(of: "MAJOR", with: "")
-            .replacingOccurrences(of: "MAJ", with: "")
-            .replacingOccurrences(of: "♯", with: "#")
-            .replacingOccurrences(of: "♭", with: "B")
-            .replacingOccurrences(of: " ", with: "")
-
-        let table: [String: (Int, String)] = [
-            // Minor (A ring)
-            "ABM": (1, "A"), "G#M": (1, "A"),
-            "EBM": (2, "A"), "D#M": (2, "A"),
-            "BBM": (3, "A"), "A#M": (3, "A"),
-            "FM": (4, "A"),
-            "CM": (5, "A"),
-            "GM": (6, "A"),
-            "DM": (7, "A"),
-            "AM": (8, "A"),
-            "EM": (9, "A"),
-            "BM": (10, "A"),
-            "F#M": (11, "A"), "GBM": (11, "A"),
-            "C#M": (12, "A"), "DBM": (12, "A"),
-            // Major (B ring)
-            "B": (1, "B"), "CB": (1, "B"),
-            "F#": (2, "B"), "GB": (2, "B"),
-            "DB": (3, "B"), "C#": (3, "B"),
-            "AB": (4, "B"), "G#": (4, "B"),
-            "EB": (5, "B"), "D#": (5, "B"),
-            "BB": (6, "B"), "A#": (6, "B"),
-            "F": (7, "B"),
-            "C": (8, "B"),
-            "G": (9, "B"),
-            "D": (10, "B"),
-            "A": (11, "B"),
-            "E": (12, "B"),
-        ]
-        if let hit = table[cleaned] {
-            return CamelotCode(number: hit.0, letter: hit.1)
-        }
-        return nil
-    }
-}
-
-struct HarmonicTrackMatch: Identifiable, Equatable, Sendable {
-    let id: String
-    let itemIdx: UInt32
-    let title: String
-    let path: String
-    let bpm: Float?
-    let bpmDeltaPercent: Float?
-    let camelot: CamelotCode?
-    let rawKey: String?
-    let lufs: Double?
-    let ucsCategory: String?
-    let relationBadge: String
-    let score: Double
-}
-
-enum CamelotHarmonicMatcher {
-    static func camelotRelation(_ a: CamelotCode, _ b: CamelotCode) -> (score: Double, badge: String)? {
-        if a == b {
-            return (1.0, TroveL10n.t("audio.harmonic.same_key", fallback: "同调"))
-        }
-        if a.number == b.number && a.letter != b.letter {
-            return (0.90, TroveL10n.t("audio.harmonic.relative_ring", fallback: "内外圈同调"))
-        }
-        if a.letter == b.letter {
-            let diff = (b.number - a.number + 12) % 12
-            if diff == 1 {
-                return (0.92, "+1 \(b.label)")
-            } else if diff == 11 {
-                return (0.92, "-1 \(b.label)")
-            }
-        }
-        return nil
-    }
-
-    static func bpmMatchDeltaPercent(_ baseBpm: Float, _ candBpm: Float) -> Float? {
-        guard baseBpm > 20, candBpm > 20 else { return nil }
-        let candidates = [candBpm, candBpm * 2.0, candBpm * 0.5]
-        var bestPct: Float? = nil
-        for c in candidates {
-            let pct = ((c - baseBpm) / baseBpm) * 100.0
-            if abs(pct) <= 6.0 {
-                if bestPct == nil || abs(pct) < abs(bestPct!) {
-                    bestPct = pct
-                }
-            }
-        }
-        return bestPct
-    }
-
-    static func ucsPrefix(_ ucs: String?) -> String? {
-        guard let ucs else { return nil }
-        let t = ucs.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !t.isEmpty else { return nil }
-        return t.split(whereSeparator: { $0 == "_" || $0 == "-" || $0 == " " || $0 == "/" }).first.map(String.init)
-    }
-
-    nonisolated static func scanCompatibleTracksOffThread(
-        lib: TroveLibraryHandle,
-        currentItemId: String,
-        currentBPM: Float?,
-        currentKey: String?,
-        currentUCS: String?,
-        vaultFilter: StageVaultFilter = .none,
-        limit: Int = 16
-    ) -> [HarmonicTrackMatch] {
-        let baseCamelot = CamelotCode.parse(currentKey)
-        let baseUCSPrefix = ucsPrefix(currentUCS)
-        guard currentBPM != nil || baseCamelot != nil || baseUCSPrefix != nil else { return [] }
-
-        // Gather audio candidates across the library (bounded scan, zero disk audio decode, Private Vault excluded)
-        let audioExts = ["wav", "aif", "aiff", "flac", "mp3", "m4a", "aac", "ogg", "opus"]
-        var candidateIndices: [UInt32] = []
-        var seenIdx = Set<UInt32>()
-
-        for ext in audioExts {
-            guard let q = lib.runQueryV2(q: vaultFilter.queryArg, ext: ext, sort: "mtime_desc") else { continue }
-            let cap = min(q.total, 120)
-            for pos in 0..<cap {
-                if let idx = q.itemIdx(at: pos), seenIdx.insert(idx).inserted {
-                    candidateIndices.append(idx)
-                }
-                if candidateIndices.count >= 480 { break }
-            }
-            if candidateIndices.count >= 480 { break }
-        }
-        guard !candidateIndices.isEmpty else { return [] }
-
-        let metas = lib.itemsCardMetaSlab(itemIndices: candidateIndices, fieldsMask: CardMetaSlabMask.audioSummary)
-        var matches: [HarmonicTrackMatch] = []
-
-        for (offset, idx) in candidateIndices.enumerated() {
-            guard offset < metas.count, let meta = metas[offset] else { continue }
-            let id = lib.itemId(itemIdx: idx) ?? ""
-            if !currentItemId.isEmpty && id == currentItemId { continue }
-
-            let candCamelot = CamelotCode.parse(meta.audioKey)
-            let bpmDelta: Float? = {
-                guard let b = currentBPM, let c = meta.audioBpm else { return nil }
-                return bpmMatchDeltaPercent(b, c)
-            }()
-            let keyRel: (score: Double, badge: String)? = {
-                guard let a = baseCamelot, let b = candCamelot else { return nil }
-                return camelotRelation(a, b)
-            }()
-            let candUCSPrefix = ucsPrefix(meta.audioUcs)
-            let sameUCS = (baseUCSPrefix != nil && candUCSPrefix != nil && baseUCSPrefix == candUCSPrefix)
-
-            // Require at least one harmonic/tempo/UCS match criterion
-            var score = 0.0
-            var badges: [String] = []
-            if let rel = keyRel {
-                score += rel.score * 1.6
-                badges.append(rel.badge)
-            }
-            if let pct = bpmDelta {
-                let closeness = max(0.0, 1.0 - Double(abs(pct)) / 6.0)
-                score += 1.2 + closeness * 0.6
-                badges.append(String(format: "%+.1f%% BPM", pct))
-            }
-            if sameUCS, let u = meta.audioUcs {
-                score += 0.75
-                badges.append("UCS \(u)")
-            }
-            // If both BPM and Key exist on current track, reject candidates that fail BOTH BPM ±6% and Camelot ±1/ring
-            if currentBPM != nil && baseCamelot != nil && bpmDelta == nil && keyRel == nil && !sameUCS {
-                continue
-            }
-            guard score > 0.5 else { continue }
-
-            let brief = lib.itemBrief(itemIdx: idx)
-            guard vaultFilter.isAllowed(brief: brief) else { continue }
-
-            guard let path = lib.originalPath(itemIdx: idx),
-                  !path.isEmpty,
-                  !ICloudPlatformService.isDataless(path: path),
-                  FileManager.default.fileExists(atPath: path)
-            else { continue }
-
-            let title = brief?.name ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-            matches.append(HarmonicTrackMatch(
-                id: id.isEmpty ? path : id,
-                itemIdx: idx,
-                title: title,
-                path: path,
-                bpm: meta.audioBpm,
-                bpmDeltaPercent: bpmDelta,
-                camelot: candCamelot,
-                rawKey: meta.audioKey,
-                lufs: meta.audioLufs,
-                ucsCategory: meta.audioUcs,
-                relationBadge: badges.joined(separator: " · "),
-                score: score
-            ))
-        }
-
-        matches.sort { a, b in
-            if abs(a.score - b.score) > 0.001 { return a.score > b.score }
-            return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
-        }
-        return Array(matches.prefix(limit))
-    }
-}
-
-struct HarmonicCompatibilityStripView: View {
-    let libHandle: TroveLibraryHandle?
-    let currentItemId: String
-    let currentBPM: Float?
-    let currentKey: String?
-    let currentUCS: String?
-    var vaultFilter: StageVaultFilter = .none
-    let actionLabel: String
-    let onSelectTrack: (HarmonicTrackMatch) -> Void
-
-    @ViewState private var matches: [HarmonicTrackMatch] = []
-    @ViewState private var isScanning: Bool = false
-
-    private var currentCamelot: CamelotCode? { CamelotCode.parse(currentKey) }
-
-    private var scanKey: String {
-        "\(currentItemId)|\(currentBPM.map { String(format: "%.1f", $0) } ?? "")|\(currentKey ?? "")|\(currentUCS ?? "")|\(vaultFilter.exclusionQuery)|\(vaultFilter.hiddenFolderIds.count)"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Label(
-                    TroveL10n.t("audio.harmonic.strip_title", fallback: "谐波兼容推荐 (BPM ±6% · Camelot ±1 / 内外圈 · UCS)"),
-                    systemImage: "waveform.path.ecg"
-                )
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-                if let bpm = currentBPM, bpm > 0 {
-                    Text(String(format: "%.0f BPM", bpm))
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.cyan)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Color.cyan.opacity(0.14), in: Capsule())
-                }
-                if let cam = currentCamelot {
-                    Text(cam.label)
-                        .font(.caption2.monospaced().weight(.bold))
-                        .foregroundStyle(.purple)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Color.purple.opacity(0.16), in: Capsule())
-                }
-                if let ucs = currentUCS, !ucs.isEmpty {
-                    Text(ucs)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.mint)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Color.mint.opacity(0.14), in: Capsule())
-                }
-                Spacer()
-                if isScanning {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-
-            if matches.isEmpty {
-                Text(
-                    (currentBPM == nil && currentCamelot == nil && (currentUCS ?? "").isEmpty)
-                        ? TroveL10n.t("audio.harmonic.no_meta", fallback: "当前音频缺少 BPM / Camelot 调性 / UCS 标签，完成声学扫描后将自动推荐兼容曲目")
-                        : TroveL10n.t("audio.harmonic.empty", fallback: "当前库中未找到 BPM ±6% 或 Camelot ±1 / 同调兼容音频")
-                )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 2)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(matches) { m in
-                            Button {
-                                onSelectTrack(m)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 5) {
-                                        Text(m.title)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        Text(actionLabel)
-                                            .font(.system(size: 9.5, weight: .semibold))
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                    HStack(spacing: 5) {
-                                        if let cam = m.camelot {
-                                            Text(cam.label)
-                                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                                .foregroundStyle(.purple)
-                                        }
-                                        if let bpm = m.bpm {
-                                            Text(String(format: "%.0f BPM", bpm))
-                                                .font(.system(size: 10, design: .monospaced))
-                                                .foregroundStyle(.cyan)
-                                        }
-                                        if let lufs = m.lufs {
-                                            Text(String(format: "%.1f LUFS", lufs))
-                                                .font(.system(size: 10, design: .monospaced))
-                                                .foregroundStyle(.orange)
-                                        }
-                                        Text(m.relationBadge)
-                                            .font(.system(size: 9.5, weight: .medium))
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .frame(minWidth: 184, maxWidth: 240, alignment: .leading)
-                                .background(TroveGlassTokens.darkStageSurfaceFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.6)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .troveDarkStageGlassCard(cornerRadius: 10, interactive: false)
-        .task(id: scanKey) {
-            guard let lib = libHandle else {
-                matches = []
-                return
-            }
-            isScanning = true
-            let id = currentItemId
-            let bpm = currentBPM
-            let key = currentKey
-            let ucs = currentUCS
-            let filter = vaultFilter
-            let found = await Task.detached(priority: .utility) {
-                CamelotHarmonicMatcher.scanCompatibleTracksOffThread(
-                    lib: lib,
-                    currentItemId: id,
-                    currentBPM: bpm,
-                    currentKey: key,
-                    currentUCS: ucs,
-                    vaultFilter: filter
-                )
-            }.value
-            guard !Task.isCancelled else { return }
-            matches = found
-            isScanning = false
-        }
-    }
-}
-
-// MARK: - 3. Equal-Loudness (LUFS Auto-Compensated) Audio A/B Instant Switcher
-
-@MainActor
-final class EqualLoudnessAudioABController: ObservableObject {
-    enum Deck: String, CaseIterable, Identifiable {
-        case a = "A"
-        case b = "B"
-        var id: String { rawValue }
-    }
-
-    @Published var activeDeck: Deck = .a {
-        didSet { applyMixerGains() }
-    }
-    @Published var equalLoudnessEnabled: Bool = true {
-        didSet { applyMixerGains() }
-    }
-    @Published var isPlaying: Bool = false
-    @Published var isLooping: Bool = true
-    @Published var currentTime: Double = 0.0
-    @Published var durationA: Double = 0.0
-    @Published var durationB: Double = 0.0
-    @Published var lufsA: Double? = nil
-    @Published var lufsB: Double? = nil
-    @Published var peaksA: [UInt8] = []
-    @Published var peaksB: [UInt8] = []
-    @Published var loadError: String? = nil
-
-    private let engine = AVAudioEngine()
-    private let playerA = AVAudioPlayerNode()
-    private let playerB = AVAudioPlayerNode()
-    private let mixerA = AVAudioMixerNode()
-    private let mixerB = AVAudioMixerNode()
-    private var graphBuilt = false
-
-    private var fileA: AVAudioFile? = nil
-    private var fileB: AVAudioFile? = nil
-    private var playStartOffset: Double = 0.0
-    private var playStartWallTime: CFAbsoluteTime = 0.0
-    private var clockTimer: Timer? = nil
-    private var loadTask: Task<Void, Never>? = nil
-
-    var sharedDuration: Double { max(durationA, durationB) }
-
-    /// Compensation in dB applied to Deck A & B when `equalLoudnessEnabled == true`.
-    /// Attenuates the louder deck to match `min(lufsA, lufsB)` so zero digital clipping ever occurs.
-    var gainCompensationDB: (a: Double, b: Double) {
-        guard equalLoudnessEnabled, let la = lufsA, let lb = lufsB, la.isFinite, lb.isFinite else {
-            return (0.0, 0.0)
-        }
-        let target = min(la, lb)
-        let dbA = max(-24.0, min(12.0, target - la))
-        let dbB = max(-24.0, min(12.0, target - lb))
-        return (dbA, dbB)
-    }
-
-    private func ensureGraphBuilt() {
-        guard !graphBuilt else { return }
-        engine.attach(playerA)
-        engine.attach(playerB)
-        engine.attach(mixerA)
-        engine.attach(mixerB)
-        engine.connect(mixerA, to: engine.mainMixerNode, format: nil)
-        engine.connect(mixerB, to: engine.mainMixerNode, format: nil)
-        graphBuilt = true
-    }
-
-    func loadPair(
-        urlA: URL, assetIdA: String, initialLufsA: Double?,
-        urlB: URL, assetIdB: String, initialLufsB: Double?
-    ) {
-        teardownPlaybackOnly()
-        loadTask?.cancel()
-        loadError = nil
-        lufsA = initialLufsA
-        lufsB = initialLufsB
-        peaksA = []
-        peaksB = []
-
-        struct OpenedAudioPair: @unchecked Sendable {
-            let fileA: AVAudioFile?
-            let fileB: AVAudioFile?
-            let error: String?
-        }
-
-        loadTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            async let sumA = AudioWaveformStore.shared.analyze(assetId: assetIdA, filePath: urlA.path, barCount: 144)
-            async let sumB = AudioWaveformStore.shared.analyze(assetId: assetIdB, filePath: urlB.path, barCount: 144)
-            let files = await Task.detached(priority: .userInitiated) {
-                let fa = try? AVAudioFile(forReading: urlA)
-                let fb = try? AVAudioFile(forReading: urlB)
-                var err: String? = nil
-                if fa == nil { err = TroveL10n.t("compare.audio.err_a", fallback: "无法打开音频 A 进行同步对比") }
-                else if fb == nil { err = TroveL10n.t("compare.audio.err_b", fallback: "无法打开音频 B 进行同步对比") }
-                return OpenedAudioPair(fileA: fa, fileB: fb, error: err)
-            }.value
-            let (sA, sB) = await (sumA, sumB)
-            guard !Task.isCancelled else { return }
-
-            self.fileA = files.fileA
-            self.fileB = files.fileB
-            self.loadError = files.error
-
-            if let fa = files.fileA {
-                self.durationA = Double(fa.length) / max(1.0, fa.processingFormat.sampleRate)
-            } else {
-                self.durationA = sA?.durationSec ?? 0
-            }
-            if let fb = files.fileB {
-                self.durationB = Double(fb.length) / max(1.0, fb.processingFormat.sampleRate)
-            } else {
-                self.durationB = sB?.durationSec ?? 0
-            }
-            if let sA {
-                self.peaksA = sA.peaks
-                if self.lufsA == nil && sA.approxLUFS.isFinite { self.lufsA = sA.approxLUFS }
-            }
-            if let sB {
-                self.peaksB = sB.peaks
-                if self.lufsB == nil && sB.approxLUFS.isFinite { self.lufsB = sB.approxLUFS }
-            }
-            self.currentTime = 0
-            self.playStartOffset = 0
-            self.applyMixerGains()
-        }
-    }
-
-    func toggleDeck() {
-        activeDeck = (activeDeck == .a) ? .b : .a
-    }
-
-    func togglePlayPause() {
-        if isPlaying {
-            pause()
-        } else {
-            play(from: currentTime)
-        }
-    }
-
-    func seek(to seconds: Double) {
-        let clamped = max(0.0, min(max(0.0, sharedDuration - 0.02), seconds))
-        currentTime = clamped
-        playStartOffset = clamped
-        if isPlaying {
-            play(from: clamped)
-        }
-    }
-
-    func play(from seconds: Double) {
-        guard let fa = fileA, let fb = fileB else { return }
-        ensureGraphBuilt()
-        AmbientAudioEngine.shared.pause()
-
-        playerA.stop()
-        playerB.stop()
-
-        engine.disconnectNodeOutput(playerA)
-        engine.disconnectNodeOutput(playerB)
-        engine.connect(playerA, to: mixerA, format: fa.processingFormat)
-        engine.connect(playerB, to: mixerB, format: fb.processingFormat)
-
-        if !engine.isRunning {
-            do {
-                try engine.start()
-            } catch {
-                loadError = error.localizedDescription
-                return
-            }
-        }
-
-        let startSec = max(0.0, min(max(0.0, sharedDuration - 0.02), seconds))
-        scheduleSegment(player: playerA, file: fa, startSec: startSec)
-        scheduleSegment(player: playerB, file: fb, startSec: startSec)
-
-        applyMixerGains()
-        // Synchronize both player nodes to the exact same future hardware host time for 0-drift A/B cut
-        var tb = mach_timebase_info_data_t()
-        mach_timebase_info(&tb)
-        let leadNs: UInt64 = 50_000_000 // 50ms lead (exact across arm64 24 MHz and x86_64 1 GHz timebases)
-        let leadTicks = (leadNs * UInt64(tb.denom)) / max(1, UInt64(tb.numer))
-        let startTime = AVAudioTime(hostTime: mach_absolute_time() + leadTicks)
-        playerA.play(at: startTime)
-        playerB.play(at: startTime)
-
-        playStartOffset = startSec
-        playStartWallTime = CFAbsoluteTimeGetCurrent()
-        currentTime = startSec
-        isPlaying = true
-        startClock()
-    }
-
-    private func scheduleSegment(player: AVAudioPlayerNode, file: AVAudioFile, startSec: Double) {
-        let sr = max(1.0, file.processingFormat.sampleRate)
-        let startFrame = AVAudioFramePosition(startSec * sr)
-        guard startFrame < file.length else { return }
-        let remaining = AVAudioFrameCount(max(0, file.length - startFrame))
-        guard remaining > 0 else { return }
-        player.scheduleSegment(file, startingFrame: startFrame, frameCount: remaining, at: nil, completionHandler: nil)
-    }
-
-    func pause() {
-        playerA.pause()
-        playerB.pause()
-        isPlaying = false
-        stopClock()
-    }
-
-    private func applyMixerGains() {
-        let comp = gainCompensationDB
-        let linA = Float(pow(10.0, comp.a / 20.0))
-        let linB = Float(pow(10.0, comp.b / 20.0))
-        mixerA.outputVolume = (activeDeck == .a) ? linA : 0.0
-        mixerB.outputVolume = (activeDeck == .b) ? linB : 0.0
-    }
-
-    private func startClock() {
-        stopClock()
-        clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isPlaying else { return }
-                let elapsed = CFAbsoluteTimeGetCurrent() - self.playStartWallTime
-                let t = self.playStartOffset + elapsed
-                let dur = self.sharedDuration
-                if dur > 0.05 && t >= dur {
-                    if self.isLooping {
-                        self.play(from: 0.0)
-                    } else {
-                        self.currentTime = dur
-                        self.pause()
-                    }
-                } else {
-                    self.currentTime = t
-                }
-            }
-        }
-    }
-
-    private func stopClock() {
-        clockTimer?.invalidate()
-        clockTimer = nil
-    }
-
-    private func teardownPlaybackOnly() {
-        stopClock()
-        playerA.stop()
-        playerB.stop()
-        if engine.isRunning { engine.stop() }
-        isPlaying = false
-    }
-
-    func teardown() {
-        loadTask?.cancel()
-        loadTask = nil
-        teardownPlaybackOnly()
-        fileA = nil
-        fileB = nil
-    }
-}
-
-extension Notification.Name {
-    static let troveAudioABTogglePlay = Notification.Name("trove.audioAB.togglePlay")
-    static let troveAudioABToggleDeck = Notification.Name("trove.audioAB.toggleDeck")
-}
-
-struct AudioABCompareStageView: View {
-    struct AudioTrackSpec: Equatable {
-        let itemIdx: UInt32
-        let itemId: String
-        let title: String
-        let url: URL
-        let bpm: Float?
-        let key: String?
-        let lufs: Double?
-        let ucs: String?
-    }
-
-    let trackA: AudioTrackSpec
-    let trackB: AudioTrackSpec
-    let libHandle: TroveLibraryHandle?
-    var vaultFilter: StageVaultFilter = .none
-    let onSwapTracks: () -> Void
-    let onReplaceTrackB: (HarmonicTrackMatch) -> Void
-
-    @StateObject private var ab = EqualLoudnessAudioABController()
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        VStack(spacing: 12) {
-            // Instant A/B Switcher & Equal-Loudness Header
-            HStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    deckCutButton(.a, title: "A", subtitle: trackA.title, accent: Color.accentColor)
-                    deckCutButton(.b, title: "B", subtitle: trackB.title, accent: Color.orange)
-                }
-                .padding(3)
-                .background(TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-
-                Divider().frame(height: 18).overlay(TroveGlassTokens.stageDivider)
-
-                Toggle(isOn: $ab.equalLoudnessEnabled) {
-                    Label(
-                        TroveL10n.t("compare.audio.lufs_match", fallback: "等响度自动补偿 (LUFS)"),
-                        systemImage: "dial.high.fill"
-                    )
-                    .font(.caption.weight(.semibold))
-                }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-
-                let comp = ab.gainCompensationDB
-                if ab.equalLoudnessEnabled && (abs(comp.a) > 0.05 || abs(comp.b) > 0.05) {
-                    Text(String(format: "A %+.1f dB · B %+.1f dB", comp.a, comp.b))
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.mint)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.mint.opacity(0.14), in: Capsule())
-                }
-
-                Spacer(minLength: 6)
-
-                Button {
-                    ab.togglePlayPause()
-                } label: {
-                    Label(
-                        ab.isPlaying
-                            ? TroveL10n.t("video.transport.pause", fallback: "暂停")
-                            : TroveL10n.t("video.transport.play", fallback: "同步播放"),
-                        systemImage: ab.isPlaying ? "pause.fill" : "play.fill"
-                    )
-                    .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-
-                Button {
-                    ab.isLooping.toggle()
-                } label: {
-                    Image(systemName: "repeat")
-                        .foregroundStyle(ab.isLooping ? Color.accentColor : Color.secondary)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button {
-                    onSwapTracks()
-                } label: {
-                    Image(systemName: "arrow.left.arrow.right")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(TroveL10n.t("compare.audio.swap_help", fallback: "交换 A / B 音轨"))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .troveDarkStageGlassCard(cornerRadius: 12, interactive: false)
-
-            if let err = ab.loadError {
-                Text(err)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-            }
-
-            // Dual Synchronized Deck Waveform Cards
-            VStack(spacing: 10) {
-                deckWaveformCard(
-                    deck: .a,
-                    spec: trackA,
-                    peaks: ab.peaksA,
-                    lufs: ab.lufsA,
-                    gainDB: ab.gainCompensationDB.a,
-                    duration: ab.durationA,
-                    accent: Color.accentColor
-                )
-                deckWaveformCard(
-                    deck: .b,
-                    spec: trackB,
-                    peaks: ab.peaksB,
-                    lufs: ab.lufsB,
-                    gainDB: ab.gainCompensationDB.b,
-                    duration: ab.durationB,
-                    accent: Color.orange
-                )
-            }
-            .frame(maxHeight: .infinity)
-
-            // Harmonic Compatibility Recommendation Strip (click to audition into Deck B!)
-            HarmonicCompatibilityStripView(
-                libHandle: libHandle,
-                currentItemId: trackA.itemId,
-                currentBPM: trackA.bpm,
-                currentKey: trackA.key,
-                currentUCS: trackA.ucs,
-                vaultFilter: vaultFilter,
-                actionLabel: TroveL10n.t("compare.audio.load_to_b", fallback: "载入 B 轨"),
-                onSelectTrack: { match in
-                    onReplaceTrackB(match)
-                }
-            )
-        }
-        .onAppear {
-            reloadABDecks()
-        }
-        .troveOnChange(of: trackA) { _, _ in reloadABDecks() }
-        .troveOnChange(of: trackB) { _, _ in reloadABDecks() }
-        .onDisappear {
-            ab.teardown()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .troveAudioABTogglePlay)) { _ in
-            ab.togglePlayPause()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .troveAudioABToggleDeck)) { _ in
-            ab.toggleDeck()
-        }
-        .troveOnKeyPress(.space) {
-            ab.togglePlayPause()
-            return .handled
-        }
-        .troveOnKeyPress(.tab) {
-            ab.toggleDeck()
-            return .handled
-        }
-    }
-
-    private func reloadABDecks() {
-        ab.loadPair(
-            urlA: trackA.url, assetIdA: trackA.itemId, initialLufsA: trackA.lufs,
-            urlB: trackB.url, assetIdB: trackB.itemId, initialLufsB: trackB.lufs
-        )
-    }
-
-    private func deckCutButton(_ deck: EqualLoudnessAudioABController.Deck, title: String, subtitle: String, accent: Color) -> some View {
-        let active = (ab.activeDeck == deck)
-        return Button {
-            ab.activeDeck = deck
-        } label: {
-            HStack(spacing: 5) {
-                Text(title)
-                    .font(.caption.weight(.bold))
-                Text(subtitle)
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .frame(maxWidth: 110, alignment: .leading)
-            }
-            .foregroundStyle(active ? Color.white : Color.primary.opacity(0.75))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(active ? accent : Color.clear, in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func deckWaveformCard(
-        deck: EqualLoudnessAudioABController.Deck,
-        spec: AudioTrackSpec,
-        peaks: [UInt8],
-        lufs: Double?,
-        gainDB: Double,
-        duration: Double,
-        accent: Color
-    ) -> some View {
-        let active = (ab.activeDeck == deck)
-        let frac = ab.sharedDuration > 0.05 ? max(0.0, min(1.0, ab.currentTime / ab.sharedDuration)) : 0.0
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    ab.activeDeck = deck
-                } label: {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(active ? accent : Color.secondary.opacity(0.35))
-                            .frame(width: 8, height: 8)
-                        Text(deck == .a ? "DECK A" : "DECK B")
-                            .font(.caption2.monospaced().weight(.bold))
-                            .foregroundStyle(active ? accent : Color.secondary)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                Text(spec.title)
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(1)
-
-                Spacer()
-
-                if let bpm = spec.bpm, bpm > 0 {
-                    Text(String(format: "%.0f BPM", bpm))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.cyan)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.cyan.opacity(0.14), in: Capsule())
-                }
-                if let key = spec.key, !key.isEmpty {
-                    let camLabel = CamelotCode.parse(key)?.label ?? key
-                    Text(camLabel)
-                        .font(.caption2.monospaced().weight(.semibold))
-                        .foregroundStyle(.purple)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.purple.opacity(0.15), in: Capsule())
-                }
-                if let lufs, lufs.isFinite {
-                    Text(String(format: "%.1f LUFS", lufs))
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.orange)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.orange.opacity(0.15), in: Capsule())
-                }
-                if ab.equalLoudnessEnabled && abs(gainDB) > 0.05 {
-                    Text(String(format: "%+.1f dB", gainDB))
-                        .font(.caption2.monospacedDigit().weight(.bold))
-                        .foregroundStyle(.mint)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.mint.opacity(0.16), in: Capsule())
-                }
-                if let ucs = spec.ucs, !ucs.isEmpty {
-                    Text(ucs)
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                }
-                Text(TroveFormat.duration(duration))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            GeometryReader { geo in
-                Canvas { ctx, size in
-                    let bars = peaks.isEmpty ? Array(repeating: UInt8(36), count: 96) : peaks
-                    let count = max(1, bars.count)
-                    let step = size.width / CGFloat(count)
-                    let barW = max(1.5, step * 0.68)
-                    let midY = size.height * 0.5
-                    let playX = size.width * CGFloat(frac)
-
-                    for i in 0..<count {
-                        let norm = max(0.06, CGFloat(bars[i]) / 255.0)
-                        let h = norm * (size.height - 8)
-                        let x = CGFloat(i) * step
-                        let rect = CGRect(x: x, y: midY - h * 0.5, width: barW, height: h)
-                        let played = (x + barW * 0.5) <= playX
-                        let fill: Color = played
-                            ? (active ? accent : accent.opacity(0.45))
-                            : (active ? Color.primary.opacity(0.30) : Color.primary.opacity(0.14))
-                        ctx.fill(Path(roundedRect: rect, cornerRadius: barW * 0.4), with: .color(fill))
-                    }
-
-                    // Playhead line
-                    let headRect = CGRect(x: max(0, min(size.width - 2, playX - 1)), y: 0, width: 2, height: size.height)
-                    ctx.fill(Path(headRect), with: .color(active ? Color.white : Color.white.opacity(0.45)))
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { val in
-                            let f = max(0.0, min(1.0, Double(val.location.x / max(1, geo.size.width))))
-                            ab.seek(to: f * ab.sharedDuration)
-                        }
-                )
-            }
-            .frame(minHeight: 74, maxHeight: 112)
-            .padding(6)
-            .background(Color.black.opacity(colorScheme == .dark ? 0.30 : 0.05), in: RoundedRectangle(cornerRadius: 8))
-        }
-        .padding(12)
-        .troveDarkStageGlassCard(cornerRadius: 12, interactive: false)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(active ? accent.opacity(0.85) : Color.clear, lineWidth: 1.5)
-        )
-    }
-}
-
-// MARK: - 4. Dual-Font Heading / Body Pairing Workbench
-
-struct DualFontPairingStageView: View {
-    enum TypographicScalePreset: String, CaseIterable, Identifiable {
-        case minorThird = "1.25×"
-        case augmentedFourth = "1.414×"
-        case goldenRatio = "1.618×"
-
-        var id: String { rawValue }
-        var ratio: Double {
-            switch self {
-            case .minorThird: return 1.25
-            case .augmentedFourth: return 1.414
-            case .goldenRatio: return 1.618
-            }
-        }
-    }
-
-    let headingURL: URL
-    let headingTitle: String
-    let bodyURL: URL
-    let bodyTitle: String
-    let onSwapFonts: (() -> Void)?
-    let onToast: (String, ToastSeverity) -> Void
-
-    @Environment(\.colorScheme) private var colorScheme
-    @ViewState private var headingFaces: [FontFaceDescriptorInfo] = []
-    @ViewState private var bodyFaces: [FontFaceDescriptorInfo] = []
-    @ViewState private var selectedHeadingFaceId: Int = 0
-    @ViewState private var selectedBodyFaceId: Int = 0
-    @ViewState private var headingVariations: [Int: Double] = [:]
-    @ViewState private var bodyVariations: [Int: Double] = [:]
-
-    @ViewState private var headingSize: Double = 36.0
-    @ViewState private var bodySize: Double = 16.0
-    @ViewState private var bodyLineHeight: Double = 1.60
-    @ViewState private var headingTracking: Double = -0.4
-    @ViewState private var bodyTracking: Double = 0.0
-    @ViewState private var isLightPaper: Bool = true
-    @ViewState private var headingSample: String = TroveL10n.t(
-        "font.pairing.default_heading",
-        fallback: "字体的秩序与呼吸 · Designing Typographic Hierarchy"
-    )
-    @ViewState private var bodySample: String = TroveL10n.t(
-        "font.pairing.default_body",
-        fallback: "优秀的标题与正文配对，在对比与统一之间建立清晰的信息节奏。Good typography pairs expressive display contrast with calm, effortless body legibility across Chinese and Latin scripts — 0123456789."
-    )
-    @ViewState private var isLoading: Bool = true
-
-    private var activeHeadingFace: FontFaceDescriptorInfo? {
-        headingFaces.first(where: { $0.id == selectedHeadingFaceId }) ?? headingFaces.first
-    }
-
-    private var activeBodyFace: FontFaceDescriptorInfo? {
-        bodyFaces.first(where: { $0.id == selectedBodyFaceId }) ?? bodyFaces.first
-    }
-
-    var body: some View {
-        VStack(spacing: 10) {
-            // Controls Bar
-            HStack(spacing: 10) {
-                // Heading face picker
-                HStack(spacing: 6) {
-                    Text(TroveL10n.t("font.pairing.heading_tag", fallback: "标题 H1"))
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.accentColor, in: Capsule())
-
-                    if headingFaces.count > 1 {
-                        Picker("", selection: $selectedHeadingFaceId) {
-                            ForEach(headingFaces) { face in
-                                Text("\(face.familyName) \(face.styleName)").tag(face.id)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: 180)
-                    } else {
-                        Text(activeHeadingFace?.displayName ?? headingTitle)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-                    }
-                }
-
-                if let onSwapFonts {
-                    Button {
-                        onSwapFonts()
-                    } label: {
-                        Image(systemName: "arrow.left.arrow.right")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help(TroveL10n.t("font.pairing.swap_help", fallback: "交换标题与正文字体"))
-                }
-
-                // Body face picker
-                HStack(spacing: 6) {
-                    Text(TroveL10n.t("font.pairing.body_tag", fallback: "正文 Body"))
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.mint, in: Capsule())
-
-                    if bodyFaces.count > 1 {
-                        Picker("", selection: $selectedBodyFaceId) {
-                            ForEach(bodyFaces) { face in
-                                Text("\(face.familyName) \(face.styleName)").tag(face.id)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: 180)
-                    } else {
-                        Text(activeBodyFace?.displayName ?? bodyTitle)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer(minLength: 6)
-
-                // Scale Ratio Presets
-                HStack(spacing: 4) {
-                    ForEach(TypographicScalePreset.allCases) { preset in
-                        Button(preset.rawValue) {
-                            headingSize = min(76, max(20, (bodySize * preset.ratio * 1.4).rounded()))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
-                }
-
-                Button {
-                    isLightPaper.toggle()
-                } label: {
-                    Image(systemName: isLightPaper ? "moon.fill" : "sun.max.fill")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help(TroveL10n.t("font.stage.toggle_canvas", fallback: "切换深浅纸面"))
-
-                Button {
-                    copyPairingCSS()
-                } label: {
-                    Label(TroveL10n.t("font.pairing.copy_css", fallback: "复制配对 CSS"), systemImage: "chevron.left.forwardslash.chevron.right")
-                        .font(.caption2.weight(.semibold))
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .troveDarkStageGlassCard(cornerRadius: 12, interactive: false)
-
-            // Size / LineHeight / Tracking / Variable Axes Controls
-            VStack(spacing: 8) {
-                HStack(spacing: 14) {
-                    HStack(spacing: 5) {
-                        Text(TroveL10n.f("font.pairing.h_size", fallback: "标题 %.0fpt", headingSize))
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 66, alignment: .leading)
-                        Slider(value: $headingSize, in: 20...76, step: 1)
-                            .controlSize(.mini)
-                            .frame(width: 96)
-                    }
-                    HStack(spacing: 5) {
-                        Text(TroveL10n.f("font.pairing.b_size", fallback: "正文 %.0fpt", bodySize))
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 66, alignment: .leading)
-                        Slider(value: $bodySize, in: 11...26, step: 0.5)
-                            .controlSize(.mini)
-                            .frame(width: 86)
-                    }
-                    HStack(spacing: 5) {
-                        Text(TroveL10n.f("font.pairing.line_height", fallback: "行距 %.2f", bodyLineHeight))
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 62, alignment: .leading)
-                        Slider(value: $bodyLineHeight, in: 1.15...2.2, step: 0.05)
-                            .controlSize(.mini)
-                            .frame(width: 82)
-                    }
-                    HStack(spacing: 5) {
-                        Text(TroveL10n.f("font.pairing.tracking", fallback: "字距 %+.1f", bodyTracking))
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 64, alignment: .leading)
-                        Slider(value: $bodyTracking, in: -1.5...4.0, step: 0.1)
-                            .controlSize(.mini)
-                            .frame(width: 72)
-                    }
-                    Spacer()
-                }
-
-                // Per-font variable axes (if either font is a Variable Font)
-                if let hFace = activeHeadingFace, !hFace.variationAxes.isEmpty {
-                    variableAxisRow(
-                        label: "H1",
-                        tint: Color.accentColor,
-                        axes: hFace.variationAxes,
-                        values: $headingVariations
-                    )
-                }
-                if let bFace = activeBodyFace, !bFace.variationAxes.isEmpty {
-                    variableAxisRow(
-                        label: "Body",
-                        tint: Color.mint,
-                        axes: bFace.variationAxes,
-                        values: $bodyVariations
-                    )
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .troveDarkStageGlassCard(cornerRadius: 12, interactive: false)
-
-            // Live Editorial Pairing Specimen Canvas
-            let bgColor: Color = isLightPaper
-                ? Color(red: 0.975, green: 0.97, blue: 0.955)
-                : Color(red: 0.095, green: 0.10, blue: 0.115)
-            let primaryInk: Color = isLightPaper ? Color(white: 0.10) : Color(white: 0.95)
-            let secondaryInk: Color = isLightPaper ? Color(white: 0.36) : Color(white: 0.68)
-
-            Group {
-                if isLoading {
-                    ProgressView(TroveL10n.t("font.stage.loading", fallback: "正在解析字体家族与 OpenType 字形…"))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
-                            // Editable inline specimen bar
-                            HStack(spacing: 8) {
-                                TextField(TroveL10n.t("font.pairing.edit_heading", fallback: "标题试排文本…"), text: $headingSample)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.caption)
-                                TextField(TroveL10n.t("font.pairing.edit_body", fallback: "正文试排文本…"), text: $bodySample)
-                                    .textFieldStyle(.roundedBorder)
-                                    .font(.caption)
-                            }
-
-                            VStack(alignment: .leading, spacing: 14) {
-                                // Eyebrow kicker
-                                Text(
-                                    "\(activeHeadingFace?.familyName ?? headingTitle)  ×  \(activeBodyFace?.familyName ?? bodyTitle)  ·  \(String(format: "%.0f / %.0f pt (%.2f×)", headingSize, bodySize, headingSize / max(1, bodySize)))"
-                                )
-                                .font(.caption2.monospaced().weight(.semibold))
-                                .foregroundStyle(secondaryInk)
-
-                                // Display Heading (H1)
-                                if let hFace = activeHeadingFace {
-                                    let hFont = LightboxFontInspector.makeNSFont(
-                                        from: hFace.descriptor,
-                                        size: CGFloat(headingSize),
-                                        variations: headingVariations,
-                                        enabledFeatures: ["liga"]
-                                    )
-                                    Text(headingSample)
-                                        .font(Font(hFont))
-                                        .tracking(headingTracking)
-                                        .foregroundStyle(primaryInk)
-                                        .fixedSize(horizontal: false, vertical: true)
-
-                                    // Subhead (H2 at 62% of H1)
-                                    let h2Font = LightboxFontInspector.makeNSFont(
-                                        from: hFace.descriptor,
-                                        size: CGFloat(max(16, headingSize * 0.60)),
-                                        variations: headingVariations,
-                                        enabledFeatures: ["liga"]
-                                    )
-                                    Text(TroveL10n.t("font.pairing.subhead_sample", fallback: "01. 视觉层级与字重节奏 — Scale, Contrast & Rhythm"))
-                                        .font(Font(h2Font))
-                                        .foregroundStyle(primaryInk.opacity(0.86))
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-
-                                Divider()
-                                    .overlay(primaryInk.opacity(0.14))
-
-                                // Body Paragraph
-                                if let bFace = activeBodyFace {
-                                    let bFont = LightboxFontInspector.makeNSFont(
-                                        from: bFace.descriptor,
-                                        size: CGFloat(bodySize),
-                                        variations: bodyVariations,
-                                        enabledFeatures: ["liga"]
-                                    )
-                                    let lineSpacing = max(0, CGFloat(bodySize * (bodyLineHeight - 1.0)))
-                                    Text(bodySample)
-                                        .font(Font(bFont))
-                                        .tracking(bodyTracking)
-                                        .lineSpacing(lineSpacing)
-                                        .foregroundStyle(primaryInk.opacity(0.92))
-                                        .fixedSize(horizontal: false, vertical: true)
-
-                                    // Caption / Numeric specimen in Body font
-                                    let capFont = LightboxFontInspector.makeNSFont(
-                                        from: bFace.descriptor,
-                                        size: CGFloat(max(11, bodySize * 0.82)),
-                                        variations: bodyVariations,
-                                        enabledFeatures: ["liga", "tnum"]
-                                    )
-                                    Text("FIG. 01 — 2026-12-06 · 1440×900 · Display P3 · 0123456789 · AaBbCcDdEeFfGg")
-                                        .font(Font(capFont))
-                                        .tracking(bodyTracking + 0.3)
-                                        .foregroundStyle(secondaryInk)
-                                }
-                            }
-                            .padding(28)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(bgColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(primaryInk.opacity(0.10), lineWidth: 0.75)
-                            )
-                        }
-                        .padding(8)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onAppear {
-            isLightPaper = (colorScheme == .light)
-        }
-        .task(id: "\(headingURL.path)|\(bodyURL.path)") {
-            await loadBothFontFiles()
-        }
-    }
-
-    private func variableAxisRow(
-        label: String,
-        tint: Color,
-        axes: [FontVariationAxisInfo],
-        values: Binding<[Int: Double]>
-    ) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Text(label)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(tint)
-                ForEach(axes) { axis in
-                    HStack(spacing: 5) {
-                        Text("\(axis.name) (\(axis.tag))")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Slider(
-                            value: Binding(
-                                get: { values.wrappedValue[axis.id] ?? axis.defaultValue },
-                                set: { values.wrappedValue[axis.id] = $0 }
-                            ),
-                            in: axis.minValue...axis.maxValue
-                        )
-                        .controlSize(.mini)
-                        .frame(width: 84)
-                        Text(String(format: "%.0f", values.wrappedValue[axis.id] ?? axis.defaultValue))
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 32, alignment: .trailing)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.primary.opacity(0.05), in: Capsule())
-                }
-            }
-        }
-    }
-
-    private func loadBothFontFiles() async {
-        isLoading = true
-        let hURL = headingURL
-        let bURL = bodyURL
-        let result: ([FontFaceDescriptorInfo], [FontFaceDescriptorInfo]) = await Task.detached(priority: .userInitiated) {
-            let hf = LightboxFontInspector.inspect(url: hURL)?.faces ?? []
-            let bf = LightboxFontInspector.inspect(url: bURL)?.faces ?? []
-            return (hf, bf)
-        }.value
-        guard !Task.isCancelled else { return }
-        headingFaces = result.0
-        bodyFaces = result.1
-        selectedHeadingFaceId = result.0.first?.id ?? 0
-        selectedBodyFaceId = result.1.first?.id ?? 0
-        headingVariations = Dictionary(uniqueKeysWithValues: (result.0.first?.variationAxes ?? []).map { ($0.id, $0.defaultValue) })
-        bodyVariations = Dictionary(uniqueKeysWithValues: (result.1.first?.variationAxes ?? []).map { ($0.id, $0.defaultValue) })
-        isLoading = false
-    }
-
-    private func copyPairingCSS() {
-        let hName = activeHeadingFace?.familyName ?? headingTitle
-        let bName = activeBodyFace?.familyName ?? bodyTitle
-        let css = """
-        :root {
-          --font-heading: "\(hName)", sans-serif;
-          --font-body: "\(bName)", sans-serif;
-          --size-h1: \(Int(headingSize.rounded()))px;
-          --size-body: \(String(format: "%.1f", bodySize))px;
-          --line-height-body: \(String(format: "%.2f", bodyLineHeight));
-          --tracking-body: \(String(format: "%.2f", bodyTracking))px;
-        }
-        h1 { font-family: var(--font-heading); font-size: var(--size-h1); letter-spacing: \(String(format: "%.2f", headingTracking))px; }
-        body { font-family: var(--font-body); font-size: var(--size-body); line-height: var(--line-height-body); letter-spacing: var(--tracking-body); }
-        """
-        TrovePasteboard.copy(
-            css,
-            onToast: onToast,
-            toastMessage: TroveL10n.t("font.pairing.toast.copied_css", fallback: "已复制双字体配对 CSS 到剪贴板")
-        )
-    }
-}
-
-// MARK: - 5. Dual-3D Model Synchronized Camera Look-Dev Compare Stage
-
-struct Dual3DModelCompareStageView: View {
-    let modelAURL: URL
-    let modelATitle: String
-    let modelBURL: URL
-    let modelBTitle: String
-    let libHandle: TroveLibraryHandle?
-    var vaultFilter: StageVaultFilter = .none
-    let onSwapModels: () -> Void
-    let onToast: (String, ToastSeverity) -> Void
-
-    @ObservedObject private var stageEnv = SpatialStageEnvironment.shared
-    @StateObject private var cameraSync = SpatialSyncedCameraCoordinator()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @ViewState private var shadingMode: Model3DShadingMode = .shaded
-    @ViewState private var autoRotate: Bool = false
-    @ViewState private var isAnimPlaying: Bool = true
-    @ViewState private var resetToken: Int = 0
-    @ViewState private var loadStateA: Spatial3DLoadState = .loading
-    @ViewState private var loadStateB: Spatial3DLoadState = .loading
-
-    @ViewState private var showLookDevPopover: Bool = false
-    @ViewState private var isLoadingLookDev: Bool = false
-    @ViewState private var pbrCandidates: [Spatial3DMaterialStageView.LibraryLookDevCandidate] = []
-    @ViewState private var hdriCandidates: [Spatial3DMaterialStageView.LibraryLookDevCandidate] = []
-
-    var body: some View {
-        VStack(spacing: 10) {
-            // Look-Dev & Synced Camera Control Strip
-            HStack(spacing: 10) {
-                Picker("", selection: $shadingMode) {
-                    ForEach(Model3DShadingMode.allCases) { m in
-                        Text(m.label).tag(m)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 224)
-
-                Toggle(isOn: $cameraSync.syncEnabled) {
-                    Label(TroveL10n.t("compare.3d.sync_camera", fallback: "同步相机"), systemImage: "camera.viewfinder")
-                        .font(.caption.weight(.semibold))
-                }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-
-                Button {
-                    resetToken += 1
-                } label: {
-                    Label(TroveL10n.t("spatial.3d.reset_view", fallback: "复位视角"), systemImage: "arrow.counterclockwise")
-                        .font(.caption)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button {
-                    autoRotate.toggle()
-                } label: {
-                    Label(TroveL10n.t("spatial.3d.turntable", fallback: "自动旋转"), systemImage: "rotate.3d")
-                        .font(.caption)
-                }
-                .buttonStyle(.bordered)
-                .tint(autoRotate ? .accentColor : nil)
-                .controlSize(.small)
-
-                Button {
-                    isAnimPlaying.toggle()
-                } label: {
-                    Image(systemName: isAnimPlaying ? "pause.fill" : "play.fill")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Spacer(minLength: 4)
-
-                Button {
-                    showLookDevPopover.toggle()
-                    if showLookDevPopover { loadLookDevLibrary() }
-                } label: {
-                    Label(
-                        TroveL10n.t("spatial.lookdev.button", fallback: "Look-Dev 材质/光"),
-                        systemImage: "sparkles.rectangle.stack"
-                    )
-                    .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.bordered)
-                .tint((stageEnv.activePBRTryOn != nil || stageEnv.activeHDRIPath != nil) ? .cyan : nil)
-                .controlSize(.small)
-                .popover(isPresented: $showLookDevPopover, arrowEdge: .bottom) {
-                    dualLookDevPopover
-                }
-
-                Button {
-                    onSwapModels()
-                } label: {
-                    Image(systemName: "arrow.left.arrow.right")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .troveDarkStageGlassCard(cornerRadius: 12, interactive: false)
-
-            // Side-by-side Synced 3D Viewports
-            HStack(spacing: 12) {
-                modelPane(
-                    badge: "A",
-                    badgeColor: Color.accentColor,
-                    title: modelATitle,
-                    url: modelAURL,
-                    peerID: "compare_3d_A",
-                    loadState: loadStateA,
-                    onStateChange: { loadStateA = $0 }
-                )
-                modelPane(
-                    badge: "B",
-                    badgeColor: Color.orange,
-                    title: modelBTitle,
-                    url: modelBURL,
-                    peerID: "compare_3d_B",
-                    loadState: loadStateB,
-                    onStateChange: { loadStateB = $0 }
-                )
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            // 3D Geometry Stats Diff Bar
-            if case .loaded(let sA) = loadStateA, case .loaded(let sB) = loadStateB {
-                HStack(spacing: 16) {
-                    diffMetric(
-                        label: TroveL10n.t("spatial.hud.tris", fallback: "三角面"),
-                        valA: TroveFormat.count(sA.triangleCount),
-                        valB: TroveFormat.count(sB.triangleCount)
-                    )
-                    diffMetric(
-                        label: TroveL10n.t("spatial.hud.verts", fallback: "顶点"),
-                        valA: TroveFormat.count(sA.vertexCount),
-                        valB: TroveFormat.count(sB.vertexCount)
-                    )
-                    diffMetric(
-                        label: TroveL10n.t("spatial.hud.mats", fallback: "材质"),
-                        valA: "\(sA.materialCount)",
-                        valB: "\(sB.materialCount)"
-                    )
-                    if sA.boneCount > 0 || sB.boneCount > 0 {
-                        diffMetric(
-                            label: TroveL10n.t("spatial.hud.bones", fallback: "骨骼"),
-                            valA: "\(sA.boneCount)",
-                            valB: "\(sB.boneCount)"
-                        )
-                    }
-                    if sA.morphTargetCount > 0 || sB.morphTargetCount > 0 {
-                        diffMetric(
-                            label: TroveL10n.t("spatial.hud.morphs", fallback: "变形"),
-                            valA: "\(sA.morphTargetCount)",
-                            valB: "\(sB.morphTargetCount)"
-                        )
-                    }
-                    Spacer()
-                    if let tryOn = stageEnv.activePBRTryOn {
-                        Text("PBR: \(tryOn.title)")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.cyan)
-                    }
-                    if let hdri = stageEnv.activeHDRITitle {
-                        Text("IBL: \(hdri)")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .troveDarkStageGlassCard(cornerRadius: 10, interactive: false)
-            }
-        }
-        .troveOnChange(of: vaultFilter) { _, _ in
-            pbrCandidates = []
-            hdriCandidates = []
-            if showLookDevPopover { loadLookDevLibrary() }
-        }
-    }
-
-    private func modelPane(
-        badge: String,
-        badgeColor: Color,
-        title: String,
-        url: URL,
-        peerID: String,
-        loadState: Spatial3DLoadState,
-        onStateChange: @escaping (Spatial3DLoadState) -> Void
-    ) -> some View {
-        ZStack {
-            SpatialEnhanced3DViewport(
-                modelURL: url,
-                shadingMode: shadingMode,
-                autoRotate: autoRotate && !reduceMotion,
-                isAnimationPlaying: isAnimPlaying,
-                resetCameraToken: resetToken,
-                reduceMotion: reduceMotion,
-                envHDRIPath: stageEnv.activeHDRIPath,
-                envIntensity: stageEnv.environmentIntensity,
-                pbrTryOn: stageEnv.activePBRTryOn,
-                cameraSync: cameraSync,
-                cameraSyncPeerID: peerID,
-                onLoadStateChanged: onStateChange
-            )
-
-            if case .loading = loadState {
-                ProgressView()
-                    .padding(12)
-                    .troveDarkStageGlassPill(interactive: false)
-            } else if case .failed(let msg) = loadState {
-                Text(msg)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(12)
-                    .troveDarkStageGlassPill(interactive: false)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.75)
-        )
-        .overlay(alignment: .topLeading) {
-            HStack(spacing: 6) {
-                Text(badge)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(badgeColor, in: Capsule())
-                Text(title)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color.black.opacity(0.62), in: Capsule())
-            .padding(10)
-            .allowsHitTesting(false)
-        }
-    }
-
-    private func diffMetric(label: String, valA: String, valB: String) -> some View {
-        HStack(spacing: 5) {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text(valA)
-                .font(.caption2.monospacedDigit().weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-            Text("/")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text(valB)
-                .font(.caption2.monospacedDigit().weight(.semibold))
-                .foregroundStyle(.orange)
-        }
-    }
-
-    private var dualLookDevPopover: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(TroveL10n.t("spatial.lookdev.title", fallback: "3D Look-Dev 联动试穿"), systemImage: "sparkles.rectangle.stack")
-                    .font(.headline)
-                Spacer()
-                if isLoadingLookDev { ProgressView().controlSize(.small) }
-            }
-
-            HStack {
-                Text(TroveL10n.t("spatial.lookdev.pbr_section", fallback: "库内 PBR 材质试穿"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if stageEnv.activePBRTryOn != nil {
-                    Button(TroveL10n.t("spatial.lookdev.restore_original", fallback: "恢复模型原材质")) {
-                        stageEnv.clearActivePBRTryOn()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                }
-            }
-
-            if pbrCandidates.isEmpty {
-                Text(TroveL10n.t("spatial.lookdev.pbr_empty", fallback: "当前库未发现可用 PBR 材质束（支持 PBR 纹理组或 .mtlx）"))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    VStack(spacing: 4) {
-                        ForEach(pbrCandidates) { cand in
-                            let selected = stageEnv.isActivePBRTryOn(id: cand.id)
-                            Button {
-                                if let maps = cand.maps {
-                                    stageEnv.setActivePBRTryOn(id: cand.id, title: cand.title, maps: maps)
-                                    shadingMode = .shaded
-                                    onToast(TroveL10n.f("spatial.lookdev.toast.pbr_equipped", fallback: "已将「%@」设为 3D 模型试穿材质", cand.title), .success)
-                                }
-                            } label: {
-                                HStack {
-                                    Image(systemName: selected ? "checkmark.circle.fill" : "circle.hexagongrid")
-                                        .foregroundStyle(selected ? .green : .cyan)
-                                    Text(cand.title).font(.caption).lineLimit(1)
-                                    Spacer()
-                                    Text(cand.subtitle).font(.caption2).foregroundStyle(.secondary)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(selected ? Color.cyan.opacity(0.15) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .frame(maxHeight: 120)
-            }
-
-            Divider()
-
-            HStack {
-                Text(TroveL10n.t("spatial.lookdev.hdri_section", fallback: "HDRI 环境光 (IBL)"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if stageEnv.activeHDRIPath != nil {
-                    Button(TroveL10n.t("spatial.lookdev.restore_studio_ibl", fallback: "恢复影棚光")) {
-                        stageEnv.clearActiveHDRI()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                }
-            }
-
-            if hdriCandidates.isEmpty {
-                Text(TroveL10n.t("spatial.lookdev.hdri_empty", fallback: "当前库未发现 .hdr / .exr 环境贴图"))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else {
-                ScrollView {
-                    VStack(spacing: 4) {
-                        ForEach(hdriCandidates) { cand in
-                            let selected = stageEnv.isActiveHDRI(path: cand.path)
-                            Button {
-                                stageEnv.setActiveHDRI(path: cand.path, title: cand.title)
-                                onToast(TroveL10n.t("spatial.hdri.toast.set_env", fallback: "已设为 3D 舞台环境光 (IBL)"), .success)
-                            } label: {
-                                HStack {
-                                    Image(systemName: selected ? "checkmark.circle.fill" : "globe.americas")
-                                        .foregroundStyle(selected ? .green : .orange)
-                                    Text(cand.title).font(.caption).lineLimit(1)
-                                    Spacer()
-                                    Text(cand.subtitle).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(selected ? Color.orange.opacity(0.15) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .frame(maxHeight: 110)
-            }
-        }
-        .padding(14)
-        .frame(width: 330)
-    }
-
-    private func loadLookDevLibrary() {
-        guard let lib = libHandle else { return }
-        isLoadingLookDev = true
-        let filter = vaultFilter
-        Task.detached(priority: .userInitiated) {
-            let res = Spatial3DMaterialStageView.scanLibraryLookDevCandidatesOffThread(lib: lib, vaultFilter: filter)
-            await MainActor.run {
-                pbrCandidates = res.pbr
-                hdriCandidates = res.hdri
-                isLoadingLookDev = false
             }
         }
     }

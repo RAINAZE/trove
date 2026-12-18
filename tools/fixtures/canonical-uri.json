@@ -1,0 +1,42 @@
+[
+  {
+    "libraryId": "Lib-1", "id": "asset_42",
+    "uri": "trove://a/Lib-1/asset_42"
+  },
+  {
+    "id": "asset_42",
+    "uri": "trove://item/asset_42"
+  },
+  {
+    "libraryId": "  图 / 库  ", "id": "  素材 #1 ?  ",
+    "uri": "trove://a/%E5%9B%BE%20%2F%20%E5%BA%93/%E7%B4%A0%E6%9D%90%20%231%20%3F"
+  },
+  {
+    "libraryId": "Lib:1", "id": "a/b%2F+c&d=e@f",
+    "uri": "trove://a/Lib%3A1/a%2Fb%252F%2Bc%26d%3De%40f"
+  },
+  {
+    "libraryId": "  ", "id": "/", "sha256": "  0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef  ",
+    "uri": "trove://item/%2F?sha256=0123456789abcdef"
+  },
+  {
+    "libraryId": "demo", "id": "image", "sha256": "ABCDEF01",
+    "uri": "trove://a/demo/image?sha256=abcdef01"
+  },
+  {
+    "libraryId": "demo", "id": "photo", "sha256": "0123456789ABCDEFz",
+    "uri": "trove://a/demo/photo"
+  },
+  {
+    "id": "short", "sha256": "1234",
+    "uri": "trove://item/short"
+  },
+  {
+    "id": "long", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0",
+    "uri": "trove://item/long"
+  },
+  {
+    "libraryId": "demo", "id": "  ",
+    "uri": ""
+  }
+]

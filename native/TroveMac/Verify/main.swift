@@ -24,6 +24,48 @@ func verifyPercentile(_ sorted: [Double], _ p: Double) -> Double {
 
 let args = CommandLine.arguments
 
+private func parseCLIOption(_ args: [String], flag: String) -> (present: Bool, value: String?) {
+    let prefix = "\(flag)="
+    var i = 1
+    while i < args.count {
+        let a = args[i]
+        if a == flag {
+            if i + 1 < args.count && !args[i + 1].hasPrefix("-") {
+                return (true, args[i + 1])
+            }
+            return (true, nil)
+        }
+        if a.hasPrefix(prefix) {
+            return (true, String(a.dropFirst(prefix.count)))
+        }
+        i += 1
+    }
+    return (false, nil)
+}
+
+private func parseCLIOptionValues(_ args: [String], flag: String) -> (present: Bool, values: [String]) {
+    let prefix = "\(flag)="
+    var present = false
+    var values: [String] = []
+    var i = 1
+    while i < args.count {
+        let a = args[i]
+        if a == flag {
+            present = true
+            if i + 1 < args.count && !args[i + 1].hasPrefix("-") {
+                values.append(args[i + 1])
+                i += 2
+                continue
+            }
+        } else if a.hasPrefix(prefix) {
+            present = true
+            values.append(String(a.dropFirst(prefix.count)))
+        }
+        i += 1
+    }
+    return (present, values)
+}
+
 if args.dropFirst().contains("--mcp") {
     let code: Int32 = CommandLine.unsafeArgv.withMemoryRebound(
         to: UnsafePointer<CChar>?.self,
@@ -40,13 +82,21 @@ if args.contains("--help") || args.contains("-h") {
 
     Usage:
       TroveVerify --mcp [--lib PATH] [--allow-write] [--state-dir PATH] [--gui-url URL]
-      TroveVerify --e2e-suite [--suite all|core|fast|assets|storage|import|clipboard|ingest|watch|p01|actions|media|v08|p1|icloud|v09_base|p1_visual_font|p2_motion_audio|p3_spatial_tools|p4_text_web_archive|v095] [--out PATH]
-      TroveVerify --scale-500k-stress [--items N] [--out PATH]
+      TroveVerify --e2e-suite [--suite all|core|fast|assets|storage|import|clipboard|ingest|watch|p01|actions|media|v08|p1|icloud|v09_base|p1_visual_font|p2_motion_audio|p3_spatial_tools|p4_text_web_archive|v095|v100_s1|v100_s2|v100_s3|v100_s4|v100_zoom|five_bugs|repetitive_ux] [--case SUBSTR] [--out PATH] [--image-ocr]
+      TroveVerify --five-bugs-regression [--out PATH]
+      TroveVerify --workspace [--out DIR] [--large-face-fixture]
+      TroveVerify --work-records [--out PATH]
+      TroveVerify --repetitive-ux [--out PATH]
+      TroveVerify --zoom-branch-audit [--scenario ID1,ID2,...] [--out DIR_OR_JSON] [--filmstrip LIB_PATH]
+      TroveVerify --scheduler-policy
+      TroveVerify --local-models [--face-only | --install-staged-wemm]  (synthetic media)
+      TroveVerify --visual-matrix [--surfaces wall,toolbar_search,sidebar_inspector,settings,view_options,control_click_menus,people] [--out DIR]
+      TroveVerify --scale-500k-stress [--items N] [--profile-wall] [--out PATH]
       TroveVerify --live-ui-test --day0 [OUT_DIR]
-      TroveVerify --live-ui-test <LIB_PATH> [OUT_DIR]
+      TroveVerify --live-ui-test <LIB_PATH> [OUT_DIR] [--workspace-cycles N] [--measure-close] [--trace-frames]
 
     Suite groups:
-      all     All 17 suites
+      all     All 22 suites
       core    storage,actions,v09_base,icloud (daily core regression)
       fast    v09_base,p1_visual_font,p2_motion_audio,p4_text_web_archive,actions (fast smoke)
       assets  v09_base,p1_visual_font,p2_motion_audio,p3_spatial_tools,p4_text_web_archive
@@ -55,32 +105,168 @@ if args.contains("--help") || args.contains("-h") {
     exit(0)
 }
 
-if args.contains("--scale-500k-stress") {
-    var itemCount = 500_000
-    if let nIdx = args.firstIndex(of: "--items"), nIdx + 1 < args.count, let v = Int(args[nIdx + 1]), v > 0 {
-        itemCount = v
+if args.contains("--zoom-branch-audit") {
+    let outOpt = parseCLIOption(args, flag: "--out")
+    let outDir = outOpt.value
+    let filmstripOpt = parseCLIOption(args, flag: "--filmstrip")
+    let filmstripLib = filmstripOpt.value
+    let scenarioOpt = parseCLIOptionValues(args, flag: "--scenario")
+    var scenarioFilters: [String]? = nil
+    if scenarioOpt.present {
+        let parsed = scenarioOpt.values
+            .flatMap { $0.split(separator: ",") }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if parsed.isEmpty {
+            fputs("[TroveVerify --zoom-branch-audit] --scenario requires a non-empty comma-separated list of scenario IDs (e.g. --scenario B1.1,B3.3,B4.4,B4.5,B5.3,B5.4)\n", stderr)
+            exit(2)
+        }
+        scenarioFilters = parsed
     }
+    let sema = DispatchSemaphore(value: 0)
+    var code: Int32 = 0
+    Task { @MainActor in
+        if let filmstripLib {
+            code = await runZoomFilmstripCLI(libPath: filmstripLib, outDir: outDir ?? "/tmp/trove_zoom_filmstrip")
+        } else {
+            code = await runZoomBranchAuditCLI(outDir: outDir, scenarioFilters: scenarioFilters)
+        }
+        sema.signal()
+    }
+    while sema.wait(timeout: .now() + 0.005) == .timedOut {
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+    }
+    exit(code)
+}
+
+if args.contains("--scheduler-policy") {
+    do {
+        try MainActor.assumeIsolated { try verifyComputePacing() }
+        exit(0)
+    } catch {
+        fputs("[TroveVerify --scheduler-policy] \(error)\n", stderr)
+        exit(1)
+    }
+}
+
+if args.contains("--local-models") {
+    do {
+        try verifyLocalModels(
+            faceOnly: args.contains("--face-only"),
+            installStagedWeMM: args.contains("--install-staged-wemm")
+        )
+        exit(0)
+    } catch {
+        fputs("[TroveVerify --local-models] \(error)\n", stderr)
+        exit(1)
+    }
+}
+
+if args.contains("--visual-matrix") {
+    let outDir = parseCLIOption(args, flag: "--out").value
+    let surfacesOpt = parseCLIOptionValues(args, flag: "--surfaces")
+    var surfaceFilters: [String]? = nil
+    if surfacesOpt.present {
+        let parsed = surfacesOpt.values
+            .flatMap { $0.split(separator: ",") }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if parsed.isEmpty {
+            fputs("[TroveVerify --visual-matrix] --surfaces requires a non-empty comma-separated list (e.g. --surfaces \(VisualMatrixSurface.canonicalListText))\n", stderr)
+            exit(2)
+        }
+        surfaceFilters = parsed
+    }
+    let sema = DispatchSemaphore(value: 0)
+    var code: Int32 = 0
+    Task { @MainActor in
+        code = await runVisualMatrixCLI(surfacesFilter: surfaceFilters, outDir: outDir)
+        sema.signal()
+    }
+    while sema.wait(timeout: .now() + 0.005) == .timedOut {
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+    }
+    exit(code)
+}
+
+if args.contains("--five-bugs-regression") {
     var outPath: String? = nil
     if let oIdx = args.firstIndex(of: "--out"), oIdx + 1 < args.count {
         outPath = args[oIdx + 1]
     }
-    exit(runScale500kStressProbe(itemCount: itemCount, outPath: outPath))
+    let sema = DispatchSemaphore(value: 0)
+    var code: Int32 = 0
+    Task { @MainActor in
+        code = await runFiveBugsRegressionCLI(outPath: outPath)
+        sema.signal()
+    }
+    while sema.wait(timeout: .now() + 0.005) == .timedOut {
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+    }
+    exit(code)
+}
+
+if args.contains("--work-records") {
+    exit(runWorkRecordScaleProbe(outPath: parseCLIOption(args, flag: "--out").value))
+}
+
+if args.contains("--workspace") {
+    let sema = DispatchSemaphore(value: 0)
+    var code: Int32 = 0
+    Task { @MainActor in
+        code = await runWorkspaceProbe(outPath: parseCLIOption(args, flag: "--out").value)
+        sema.signal()
+    }
+    while sema.wait(timeout: .now() + 0.005) == .timedOut {
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+    }
+    exit(code)
+}
+
+if args.contains("--repetitive-ux") {
+    let outPath = parseCLIOption(args, flag: "--out").value
+    let sema = DispatchSemaphore(value: 0)
+    var code: Int32 = 0
+    Task { @MainActor in
+        code = await runRepetitiveUXCLI(outPath: outPath)
+        sema.signal()
+    }
+    while sema.wait(timeout: .now() + 0.005) == .timedOut {
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+    }
+    exit(code)
+}
+
+if args.contains("--scale-500k-stress") {
+    var itemCount = 500_000
+    if let rawItems = parseCLIOption(args, flag: "--items").value, let v = Int(rawItems), v > 0 {
+        itemCount = v
+    }
+    let outPath = parseCLIOption(args, flag: "--out").value
+    exit(runScale500kStressProbe(itemCount: itemCount, outPath: outPath, profileWall: args.contains("--profile-wall")))
 }
 
 if args.contains("--e2e-suite") {
-    var suiteSpec = "all"
-    if let sIdx = args.firstIndex(of: "--suite"), sIdx + 1 < args.count {
-        suiteSpec = args[sIdx + 1]
-    }
-    var outPath: String? = nil
-    if let oIdx = args.firstIndex(of: "--out"), oIdx + 1 < args.count {
-        outPath = args[oIdx + 1]
+    let suiteSpec = parseCLIOption(args, flag: "--suite").value ?? "all"
+    let outPath = parseCLIOption(args, flag: "--out").value
+    let caseOpt = parseCLIOptionValues(args, flag: "--case")
+    var caseFilter: String? = nil
+    if caseOpt.present {
+        let joinedTokens = caseOpt.values
+            .flatMap { $0.split(separator: ",") }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if joinedTokens.isEmpty {
+            fputs("[TroveVerify --e2e-suite] --case requires a non-empty case name substring\n", stderr)
+            exit(2)
+        }
+        caseFilter = joinedTokens.joined(separator: ",")
     }
 
     let validOrder = [
         "storage", "import", "clipboard", "ingest", "watch", "p01", "actions", "media",
         "v08", "p1", "icloud", "v09_base", "p1_visual_font", "p2_motion_audio",
-        "p3_spatial_tools", "p4_text_web_archive", "v095",
+        "p3_spatial_tools", "p4_text_web_archive", "v095", "v100_s1", "v100_s2", "v100_s3", "v100_s4", "v100_zoom", "five_bugs", "repetitive_ux",
     ]
     let groupAliases: [String: [String]] = [
         "all": validOrder,
@@ -123,9 +309,11 @@ if args.contains("--e2e-suite") {
 
     MainActor.assumeIsolated {
         E2EProbeUtil.ensureHeadlessAppKit()
+        E2EProbeUtil.caseFilter = caseFilter
     }
 
     Task { @MainActor in
+        defer { E2EProbeUtil.caseFilter = nil }
         let tAll = CFAbsoluteTimeGetCurrent()
         var allCases: [E2ECaseResult] = []
         for suite in selectedSuites {
@@ -164,24 +352,46 @@ if args.contains("--e2e-suite") {
                 allCases.append(contentsOf: await runV09TextWebArchiveProbeSuite(tempRoot: e2eRoot))
             case "v095":
                 allCases.append(contentsOf: await runV095RegressionSuite(tempRoot: e2eRoot))
+            case "v100_s1":
+                allCases.append(contentsOf: await runV100Stage1RegressionSuite(tempRoot: e2eRoot))
+            case "v100_s2":
+                allCases.append(contentsOf: await runV100Stage2RegressionSuite(tempRoot: e2eRoot))
+            case "v100_s3":
+                allCases.append(contentsOf: await runV100Stage3RegressionSuite(tempRoot: e2eRoot))
+            case "v100_s4":
+                allCases.append(contentsOf: await runV100Stage4HardeningSuite(tempRoot: e2eRoot))
+            case "v100_zoom":
+                allCases.append(contentsOf: await runV100ZoomProbeSuite(tempRoot: e2eRoot))
+            case "five_bugs":
+                allCases.append(contentsOf: await runFiveBugsRegressionSuite(tempRoot: e2eRoot))
+            case "repetitive_ux":
+                allCases.append(contentsOf: await runRepetitiveUXProbeSuite(tempRoot: e2eRoot))
             default:
                 break
             }
         }
         let totalMs = (CFAbsoluteTimeGetCurrent() - tAll) * 1000.0
-        let passedCount = allCases.filter(\.passed).count
-        let failedCount = allCases.count - passedCount
-        let allPassed = !allCases.isEmpty && failedCount == 0
+        let executedCases = allCases.filter { !$0.skipped }
+        let skippedCount = allCases.count - executedCases.count
+        let passedCount = executedCases.filter(\.passed).count
+        let failedCount = executedCases.count - passedCount
+        let matchedZero = (caseFilter != nil) && executedCases.isEmpty
+        let allPassed = !executedCases.isEmpty && failedCount == 0
 
-        let report: [String: Any] = [
+        var report: [String: Any] = [
             "passed": allPassed,
             "suites": selectedSuites,
-            "total": allCases.count,
+            "total": executedCases.count,
             "passed_count": passedCount,
             "failed_count": failedCount,
             "total_duration_ms": (totalMs * 1000.0).rounded() / 1000.0,
-            "cases": allCases.map { $0.toDict() },
+            "cases": executedCases.map { $0.toDict() },
         ]
+        if let caseFilter {
+            report["case_filter"] = caseFilter
+            report["matched_count"] = executedCases.count
+            report["skipped_count"] = skippedCount
+        }
         if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
             if let outPath, !outPath.isEmpty {
                 let outURL = URL(fileURLWithPath: outPath)
@@ -192,8 +402,13 @@ if args.contains("--e2e-suite") {
                 print(text)
             }
         }
+        if matchedZero {
+            fputs("[TroveVerify --e2e-suite] --case filter '\(caseFilter ?? "")' matched 0 cases across suites [\(selectedSuites.joined(separator: ","))] (skipped \(skippedCount) cases)\n", stderr)
+            try? FileManager.default.removeItem(at: e2eRoot)
+            exit(2)
+        }
         if !allPassed {
-            for c in allCases where !c.passed {
+            for c in executedCases where !c.passed {
                 fputs("[FAIL] \(c.suite)/\(c.name): \(c.detail)\n", stderr)
             }
         }
@@ -256,6 +471,11 @@ if let idx = args.firstIndex(of: "--live-ui-test") {
         exit(0)
     }
 
+    let repeatOption = parseCLIOption(args, flag: "--workspace-cycles")
+    guard let cycles = Int(repeatOption.present ? (repeatOption.value ?? "") : "1"), cycles > 0 else {
+        fputs("--workspace-cycles requires a positive integer\n", stderr)
+        exit(2)
+    }
     let libPath: String = (idx + 1 < args.count) ? args[idx + 1] : "-"
     let outDir: String = (idx + 2 < args.count && !args[idx + 2].hasPrefix("-"))
         ? args[idx + 2]
@@ -267,7 +487,7 @@ if let idx = args.firstIndex(of: "--live-ui-test") {
         TroveAppDelegate.liveUITestOutDir = outDir
         TroveAppDelegate.liveUITestRunner = { dir, st in
             Task { @MainActor in
-                await runLiveUITest(outDir: dir, appState: st)
+                await runLiveUITest(outDir: dir, appState: st, workspaceCycles: cycles)
             }
         }
     }

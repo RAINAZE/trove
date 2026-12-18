@@ -1,6 +1,142 @@
+import AppKit
 import Foundation
 
 extension AppState {
+    // MARK: - Contract B (W2/W9): Unified Active Filter Chip Count, W10 Culling & W9 DSL Smart Folder Serialization
+
+    var activeFilterChipCount: Int {
+        var count = filters.activeCount
+        if hasActiveSemanticExclusion {
+            count += 1
+        }
+        count += searchDSL.harmonyColorHexes.count
+        if cloudFilterMode != .all {
+            count += 1
+        }
+        return count + activeLensFilterTokens.count
+    }
+
+    var activeLensFilterTokens: [String] {
+        switch lensState.resolvedLens {
+        case .videoWall: return videoLensState.filters.queryTokens
+        case .fontTryoutWall: return fontLensState.filters.queryTokens
+        default: return []
+        }
+    }
+
+    /// Clear the controls for the current view together. The caller updates the query once,
+    /// after any associated search field edits.
+    func resetActiveFilters() {
+        filters.clear()
+        searchDSL.clearHarmonyColors()
+        if hasActiveSemanticExclusion { clearSemanticExclusion(runQuery: false) }
+        if cloudFilterMode != .all { cloudFilterMode = .all }
+        switch lensState.resolvedLens {
+        case .videoWall: videoLensState.resetFilters(notify: false)
+        case .fontTryoutWall: fontLensState.resetFilters()
+        default: break
+        }
+    }
+
+    var cullAdvance: CullAdvanceMode {
+        let mode = searchDSL.cullAdvance
+        return mode == .off && NSEvent.modifierFlags.contains(.capsLock) ? .rating : mode
+    }
+
+    /// Walk the smaller side of the intersection without rebuilding the library ID map.
+    private func forEachQueryFlag(
+        _ query: TroveQueryHandle, library lib: TroveLibraryHandle,
+        visit: (UInt32, Int, Int) -> Void
+    ) {
+        let flags = extendedMeta.allTriageFlagsRaw
+        guard !flags.isEmpty else { return }
+        let count = query.total
+        let mapping = mediaPipeline?.itemMapping(for: lib, revision: lib.rev)
+        if count <= flags.count || (mapping == nil && count <= 25_000) {
+            for position in 0..<count {
+                guard let idx = query.itemIdx(at: position) else { continue }
+                let id: String?
+                if let ids = mapping?.ids, ids.indices.contains(Int(idx)) {
+                    id = ids[Int(idx)]
+                } else {
+                    id = lib.itemId(itemIdx: idx)
+                }
+                if let id, let flag = flags[id] { visit(idx, position, flag) }
+            }
+        } else {
+            let indices = mapping?.indices ?? itemIndexMap(for: lib)
+            for (id, flag) in flags {
+                if let idx = indices[id], let position = query.pos(for: idx) {
+                    visit(idx, position, flag)
+                }
+            }
+        }
+    }
+
+    func activeQueryTriageCounts() -> (total: Int, picks: Int, rejects: Int, untriaged: Int) {
+        guard let query = queryHandle, let lib = libHandle else { return (0, 0, 0, 0) }
+        let total = query.total
+        var picks = 0
+        var rejects = 0
+        forEachQueryFlag(query, library: lib) { _, _, flag in
+            if flag == TriageFlag.pick.rawValue { picks += 1 }
+            if flag == TriageFlag.reject.rawValue { rejects += 1 }
+        }
+        return (total, picks, rejects, total - picks - rejects)
+    }
+
+    /// Selects all rejected assets visible in the active query and triggers the safe `moveSelectedToTrash()` flow
+    /// (strictly preserving In-Place confirmation / hide-vs-trash guarantees).
+    func selectAndTrashRejectedInActiveQuery() {
+        guard let qh = queryHandle, let lib = libHandle else { return }
+        guard isWritable else {
+            showToast(readOnlyReasonMessage, severity: .warning)
+            return
+        }
+        var rejectedIndices: Set<UInt32> = []
+        var firstIdx: UInt32?
+        var firstPosition = Int.max
+        forEachQueryFlag(qh, library: lib) { idx, position, flag in
+            guard flag == TriageFlag.reject.rawValue else { return }
+            rejectedIndices.insert(idx)
+            if position < firstPosition {
+                firstPosition = position
+                firstIdx = idx
+            }
+        }
+        guard !rejectedIndices.isEmpty else {
+            showToast(TroveL10n.t("cull.toast.no_rejects", fallback: "当前视图中没有已标记「淘汰」的素材"), severity: .info)
+            return
+        }
+        setSelection(rejectedIndices, primary: firstIdx)
+        moveSelectedToTrash()
+    }
+
+    /// The editor and the save action use the same set of persistable rules.
+    func currentSmartFolderConditions() -> (groups: [[String: Any]], skipped: [String]) {
+        var fields = filters.smartFolderFields(
+            activeVideoLens: lensState.resolvedLens == .videoWall ? videoLensState.filters : nil,
+            activeFontLens: lensState.resolvedLens == .fontTryoutWall ? fontLensState.filters : nil
+        )
+        if !searchDSL.harmonyColorHexes.isEmpty { fields["harmony"] = searchDSL.harmonyColorHexes }
+        let tokens = Self.parseSearchDSLTokens(effectiveSemanticQueryText)
+        if !tokens.isEmpty {
+            fields["tokens"] = tokens.map { token -> [String: Any] in
+                var chip: [String: Any] = [
+                    "raw": token.rawText, "field": token.field, "op": token.op,
+                    "negative": token.isNegated, "value": token.value
+                ]
+                if token.field == "folder" {
+                    chip["folderId"] = flatFolders.first { $0.name.caseInsensitiveCompare(token.value) == .orderedSame }?.id
+                }
+                return chip
+            }
+        }
+        var compiled = FFIJSON.smartFolderConditions(fields)
+        if filters.peopleQuery != nil { compiled.skipped.append(PeopleText.t("find.title")) }
+        return compiled
+    }
+
     // MARK: - Sort & Display Options (Single SSoT via `displayOptions`)
 
     func setSort(field: SortField, direction: SortDirection? = nil) {
@@ -115,7 +251,8 @@ extension AppState {
             : isOverridingWallLens
         if displayOptions.layoutMode == mode && !needsLensSync { return }
 
-        pendingScrollAnchor = wallView?.captureScrollAnchor()
+        pendingScrollAnchor = captureActiveScrollAnchor()
+        workbench.fittedColumns = 0
         displayOptions.layoutMode = mode
         saveDisplayOptionsIfAllowed()
 
@@ -163,6 +300,7 @@ extension AppState {
         let clamped = min(2600.0, max(16.0, w))
         if !force && abs(clamped - cardWidth) < 0.5 { return }
         pendingScrollAnchor = wallView?.captureScrollAnchor()
+        workbench.fittedColumns = 0
         displayOptions.cardWidth = Double(clamped)
         saveDisplayOptionsIfAllowed()
         recomputeLayoutOnly()
@@ -192,6 +330,9 @@ extension AppState {
     }
 
     func updateDisplayOptions(_ next: CanvasDisplayOptions, relayout: Bool) {
+        if next.cardWidth != displayOptions.cardWidth || next.layoutMode != layoutMode {
+            workbench.fittedColumns = 0
+        }
         displayOptions = next
         saveDisplayOptionsIfAllowed()
         mediaPipeline?.enableHDRDecode = (next.hdrDisplayMode != .sdrReference)
@@ -226,6 +367,7 @@ extension AppState {
 
     func commitZoomLayout(_ layout: TroveLayoutHandle, cardWidth cw: Float, scrollY: Float) {
         let clamped = min(2600.0, max(16.0, cw))
+        workbench.fittedColumns = 0
         displayOptions.cardWidth = Double(clamped)
         saveDisplayOptionsIfAllowed()
         layoutHandle = layout
@@ -273,7 +415,7 @@ extension AppState {
         )
     }
 
-    func computeLayoutDirect(viewportWidth vw: Float, cardWidth cw: Float) -> TroveLayoutHandle? {
+    func computeLayoutDirect(viewportWidth vw: Float, cardWidth cw: Float, fittedColumns: UInt8 = 0) -> TroveLayoutHandle? {
         guard let lib = libHandle, let qh = queryHandle, effectiveLayoutModeRaw != WallLayoutMode.list.rawValue else { return nil }
         syncViewMetaToRust()
         let metrics = MetalWallHostView.effectiveLayoutMetrics(
@@ -297,7 +439,8 @@ extension AppState {
             mode: layoutMode,
             groupBy: displayOptions.groupBy,
             modeRawOverride: effectiveLayoutModeRaw,
-            lensFlags: effectiveLayoutLensFlags
+            lensFlags: effectiveLayoutLensFlags,
+            fittedColumns: fittedColumns
         )
     }
 
@@ -377,38 +520,21 @@ extension AppState {
         "link", "revs", "rev", "revisions", "c2pa",
     ]
 
+    private var triagedItemIds: [String] {
+        extendedMeta.allTriageFlagsRaw.compactMap { $0.value != TriageFlag.none.rawValue ? $0.key : nil }
+    }
+
     /// Computes `.inbox` count: unfiled (`folders.isEmpty`) AND unrated (`star == 0`) AND untriaged (`triage == .none`).
     func computeInboxCount(unfiledCount currentUnfiled: Int) -> Int {
         guard let lib = libHandle, currentUnfiled > 0 else { return 0 }
-        if extendedMeta.isSQLiteBacked {
-            guard let qh = lib.runQueryV2(
-                q: "triage:none",
-                sort: "__count_only__",
-                conditionsJSON: Self.unratedConditionJSON,
-                unfiled: true
-            ) else {
-                return currentUnfiled
-            }
-            return qh.total
-        }
-        guard let qh = lib.runQueryV2(
-            sort: "btime_desc",
+        let usesRustTriage = extendedMeta.isSQLiteBacked
+        return lib.runQueryV2(
+            q: usesRustTriage ? "triage:none" : nil,
+            sort: "__count_only__",
+            idBlacklist: usesRustTriage ? nil : triagedItemIds,
             conditionsJSON: Self.unratedConditionJSON,
             unfiled: true
-        ) else {
-            return currentUnfiled
-        }
-        let flagged = extendedMeta.doc.triageFlags
-        if flagged.isEmpty || qh.total == 0 {
-            return qh.total
-        }
-        var flaggedCount = 0
-        for (iid, raw) in flagged where raw != TriageFlag.none.rawValue {
-            if let idx = itemIndex(forItemId: iid), qh.pos(for: idx) != nil {
-                flaggedCount += 1
-            }
-        }
-        return max(0, qh.total - flaggedCount)
+        )?.total ?? currentUnfiled
     }
 
     func recomputeInboxCount() {
@@ -416,44 +542,11 @@ extension AppState {
         if inboxCount != next { inboxCount = next }
     }
 
-    private func ensureAllItemIds(_ cache: inout [String]?, lib: TroveLibraryHandle) -> [String] {
-        if let existing = cache { return existing }
-        let ids = lib.allItemIds()
-        cache = ids
-        return ids
-    }
-
-    private func collectItemIds(
-        from query: TroveQueryHandle,
-        lib: TroveLibraryHandle,
-        allIds: inout [String]?,
-        into out: inout Set<String>
-    ) {
-        out.reserveCapacity(out.count + query.total)
-        if let existing = allIds {
-            for p in 0..<query.total {
-                if let idx = query.itemIdx(at: p), Int(idx) < existing.count {
-                    let iid = existing[Int(idx)]
-                    if !iid.isEmpty { out.insert(iid) }
-                }
-            }
-            return
-        }
-        if query.total <= 2048 {
-            for p in 0..<query.total {
-                if let idx = query.itemIdx(at: p), let iid = lib.itemId(itemIdx: idx), !iid.isEmpty {
-                    out.insert(iid)
-                }
-            }
-            return
-        }
-        let ids = ensureAllItemIds(&allIds, lib: lib)
-        for p in 0..<query.total {
-            if let idx = query.itemIdx(at: p), Int(idx) < ids.count {
-                let iid = ids[Int(idx)]
-                if !iid.isEmpty { out.insert(iid) }
-            }
-        }
+    /// These are internal candidates. The final scoped query applies the vault exclusions
+    /// after merging text, expanded tags and shadow tags.
+    private func collectItemIds(from query: TroveQueryHandle, lib: TroveLibraryHandle, into out: inout Set<String>) {
+        let reader = OrderedItemIDs(library: lib, hidden: [], pipeline: mediaPipeline)
+        if let ids = reader.read(query) { out.formUnion(ids) }
     }
 
     private func resolveExpandedTagItemIds(
@@ -461,8 +554,7 @@ extension AppState {
         shadowHits: [String],
         lib: TroveLibraryHandle,
         includeDeleted: Bool,
-        deletedOnly: Bool,
-        allIds: inout [String]?
+        deletedOnly: Bool
     ) -> Set<String> {
         var matchedIds = Set<String>(shadowHits)
         var uniqueTerms: [String] = []
@@ -483,7 +575,7 @@ extension AppState {
                 includeDeleted: includeDeleted,
                 deletedOnly: deletedOnly
             ) {
-                collectItemIds(from: subQ, lib: lib, allIds: &allIds, into: &matchedIds)
+                collectItemIds(from: subQ, lib: lib, into: &matchedIds)
             }
         }
         return matchedIds
@@ -651,7 +743,8 @@ extension AppState {
                 continue
             }
             var idx = sub.startIndex
-            while idx < sub.endIndex && sub[idx].isASCII && sub[idx].isLetter {
+            while idx < sub.endIndex && sub[idx].isASCII
+                && (sub[idx].isLetter || (idx > sub.startIndex && sub[idx].isNumber)) {
                 idx = sub.index(after: idx)
             }
             if idx > sub.startIndex {
@@ -737,7 +830,7 @@ extension AppState {
         } else {
             return nil
         }
-        return "trove.v095.recentSearches.\(key)"
+        return "trove.search.recent.\(key)"
     }
 
     func loadRecentSearchesForCurrentLibrary() {
@@ -820,25 +913,12 @@ extension AppState {
 
     // MARK: - Query & Layout Execution
 
-    /// Unified scope + filter + lens + ontology query payload shared by both main canvas queries
-    /// (`runQueryAndLayout`) and semantic pre-filtering (`computeCurrentScopeAllowedIds`).
-    struct PreparedScopeQuery: Sendable {
-        let fullQ: String
-        let folderArg: String?
-        let tagArg: String?
-        let extArg: String?
-        let condJSON: String?
-        let orderedWhitelist: [String]?
-        let deletedOnly: Bool
-        let unfiled: Bool
-        let untagged: Bool
-        let missing: Bool
-    }
-
     func prepareScopeQuery(
         baseQ: String,
         lib: TroveLibraryHandle,
-        applyActiveWhitelist: Bool
+        applyActiveWhitelist: Bool,
+        overrideFilters: ActiveFilters? = nil,
+        forFilterProbes: Bool = false
     ) -> PreparedScopeQuery {
         var folderArg: String?
         var tagArg: String?
@@ -847,11 +927,11 @@ extension AppState {
         var unfiled = false
         var untagged = false
         var missing = false
-        var effectiveFilters = filters
+        var effectiveFilters = overrideFilters ?? filters
         var extraSmartConds: [[String: Any]]?
         var extraNativeTokens: [String] = []
         var scopeWhitelist: Set<String>? = nil
-        var cachedAllIds: [String]? = nil
+        var excludedIdSet = Set<String>()
         let usesRustTriage = extendedMeta.isSQLiteBacked
 
         func intersectWhitelist(_ nextSet: Set<String>) {
@@ -861,27 +941,18 @@ extension AppState {
         switch scope {
         case .all: break
         case .inbox:
+            // Only suspend the live inbox predicate. Search, filters and vault exclusions still apply.
+            if let batch = workbench.inboxBatch {
+                intersectWhitelist(batch)
+                break
+            }
             // Inbox = unfiled AND unrated (star == 0) AND untriaged (triage == .none).
             unfiled = true
             extraSmartConds = (extraSmartConds ?? []) + [Self.unratedConditionGroup]
             if usesRustTriage {
                 extraNativeTokens.append("triage:none")
             } else {
-                let flagged = Set(extendedMeta.doc.triageFlags.compactMap {
-                    $0.value != TriageFlag.none.rawValue ? $0.key : nil
-                })
-                if !flagged.isEmpty {
-                    var untriagedInboxIds = Set<String>()
-                    if let subQ = lib.runQueryV2(
-                        sort: "btime_desc",
-                        conditionsJSON: Self.unratedConditionJSON,
-                        unfiled: true
-                    ) {
-                        collectItemIds(from: subQ, lib: lib, allIds: &cachedAllIds, into: &untriagedInboxIds)
-                        untriagedInboxIds.subtract(flagged)
-                    }
-                    intersectWhitelist(untriagedInboxIds)
-                }
+                excludedIdSet.formUnion(triagedItemIds)
             }
         case .unfiled:
             unfiled = true
@@ -924,8 +995,7 @@ extension AppState {
                     shadowHits: shadowHits,
                     lib: lib,
                     includeDeleted: false,
-                    deletedOnly: false,
-                    allIds: &cachedAllIds
+                    deletedOnly: false
                 )
                 intersectWhitelist(matchedIds)
             } else {
@@ -940,6 +1010,13 @@ extension AppState {
             effectiveFilters.domain = d
         }
 
+        if let group = effectiveFilters.peopleQuery {
+            if let condition = group.tokens(in: self) {
+                extraNativeTokens.append(condition)
+            } else {
+                intersectWhitelist([])
+            }
+        }
         if let tf = effectiveFilters.triageFilter {
             switch tf {
             case .pick:
@@ -958,19 +1035,31 @@ extension AppState {
                 if usesRustTriage {
                     extraNativeTokens.append("triage:none")
                 } else {
-                    let flagged = Set(extendedMeta.doc.triageFlags.compactMap {
-                        $0.value != TriageFlag.none.rawValue ? $0.key : nil
-                    })
-                    if !flagged.isEmpty {
-                        if var sw = scopeWhitelist {
-                            sw.subtract(flagged)
-                            scopeWhitelist = sw
-                        } else {
-                            let allIds = ensureAllItemIds(&cachedAllIds, lib: lib)
-                            let tSet = Set(allIds.filter { !$0.isEmpty && !flagged.contains($0) })
-                            intersectWhitelist(tSet)
-                        }
-                    }
+                    excludedIdSet.formUnion(triagedItemIds)
+                }
+            }
+        }
+
+        for exTf in effectiveFilters.excludedTriageFlags {
+            switch exTf {
+            case .pick:
+                if usesRustTriage {
+                    extraNativeTokens.append("triage!=pick")
+                } else {
+                    excludedIdSet.formUnion(extendedMeta.triagePickIds)
+                }
+            case .reject:
+                if usesRustTriage {
+                    extraNativeTokens.append("triage!=reject")
+                } else {
+                    excludedIdSet.formUnion(extendedMeta.triageRejectIds)
+                }
+            case .none:
+                if usesRustTriage {
+                    extraNativeTokens.append("triage!=none")
+                } else {
+                    let anyFlagged = extendedMeta.triagePickIds.union(extendedMeta.triageRejectIds)
+                    intersectWhitelist(anyFlagged)
                 }
             }
         }
@@ -1008,8 +1097,7 @@ extension AppState {
                                 shadowHits: shadowHits,
                                 lib: lib,
                                 includeDeleted: deletedOnly,
-                                deletedOnly: deletedOnly,
-                                allIds: &cachedAllIds
+                                deletedOnly: deletedOnly
                             )
                             intersectWhitelist(tagHits)
                         } else {
@@ -1030,8 +1118,7 @@ extension AppState {
                             shadowHits: shadowHits,
                             lib: lib,
                             includeDeleted: deletedOnly,
-                            deletedOnly: deletedOnly,
-                            allIds: &cachedAllIds
+                            deletedOnly: deletedOnly
                         )
                         if let textQ = lib.runQueryV2(
                             q: Self.quoteQueryValue(tok),
@@ -1039,7 +1126,7 @@ extension AppState {
                             includeDeleted: deletedOnly,
                             deletedOnly: deletedOnly
                         ) {
-                            collectItemIds(from: textQ, lib: lib, allIds: &cachedAllIds, into: &unionHits)
+                            collectItemIds(from: textQ, lib: lib, into: &unionHits)
                         }
                         intersectWhitelist(unionHits)
                     } else {
@@ -1071,12 +1158,16 @@ extension AppState {
         }
 
         if !excludedShadowIds.isEmpty {
-            if var sw = scopeWhitelist {
-                sw.subtract(excludedShadowIds)
-                scopeWhitelist = sw
+            excludedIdSet.formUnion(excludedShadowIds)
+        }
+
+        if !forFilterProbes && applyActiveWhitelist && hasActiveSemanticExclusion && !semanticExcludedIds.isEmpty {
+            if let refIdx = semanticReferenceItemIdx, let refId = lib.itemId(itemIdx: refIdx) {
+                for iid in semanticExcludedIds where iid != refId {
+                    excludedIdSet.insert(iid)
+                }
             } else {
-                let allIds = ensureAllItemIds(&cachedAllIds, lib: lib)
-                scopeWhitelist = Set(allIds.filter { !$0.isEmpty && !excludedShadowIds.contains($0) })
+                excludedIdSet.formUnion(semanticExcludedIds)
             }
         }
 
@@ -1094,16 +1185,8 @@ extension AppState {
                 let matchingCloudIds = Set(cloudItemResidencyById.compactMap { $0.value == .conflicted ? $0.key : nil })
                 intersectWhitelist(matchingCloudIds)
             case .localOnly:
-                let nonLocal = Set(cloudItemResidencyById.compactMap { !$0.value.isLocallyAvailable ? $0.key : nil })
-                if !nonLocal.isEmpty {
-                    if var sw = scopeWhitelist {
-                        sw.subtract(nonLocal)
-                        scopeWhitelist = sw
-                    } else {
-                        let allIds = ensureAllItemIds(&cachedAllIds, lib: lib)
-                        let matchingCloudIds = Set(allIds.filter { !$0.isEmpty && !nonLocal.contains($0) })
-                        intersectWhitelist(matchingCloudIds)
-                    }
+                for (id, state) in cloudItemResidencyById where !state.isLocallyAvailable {
+                    excludedIdSet.insert(id)
                 }
             }
         }
@@ -1115,6 +1198,12 @@ extension AppState {
         }
         if effectiveFilters.hasAIPromptOnly {
             extraSmartConds = (extraSmartConds ?? []) + [Self.hasAIPromptConditionGroup]
+        }
+        if !forFilterProbes && !searchDSL.harmonyColorHexes.isEmpty {
+            let colorRules: [[String: Any]] = searchDSL.harmonyColorHexes.map { hex in
+                ["property": "color", "method": "similar", "value": hex]
+            }
+            extraSmartConds = (extraSmartConds ?? []) + [["match": "AND", "rules": colorRules]]
         }
 
         let orderedWhitelist: [String]?
@@ -1130,11 +1219,10 @@ extension AppState {
 
         let condJSON = effectiveFilters.buildConditionsJSON(extraSmartFolderConditions: extraSmartConds)
         let extraTokens = effectiveFilters.buildExtraQueryTokens()
-        let fontLensTokens = (lensState.resolvedLens == .fontTryoutWall) ? fontLensState.buildQueryFilterTokens() : ""
-        let videoLensTokens = (lensState.resolvedLens == .videoWall) ? videoLensState.buildQueryFilterString() : ""
+        let lensTokens = activeLensFilterTokens.joined(separator: " ")
         let nativeAdvStr = extraNativeTokens.joined(separator: " ")
         let ontologyNegStr = extraOntologyNegTokens.joined(separator: " ")
-        let combinedQ = [effectiveBaseQ, extraTokens, nativeAdvStr, fontLensTokens, videoLensTokens, ontologyNegStr]
+        let combinedQ = [effectiveBaseQ, extraTokens, nativeAdvStr, lensTokens, ontologyNegStr]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
 
@@ -1152,6 +1240,8 @@ extension AppState {
             fullQ = combinedQ.isEmpty ? negVaultTokens : "(\(combinedQ)) \(negVaultTokens)"
         }
 
+        let orderedBlacklist: [String]? = excludedIdSet.isEmpty ? nil : Array(excludedIdSet)
+
         return PreparedScopeQuery(
             fullQ: fullQ,
             folderArg: folderArg,
@@ -1159,6 +1249,7 @@ extension AppState {
             extArg: extArg,
             condJSON: condJSON,
             orderedWhitelist: orderedWhitelist,
+            excludedIds: orderedBlacklist,
             deletedOnly: deletedOnly,
             unfiled: unfiled,
             untagged: untagged,
@@ -1166,13 +1257,136 @@ extension AppState {
         )
     }
 
-    func runQueryAndLayout() {
-        asyncQueryTask?.cancel()
-        asyncQueryTask = nil
-        queryGeneration &+= 1
+    func currentQueryContextSignature() -> QueryContextSignature {
+        QueryContextSignature(
+            libraryPath: libraryPath,
+            scope: scope,
+            searchText: searchText.trimmingCharacters(in: .whitespaces),
+            filters: filters,
+            activeWhitelistIds: activeWhitelistIds,
+            cloudFilterMode: cloudFilterMode
+        )
+    }
+
+    /// Reconciles active selection and inline Lightbox against a freshly executed query handle.
+    /// - When the query context did NOT change (same scope/search/filter — i.e., an in-place item mutation
+    ///   such as filing out of `.unfiled`, tagging out of `.untagged`, triaging/rating out of `.inbox`,
+    ///   or trashing via `⌘⌫`), selection and Lightbox advance seamlessly to the neighbor at the same slot
+    ///   (`min(prevPos, newTotal - 1)`) with zero ghost items and zero jump-to-top.
+    /// - When the query context DID change (e.g., typing a new search/filter), non-matching ghost items
+    ///   are pruned cleanly without fabricating a surprise selection.
+    func reconcileSelectionAndLightbox(
+        newQuery: TroveQueryHandle,
+        prevPrimaryPos: Int?,
+        prevLightbox: UInt32?,
+        prevLightboxPos: Int?,
+        sameQueryContext: Bool
+    ) {
+        let pendingSelPos = pendingPostRemovalSelectionPos
+        let pendingLbPos = pendingPostRemovalLightboxPos
+        pendingPostRemovalSelectionPos = nil
+        pendingPostRemovalLightboxPos = nil
+
+        guard !isRestoringNavigationSnapshot else { return }
+
+        // 1. Reconcile inline Lightbox first so dead-end ghost items never trap ←/→ navigation.
+        var reconciledLightboxIdx: UInt32? = nil
+        if review.lightboxIDs == nil, let lb = lightboxItemIdx, newQuery.pos(for: lb) == nil {
+            let slot = (lb == prevLightbox ? prevLightboxPos : nil) ?? pendingLbPos ?? prevPrimaryPos
+            if newQuery.total > 0 {
+                let targetPos = slot.map { max(0, min(newQuery.total - 1, $0)) } ?? 0
+                if let nextIdx = newQuery.itemIdx(at: targetPos) {
+                    lightboxHighlightPersonId = nil
+                    lightboxItemIdx = nextIdx
+                    reconciledLightboxIdx = nextIdx
+                }
+            } else {
+                closeLightbox()
+            }
+        }
+
+        if let nextLb = reconciledLightboxIdx {
+            setSelection([nextLb], primary: nextLb)
+            wallView?.ensureItemVisible(nextLb, smooth: false)
+            return
+        }
+
+        // 2. Reconcile Wall / List selection against the new query handle.
+        let currentSel = selectionState.selectedItemIndices
+        let currentPrimary = selectionState.primarySelectedIndex
+        if currentSel.isEmpty {
+            if sameQueryContext, let slot = pendingSelPos, newQuery.total > 0 {
+                let targetPos = max(0, min(newQuery.total - 1, slot))
+                if let nextIdx = newQuery.itemIdx(at: targetPos) {
+                    setSelection([nextIdx], primary: nextIdx)
+                    wallView?.ensureItemVisible(nextIdx, smooth: false)
+                }
+            }
+            return
+        }
+
+        var surviving: Set<UInt32>
+        var first: UInt32?
+        let total = newQuery.total
+        if total < currentSel.count {
+            surviving = []
+            surviving.reserveCapacity(total)
+            for position in 0..<total {
+                guard let idx = newQuery.itemIdx(at: position), currentSel.contains(idx) else { continue }
+                surviving.insert(idx)
+                if first == nil { first = idx }
+            }
+        } else {
+            // Keep the existing storage when all selected items survive a metadata update.
+            surviving = currentSel
+            var firstPosition = Int.max
+            for idx in currentSel {
+                guard let position = newQuery.pos(for: idx) else {
+                    surviving.remove(idx)
+                    continue
+                }
+                if position < firstPosition {
+                    firstPosition = position
+                    first = idx
+                }
+            }
+            if surviving.count == currentSel.count { return }
+        }
+        if !surviving.isEmpty {
+            let nextPrimary = currentPrimary.flatMap { surviving.contains($0) ? $0 : nil } ?? first
+            setSelection(surviving, primary: nextPrimary)
+            return
+        }
+
+        // Every previously selected item left the current query.
+        if sameQueryContext, newQuery.total > 0 {
+            let slot = prevPrimaryPos ?? pendingSelPos ?? 0
+            let targetPos = max(0, min(newQuery.total - 1, slot))
+            if let nextIdx = newQuery.itemIdx(at: targetPos) {
+                setSelection([nextIdx], primary: nextIdx)
+                wallView?.ensureItemVisible(nextIdx, smooth: false)
+                return
+            }
+        }
+        clearSelection()
+    }
+
+    func runQueryAndLayout(onResults: QueryCompletion? = nil) {
+        queryLifecycle.invalidate()
         guard !scope.isNonWallScope else { return }
         guard let lib = libHandle else { return }
         syncLensLibraryContextIfNeeded()
+
+        let prevQH = queryHandle
+        let prevSel = selectionState.selectedItemIndices
+        let prevPrimary = selectionState.primarySelectedIndex
+        let prevPrimaryPos: Int? = prevPrimary.flatMap { prevQH?.pos(for: $0) }
+            ?? prevSel.lazy.compactMap { prevQH?.pos(for: $0) }.min()
+        let prevLightbox = lightboxItemIdx
+        let prevLightboxPos: Int? = prevLightbox.flatMap { prevQH?.pos(for: $0) }
+        let nextContextSig = currentQueryContextSignature()
+        let sameQueryContext = (lastQueryContextSignature == nextContextSig)
+        lastQueryContextSignature = nextContextSig
 
         // When semantic mode is active, preserve structured filter tokens (e.g. `camera:sony iso>=800`)
         // so Rust scope filtering stays enforced alongside semantic + RRF hybrid ranking.
@@ -1186,21 +1400,7 @@ extension AppState {
 
         let prepared = prepareScopeQuery(baseQ: baseQ, lib: lib, applyActiveWhitelist: true)
 
-        guard let qh = lib.runQueryV2(
-            q: prepared.fullQ,
-            folder: prepared.folderArg,
-            tag: prepared.tagArg,
-            ext: prepared.extArg,
-            sort: sortKey,
-            idWhitelist: prepared.orderedWhitelist,
-            conditionsJSON: prepared.condJSON,
-            includeDeleted: prepared.deletedOnly,
-            deletedOnly: prepared.deletedOnly,
-            unfiled: prepared.unfiled,
-            untagged: prepared.untagged,
-            missing: prepared.missing,
-            randSeed: randSeed
-        ) else { return }
+        guard let qh = lib.runScopeQuery(prepared, sort: sortKey, randSeed: randSeed) else { return }
 
         queryHandle = qh
         matchedTotal = qh.total
@@ -1230,6 +1430,7 @@ extension AppState {
                             ext: prepared.extArg,
                             sort: "__count_only__",
                             idWhitelist: prepared.orderedWhitelist,
+                            idBlacklist: prepared.excludedIds,
                             conditionsJSON: prepared.condJSON,
                             includeDeleted: prepared.deletedOnly,
                             deletedOnly: prepared.deletedOnly,
@@ -1251,8 +1452,20 @@ extension AppState {
             lensState.suggestedLens = nil
         }
         recomputeLayoutOnly(animateTransition: false)
+        reconcileSelectionAndLightbox(
+            newQuery: qh,
+            prevPrimaryPos: prevPrimaryPos,
+            prevLightbox: prevLightbox,
+            prevLightboxPos: prevLightboxPos,
+            sameQueryContext: sameQueryContext
+        )
+        if matchedTotal == 0 {
+            filterScent.refreshMUSIfNeeded(appState: self)
+        }
+        onResults?(self)
         if !isRestoringNavigationSnapshot {
             scheduleNavigationStateSnapshotCommit(delayNs: 450_000_000)
+            VisualTrailsStore.store(for: self).autoRecordQueryIfActive(appState: self)
         }
     }
 
@@ -1267,12 +1480,10 @@ extension AppState {
     /// Cancellable off-MainActor query + facets + V4 layout path for interactive search typing
     /// and filter adjustments, preventing MainActor stalls on large (50k–500k) libraries while
     /// keeping synchronous `runQueryAndLayout()` intact for immediate callers and Verify probes.
-    func runQueryAndLayoutAsync() {
-        asyncQueryTask?.cancel()
-        asyncQueryTask = nil
-        queryGeneration &+= 1
+    func runQueryAndLayoutAsync(onResults: QueryCompletion? = nil) {
+        queryLifecycle.invalidate()
         guard !scope.isNonWallScope else { return }
-        let gen = queryGeneration
+        let gen = queryLifecycle.generation
         guard let lib = libHandle else { return }
         syncLensLibraryContextIfNeeded()
 
@@ -1295,6 +1506,7 @@ extension AppState {
         let layoutModeSnap = layoutMode
         let groupBySnap = displayOptions.groupBy
         let lensFlagsSnap = effectiveLayoutLensFlags
+        let fittedColumns = workbench.fittedColumns
         let vwSnap = viewportWidth
         let cwSnap = cardWidth
         let metrics = MetalWallHostView.effectiveLayoutMetrics(
@@ -1308,23 +1520,19 @@ extension AppState {
             syncViewMetaToRust()
         }
 
-        asyncQueryTask = Task.detached(priority: .userInitiated) { [weak self] in
+        let nextContextSig = currentQueryContextSignature()
+        let sameQueryContext = (lastQueryContextSignature == nextContextSig)
+        lastQueryContextSignature = nextContextSig
+
+        queryLifecycle.layout = Task.detached(priority: .userInitiated) { [weak self] in
             guard !Task.isCancelled else { return }
-            guard let qh = lib.runQueryV2(
-                q: prepared.fullQ,
-                folder: prepared.folderArg,
-                tag: prepared.tagArg,
-                ext: prepared.extArg,
-                sort: sortKeySnap,
-                idWhitelist: prepared.orderedWhitelist,
-                conditionsJSON: prepared.condJSON,
-                includeDeleted: prepared.deletedOnly,
-                deletedOnly: prepared.deletedOnly,
-                unfiled: prepared.unfiled,
-                untagged: prepared.untagged,
-                missing: prepared.missing,
-                randSeed: randSeedSnap
-            ) else { return }
+            guard let qh = lib.runScopeQuery(prepared, sort: sortKeySnap, randSeed: randSeedSnap) else {
+                await MainActor.run { [weak self] in
+                    guard let self, self.queryLifecycle.generation == gen else { return }
+                    self.queryLifecycle.layout = nil
+                }
+                return
+            }
             guard !Task.isCancelled else { return }
 
             let facets: QueryFacets?
@@ -1354,6 +1562,7 @@ extension AppState {
                                 ext: prepared.extArg,
                                 sort: "__count_only__",
                                 idWhitelist: prepared.orderedWhitelist,
+                                idBlacklist: prepared.excludedIds,
                                 conditionsJSON: prepared.condJSON,
                                 includeDeleted: prepared.deletedOnly,
                                 deletedOnly: prepared.deletedOnly,
@@ -1387,7 +1596,8 @@ extension AppState {
                     mode: layoutModeSnap,
                     groupBy: groupBySnap,
                     modeRawOverride: modeRawSnap,
-                    lensFlags: lensFlagsSnap
+                    lensFlags: lensFlagsSnap,
+                    fittedColumns: fittedColumns
                 )
             }
             guard !Task.isCancelled else { return }
@@ -1402,11 +1612,19 @@ extension AppState {
 
             await MainActor.run { [weak self] in
                 guard let self,
-                      self.queryGeneration == gen,
+                      self.queryLifecycle.generation == gen,
                       !self.scope.isNonWallScope,
                       self.libHandle === lib
                 else { return }
-                self.asyncQueryTask = nil
+                let prevQH = self.queryHandle
+                let prevSel = self.selectionState.selectedItemIndices
+                let prevPrimary = self.selectionState.primarySelectedIndex
+                let prevPrimaryPos: Int? = prevPrimary.flatMap { prevQH?.pos(for: $0) }
+                    ?? prevSel.lazy.compactMap { prevQH?.pos(for: $0) }.min()
+                let prevLightbox = self.lightboxItemIdx
+                let prevLightboxPos: Int? = prevLightbox.flatMap { prevQH?.pos(for: $0) }
+
+                self.queryLifecycle.layout = nil
                 self.queryHandle = outcome.query
                 self.matchedTotal = outcome.query.total
                 self.matchedBytes = outcome.query.totalBytes
@@ -1431,7 +1649,7 @@ extension AppState {
                     self.layoutCols = 1
                     self.layoutRevision &+= 1
                     if let lv = self.listView {
-                        lv.syncState()
+                        lv.syncState(anchor: self.pendingScrollAnchor)
                         self.pendingScrollAnchor = nil
                     }
                 } else if let lay = outcome.layout {
@@ -1444,8 +1662,20 @@ extension AppState {
                         self.pendingScrollAnchor = nil
                     }
                 }
+                self.reconcileSelectionAndLightbox(
+                    newQuery: outcome.query,
+                    prevPrimaryPos: prevPrimaryPos,
+                    prevLightbox: prevLightbox,
+                    prevLightboxPos: prevLightboxPos,
+                    sameQueryContext: sameQueryContext
+                )
+                if self.matchedTotal == 0 {
+                    self.filterScent.refreshMUSIfNeeded(appState: self)
+                }
+                onResults?(self)
                 if !self.isRestoringNavigationSnapshot {
                     self.scheduleNavigationStateSnapshotCommit(delayNs: 650_000_000)
+                    VisualTrailsStore.store(for: self).autoRecordQueryIfActive(appState: self)
                 }
             }
         }
@@ -1462,7 +1692,7 @@ extension AppState {
             layoutCols = 1
             layoutRevision &+= 1
             if let lv = listView {
-                lv.syncState()
+                lv.syncState(anchor: pendingScrollAnchor)
                 pendingScrollAnchor = nil
             }
             return
@@ -1494,7 +1724,8 @@ extension AppState {
             mode: layoutMode,
             groupBy: displayOptions.groupBy,
             modeRawOverride: effectiveLayoutModeRaw,
-            lensFlags: effectiveLayoutLensFlags
+            lensFlags: effectiveLayoutLensFlags,
+            fittedColumns: workbench.fittedColumns
         ) else { return }
 
         layoutHandle = lay

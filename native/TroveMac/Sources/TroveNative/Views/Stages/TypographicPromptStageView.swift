@@ -599,7 +599,7 @@ struct TypographicPromptStageView: View {
                                 Text(TroveL10n.t("prompt.mode_rendered", fallback: "渲染")).tag(false)
                                 Text(TroveL10n.t("prompt.mode_raw", fallback: "源码")).tag(true)
                             }
-                            .pickerStyle(.segmented)
+                            .troveTabPicker()
                             .labelsHidden()
                             .frame(width: 112)
                         }

@@ -395,17 +395,20 @@ final class FontLiveWallCache: @unchecked Sendable {
         }
 
         let ext = url.pathExtension.lowercased()
-        let fontData: Data
-        if ext == "woff" {
-            guard let sfnt = MediaImageDecoder.decompressWOFF1IfNeeded(rawData) else { return nil }
-            fontData = sfnt
+        let descs: [CTFontDescriptor]?
+        if ext == "woff2" || Woff2FontDecoder.isWoff2(rawData) {
+            descs = Woff2FontDecoder.createFontDescriptors(fromData: rawData)
+        } else if ext == "woff" {
+            if let sfnt = MediaImageDecoder.decompressWOFF1IfNeeded(rawData) {
+                descs = CTFontManagerCreateFontDescriptorsFromData(sfnt as CFData) as? [CTFontDescriptor]
+            } else {
+                descs = nil
+            }
         } else {
-            fontData = rawData
+            descs = CTFontManagerCreateFontDescriptorsFromData(rawData as CFData) as? [CTFontDescriptor]
         }
 
-        guard let descs = CTFontManagerCreateFontDescriptorsFromData(fontData as CFData) as? [CTFontDescriptor],
-              let primary = descs.first
-        else { return nil }
+        guard let descs, let primary = descs.first else { return nil }
 
         descriptorCache.setObject(primary, forKey: cacheKey)
         return primary

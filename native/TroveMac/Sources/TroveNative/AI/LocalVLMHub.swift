@@ -37,7 +37,7 @@ enum LocalVLMBackend: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var label: String {
         switch self {
-        case .ollama: return "Ollama（推荐 · 本机 127.0.0.1:11434）"
+        case .ollama: return TroveL10n.t("vlm.backend.ollama", fallback: "Ollama（推荐 · 本机 127.0.0.1:11434）")
         case .lmStudio:
             #if arch(x86_64)
             return TroveL10n.t(
@@ -47,7 +47,7 @@ enum LocalVLMBackend: String, CaseIterable, Identifiable, Codable, Sendable {
                     : "LM Studio / llama.cpp（OpenAI 兼容 · 127.0.0.1:1234）"
             )
             #else
-            return "LM Studio（OpenAI 兼容 · 127.0.0.1:1234）"
+            return TroveL10n.t("vlm.backend.lmstudio", fallback: "LM Studio（OpenAI 兼容 · 127.0.0.1:1234）")
             #endif
         case .mlxVLM:
             #if arch(x86_64)
@@ -58,7 +58,7 @@ enum LocalVLMBackend: String, CaseIterable, Identifiable, Codable, Sendable {
                     : "mlx-vlm（仅限 Apple 芯片 · 127.0.0.1:8080）"
             )
             #else
-            return "mlx-vlm（OpenAI 兼容 · 127.0.0.1:8080）"
+            return TroveL10n.t("vlm.backend.mlx", fallback: "mlx-vlm（OpenAI 兼容 · 127.0.0.1:8080）")
             #endif
         }
     }
@@ -499,7 +499,7 @@ final class LocalVLMHub: ObservableObject {
             }
             lastStatusMessage = "已连接 \(activeHit.backend.shortLabel)：发现 \(activeHit.models.count) 个本地模型"
         } else if let anyHit = results.first(where: \.isReachable) {
-            lastStatusMessage = "探测到本机 \(anyHit.backend.shortLabel) 在线（\(anyHit.models.count) 个模型），点击下方标签可一键切换"
+            lastStatusMessage = "探测到本机 \(anyHit.backend.shortLabel) 在线（\(anyHit.models.count) 个模型），点按下方标签可一键切换"
         } else {
             #if arch(x86_64)
             lastStatusMessage = TroveL10n.t(
@@ -915,8 +915,8 @@ final class LocalVLMHub: ObservableObject {
         scheduler.registerTask(
             id: taskId,
             kind: .vlmEnrichment,
-            title: "Local VLM 多模态理解",
-            detail: "使用 \(activeBackend.shortLabel) (\(modelName)) 分析 \(itemIndices.count) 项…",
+            title: TroveL10n.t("ai.task.vlm", fallback: "Local VLM 理解"),
+            detail: TroveL10n.f("ai.task.vlm_detail", fallback: "使用 %@ (%@) 分析 %d 项…", activeBackend.shortLabel, modelName, itemIndices.count),
             total: itemIndices.count
         ) { [weak self] in
             self?.cancelEnrichment()
@@ -978,7 +978,7 @@ final class LocalVLMHub: ObservableObject {
                 self.enrichProgress = Double(done) / Double(itemIndices.count)
                 TroveBackgroundScheduler.shared.updateTask(
                     id: taskId,
-                    detail: "\(done) / \(itemIndices.count) 项（成功 \(succeeded)）",
+                    detail: TroveL10n.f("ai.task.vlm_progress", fallback: "%d / %d 项（成功 %d）", done, itemIndices.count, succeeded),
                     processed: done,
                     total: itemIndices.count,
                     progress: self.enrichProgress

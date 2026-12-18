@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 // MARK: - Phase 4 D7 Book / Artbook / EPUB / Office Spread Stage View
 
 struct BookSpreadStageView: View {
-    @ObservedObject var appState: AppState
+    let appState: AppState
     let context: AssetStageContext
     let primaryURL: URL
     var initialPage: Int? = nil
@@ -185,7 +185,7 @@ struct BookSpreadStageView: View {
                         title: TroveL10n.t("book.cbr.unsupported_title", fallback: "暂不支持 RAR 压缩漫画 (.cbr)"),
                         detail: TroveL10n.t(
                             "book.cbr.unsupported_detail",
-                            fallback: "该 .cbr 文件采用专有 RAR 格式，Trove 零第三方依赖内核仅原生支持 ZIP/CBZ。您可使用快速查看或外部漫画阅读器打开，或重打包为 .cbz。"
+                            fallback: "此 .cbr 文件使用专有 RAR 压缩格式，内置画册阅读器支持 ZIP / CBZ。可使用快速查看或外部漫画阅读器打开，或转换为 .cbz。"
                         )
                     )
                 } else if resolvedKind == .officeQuickLook {
@@ -392,14 +392,22 @@ struct BookSpreadStageView: View {
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.cyan)
                         Button { stepSearchHit(-1) } label: {
-                            Image(systemName: "chevron.up").font(.system(size: 9, weight: .bold))
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 9, weight: .bold))
+                                .frame(minWidth: 24, minHeight: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(TroveL10n.t("code.find_prev", fallback: "上一处匹配"))
                         .accessibilityLabel(TroveL10n.t("code.find_prev", fallback: "上一处匹配"))
                         Button { stepSearchHit(1) } label: {
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                                .frame(minWidth: 24, minHeight: 24)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .help(TroveL10n.t("code.find_next", fallback: "下一处匹配"))
                         .accessibilityLabel(TroveL10n.t("code.find_next", fallback: "下一处匹配"))
                     }
                 }
@@ -431,9 +439,13 @@ struct BookSpreadStageView: View {
                         zoomScale = max(0.75, (zoomScale - 0.25).rounded(toPlaces: 2))
                         zoomGestureBase = zoomScale
                     } label: {
-                        Image(systemName: "minus.magnifyingglass").font(.caption2)
+                        Image(systemName: "minus.magnifyingglass")
+                            .font(.caption2)
+                            .frame(minWidth: 24, minHeight: 24)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(TroveL10n.t("common.zoom_out", fallback: "缩小"))
                     .accessibilityLabel(TroveL10n.t("common.zoom_out", fallback: "缩小"))
                     .disabled(zoomScale <= 0.76)
 
@@ -443,7 +455,8 @@ struct BookSpreadStageView: View {
                     } label: {
                         Text("\(Int((zoomScale * 100).rounded()))%")
                             .font(.caption2.monospacedDigit())
-                            .frame(minWidth: 36)
+                            .frame(minWidth: 36, minHeight: 24)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(TroveL10n.t("book.zoom_reset", fallback: "重置缩放至 100%"))
@@ -452,9 +465,13 @@ struct BookSpreadStageView: View {
                         zoomScale = min(3.0, (zoomScale + 0.25).rounded(toPlaces: 2))
                         zoomGestureBase = zoomScale
                     } label: {
-                        Image(systemName: "plus.magnifyingglass").font(.caption2)
+                        Image(systemName: "plus.magnifyingglass")
+                            .font(.caption2)
+                            .frame(minWidth: 24, minHeight: 24)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(TroveL10n.t("common.zoom_in", fallback: "放大"))
                     .accessibilityLabel(TroveL10n.t("common.zoom_in", fallback: "放大"))
                     .disabled(zoomScale >= 2.99)
                 }
@@ -784,7 +801,7 @@ struct BookSpreadStageView: View {
                             Text(rowIdx == 0 ? "#" : "\(rowIdx)")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
-                                .frame(width: 44, alignment: .trailing)
+                                .frame(minWidth: 44, alignment: .trailing)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 5)
                             ForEach(Array(cells.enumerated()), id: \.offset) { _, val in
@@ -837,6 +854,7 @@ struct BookSpreadStageView: View {
                     .background(chipFill, in: Circle())
             }
             .buttonStyle(.plain)
+            .help(TroveL10n.t("book.prev_page", fallback: "上一页"))
             .accessibilityLabel(TroveL10n.t("book.prev_page", fallback: "上一页"))
             .disabled(leftBtnDisabled)
 
@@ -876,6 +894,7 @@ struct BookSpreadStageView: View {
                     .background(chipFill, in: Circle())
             }
             .buttonStyle(.plain)
+            .help(TroveL10n.t("book.next_page", fallback: "下一页"))
             .accessibilityLabel(TroveL10n.t("book.next_page", fallback: "下一页"))
             .disabled(rightBtnDisabled)
         }

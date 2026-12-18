@@ -395,14 +395,30 @@ enum TroveStageMetalHelpers {
         fragmentName: String,
         pixelFormat: MTLPixelFormat = .bgra8Unorm
     ) -> MTLRenderPipelineState? {
-        guard let vs = library.makeFunction(name: vertexName),
-              let fs = library.makeFunction(name: fragmentName)
-        else { return nil }
+        guard let vs = library.makeFunction(name: vertexName) else {
+            let msg = "[TroveStageMetalHelpers] missing vertex function '\(vertexName)'"
+            fputs("\(msg)\n", stderr)
+            TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+            return nil
+        }
+        guard let fs = library.makeFunction(name: fragmentName) else {
+            let msg = "[TroveStageMetalHelpers] missing fragment function '\(fragmentName)'"
+            fputs("\(msg)\n", stderr)
+            TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+            return nil
+        }
         let desc = MTLRenderPipelineDescriptor()
         desc.vertexFunction = vs
         desc.fragmentFunction = fs
         desc.colorAttachments[0].pixelFormat = pixelFormat
-        return try? device.makeRenderPipelineState(descriptor: desc)
+        do {
+            return try device.makeRenderPipelineState(descriptor: desc)
+        } catch {
+            let msg = "[TroveStageMetalHelpers] failed building PSO (\(vertexName)/\(fragmentName)): \(error.localizedDescription)"
+            fputs("\(msg)\n", stderr)
+            TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+            return nil
+        }
     }
 
     static func makeSolid2x2Texture(

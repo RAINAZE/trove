@@ -1,0 +1,315 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Trove</string>
+  <key>CFBundleDisplayName</key><string>Trove</string>
+  <key>CFBundleExecutable</key><string>TroveNative</string>
+  <key>CFBundleIdentifier</key><string>com.trove.native</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>__TROVE_VERSION__</string>
+  <key>CFBundleVersion</key><string>__TROVE_BUILD_VERSION__</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Trove. All rights reserved.</string>
+  <key>LSMinimumSystemVersion</key><string>__TROVE_MIN_OS__</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <key>NSAppleScriptEnabled</key><true/>
+  <key>OSAScriptingDefinition</key><string>Trove.sdef</string>
+  <key>NSUserActivityTypes</key>
+  <array>
+    <string>com.trove.native.inspectAsset</string>
+    <string>com.trove.native.browseScope</string>
+  </array>
+  <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Trove needs access to your Desktop folder when you open, import, or manage asset libraries stored there or synced via iCloud Drive.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Trove needs access to your Documents folder when you open, import, or manage asset libraries stored there or synced via iCloud Drive.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Trove needs access to your Downloads folder when you add it as a Watch Folder or drag and import assets from Downloads.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>Trove needs access to external drives when you open or index asset libraries stored on removable volumes.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Trove uses on-device Apple Speech Recognition to transcribe local audio files only when explicitly requested.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Trove requests read-only access to your macOS Photos library so you can browse, organize, and search your photos without duplicating files or triggering background iCloud downloads.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>CFBundleURLName</key><string>com.trove.native.url</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>trove</string>
+      </array>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Trove Library</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSTypeIsPackage</key><true/>
+      <key>CFBundleTypeIconFile</key><string>AppIcon.icns</string>
+      <key>LSItemContentTypes</key>
+      <array><string>com.trove.library</string></array>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>trovelib</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Eagle Library</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSTypeIsPackage</key><true/>
+      <key>LSItemContentTypes</key>
+      <array><string>com.trove.eagle-library</string></array>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>library</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Trove Asset Pack</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>CFBundleTypeIconFile</key><string>AppIcon.icns</string>
+      <key>LSItemContentTypes</key>
+      <array><string>com.trove.pack</string></array>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>trovepack</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Eagle Asset Pack</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array><string>com.trove.eagle-pack</string></array>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>eaglepack</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Image Asset</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.image</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Video Asset</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.movie</string>
+        <string>public.video</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Audio Asset</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.audio</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>PDF Document</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.adobe.pdf</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Font Asset</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.font</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>3D Model Asset</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.3d-content</string>
+        <string>com.pixar.universal-scene-description</string>
+        <string>com.pixar.universal-scene-description-mobile</string>
+        <string>org.khronos.gltf</string>
+        <string>org.khronos.glb</string>
+        <string>public.geometry-definition-format</string>
+        <string>public.standard-tesselated-geometry-format</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>glb</string>
+        <string>gltf</string>
+        <string>usdz</string>
+        <string>usd</string>
+        <string>usdc</string>
+        <string>usda</string>
+        <string>obj</string>
+        <string>fbx</string>
+        <string>stl</string>
+        <string>dae</string>
+        <string>ply</string>
+        <string>blend</string>
+        <string>3mf</string>
+      </array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.trove.library</string>
+      <key>UTTypeDescription</key><string>Trove Library</string>
+      <key>UTTypeIconFile</key><string>AppIcon.icns</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>com.apple.package</string>
+        <string>public.directory</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>trovelib</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.trove.pack</string>
+      <key>UTTypeDescription</key><string>Trove Asset Pack</string>
+      <key>UTTypeIconFile</key><string>AppIcon.icns</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.zip-archive</string>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>trovepack</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.trove.item-id</string>
+      <key>UTTypeDescription</key><string>Trove Asset Identifier</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.utf8-plain-text</string>
+      </array>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.trove.folder-id</string>
+      <key>UTTypeDescription</key><string>Trove Folder Identifier</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.utf8-plain-text</string>
+      </array>
+    </dict>
+  </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.trove.eagle-library</string>
+      <key>UTTypeDescription</key><string>Eagle Library</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>com.apple.package</string>
+        <string>public.directory</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>library</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.trove.eagle-pack</string>
+      <key>UTTypeDescription</key><string>Eagle Asset Pack</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.zip-archive</string>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>eaglepack</string></array>
+      </dict>
+    </dict>
+  </array>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key><string>Collect to Trove</string>
+      </dict>
+      <key>NSMessage</key><string>collectToTrove</string>
+      <key>NSPortName</key><string>Trove</string>
+      <key>NSSendTypes</key>
+      <array>
+        <string>public.file-url</string>
+        <string>public.url</string>
+        <string>public.utf8-plain-text</string>
+        <string>public.image</string>
+        <string>public.png</string>
+        <string>public.tiff</string>
+        <string>com.adobe.pdf</string>
+        <string>public.svg-image</string>
+      </array>
+      <key>NSSendFileTypes</key>
+      <array>
+        <string>public.item</string>
+      </array>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key><string>Collect Files to Trove</string>
+      </dict>
+      <key>NSMessage</key><string>collectFilesToTrove</string>
+      <key>NSPortName</key><string>Trove</string>
+      <key>NSSendTypes</key>
+      <array>
+        <string>public.file-url</string>
+      </array>
+      <key>NSSendFileTypes</key>
+      <array>
+        <string>public.item</string>
+      </array>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key><string>Collect URL to Trove</string>
+      </dict>
+      <key>NSMessage</key><string>collectURLToTrove</string>
+      <key>NSPortName</key><string>Trove</string>
+      <key>NSSendTypes</key>
+      <array>
+        <string>public.url</string>
+        <string>public.utf8-plain-text</string>
+      </array>
+      <key>NSRequiredContext</key>
+      <dict>
+        <key>NSTextContent</key><string>URL</string>
+      </dict>
+    </dict>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key><string>Clip Text / Prompt to Trove</string>
+      </dict>
+      <key>NSMessage</key><string>clipTextToTrove</string>
+      <key>NSPortName</key><string>Trove</string>
+      <key>NSSendTypes</key>
+      <array>
+        <string>public.utf8-plain-text</string>
+        <string>public.plain-text</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

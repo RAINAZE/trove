@@ -1,124 +1,330 @@
-# Trove 性能基准测试与回归门禁
+# Trove 性能基准测试与复现指南
 
-本文档为全仓性能基准数据的**唯一归口**：**实测基准数值**完整保留 **`v0.8.5`（代码快照 `086f9dd`，Apple M5 · macOS 27.2 · `lowpowermode = 0`）** 的真实压测基线（绝不伪造未实测数值），并同步记录 **`v0.9.5` 架构更新、静态规模与门禁统计及 500k 零开销热路径不变量**。所有改动严格遵守“**索引、查询、布局、渲染、IO 热路径性能只升不降**”红线。
-
----
-
-## 1. v0.9.5 架构更新、静态规模实测与热路径零开销不变量
-
-> 说明：以下为 **`v0.9.5` 代码实态统计**与**热路径架构不变量**；端到端运行时压测与发布包体数据可在目标机运行第 6 节命令复测更新。
-
-### 1.1 代码规模与验证门禁实态（v0.8.5 基线 → v0.9.5 实态）
-
-| 维度 | v0.8.5 基线（`086f9dd`） | v0.9.5 实态 | 变化说明 |
-| --- | ---: | ---: | --- |
-| **Swift 生产源码** | `144` 文件 | **`167` 文件**（`241,262` LOC · Views **`78`**） | 新增 Apple Photos、CoreSpotlight、NSServices、零 Sparkle 自更新、MKV VideoToolbox、HDR 分片金字塔、全模态比稿、VLM 副驾与工作台 UX；严格保持 **0** `AnyView` / **0** `@Observable` / **0** `.xcstrings` / **0** 静态 `readOnlyGuardMessage` / **0** 第三方依赖 |
-| **Verify 探针与 E2E 矩阵** | `18` 文件 · `16` 套件 / `78` 项 | **`20` 文件**（`17,887` LOC）· **`17` 套件 / `87` 项** | 新增 `V095RegressionProbe.swift`（`v095` 套件 8 项）与 `p1` 后台抗退化探针，0 验证符号进生产包 |
-| **Rust Workspace** | `11` Crates · `216` 单测 | **`11` Crates · `123` `.rs` 文件（`174,464` LOC）· `294` 单测** | 覆盖 APFS 版本链、CAS O(1) 查重/位腐、In-Place 冲突边界、复合聚合保活、`.trovepack` 隐私裁剪、C2PA JUMBF、82 条件/DSL v3、`VecIndex` `OP_DELETE`/3 新 mode、MCP 2.5 |
-| **C-ABI 导出槽位** | `78 / 78` | **`78 / 78`（零新增槽位）** | 全部 v0.9.5 新能力收口于四大零槽位控制面（`workflow_{get,mutate}`、`#78 card_meta_slab` bits `7..=10`、`trove_vec_*`、`trove_action_run_json`） |
-| **双语本地化键** | `3,226` 键（1:1） | **`6,461` `.lproj` 键 + `270` 扩展键（1:1）** | `tools/check_ssot.py --strict` 自动巡检双语键集合完全相等 |
-| **MCP / 扩展 / CLI / Raycast** | MCP `19 RO / 59 RW` · 扩展 `14` 站 · CLI `10` 子命令 | **MCP 2.5 `23 RO / 68 RW`（`--toolset core` 11/15）· 扩展 v4 `21` 站（`33` JS）· 单包内置 `trove` CLI `14` 子命令 · Raycast `3` 命令** | 生产包采用 **`25.0 MiB` 软预算预警**（默认不阻断），`build_native_mac_app.sh` 拆分汇报主二进制 `TroveNative` 与单包内置伴生 `Contents/MacOS/trove` 体积 |
-
-### 1.2 v0.9.5 500k 热路径与内存零开销不变量
-
-1. **`ItemRecord` 内存结构冻结（`424 B <= 440 B`）**：新增画质、VLM 富化、版本计数、关联计数与 C2PA 均存于稀疏 RAM 旁表，不膨胀 500k 主数组常驻内存。
-2. **`#78 trove_items_card_meta_slab` bits `7..=10` 零 SQLite I/O**：`quality`（bit 7）、`aiEnrichment`（bit 8，摘要截断 `<= 120` 字符）、`revLinks`（bit 9）、`c2pa`（bit 10）全部由 Rust 内存投影直接流式序列化，500k 120Hz 滚动帧 **0 次 SQLite 查询**，无扩展元数据的普通位图卡片严格返回 **0 字节切片**。
-3. **关键帧与人脸特征迁出 Swift 堆**：视频关键帧与人脸向量全面迁移至分区纯 Rust `mmap VecIndex`（`STATE_DIR/semantic/<libKey>/keyframes/` 与 `facecache/<libKey>/vec/`），支持 `OP_DELETE` 墓碑删除与 `compact()` 回收，释放 Swift 进程堆内存；`get_vectors_batch` 自动按 `<= 2048` UID 分批。
-4. **O(1) CAS SHA-256 查重与零磁盘水合**：托管库入库双哈希落库后，`dup.find(mode="exact")` 在纯 CAS 桶内执行 **0 次磁盘重哈希**（`hashed == 0`），并支持云端 `.icloud` 占位条目零下载精确匹配；In-Place 冲突探查仅限 `STATE_DIR/inplace/<id>/`（零遍历用户目录树）。
-5. **APFS CoW 版本链与有界解析预算**：`revisions.rs` 采用 APFS `clonefile(2)` 写时复制（未改写前额外占盘 `0 B`）；纯 Rust C2PA JUMBF 解析硬上限 `2 MiB`（递归深度 `<= 16`/`24`），纯 Swift `MatroskaWebMDecoder` 扫描硬上限 `48 MiB` / `48` Clusters，杜绝畸形大文件 OOM 或主线程阻塞。
-6. **热路径核心编译不变量不变**：`trove-types`/`trove-conditions`/`trove-core` 保持 `opt-level = "s"` 与 `#[inline(never)]` 防 LTO 退化；`sort == "__count_only__"` 零分配快路径、V4 `f64` 相机相对布局、`rebindDelta` O(Δ)、L0 Display P3 ASTC 8×8（`<= 512 MiB`）与懒编译 HDR L2 均完整维持。
+本文档为全仓性能基准数据的**唯一归口**，收录 **`v1.0.0`（Apple M5 · macOS 27.2 · `lowpowermode = 0`）** 的真实端到端 500k 与三模存储实测数据，同时完整保留 **`v0.8.5`（`086f9dd`）** 与 **`v0.9.5`** 历史对比基线。所有改动严格遵守“**索引、查询、布局、渲染、IO 热路径性能只升不降**”红线。
 
 ---
 
-## 2. 历史实测测试平台与构建产物基线（`v0.8.5` @ `086f9dd`）
+## 1. v1.0.0 实测平台、构建产物与代码规模
 
-- **实测主机环境（`v0.8.5` @ `086f9dd`）**：`Apple M5`（`arm64`，10 核，16 GiB RAM）· `macOS 27.2`（Build `26B123`）· `pmset lowpowermode = 0`
-- **实测工具链（`v0.8.5` @ `086f9dd`）**：`Rust 1.100.1` · `Swift 6.4` · `Python 3.14.4` · `Node.js v24.15.0`
-- **门禁与基准工具**：`./tools/gate.sh`、`tools/check_ssot.py --strict --require-app`、`TroveVerify --scale-500k-stress`、`trove-bench`、`tools/bench_rust.py`
+- **实测主机环境（`v1.0.0`）**：`Apple M5`（`arm64`，10 核，16 GiB RAM）· `macOS 27.2`（Build `26B123`）· `pmset lowpowermode = 0`
+- **实测工具链（`v1.0.0`）**：`Rust 1.100.1` · `Swift 6.4` · `Python 3.14.4` · `Node.js v24.15.0`
+- **基准与压测工具**：`TroveVerify --scale-500k-stress --items 500000`、`trove-bench`
 
-### 历史构建产物与纯净度实测（`v0.8.5` @ `086f9dd` 全量 `--release`）
+### 1.1 构建产物与纯净度实测（`v1.0.0` 方案 C `--shared-ffi-dylib`）
 
-| 产物（`v0.8.5` @ `086f9dd` 实测） | 精确体积 | 说明 |
+| 产物（`v1.0.0` 实测） | 精确体积 | 说明 |
 | --- | --- | --- |
-| **`dist/TroveNative.app`**（v0.8.5，未内置伴生 `trove` CLI 前基线） | **`21.19 MiB`**（`du -sk` `21,700 KiB`，主二进制 **`20.04 MiB`** [`21,012,080 B`]，内置 `TroveExtension.zip` **`94.64 KiB`** [`96,915 B`]） | 混合 Cargo Release Profile（默认 `opt-level="z"` + Fat LTO + `codegen-units=1` + `strip="symbols"` + `panic="unwind"`，热路径为 `opt-level="s"`，`libtrove_ffi.a` **`20.68 MiB`** [`21,685,152 B`]）+ Swift `-Osize` machine-outliner + 无损 zlib-9 `.icns`；**0** `@Observable`、**0** `.xcstrings`、**0** `readOnlyGuardMessage`、**0** `AnyView`、**0** 验证符号、**0** 非系统动态库 |
-| `native/TroveMac/.build/release/TroveVerify` | **`75.85 MiB`**（`79,536,104 B`，`-O`） | 独立验证/E2E/500k 压测可执行文件（仅 `-DTROVE_VERIFY` 构建，不进生产包） |
-| Rust Release CLI / 服务二进制 | `trove` **`3.84 MiB`** / `trove-mcp` **`5.28 MiB`** / `trove-server` **`6.18 MiB`** / `trove-migrate` **`2.67 MiB`** | `trove-rs/target/release/` 独立静态产物（零 Python 依赖；`v0.9.5` 起 `trove` 同时单包内置于 `TroveNative.app/Contents/MacOS/trove`） |
+| **`dist/TroveNative.app`**（方案 C `arm64` macOS 15.0+） | **`30.09 MiB`**（`du -sk` `30,812 KiB`） | 主进程 `TroveNative` **`19.72 MiB`**（`20,677,264 B`）+ 共享内核 `Contents/Frameworks/libtrove_ffi.dylib` **`8.81 MiB`**（`9,235,024 B`）+ 纯 C 薄启动器 `Contents/MacOS/trove` **`32.66 KiB`**（`33,440 B`，`du -sk 36 KiB`）+ `TroveExtension.zip` **`164.86 KiB`**（`168,818 B`）+ `Trove.sdef` + 双语 `.lproj`；`trove --version` 热启动中位 **`3.60 ms`**（20 次：均值 `3.64 ms` / 最小 `3.31 ms`）；**0** `@Observable`、**0** `.xcstrings`、**0** `readOnlyGuardMessage`、**0** `AnyView`、**0** 验证符号、**0** 第三方动态库；`codesign --verify --deep --strict` 通过 |
+| `native/TroveMac/.build/release/TroveVerify` | **`114.21 MiB`**（`119,759,448 B`，`-O`） | 独立验证 / 21 套件 110 项 E2E / 500k 压测可执行文件（仅 `-DTROVE_VERIFY` 构建，不进生产包） |
+| `trove-rs/target/release/libtrove_ffi.a` | **`25.33 MiB`**（`26,559,632 B`） | 静态回退 / `TroveVerify` 链接库（默认 `opt-level="z"` + Fat LTO，`trove-types`/`trove-conditions`/`trove-core` 为 `opt-level="s"`） |
+| `dist/TroveNative.app`（`v0.8.5` 历史基线，未内置 CLI） | `21.19 MiB`（`21,700 KiB`） | 主二进制 `20.04 MiB`，静态链接 `libtrove_ffi.a` `20.68 MiB`（`v1.0.0` 方案 C 通过共享 `dylib` 复用内核并内置 21 子命令薄 CLI） |
 | `dist/Trove.app`（Legacy Electron，维护冻结） | `~235 MB` | 含 Electron + Chromium 运行时与 Python 脚本 |
 
+### 1.2 代码规模与验证方式演进（`v0.8.5` → `v0.9.5` → `v1.0.0`）
+
+| 维度 | `v0.8.5` 基线（`086f9dd`） | `v0.9.5` 阶段 | **`v1.0.0` 实态** | 说明 |
+| --- | ---: | ---: | ---: | --- |
+| **Swift 生产源码** | `144` 文件 | `167` 文件（`241,262` LOC） | **`194` 文件（`270,652` LOC · Views `82`）** | 严格保持 **0** `AnyView` / **0** `@Observable` / **0** `.xcstrings` / **0** `readOnlyGuardMessage` / **0** 第三方依赖 |
+| **Verify 探针与 E2E 矩阵** | `18` 文件 · `16` 套件 / `78` 项 | `20` 文件 · `17` 套件 / `87` 项 | **`24` 文件（`22,515` LOC）· `21` 套件 / `110` 项** | 含 `v100_s1..s4` 23 项全链路与畸形解析器抗压 E2E，0 符号进生产包 |
+| **Rust Workspace** | `11` Crates · `216` 单测 | `11` Crates · `123` 文件 · `294` 单测 | **`11` Crates · `145` 文件（`218,886` LOC）· `367` 测试** | 另含 `trove-rs/fuzz/` 4 个 libFuzzer target 与 22 份边界语料 |
+| **C-ABI 导出槽位** | `78 / 78` | `78 / 78` | **`78 / 78`（内部 C-ABI v1）** | `#75 trove_abi_info`、`#76 V4_ex`、`#77` 二进制向量通道、`#78 trove_cli_run` |
+| **双语本地化键** | `3,226` 键 | `6,461` `.lproj` + `270` 扩展 | **`6,931` `.lproj` + `314` 扩展（1:1 对齐）** | `zh-Hans.lproj` 0「点击」，0 硬编码 `TroveNative.app` |
+| **MCP / 扩展 / CLI / Raycast** | MCP `19/59` · 14 站 · CLI 10 | MCP 2.5 `23/68` · 21 站 · CLI 14 | **MCP 3.0 `33 RO / 84 RW` + OCap · 扩展 v5 `21` 站 · CLI 1.0 `21` 子命令 · Raycast `3` 命令** | 本机同用户 UDS `trove-bus.sock`（`0o600`）+ 6 位 PIN 配对 + 零 `sqlite3` 旁路 |
+
+### 1.3 v1.0.0 500k 热路径与内存零开销不变量
+
+1. **`ItemRecord` 内存结构冻结（`424 B <= 440 B`）**：Schema v4 新增图谱、轨迹、画质、VLM 富化、版本计数、反链计数与 C2PA 均存于稀疏 `u32` RAM 旁表，不膨胀 500k 主数组常驻内存。
+2. **`#74 trove_items_card_meta_slab` bits `0..=10` 零 SQLite I/O**：全部卡片扩展徽标由 Rust 内存投影直接流式序列化，500k 120 Hz 滚动帧 **0 次 SQLite 查询**，无扩展元数据的普通位图卡片返回 **0 字节切片**。
+3. **向量特征迁出 Swift 堆并启用二进制通道**：语义、关键帧与人脸特征全量驻留分区纯 Rust `mmap VecIndex v2`（支持 RaBitQ、IVF、DPP、`OP_DELETE` 与 WAL 断电自愈），通过 `#77 trove_vec_transfer_binary` 零 JSON 编码往返。
+4. **O(1) CAS SHA-256 查重与零磁盘水合**：托管库入库双哈希落库后，`dup.find(mode="exact")` 在纯 CAS 桶内执行 **0 次磁盘重哈希**，支持 `.icloud` 占位条目零下载精确匹配；In-Place 冲突探查仅限 `STATE_DIR/inplace/<id>/`。
+5. **APFS CoW 版本链与有界防爆解析**：`revisions.rs` 采用 APFS `clonefile(2)` 写时复制（额外占盘 `0 B`）；C2PA JUMBF 解析硬上限 `2 MiB`（XLBox 溢出保护）、`MatroskaWebMDecoder` 硬上限 `48 MiB` / `48` Clusters、`Woff2FontDecoder` 严格按表目录总长界定 Brotli 输出上限，杜绝压缩炸弹与 OOM。
+6. **热路径核心编译不变量**：`trove-types`/`trove-conditions`/`trove-core` 锁定 `opt-level = "s"`；`sort == "__count_only__"` 零分配快路径、V4 / `V4_ex` `f64` 相机相对布局与 256 桶地形、`rebindDelta` O(Δ)、L0 Display P3 ASTC 8×8（非 Apple GPU 回退 BC7 Mode 6，`<= 512 MiB`）、懒编译 HDR L2 与离场归零的 `MetalScopeEngine` 均完整维持。
+
 ---
 
-## 3. 500k 原生全链路压测历史基线（`v0.8.5` @ `086f9dd` · `TroveVerify --scale-500k-stress`）
+## 2. 500k 原生全链路压测实测（`v1.0.0` vs `v0.8.5` 基线 · `TroveVerify --scale-500k-stress`）
 
-> 实测环境：Apple M5 · macOS 27.2 · `lowpowermode = 0`，真实 500,000 条 Schema v3 `.trovelib` 混排托管库（`v0.8.5` @ `086f9dd`，`passed = true`）：
+> 实测环境：Apple M5 · macOS 27.2 · `lowpowermode = 0`，`-O` 优化版 `TroveVerify` 真实 500,000 条 `.trovelib` 混排托管库（`v1.0.0` 为 Schema v4，`v0.8.5` 为 Schema v3，均 `passed = true`）：
 
-| 维度 | 实测指标 | 实测值（`086f9dd`） | 验收红线 / 说明 |
-| --- | --- | ---: | --- |
-| **规模与建库** | 资产总量 / `seed_ms` / `open_500k_ms` | **`500,000`** / `2,129.67 ms` / **`1,707.93 ms`** | 真实 SQLite Schema v3 500k 行冷载 |
-| **全量查询与零分配计数** | `query_all_500k_ms` / `count_only_ms`（`hero=10,000`） | **`8.95 ms`** / **`0.011 ms`** | 智能文件夹 O(1)/零分配快路径 |
-| **V4 `f64` 布局** | `v4_layout.compute_ms` / `total_h` | **`45.70 ms`** / **`27,484,914.33 pt`** | `trove-core/src/layout.rs`（`opt-level="s"` + `LayoutSink`）突破 Float32 `16.77M` 悬崖 |
-| **大坐标精度与深底查询** | Float32 误差 vs V4 相机相对误差 / `deep_spatial_query_ms` | `0.9671 pt` → **`0.00002 pt`** / **`0.075 ms`** | 精度提升 **~48,000×**，在 `y = 27,484,014.33 pt` 亚毫秒视口命中 |
-| **O(Δ) 增量重绑** | `rebind_delta` P50 / P95（`bind_500k_ms = 39.64 ms`，`non_reset_count = 10`） | **`0.005 ms`** / **`0.006 ms`** | 远优于 `< 1.0 ms` 红线 |
-| **视口批量 Slab** | `captions_slab` P50 (P99) / **`#78 card_meta_slab`** P50 (P99) | **`0.002 ms`** (`0.003 ms`) / **`0.047 ms`** (`0.112 ms`) | 16 项视口零逐卡跨 FFI 往返（红线 `< 0.5 ms`） |
-| **纯 Rust `VecIndex`** | 50k × 768 维 Scope-Aware Hybrid RRF（5k scope，build `722.22 ms`）P50 / P99 | **`1.616 ms`** / **`1.841 ms`** | 1-bit `4.8 MB` + mmap INT8 `38.4 MB`，`scope_leaks = 0`，`planted_top1_hit = true` |
-| **分页 GPU 治理** | L0 ASTC 8×8 v3 P3 / L1 / L2 / 总 GPU 显存 | `10.63` / `84.0` / `64.0` / **`158.63 MiB`** | L0 硬上限 `<= 512 MiB`（Display P3），`budget_ok = true`，进程 `phys_footprint = 863.52 MiB` |
-| **120Hz 离屏渲染** | 60 帧（含 `27.48M pt` 深底 29 张卡）P50 / P99 | **`1.351 ms`** / **`3.073 ms`** | 远低于 120Hz `8.33 ms` 帧预算（`within_120hz_budget_p50 = true`） |
-| **分类 ABI 校验** | `taxonomy_v4` (`ok = true`) | `v3 = 52 B` / `v4 = 72 B` / `model3d_raw = 8` | `valid_domains = 16`，与 `check_ssot.py` 100% 一致 |
+| 维度 | 实测指标 | `v0.8.5` 基线（`086f9dd`） | **`v1.0.0` 实测** | 验收红线 / 说明 |
+| --- | --- | ---: | ---: | --- |
+| **规模与建库** | 资产总量 / `seed_ms` / `open_500k_ms` | `500,000` / `2,129.67 ms` / `1,707.93 ms` | **`500,000`** / `2,718.35 ms` / **`2,248.30 ms`** | 真实 SQLite Schema v4 500k 行冷载（含 6 张 STRICT 新表与旁表初始化） |
+| **全量查询与零分配计数** | `query_all_500k_ms` / `count_only_ms`（`hero=10,000`） | `8.95 ms` / `0.011 ms` | **`11.48 ms`** / **`0.031 ms`** | 智能文件夹零分配计数快路径（亚 0.05 ms） |
+| **V4 `f64` 布局** | `v4_layout.compute_ms` / `total_h` | `45.70 ms` / `27,484,914.33 pt` | **`49.21 ms`** / **`27,484,914.33 pt`** | 突破 Float32 `16.77M pt` 精度悬崖 |
+| **大坐标精度与深底查询** | Float32 误差 → V4 相机相对误差 / `deep_spatial_query_ms` | `0.9671` → `0.00002 pt` / `0.075 ms` | `0.9671` → **`0.00002 pt`** / **`0.169 ms`** | 精度提升 **~48,000×**，在 `y = 27,484,014.33 pt` 亚毫秒命中 16 视口卡 |
+| **O(Δ) 增量重绑** | `rebind_delta` P50 / P95（`bind_500k_ms`） | `0.005` / `0.006 ms`（`39.64 ms`） | **`0.007`** / **`0.008 ms`**（`46.28 ms`） | `non_reset_count = 10`，远低于 `< 1.0 ms` 红线 |
+| **视口批量 Slab** | `captions_slab` P50 (P99) / **`#74 card_meta_slab`** P50 (P99) | `0.002` (`0.003`) / `0.047` (`0.112 ms`) | **`0.002`** (`0.003`) / **`0.050`** (**`0.068 ms`**) | 16 项视口零逐卡 FFI 往返；`card_meta_slab` P99 较基线降 **39%**（红线 `< 0.5 ms`） |
+| **纯 Rust `VecIndex`** | 50k × 768 维 Scope-Aware Hybrid RRF（5k scope）P50 / P99 | `1.616` / `1.841 ms`（v1 build `722.22 ms`） | **`1.706`** / **`2.046 ms`**（v2 IVF+RaBitQ build `22,676.18 ms`） | `VecIndex v2`（1-bit `4.8 MB` + mmap INT8 `38.4 MB`），`scope_leaks = 0`，`planted_top1_hit = true` |
+| **分页 GPU 治理** | L0 ASTC 8×8 P3 / L1 / L2 / 总 GPU 显存 | `10.63` / `84.0` / `64.0` / `158.63 MiB` | `10.63` / `84.0` / `64.0` / **`158.63 MiB`** | `l0_backend = astc`，L0 硬上限 `<= 512 MiB`，`budget_ok = true`；进程 `phys_footprint = 1,152.05 MiB`（v0.8.5 `863.52 MiB`） |
+| **120 Hz 离屏渲染** | 60 帧（含 `27.48M pt` 深底 29 张卡）P50 / P99 | `1.351` / `3.073 ms` | **`1.994`** / **`3.078 ms`** | 远低于 120 Hz `8.33 ms` 帧预算（`within_120hz_budget_p50 = true`） |
+| **分类 ABI 校验** | `taxonomy_v4` (`ok = true`) | `v3=52 B` / `v4=72 B` / `model3d=8` | **`v3=52 B` / `v4=72 B` / `model3d=8`** | `valid_domains = 16` |
 
 ---
 
-## 4. 原生三模存储与对账历史基线（`v0.8.5` @ `086f9dd` · `trove-bench`，`ItemRecord = 424 B`）
+### 2.1 原生浏览与资源按需分配对照（2026-12-13，至 `dbad95b`）
 
-### 4.1 `.trovelib` 20k / `--realistic` 与 In-Place 5k 实测（`v0.8.5` @ `086f9dd` · `lowpowermode = 0`）
+在 Apple M5、macOS 27.2、arm64 上保留 `c9538f7` 的验证程序及其配套动态库，与本次改动交替运行 5 组，共 10 次。两边均采用 `--dev-ffi --fast-verify`，Swift 使用 `-Onone`。每次独立启动进程并运行 `TroveVerify --scale-500k-stress --items 500000`，全部通过。表中列出各自 5 次结果的中位数。上表使用 `-O`，两组数据应分别解读。
 
-| 场景（命令） | 关键实测指标（`086f9dd` · `lowpowermode = 0`） | 说明 |
-| --- | --- | --- |
-| **20k `.trovelib`**（`trove-bench --format trovelib --items 20000`，FTS5 关） | `cold_load = 17.985 ms` · `rss = 46.141 MiB`（峰值 `51.547`）· `query_default = 0.000 ms` · `query_text = 0.076 ms` · `query_filter = 0.334 ms` · `batch_500 = 10.270 ms`（`cold_reloads = 0`）· `undo_500 / redo_500 = 13.410 / 12.570 ms` · `batch_1 = 0.399 ms` · `undo_1 / redo_1 = 0.129 / 0.110 ms` · `group_counts = 1.583 ms` · `group_date = 0.902 ms` · `dup_scan = 67.300 ms` | 冷启 `17.99 <= 45 ms`，单条写/撤销/重做全亚毫秒，零冷重载 |
-| **20k `.trovelib --realistic`**（含 EXIF/AI Prompt/OCR/FTS5） | `cold_load = 26.948 ms` · `rss = 26.094 MiB`（峰值 `55.126`）· `query_text = 0.126 ms` · `query_filter = 0.331 ms` · `query_realistic_ai = 0.353 ms` · `query_realistic_ocr = 7.555 ms` · `batch_500 = 83.909 ms` · `undo_500 / redo_500 = 56.288 / 38.706 ms` · `batch_1 = 0.425 ms` · `undo_1 / redo_1 = 0.181 / 0.153 ms` · `group_counts = 1.452 ms` · `group_date = 0.936 ms` · `dup_scan = 66.308 ms` | 真实富文本/EXIF/AI/OCR + FTS5 场景冷载 `26.95 ms`，AI/OCR 检索亚毫秒至个位数毫秒 |
-| **5k In-Place 原位对账**（`trove-bench --format inplace --items 5000`，20 目录） | `initial_full_scan = 200.188 ms` · `cold_load = 11.771 ms` · `rss = 28.532 MiB`（`ru_maxrss 36.531`）· `reconcile_noop = 19.987 ms` · `reconcile_50 = 11.708 ms` · `reconcile_50_rename_only = 11.687 ms` · `l1_ids_preserved = true` · `zero_root_pollution = true` | 跨移动/改名 L1 `(dev, ino)` 100% 保 ID，用户目录 **0 私有文件污染** |
+| 指标 | `c9538f7` | 本次 |
+| --- | ---: | ---: |
+| 首次使用 L1 / L2 前，L0 纹理、L1 纹理和 L2 堆合计 | 158.63 MiB | 10.75 MiB |
+| 进程物理占用（渲染结束时采样） | 935.99 MiB | 716.31 MiB |
+| 打开 50 万条素材的库 | 1,901.72 ms | 1,850.89 ms |
+| 全量查询 | 11.49 ms | 11.11 ms |
+| 首次绑定解码管线 | 197.67 ms | 164.14 ms |
+| 增量绑定 P95 | 0.010 ms | 0.010 ms |
+| V4 全量布局 | 394.63 ms | 397.40 ms |
+| 画布底部可见范围查询 | 3.522 ms | 2.747 ms |
+| 60 帧离屏渲染 P50 | 0.926 ms | 1.090 ms |
+| 60 帧离屏渲染 P99 | 4.516 ms | 4.476 ms |
 
-### 4.2 `.trovelib` 20k / 100k / 500k 规模参考与 Eagle APFS 迁移基线（Apple M5 历史实测）
+每组测得的冷态 GPU 分配均减少 147.88 MiB。首次上传时仍需为 L1 和 L2 分配资源。进程物理占用受系统内存压力影响，优化前范围为 920.27–1,165.80 MiB，优化后为 709.10–1,087.72 MiB。GPU 和进程占用的统计口径不同，不能相加。
 
-| 指标 | 20k Eagle（参考） | 20k `.trovelib` 红线 | 100k `.trovelib`（P-core / 红线） | 500k `.trovelib`（P-core / 红线） |
+首次绑定在 5 组中均更快。全量布局中位数增加 0.7%，离屏渲染 P50 中位数增加 0.164 ms（17.7%），后者各轮范围从 0.630–1.274 ms 变为 0.453–1.390 ms。每帧计时包含等待 GPU 完成的时间，不能由此推算实际窗口持续帧率。另用 `--e2e-suite --suite v100_zoom` 覆盖首次上传、清理后重新分配、交互中提升可见缩略图优先级和重叠卡片的可见范围。
+
+---
+
+### 2.2 开启 Swift 优化后的素材墙对照（2026-12-13）
+
+Apple M5、macOS 27.2、arm64、SDK 27.0。基线为 `dbad95b`，只补入同一份验证探针。两边使用 `--verify-only --dev-ffi --incremental-opt` 构建，Swift 为 `-O`，每版各运行 5 个独立进程，逐组交替先后次序，计时期间没有并行编译。下表只在同一行内比较。上一节的 `-Onone` 数据与正式应用的 `-Osize` 都采用不同编译设置。
+
+```bash
+./tools/build_native_mac_app.sh --verify-only --dev-ffi --incremental-opt
+./native/TroveMac/.build/release/TroveVerify --scale-500k-stress --items 500000 --profile-wall --out /tmp/trove_wall.json
+```
+
+`--profile-wall` 保留临时托管库、全量查询、增量重绑和向量检索，将离屏帧数从 60 增至 600。帧测量完成后，分别以 1,440、1,100、1,760 点宽度重排，从顶部到深底跳转取样。每个模式、每个宽度采样 1,024 个视口。每轮 9,216 个视口的可见卡片总数和校验值两版一致。10 次运行全部通过。
+
+| 指标 | 基线 | 优化后 |
+| --- | ---: | ---: |
+| 打开 50 万条素材的库 | 2,135.63 ms | 2,166.59 ms |
+| 首次全量查询 | 11.98 ms | 9.39 ms |
+| 首次瀑布流布局 | 76.75 ms | 12.31 ms |
+| 瀑布流重排 | 67.78 ms | 10.41 ms |
+| 网格重排 | 65.19 ms | 7.60 ms |
+| 等高重排 | 65.66 ms | 8.45 ms |
+| 瀑布流视口查询 P99 | 0.583 µs | 0.500 µs |
+| 网格视口查询 P99 | 0.583 µs | 1.000 µs |
+| 等高视口查询 P99 | 0.667 µs | 0.917 µs |
+| 初次绑定解码管线 | 34.98 ms | 36.66 ms |
+| 增量重绑 P95 | 0.007 ms | 0.007 ms |
+| 离屏渲染 P50 / P99 | 0.405 / 1.700 ms | 0.404 / 1.563 ms |
+| 进程物理占用，绑定后、向量索引构建前 | 730.50 MiB | 726.64 MiB |
+| 进程物理占用，全流程结束时 | 1,087.63 MiB | 1,086.14 MiB |
+| 首次上传 L1 和 L2 之前的纹理与堆合计 | 10.75 MiB | 10.75 MiB |
+
+重排按每种布局 15 次采样取中位数，其他项取 5 轮中位数。45 对重排全部更快。Rust 从现有扩展名表生成各格式共享的分类信息，每张卡片只合并一次素材自身的元数据，无需增加 `ItemRecord` 大小。Swift 按布局特性查找可见区间，复用查询的位置索引。行式布局省去了单独的空间索引，单次定位的 P99 增加不到 0.5 µs。
+
+开库和首次绑定中位数分别增加 1.4% 和 4.8%。离屏渲染 P99 只在 5 组中的 3 组降低。帧时间包含 GPU 等待，不能据此推断实际窗口的刷新率。全流程末尾包含向量索引构建和检索，优化后的进程占用范围为 786.74–1,088.85 MiB，单次采样受内存回收影响。首次上传前的 GPU 分配沿用 2.1 节的按需策略。
+
+
+本轮另用默认 `-Osize`、单线程全模块优化和 Rust `release` 生成 Apple Silicon 应用，按构建脚本的磁盘占用口径为 33.82 MiB（主程序 23.00 MiB、动态库 9.09 MiB、CLI 36 KiB），超过 25 MiB 软预警线。验证程序和符号文件都在应用包外。严格签名验证通过，动态库导出 78 个 `trove_*` 接口。
+
+### 2.3 查询及结果索引（50 万条内存记录）
+
+对照版本仍为 `dbad95b`。按两种创建时间分布生成相同记录，先预热默认排序，再分别测量原生查询所需的结果位置和最大位置。Rust 采用 `--release`，`RAYON_NUM_THREADS=3`。新旧实现交替跑 5 组，每组先预热 2 次，再取 13 次查询的中位数。改名每组取 7 次的中位数。下表是 5 组中位数，单位为毫秒。测试包含内存记录更新与索引生成，不含文件写入、跨语言调用、锁或界面刷新。
+
+| 场景 | 乱序基线 | 乱序优化后 | 顺序基线 | 顺序优化后 |
 | --- | ---: | ---: | ---: | ---: |
-| **冷启（无 `.rcache`）** | `438.456 ms` | `<= 45 ms`（`086f9dd` 实测 `17.99 ms`） | `53.316 ms`（`<= 180 ms`） | `257.425 ms`（`<= 850 ms`） |
-| **批写 500 条（`cold_reloads=0`）** | `~450+ ms` | `<= 8–12 ms` | `5.794 ms`（`<= 12 ms`） | `5.499 ms`（`<= 20 ms`） |
-| **常驻 / 峰值 RSS（`phys_footprint`）** | `64.72 MB` | `<= 35–55 MiB` | `49.03 / 91.06 MB`（`<= 130 MB`） | `250.03 / 462.66 MB`（`<= 480 MB`） |
+| 改名后刷新全部 | 27.683 | 0.347 | 8.127 | 0.347 |
+| 刷新全部 | 1.984 | 0.279 | 1.883 | 0.279 |
+| 常用标签 | 2.482 | 0.703 | 0.406 | 0.309 |
+| 稀有标签 | 0.060 | 0.066 | 0.017 | 0.014 |
+| 文件夹 | 20.145 | 2.645 | 3.594 | 2.740 |
+| 文件夹分页 120 项 | 2.854 | 0.951 | 2.781 | 1.104 |
+| 未归档 | 48.668 | 9.928 | 12.523 | 9.408 |
+| 标签与文件夹交集 | 1.139 | 0.761 | 0.561 | 0.525 |
+| 标签加双字符搜索 `tag:hero 12` | 4.520 | 4.854 | 4.240 | 4.525 |
+| 名称筛选 `name:asset` | 24.401 | 5.803 | 16.627 | 6.456 |
+| 双字符搜索 `12` | 78.997 | 15.022 | 15.768 | 14.190 |
+| 创建时间升序筛选标签 | 2.495 | 2.553 | 0.399 | 0.397 |
 
-- **Eagle `.library` → `.trovelib` APFS 迁移（20,000 项，`trove-migrate --mode clonefile`）**：核心迁移 **`1.372 s`**（总 Wall Time **`1.706 s`** `<= 5 s`），原文件额外磁盘占用 **`0 B`**（APFS CoW），终态 WAL **`0 B`**。
-- **Rust vs Legacy Python 历史对比（5k / 20k Eagle `.library`）**：冷启提速 **4.14× / 3.25×**、查询筛选提速 **11–21.5×**、20k 缩略图吞吐提速 **11.69×**（`13,205 /s` vs `1,129 /s`）、常驻内存节省 **3.14× / 1.58×**。
+两种时间分布下 22 种查询的数量、总字节和结果顺序校验都一致。加上改名刷新，24 项中 20 项中位数降低，4 项增加，最大增加 0.334 ms。乱序时，较大的候选集复用已有时间顺序，按记录位置建立临时位图，50 万条约 61 KiB。若初始范围很大但最终命中很少，遍历已有顺序的成本仍可能超过只对少量命中排序。
 
 ---
 
-## 5. Stage 2 全仓重构历史对比（`v0.8.5`：`3a9e956` → `086f9dd`）
+## 3. 原生三模存储与 500k 实测（`v1.0.0` · `trove-bench`，`ItemRecord = 424 B`）
+
+### 如何解读写入与固定批次指标
+
+`trove-bench --format trovelib` 对 500 项和单项更新分别报告总耗时、存储耗时（`_store_ms`）和读回及内存索引耗时（`_sync_ms`）。存储阶段包含参数处理、写锁、事务、全文索引和历史记录。三列各自取中位数，分项之和可能与总耗时不同。计时后逐项核对评分及应用数量。无实际修改时跳过对应的撤销、重做，避免回退之前的操作。请用临时合成库测试写入性能。
+
+旧版 `cold_reloads` 固定输出 0，不能据此判定是否发生过冷重载。该字段已移除。仍以同一组冷载、内存和写入目标计算 `targets_met`，并保留实际失败结果。
+
+`TroveVerify --scale-500k-stress --items 500000` 增加 `inbox_batch_p50_ms`，覆盖 1,024、1,025 和 4,097 项。每个规模核对渲染映射和 Rust 分页结果的顺序及基数，统计 20 次取 ID 并构建集合的中位数。结果不包含界面重绘或异步调度。对比时应使用相同的 Swift 优化等级，并避开并发构建。
+
+### 3.1 `v1.0.0` 五档实测汇总（Apple M5 · `lowpowermode = 0`）
+
+| 场景（命令） | 关键实测指标（`v1.0.0`） | 说明 |
+| --- | --- | --- |
+| **20k `.trovelib`**（`--format trovelib --items 20000`，FTS5 关） | `cold_load = 17.644 ms` · `rss = 23.829 MiB`（峰值 `51.313`）· `query_default = 0.000 ms` · `query_text = 0.078 ms` · `query_filter = 0.333 ms` · `batch_500 = 13.349 ms`· `undo_500 / redo_500 = 14.305 / 13.717 ms` · `batch_1 = 0.362 ms` · `undo_1 / redo_1 = 0.178 / 0.153 ms` · `group_counts = 1.428 ms` · `group_date = 0.838 ms` · `dup_scan = 106.938 ms` | 冷载 `17.64 <= 45 ms`，冷启常驻内存较 v0.8.5（`46.14 MiB`）降 **48%**，单条写/撤/重做全亚毫秒 |
+| **20k `.trovelib --realistic`**（含 EXIF/AI Prompt/OCR/FTS5） | `cold_load = 29.390 ms` · `rss = 38.454 MiB`（峰值 `56.485`）· `query_text = 0.116 ms` · `query_filter = 0.325 ms` · `query_realistic_ai = 0.358 ms` · `query_realistic_ocr = 10.722 ms` · `batch_500 = 113.258 ms`· `undo_500 / redo_500 = 61.128 / 40.801 ms` · `batch_1 = 0.564 ms` · `undo_1 / redo_1 = 0.386 / 0.210 ms` · `group_counts = 1.415 ms` · `group_date = 0.902 ms` · `dup_scan = 106.777 ms` | 富文本 / EXIF / AI / OCR + FTS5 场景冷载 `29.39 ms`，AI 检索 `0.36 ms` |
+| **5k In-Place 原位对账**（`--format inplace --items 5000`，20 目录） | `initial_full_scan = 196.550 ms` · `cold_load = 11.261 ms` · `rss = 29.141 MiB`（`ru_maxrss 37.172`）· `reconcile_noop = 19.978 ms` · `reconcile_50 = 12.328 ms` · `reconcile_50_rename_only = 13.024 ms` · `l1_ids_preserved = true` · `zero_root_pollution = true` | 首次全扫与冷载均快于 v0.8.5；跨移动/改名 L1 `(dev, ino)` 100% 保 ID，用户目录 **0 私有文件污染** |
+| **500k `.trovelib`**（`--format trovelib --items 500000`，FTS5 自动启用） | `cold_load = 443.646 ms` · `rss = 290.735 MiB`（检索后 `377.392` / 峰值 `463.767` / `ru_maxrss 661.578`）· `query_default = 0.001 ms` · `query_filter = 21.961 ms` · `query_text = 426.372 ms` · `batch_500 = 107.983 ms`· `undo_500 / redo_500 = 125.469 / 113.385 ms` · `batch_1 = 0.397 ms` · `undo_1 / redo_1 = 0.222 / 0.199 ms` · `group_counts = 53.392 ms` · `group_date = 34.944 ms` · `dup_scan = 2,661.780 ms` | 冷载 `443.65 <= 850 ms`，峰值 RSS `463.77 <= 480 MiB`，单条编辑/撤销/重做全低于 `0.40 ms` |
+| **500k `.trovelib --realistic`**（500k 富 EXIF/AI Prompt/OCR + FTS5） | `cold_load = 759.165 ms` · `rss = 341.407 MiB`（检索后 `683.954` / 峰值 `924.751` / 常驻 `671.953`）· `query_default = 0.001 ms` · `query_filter = 22.431 ms` · `query_realistic_ai = 18.204 ms` · `query_realistic_ocr = 410.194 ms` · `query_text = 802.574 ms` · `batch_500 = 140.827 ms`· `undo_500 / redo_500 = 134.876 / 126.357 ms` · `batch_1 = 0.453 ms` · `undo_1 / redo_1 = 0.262 / 0.255 ms` · `group_counts = 48.626 ms` · `group_date = 31.710 ms` · `dup_scan = 2,718.423 ms` | 50 万富文本/AI/OCR 满载场景冷载 `759.17 <= 850 ms`，AI 提示词筛选 `18.20 ms`，单条写/撤/重做 `< 0.46 ms` |
+
+### 3.2 历史对比基线（`v0.8.5` @ `086f9dd` & Eagle APFS 迁移）
+
+| 场景（`v0.8.5` @ `086f9dd`） | 关键实测指标 |
+| --- | --- |
+| **20k `.trovelib`**（FTS5 关） | `cold_load = 17.985 ms` · `rss = 46.141 MiB`（峰值 `51.547`）· `query_text = 0.076 ms` · `query_filter = 0.334 ms` · `batch_500 = 10.270 ms` · `batch_1 = 0.399 ms` · `group_counts = 1.583 ms` · `group_date = 0.902 ms` · `dup_scan = 67.300 ms` |
+| **20k `.trovelib --realistic`** | `cold_load = 26.948 ms` · `rss = 26.094 MiB`（峰值 `55.126`）· `query_text = 0.126 ms` · `query_filter = 0.331 ms` · `query_realistic_ai = 0.353 ms` · `query_realistic_ocr = 7.555 ms` · `batch_500 = 83.909 ms` · `batch_1 = 0.425 ms` |
+| **5k In-Place 原位对账** | `initial_full_scan = 200.188 ms` · `cold_load = 11.771 ms` · `rss = 28.532 MiB`（`ru_maxrss 36.531`）· `reconcile_noop = 19.987 ms` · `reconcile_50 = 11.708 ms` · `reconcile_50_rename_only = 11.687 ms` |
+| **20k Eagle → `.trovelib` APFS 迁移**（`trove-migrate --mode clonefile`） | 核心迁移 **`1.372 s`**（总 Wall Time **`1.706 s`** `<= 5 s`），原文件额外占盘 **`0 B`**（APFS CoW），终态 WAL **`0 B`** |
+| **Rust vs Legacy Python**（5k / 20k Eagle `.library`） | 冷启提速 **4.14× / 3.25×**、查询筛选提速 **11–21.5×**、20k 缩略图吞吐提速 **11.69×**（`13,205 /s` vs `1,129 /s`）、常驻内存节省 **3.14× / 1.58×** |
+
+---
+
+## 4. Stage 2 全仓重构历史对比（`v0.8.5`：`3a9e956` → `086f9dd`）
 
 | 维度 | 重构前基线（`3a9e956`） | 重构后实测（`086f9dd`） | 净改善 |
 | --- | ---: | ---: | --- |
-| **全仓代码净增减（217 文件）** | 基线 | `+60,701 / -74,802` | **`-14,101` 净 LOC**（含清除 1,451 LOC 死视图、344 LOC 手写 zlib、340 LOC 手写 DEFLATE） |
-| **SwiftUI `AnyView` 残留** | `115` 处（8 文件） | **`0` 处** | **100% 清零**（延续至 v0.9.5） |
+| **全仓代码净增减（217 文件）** | 基线 | `+60,701 / -74,802` | **`-14,101` 净 LOC**（清退死视图与手写压缩） |
+| **SwiftUI `AnyView` 残留** | `115` 处（8 文件） | **`0` 处** | **100% 清零**（延续至 v1.0.0） |
 | **500k `open_500k_ms`** | `1,758.68 ms` | **`1,707.93 ms`** | **-2.9%** 更快冷载 |
 | **500k `count_only_ms`** | `0.083 ms` | **`0.011 ms`** | **7.5× 提速** |
 | **500k `v4_layout.compute_ms`** | `70.81 ms` | **`45.70 ms`** | **1.55× 提速**（统一泛型 `LayoutSink` + `opt-level="s"`） |
 | **500k `deep_spatial_query_ms`** | `0.258 ms` | **`0.075 ms`** | **3.44× 提速** |
 | **50k `VecIndex` Hybrid RRF P50** | `1.70 ms` | **`1.616 ms`** | **-4.9%** 更低延迟（`scope_leaks = 0`） |
-| **`./tools/gate.sh fast` 耗时** | `~2–4 s` | **`~0.26 s`**（单进程 Node + 单次 `nm`） | **~8–15× 提速** |
 
 ---
 
-## 6. v0.9.5 回归门禁与复现命令
+## 5. v1.0.0 性能基准与压测复现命令
 
 ```bash
-# 1. 日常分级门禁（已移出冻结态 Legacy，零重复项）
-./tools/gate.sh fast                                                   # <1s：tools/ + 33 扩展 JS 语法 + 全仓 SSoT 红线
-./tools/gate.sh swift [--suite core|fast|assets|v095|all] [--with-app] # 跳过 Rust，快速 Verify + E2E（v095 8 项 / core 30 项 / all 87 项）
-./tools/gate.sh rust  [--suite core|v095|all] [--with-app]             # Rust 294 单测 + 编译 trove-ffi(+trove CLI) + Verify + E2E
-./tools/gate.sh release --with-day0 --with-500k                        # 发版全量：Rust release + 生产 App(含内置 trove CLI) + 87/87 E2E + DMG dry-run + Day-0 + 500k
+# 1. 按需运行本地构建与测试
+cargo test --manifest-path trove-rs/Cargo.toml --workspace
+./tools/build_native_mac_app.sh --dev-app --skip-rust                     # 极速增量 Dev App
+./tools/build_native_mac_app.sh --skip-rust --verify-only --fast-verify   # 构建 TroveVerify 跑定向 E2E
 
-# 2. 原生三模存储与对账热路径基准
+# 2. 原生三模存储与 500k 热路径基准（trove-bench）
+cargo build --manifest-path trove-rs/Cargo.toml --release -p trove-bench
 ./trove-rs/target/release/trove-bench --format trovelib --items 20000
 ./trove-rs/target/release/trove-bench --format trovelib --realistic --items 20000
 ./trove-rs/target/release/trove-bench --format inplace --items 5000
+./trove-rs/target/release/trove-bench --format trovelib --items 500000
+./trove-rs/target/release/trove-bench --format trovelib --realistic --items 500000
 
-# 3. 500k 原生规模压力探针（需 -O 构建 TroveVerify）
+# 3. 500k 原生规模压力探针与全量 E2E / Day-0（需 -O 构建 TroveVerify）
 ./tools/build_native_mac_app.sh --skip-rust --verify-only
-./native/TroveMac/.build/release/TroveVerify --scale-500k-stress --out /tmp/trove_scale_500k.json
+./native/TroveMac/.build/release/TroveVerify --scale-500k-stress --items 500000 --out /tmp/trove_scale_500k.json
+./native/TroveMac/.build/release/TroveVerify --e2e-suite --suite all
+./native/TroveMac/.build/release/TroveVerify --live-ui-test --day0
 ```
+
+## 2026-12-15 第二轮开发对照
+
+在同一台 Apple Silicon Mac 上，从 `f5f23c2` 独立检出并用 `--verify-only --dev-ffi --incremental-opt --jobs 5` 构建。隔离工作区的 11 组检查通过。三次 `--scale-500k-stress --items 500000 --profile-wall` 均通过。最后一轮与编译有重叠，适合观察量级，不能根据单次波动判断回退。
+
+| 基线（毫秒） | 1 | 2 | 3 | 中位数 |
+|---|---:|---:|---:|---:|
+| 开库 | 3473.36 | 3390.84 | 4420.06 | 3473.36 |
+| 全量查询 | 14.06 | 17.61 | 22.76 | 17.61 |
+| rebindDelta p95 | 0.010 | 0.014 | 0.024 | 0.014 |
+
+复测使用 `tools/verify_workflows.sh --profile`。脚本在系统临时目录创建独立的状态目录和报告，依次验证双语工作区、集成流程和三轮 50 万条合成素材。窗口交互、实际图片解码与真实索引吞吐量单独验收。
+
+### 本轮合成对照
+
+开发版和验证目标使用同一份增量 Rust 动态库，优化验证程序以 `-O` 构建，设备和素材规模与上表相同。复测期间暂停本次任务的并行打包。三轮的 `passed` 均为真。下表除进程内存外均为毫秒，百分位数列先取每轮内的百分位，再取三轮中位数。
+
+| 50 万条合成数据 | 基线中位数 | 复测 1 | 复测 2 | 复测 3 | 复测中位数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 开库 | 3473.36 | 3538.14 | 3469.52 | 3517.62 | 3517.62 |
+| 全量查询 | 17.61 | 13.17 | 14.03 | 13.97 | 13.97 |
+| rebindDelta P95 | 0.014 | 0.012 | 0.010 | 0.011 | 0.011 |
+| V4 布局 | 17.79 | 20.45 | 17.46 | 17.37 | 17.46 |
+| 深层空间查询 | 3.790 | 4.034 | 3.730 | 3.725 | 3.730 |
+| 向量构建与压实 | 32053.75 | 27716.26 | 27462.96 | 27744.76 | 27716.26 |
+| 向量融合排序 P99 | 4.827 | 2.602 | 2.485 | 2.426 | 2.485 |
+| 离屏渲染 P50 | 1.199 | 0.401 | 0.401 | 0.411 | 0.401 |
+| 进程物理占用，MB | 1085.91 | 711.69 | 706.22 | 706.86 | 706.86 |
+
+开库中位数增加 44.26 毫秒，约 1.27%。全量查询和向量检索的中位数较低。基线第三轮存在编译负载，内存采样也有明显波动，不据此断言代码使内存下降了固定比例。进程占用为报告时点的值。开库耗时不包含应用启动到首屏的完整路径。
+
+### 真实窗口，合成 PNG
+
+`tools/verify_workflows.sh --windows` 使用双语工作区生成的控件图，中文组 88 张复制为八个批次。伴生 CLI 在临时目录建立测试库，导入 704 项。验收设备为 60 Hz 显示器。首次在两个编译任务并行时运行，滚动 P99 为 33.379 毫秒，面板动画 P99 为 41.152 毫秒，超出阈值。欢迎页、设置页和资源库管理窗口交接通过。
+
+暂停两项编译后，基线和本轮版本在同一个合成库上交替执行三轮。以下是调整窗口探针之前、同一套测量代码的结果。
+
+| 指标 | 基线三轮 | 本轮三轮 |
+| --- | --- | --- |
+| 滚动 P99，毫秒 | 24.131 / 16.714 / 17.159 | 16.694 / 16.844 / 16.888 |
+| 缩放 P99，毫秒 | 20.746 / 33.335 / 33.329 | 33.333 / 33.332 / 33.332 |
+| 面板动画 P99，毫秒 | 26.747 / 18.703 / 38.827 | 18.848 / 69.716 / 26.139 |
+| 面板帧数 | 29 / 27 / 51 | 27 / 45 / 53 |
+| 筛选开关偏移，点 | 0 / 0 / 0 | 0 / 0 / 0 |
+| 报告时点空白比例 | 0 / 0 / 0 | 0 / 0 / 0 |
+| 通过轮次 | 0 / 3 | 1 / 3 |
+
+原探针通过应用的当前响应链触发侧栏，存在整个侧栏操作未采样的情况。本轮第一轮只采到检查器的 27 帧，第二轮出现检查器收起长帧，第三轮全部通过。验证工具改为直接操作当前工作区绑定，仍要求滚动 P99 不超过 25 毫秒，面板动画至少 36 帧，P50 不超过 20 毫秒，60 Hz 下 P99 不超过 36 毫秒。新增工作区切换报告独立记录调用耗时、顶部锚点和选区，调用耗时不含等待动画结束的时间。
+
+更新探针后，在相同合成库上重新测量三次。每轮分配全新状态目录。均采到两次侧栏和两次检查器切换，四段布局都稳定完成。
+
+| 真实窗口复测 | 1 | 2 | 3 |
+| --- | ---: | ---: | ---: |
+| 滚动 P99，毫秒 | 33.577 | 16.901 | 33.589 |
+| 超过 25 毫秒的滚动帧 | 9 / 60 | 0 / 57 | 12 / 58 |
+| 面板动画 P50，毫秒 | 16.475 | 16.642 | 21.087 |
+| 面板动画 P99，毫秒 | 34.784 | 53.451 | 38.521 |
+| 面板帧数 | 53 | 46 | 56 |
+| 工作区稳定切换 | 4 / 4 | 4 / 4 | 4 / 4 |
+
+三轮综合流畅度均未通过。首轮滚动超限，第二轮检查器切换超限，第三轮两项都超限。重现时应区分首次解码、检查器收起和侧栏切换。四个工作区共 12 次切换，焦点、选区和缩放保持不变，顶部偏移均为 0。对窗口的同步状态调用耗时约 0.11–1.06 毫秒，不能当作到达稳定画面的延迟。这组测试没有使用真实摄影图库，以上数据均不用于推算真实索引速度。
+
+编译与打包全部结束后，另用同一个状态目录连续打开同一合成库三次。滚动 P99 为 33.382、34.452、50.043 毫秒，面板 P99 为 24.381、66.748、25.649 毫秒。工作区切换仍为 12 次稳定，第二轮关闭筛选栏时顶部偏差为 27.5 点。复用状态目录没有消除上述长帧，不能将波动单独归因于编译或首次建缓存。
+
+### 包体
+
+在独立目录用本轮生产源码运行 `TROVE_RELEASE_WMO_THREADS=4 ./tools/build_native_mac_app.sh --jobs 4`。Apple Silicon 优化包为 38.46 MiB，Swift 主程序 27.70 MiB，Rust 动态库 9.34 MiB，伴生 CLI 36 KiB，超过 25 MiB 软预警线。该配置启用多线程 WMO。不可与默认单线程 WMO 的包体直接进行版本比较。开发包约 207 MiB，包含开发调试信息。
+
+### 限制缩略图预取后的窗口复测
+
+`59b4c1f` 合并重复的预取解码，快速滚动时预取最长边限制在 256 像素，滚动结束后再请求细节。验证程序从实际渲染帧采集空白率。以下三轮均在同一 60 Hz 屏幕上使用 704 项合成素材。滚动帧间隔的 P99 上限仍为 25 毫秒。
+
+| 轮次 | 滚动 P99，毫秒 | 面板动画 P99，毫秒 | 滚动采样帧数 | 最大空白率 | 结果 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1 | 24.203 | 28.197 | 55 | 0% | 通过 |
+| 2 | 33.306 | 24.864 | 56 | 0% | 滚动超限 |
+| 3 | 16.823 | 29.286 | 56 | 0% | 通过 |
+
+三次停稳时空白率均为 0，细节覆盖比中位数均为 0.998。未在这些采样帧看到空白，偶发长帧仍存在。
+
+`tools/verify_workflows.sh --workspace-cycles=10` 在首轮从顶部开始，后续轮次滚动到不同深度，按整理、审片、交付、浏览的顺序切换。顶部按滚动边界判定，容差 0.5 点。深处按所选卡片中心相对视口的偏移判定，容差 1 点。每次等待 860 毫秒后检查选区、焦点、缩放、当前模式以及面板动画是否结束。记录的总时长包括等待时间。10 轮累计 39.22 秒，40 次切换均稳定，最大偏移 0.149 点。此次滚动和面板动画 P99 分别为 16.681 和 25.147 毫秒。
+
+使用相同流程做 150 轮长测时，前段与隔离优化编译有重叠。589.18 秒内实际完成 600 次工作区切换，全部稳定。顶部偏移为 0，深层最大中心偏移 0.5 点。滚动 P50 / P95 / P99 依次为 16.667 / 16.676 / 29.427 毫秒，55 个帧间隔中 3 个超过 25 毫秒，位于第 48、50、51 个采样。面板动画 P99 为 21.968 毫秒。滚动采样与停稳时均未观察到空白，滚动检查仍判失败。
+
+只比较每轮回到浏览工作区时的进程物理占用。首个样本 861.08 MiB，峰值 1,254.53 MiB，末次 1,243.02 MiB。每 25 轮取一次中位数，依次为 1,047.83、1,072.91、1,177.03、1,207.05、1,221.19、1,216.41 MiB。末两段的中位数接近，窗口保持打开，未测关闭后的回收，也无法由十分钟采样判断全天内存趋势。
+
+### 工作记录与大库的测量口径
+
+用 `tools/verify_workflows.sh --profile` 运行双语工作区和端到端检查，再交替执行三次 `TroveVerify --work-records` 与 `--scale-500k-stress --profile-wall --items 500000`。脚本打印的目录内有逐次数据和 `summary.json`。加 `--windows` 可同时运行窗口检查，或加 `--workspace-cycles=150` 做反复切换。汇总时检查两种语言通过的组名、截图名称和非空文件，以及窗口采样是否存在。
+
+每次工作记录探针在独立临时目录创建原生库，执行空库迁移后测量空工作区。然后写一份 5 万成员名单和一份首轮 5 万成员、次轮 1,000 成员、1,000 条决定的审片任务，另写 512 份交付回执，共 51,200 条成功明细。加载时核对顺序、焦点、决定和回执数量，确保没有预先解码成功明细，再按指定偏移读取并核对 20 条。计时只覆盖已有连接上的热加载和分页，不含建库、造数、迁移、视图构建与首屏呈现。内存为此刻整个验证进程的物理占用，包含造数时产生的对象。
+
+| 工作记录，毫秒 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 中位数 |
+| --- | ---: | ---: | ---: | ---: |
+| 空库工作记录 | 2.919 | 1.941 | 1.903 | 1.941 |
+| 含历史工作记录 | 32.463 | 30.690 | 31.270 | 31.270 |
+| 20 条明细 | 0.531 | 0.495 | 0.442 | 0.495 |
+
+### 追加的 50 万条复测
+
+与上文 `f5f23c2` 基线使用相同的 50 万条离屏场景。生产源码截至 `161069e`，测量时独立打包已经完成。下表单位为毫秒。向量测试使用其中 5 万条 768 维合成向量。
+
+| 项目 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 中位数 |
+| --- | ---: | ---: | ---: | ---: |
+| 开库 | 1727.33 | 1671.05 | 1679.37 | 1679.37 |
+| 全量查询 | 8.13 | 7.49 | 7.50 | 7.50 |
+| rebindDelta P95 | 0.006 | 0.006 | 0.006 | 0.006 |
+| V4 布局 | 9.79 | 9.41 | 9.30 | 9.41 |
+| 深层空间查询 | 1.947 | 1.971 | 1.962 | 1.962 |
+| 向量构建与压实 | 11497.57 | 11828.86 | 12020.75 | 11828.86 |
+| 向量融合排序 P99 | 1.845 | 1.453 | 1.455 | 1.455 |
+| 离屏渲染 P50 | 0.398 | 0.393 | 0.394 | 0.394 |
+| 离屏渲染 P99 | 7.883 | 1.315 | 1.187 | 1.315 |
+
+追加复测的前一次独立运行同样三轮通过，开库中位数为 1,716.34 毫秒，全量查询 7.83 毫秒，增量重绑 P95 的中位数为 0.006 毫秒。基线与复测的后台负载有差异，无法将全部耗时变化归因于代码。上述开库时间不包含应用冷启动，离屏渲染时间也不包含窗口合成与显示。
+
+启用采样完整性核对后另跑了两轮窗口切换。8 次切换均稳定，滚动 P99 为 21.165 毫秒，面板动画 P99 为 25.468 毫秒，58 帧采样的最大空白率为 0。长测与短测都保留，仍按存在偶发超限记录。

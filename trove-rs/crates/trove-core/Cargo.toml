@@ -14,6 +14,7 @@ regex = { version = "1", default-features = false, features = ["std", "perf-inli
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10"
+sha2 = "0.10"
 trove-conditions = { path = "../trove-conditions" }
 trove-store = { path = "../trove-store" }
 trove-types = { path = "../trove-types" }

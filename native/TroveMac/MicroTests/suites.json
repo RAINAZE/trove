@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "suites": {
+    "math": {
+      "description": "Pure-Foundation WallZoomMath (pinch/anchor/dissolve/midpoint/monotonicity invariants)",
+      "prod_sources": [
+        "Core/TroveLocalization.swift",
+        "Core/WorkspaceModels.swift",
+        "Render/WallZoomMath.swift"
+      ],
+      "test_sources": [
+        "MicroTestHarness.swift",
+        "MathTests.swift"
+      ],
+      "frameworks": [
+        "Foundation"
+      ]
+    },
+    "parsers": {
+      "description": "Pure-Swift parsers & security hardening (SVGSanitizer, C2PACryptoVerifier, Woff2FontDecoder, ZipEmbeddedDecoder)",
+      "prod_sources": [
+        "Core/TroveLocalization.swift",
+        "Render/SVGSanitizer.swift",
+        "Core/C2PACryptoVerifier.swift",
+        "Render/Woff2FontDecoder.swift",
+        "Render/ZipEmbeddedDecoder.swift"
+      ],
+      "test_sources": [
+        "MicroTestHarness.swift",
+        "ParserTests.swift"
+      ],
+      "frameworks": [
+        "Foundation",
+        "CoreFoundation",
+        "CoreGraphics",
+        "CoreText",
+        "Security",
+        "CryptoKit"
+      ],
+      "libraries": [
+        "compression"
+      ]
+    },
+    "color-metal": {
+      "description": "RenderColorSpace, TroveMetalCapabilities & headless Metal GPU numerical tests (sRGB<->linear, PQ, zoom composite blend)",
+      "prod_sources": [
+        "Render/RenderColorSpace.swift",
+        "Render/TroveMetalCapabilities.swift"
+      ],
+      "test_sources": [
+        "MicroTestHarness.swift",
+        "ColorMetalTests.swift"
+      ],
+      "frameworks": [
+        "Foundation",
+        "CoreGraphics",
+        "Metal"
+      ]
+    },
+    "core-utils": {
+      "description": "BoundedLRUCache, TroveLocalization, ApplePhotosURI, AudioMIREngine, WorkspaceModels & TrovePaths",
+      "prod_sources": [
+        "Core/TroveLocalization.swift",
+        "Core/BoundedLRUCache.swift",
+        "Photos/ApplePhotosURI.swift",
+        "Core/AudioMIREngine.swift",
+        "Core/WorkspaceModels.swift",
+        "Core/TrovePaths.swift"
+      ],
+      "test_sources": [
+        "MicroTestHarness.swift",
+        "CoreUtilsTests.swift"
+      ],
+      "frameworks": [
+        "Foundation",
+        "Accelerate"
+      ]
+    }
+  }
+}

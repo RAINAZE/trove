@@ -47,6 +47,18 @@ pub(crate) fn build_resources_list() -> Value {
             "name": "Trove Prompt 模板清单",
             "description": "当前资源库中全部 MCP 可见的轻量 Prompt 模板虚拟资产（自动剔除 NO_MCP）",
             "mimeType": "application/json",
+        },
+        {
+            "uri": "trove://proposals",
+            "name": "Trove Agent 提案与软租约队列",
+            "description": "库外 agent-sandbox 中的待审/已审 Agent 提案及 120s 人类优先软租约状态（零污染主库）",
+            "mimeType": "application/json",
+        },
+        {
+            "uri": "trove://trails",
+            "name": "Trove 视觉轨迹清单",
+            "description": "当前资源库的全部可分支视觉探索轨迹摘要（自动过滤 NO_MCP）",
+            "mimeType": "application/json",
         }
     ])
 }
@@ -94,6 +106,30 @@ pub(crate) fn build_resource_templates_list() -> Value {
             "name": "视频时间戳书签（Video Bookmarks）",
             "description": "读取指定视频/音频资产的全部时间戳书签与注释（遵守 NO_MCP 隔离）",
             "mimeType": "application/json",
+        },
+        {
+            "uriTemplate": "trove://item/{id}/c2pa",
+            "name": "C2PA 2.2 来源凭证与四态信任结果",
+            "description": "读取指定资产的 C2PA 四态信任状态、硬绑定哈希与签发链（遵守 NO_MCP 隔离）",
+            "mimeType": "application/json",
+        },
+        {
+            "uriTemplate": "trove://item/{id}/revisions",
+            "name": "APFS CoW 历史版本链（Revisions）",
+            "description": "读取指定资产的全部历史版本快照清单（遵守 NO_MCP 隔离）",
+            "mimeType": "application/json",
+        },
+        {
+            "uriTemplate": "trove://item/{id}/links",
+            "name": "库内资产血缘连线（Asset Links）",
+            "description": "读取指定资产的库内双向衍生/关联连线（双向过滤 NO_MCP）",
+            "mimeType": "application/json",
+        },
+        {
+            "uriTemplate": "trove://item/{id}/refs",
+            "name": "外部反链与跨模态摘录（Used In / Appearances）",
+            "description": "读取指定资产在 Obsidian/Figma/Blender/情绪板/轨迹中的全部引用去向（遵守 NO_MCP 隔离）",
+            "mimeType": "application/json",
         }
     ])
 }
@@ -102,8 +138,14 @@ pub(crate) fn read_resource(sess: &mut Session, uri: &str) -> Result<Value, (i64
     let trimmed = uri.trim();
     match trimmed {
         "trove://library/summary" => {
-            let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
-            return Ok(json_resource_content(trimmed, &build_library_summary_value(lib)));
+            let mut summary = {
+                let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
+                build_library_summary_value(lib)
+            };
+            if let Some(obj) = summary.as_object_mut() {
+                obj.insert("rev".into(), json!(sess.local_rev));
+            }
+            return Ok(json_resource_content(trimmed, &summary));
         }
         "trove://moodboards" => {
             let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
@@ -113,10 +155,99 @@ pub(crate) fn read_resource(sess: &mut Session, uri: &str) -> Result<Value, (i64
             let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
             return Ok(json_resource_content(trimmed, &load_mcp_safe_prompts(lib)));
         }
+        "trove://proposals" => {
+            let state_dir = sess.effective_state_dir();
+            let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
+            let lib_id = crate::sandbox::resolve_sandbox_library_id(lib, &state_dir);
+            let sandbox = crate::sandbox::AgentSandbox::open(&state_dir, &lib_id)
+                .map_err(|e| (-32603, e))?;
+            let proposals = sandbox.list_proposals(None, 100).map_err(|e| (-32603, e))?;
+            let pending = sandbox.pending_count().map_err(|e| (-32603, e))?;
+            let leases = sandbox.list_active_leases().map_err(|e| (-32603, e))?;
+            let body = json!({
+                "libraryId": lib_id,
+                "writeMode": sess.write_mode.as_str(),
+                "pendingCount": pending,
+                "proposals": proposals,
+                "leases": leases,
+            });
+            return Ok(json_resource_content(trimmed, &body));
+        }
+        "trove://trails" => {
+            let body = crate::mcp3::tool_trails_query(sess, &Map::new())
+                .map_err(|e| (-32603, e))?;
+            return Ok(json_resource_content(trimmed, &body));
+        }
         _ => {}
     }
 
     if let Some(rest) = trimmed.strip_prefix("trove://item/") {
+        if let Some(iid) = rest.strip_suffix("/c2pa") {
+            let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
+            let (_, rec) = check_visible_item(lib, iid).map_err(|e| (-32002, e))?;
+            let c2pa = lib
+                .store
+                .as_ref()
+                .and_then(|mtx| mtx.lock().ok())
+                .and_then(|g| g.load_c2pa_for_asset(&rec.id).ok())
+                .unwrap_or_else(|| json!({"hasC2pa": false, "trustStatus": "none"}));
+            let body = json!({
+                "id": rec.id,
+                "name": rec.name,
+                "c2pa": c2pa,
+            });
+            return Ok(json_resource_content(trimmed, &body));
+        }
+        if let Some(iid) = rest.strip_suffix("/revisions") {
+            let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
+            let (_, rec) = check_visible_item(lib, iid).map_err(|e| (-32002, e))?;
+            let body = lib
+                .store
+                .as_ref()
+                .and_then(|mtx| mtx.lock().ok())
+                .and_then(|g| g.list_revisions(&rec.id).ok())
+                .and_then(|r| serde_json::to_value(&r).ok())
+                .unwrap_or_else(|| json!({"assetId": rec.id, "revisions": []}));
+            return Ok(json_resource_content(trimmed, &body));
+        }
+        if let Some(iid) = rest.strip_suffix("/links") {
+            let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
+            let (_, rec) = check_visible_item(lib, iid).map_err(|e| (-32002, e))?;
+            let is_vis = |id: &str| {
+                lib.id_to_idx
+                    .get(id)
+                    .is_some_and(|&i| !lib.is_rec_mcp_hidden(&lib.records[i]))
+            };
+            let links: Vec<Value> = lib
+                .store
+                .as_ref()
+                .and_then(|mtx| mtx.lock().ok())
+                .and_then(|g| g.load_asset_links(&rec.id).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|lk| is_vis(&lk.src_asset_id) && is_vis(&lk.dst_asset_id))
+                .map(|lk| {
+                    json!({
+                        "srcAssetId": lk.src_asset_id,
+                        "dstAssetId": lk.dst_asset_id,
+                        "linkKind": lk.link_kind,
+                        "createdAtMs": lk.created_at_ms,
+                    })
+                })
+                .collect();
+            let body = json!({
+                "id": rec.id,
+                "count": links.len(),
+                "links": links,
+            });
+            return Ok(json_resource_content(trimmed, &body));
+        }
+        if let Some(iid) = rest.strip_suffix("/refs") {
+            let mut m = Map::new();
+            m.insert("id".into(), Value::String(iid.to_string()));
+            let body = crate::mcp3::tool_asset_refs(sess, &m).map_err(|e| (-32002, e))?;
+            return Ok(json_resource_content(trimmed, &body));
+        }
         if let Some(iid) = rest.strip_suffix("/payload") {
             let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
             let (_, rec) = check_visible_item(lib, iid).map_err(|e| (-32002, e))?;
@@ -182,8 +313,7 @@ pub(crate) fn read_resource(sess: &mut Session, uri: &str) -> Result<Value, (i64
             let lib = sess.lib_mut().map_err(|e| (-32603, e))?;
             let (_, rec) = check_visible_item(lib, iid).map_err(|e| (-32002, e))?;
             let mut ocr_text: Option<String> = lib
-                .ocr_by_id
-                .get(&rec.id)
+                .get_ocr_by_idx(rec.order_pos)
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
             let mut ocr_lang: Option<String> = None;
@@ -566,10 +696,12 @@ pub(crate) fn complete_argument(
             .into_iter()
             .map(str::to_string)
             .collect(),
-        "format" => vec!["original", "jpeg", "png", "webp", "heic"]
-            .into_iter()
-            .map(str::to_string)
-            .collect(),
+        "format" => vec![
+            "original", "jpeg", "png", "webp", "heic", "heic10", "avif", "heics", "dtcg",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect(),
         "generator" => {
             let mut gens = Vec::new();
             for rec in &lib.records {

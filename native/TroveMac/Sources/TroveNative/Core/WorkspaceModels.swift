@@ -1,5 +1,153 @@
 import Foundation
 
+// MARK: - Core Pure-Foundation Wall Layout, HDR & Video Bookmark Models
+
+enum WallLayoutMode: UInt8, CaseIterable, Identifiable, Hashable, Sendable {
+    case masonry = 0
+    case grid = 1
+    case justified = 2
+    case list = 3
+
+    var id: UInt8 { rawValue }
+
+    var label: String {
+        switch self {
+        case .masonry: return TroveL10n.t("model.layout.masonry", fallback: "瀑布流")
+        case .grid: return TroveL10n.t("model.layout.grid", fallback: "网格")
+        case .justified: return TroveL10n.t("model.layout.justified", fallback: "等高")
+        case .list: return TroveL10n.t("model.layout.list", fallback: "列表")
+        }
+    }
+
+    var sfSymbol: String {
+        switch self {
+        case .masonry: return "rectangle.3.group"
+        case .grid: return "square.grid.2x2"
+        case .justified: return "rectangle.split.2x2"
+        case .list: return "list.bullet"
+        }
+    }
+}
+
+enum GridFitMode: String, CaseIterable, Identifiable, Sendable {
+    case fit
+    case fill
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .fit: return TroveL10n.t("model.grid_fit.fit", fallback: "完整显示")
+        case .fill: return TroveL10n.t("model.grid_fit.fill", fallback: "铺满裁切")
+        }
+    }
+}
+
+enum WallHDRDisplayMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case auto
+    case sdrReference
+    case edr
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return TroveL10n.t("settings.hdr_mode.auto", fallback: "自动 (HDR/P3)")
+        case .sdrReference: return TroveL10n.t("settings.hdr_mode.sdr", fallback: "参考 SDR")
+        case .edr: return TroveL10n.t("settings.hdr_mode.edr", fallback: "强制 EDR 高亮")
+        }
+    }
+}
+
+/// Canonical 5-color studio marker palette aligned with DaVinci Resolve / Frame.io / FCPXML.
+enum VideoBookmarkColor: String, CaseIterable, Identifiable, Codable, Sendable {
+    case blue = "blue"
+    case green = "green"
+    case orange = "orange"
+    case red = "red"
+    case purple = "purple"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .blue: return TroveL10n.t("video.marker.color.blue", fallback: "蓝色 · 镜头")
+        case .green: return TroveL10n.t("video.marker.color.green", fallback: "绿色 · 精选")
+        case .orange: return TroveL10n.t("video.marker.color.orange", fallback: "橙色 · 剪辑点")
+        case .red: return TroveL10n.t("video.marker.color.red", fallback: "红色 · 待修")
+        case .purple: return TroveL10n.t("video.marker.color.purple", fallback: "紫色 · 视效/参考")
+        }
+    }
+
+    static func resolve(_ raw: String) -> VideoBookmarkColor {
+        VideoBookmarkColor(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) ?? .blue
+    }
+}
+
+/// Timestamped review marker / range bookmark attached to a video asset.
+/// Backward-compatible with legacy `{id, timestampSeconds, label}` JSON entries.
+struct LightboxVideoBookmark: Identifiable, Codable, Equatable, Hashable, Sendable {
+    let id: String
+    let timestampSeconds: Double
+    var endTimestampSeconds: Double?
+    var label: String
+    var note: String
+    var color: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, timestampSeconds, endTimestampSeconds, label, note, color
+    }
+
+    init(
+        id: String = UUID().uuidString,
+        timestampSeconds: Double,
+        endTimestampSeconds: Double? = nil,
+        label: String = "",
+        note: String = "",
+        color: String = "blue"
+    ) {
+        self.id = id
+        self.timestampSeconds = max(0.0, timestampSeconds)
+        if let end = endTimestampSeconds, end > self.timestampSeconds + 0.02 {
+            self.endTimestampSeconds = end
+        } else {
+            self.endTimestampSeconds = nil
+        }
+        self.label = label
+        self.note = note
+        self.color = VideoBookmarkColor.resolve(color).rawValue
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? UUID().uuidString
+        let rawStart = (try? c.decodeIfPresent(Double.self, forKey: .timestampSeconds)) ?? 0.0
+        timestampSeconds = max(0.0, rawStart.isFinite ? rawStart : 0.0)
+        if let rawEnd = try? c.decodeIfPresent(Double.self, forKey: .endTimestampSeconds),
+           rawEnd.isFinite, rawEnd > timestampSeconds + 0.02
+        {
+            endTimestampSeconds = rawEnd
+        } else {
+            endTimestampSeconds = nil
+        }
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
+        note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? ""
+        let rawColor = (try? c.decodeIfPresent(String.self, forKey: .color)) ?? "blue"
+        color = VideoBookmarkColor.resolve(rawColor).rawValue
+    }
+
+    var studioColor: VideoBookmarkColor {
+        VideoBookmarkColor.resolve(color)
+    }
+
+    var isRange: Bool {
+        if let end = endTimestampSeconds, end > timestampSeconds + 0.02 {
+            return true
+        }
+        return false
+    }
+}
+
 enum GroupByMode: String, CaseIterable, Identifiable, Codable {
     case none
     case folder
@@ -40,17 +188,17 @@ enum GroupByMode: String, CaseIterable, Identifiable, Codable {
 
     var label: String {
         switch self {
-        case .none: return "不分组"
-        case .folder: return "文件夹"
-        case .tag: return "标签"
-        case .person: return "人物"
-        case .rating: return "评分"
-        case .color: return "色彩"
-        case .format: return "格式"
-        case .shape: return "比例版式"
-        case .date: return "导入日期"
-        case .size: return "文件大小"
-        case .resolution: return "分辨率"
+        case .none: return TroveL10n.t("groupby.none", fallback: "不分组")
+        case .folder: return TroveL10n.t("groupby.folder", fallback: "文件夹")
+        case .tag: return TroveL10n.t("groupby.tag", fallback: "标签")
+        case .person: return TroveL10n.t("groupby.person", fallback: "人物")
+        case .rating: return TroveL10n.t("model.sort.star", fallback: "评分")
+        case .color: return TroveL10n.t("model.cond.prop.color", fallback: "色彩")
+        case .format: return TroveL10n.t("groupby.format", fallback: "格式")
+        case .shape: return TroveL10n.t("model.cond.prop.shape", fallback: "比例版式")
+        case .date: return TroveL10n.t("model.cond.prop.btime", fallback: "导入日期")
+        case .size: return TroveL10n.t("model.sort.size", fallback: "文件大小")
+        case .resolution: return TroveL10n.t("groupby.resolution", fallback: "分辨率")
         case .domain: return TroveL10n.t("groupby.domain", fallback: "资产域")
         case .representation: return TroveL10n.t("groupby.representation", fallback: "载体形态")
         case .subtype: return TroveL10n.t("groupby.subtype", fallback: "细分类型")
@@ -67,9 +215,9 @@ enum CheckerboardMode: String, CaseIterable, Identifiable, Codable {
 
     var label: String {
         switch self {
-        case .auto: return "智能检测"
-        case .always: return "总是显示"
-        case .never: return "隐藏"
+        case .auto: return TroveL10n.t("viewopt.checkerboard.auto", fallback: "智能检测")
+        case .always: return TroveL10n.t("viewopt.checkerboard.always", fallback: "总是显示")
+        case .never: return TroveL10n.t("viewopt.checkerboard.never", fallback: "隐藏")
         }
     }
 }
@@ -83,9 +231,9 @@ enum TriageFlag: Int, Codable, CaseIterable, Identifiable, Hashable {
 
     var label: String {
         switch self {
-        case .none: return "未标记"
-        case .pick: return "精选 (Pick)"
-        case .reject: return "淘汰 (Reject)"
+        case .none: return TroveL10n.t("models.s2.enum.triage.none", fallback: "未标记")
+        case .pick: return TroveL10n.t("models.s2.enum.triage.pick", fallback: "精选 (Pick)")
+        case .reject: return TroveL10n.t("models.s2.enum.triage.reject", fallback: "淘汰 (Reject)")
         }
     }
 
@@ -107,9 +255,9 @@ enum CanvasSpacingPreset: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .compact: return "紧凑"
-        case .standard: return "适中"
-        case .loose: return "宽松"
+        case .compact: return TroveL10n.t("viewopt.spacing.compact", fallback: "紧凑")
+        case .standard: return TroveL10n.t("viewopt.spacing.standard", fallback: "适中")
+        case .loose: return TroveL10n.t("viewopt.spacing.loose", fallback: "宽松")
         }
     }
 
@@ -143,6 +291,7 @@ struct CanvasDisplayOptions: Codable, Equatable {
     var collapseCompounds: Bool = true
     var showCompoundBadge: Bool = true
     var enableAnimations: Bool = true
+    var showTerrainScrollbar: Bool = true
     var enableVideoSkimming: Bool = true
     var enableHoverLivePlayback: Bool = true
     var enableAudioHoverPreview: Bool = true
@@ -163,7 +312,7 @@ struct CanvasDisplayOptions: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case cardWidth, gapX, gapY, cornerRadius, layoutModeRaw, fitModeRaw, groupBy
         case collapseStacks, collapseCompounds, showCompoundBadge
-        case enableAnimations, enableVideoSkimming, enableHoverLivePlayback
+        case enableAnimations, showTerrainScrollbar, enableVideoSkimming, enableHoverLivePlayback
         case enableAudioHoverPreview, audioHoverVolume, audioHoverRequireModifier
         case hdrDisplayModeRaw, checkerboardMode
         case showName, nameLines, showStarBadge, showTriageBadge, showFormatBadge, showCloudBadge, showDimensions, showFileSize
@@ -184,6 +333,7 @@ struct CanvasDisplayOptions: Codable, Equatable {
         collapseCompounds = (try? c.decodeIfPresent(Bool.self, forKey: .collapseCompounds)) ?? true
         showCompoundBadge = (try? c.decodeIfPresent(Bool.self, forKey: .showCompoundBadge)) ?? true
         enableAnimations = (try? c.decodeIfPresent(Bool.self, forKey: .enableAnimations)) ?? true
+        showTerrainScrollbar = (try? c.decodeIfPresent(Bool.self, forKey: .showTerrainScrollbar)) ?? true
         enableVideoSkimming = (try? c.decodeIfPresent(Bool.self, forKey: .enableVideoSkimming)) ?? true
         enableHoverLivePlayback = (try? c.decodeIfPresent(Bool.self, forKey: .enableHoverLivePlayback)) ?? true
         enableAudioHoverPreview = (try? c.decodeIfPresent(Bool.self, forKey: .enableAudioHoverPreview)) ?? true
@@ -238,7 +388,7 @@ struct CanvasDisplayOptions: Codable, Equatable {
         return h > 0 ? (h + 6) : 0
     }
 
-    private static let defaultsKey = "trove.v07.canvasDisplayOptions"
+    private static let defaultsKey = "trove.canvas.displayOptions"
 
     static func load() -> CanvasDisplayOptions {
         let ud = UserDefaults.standard
@@ -312,7 +462,7 @@ struct FolderBlueprint: Codable, Equatable {
     }
 }
 
-struct AutoTriageRule: Codable, Identifiable, Equatable {
+struct AutoTriageRule: Codable, Identifiable, Equatable, Sendable {
     var id: String
     var name: String
     var enabled: Bool = true
@@ -325,10 +475,11 @@ struct AutoTriageRule: Codable, Identifiable, Equatable {
     var setTriage: TriageFlag? = nil
     var autoOnIngest: Bool = false
     var autoOnWatch: Bool = false
+    var conditionsJSON: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, enabled, extMatch, minWidth, maxSizeMB, minStar, targetFolderId, addTags, setTriage
-        case autoOnIngest, autoOnWatch
+        case autoOnIngest, autoOnWatch, conditionsJSON
     }
 
     init(
@@ -343,7 +494,8 @@ struct AutoTriageRule: Codable, Identifiable, Equatable {
         addTags: [String] = [],
         setTriage: TriageFlag? = nil,
         autoOnIngest: Bool = false,
-        autoOnWatch: Bool = false
+        autoOnWatch: Bool = false,
+        conditionsJSON: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -357,6 +509,7 @@ struct AutoTriageRule: Codable, Identifiable, Equatable {
         self.setTriage = setTriage
         self.autoOnIngest = autoOnIngest
         self.autoOnWatch = autoOnWatch
+        self.conditionsJSON = conditionsJSON
     }
 
     init(from decoder: Decoder) throws {
@@ -372,6 +525,7 @@ struct AutoTriageRule: Codable, Identifiable, Equatable {
         self.addTags = (try? c.decodeIfPresent([String].self, forKey: .addTags)) ?? []
         self.setTriage = try? c.decodeIfPresent(TriageFlag.self, forKey: .setTriage)
         self.autoOnIngest = (try? c.decodeIfPresent(Bool.self, forKey: .autoOnIngest)) ?? false
+        self.conditionsJSON = try c.decodeIfPresent(String.self, forKey: .conditionsJSON)
         self.autoOnWatch = (try? c.decodeIfPresent(Bool.self, forKey: .autoOnWatch)) ?? false
     }
 }
@@ -382,6 +536,13 @@ enum MoodboardNodeKind: String, Codable, CaseIterable, Hashable, Sendable {
     case frame
     case swatch
     case pageExcerpt
+}
+
+struct MoodboardAnnotation: Identifiable, Codable, Equatable, Sendable {
+    var id = UUID().uuidString
+    var x: Double
+    var y: Double
+    var text: String
 }
 
 struct MoodboardNode: Codable, Identifiable, Equatable {
@@ -396,16 +557,47 @@ struct MoodboardNode: Codable, Identifiable, Equatable {
     var kind: MoodboardNodeKind = .image
     var rotation: Double = 0
     var locked: Bool = false
+    var positionLocked: Bool = false
+    var canMove: Bool { !locked && !positionLocked }
     var aspectLocked: Bool = true
     var colorHex: String = ""
     var title: String = ""
     var excerptImagePath: String? = nil
     var sourcePageNumber: Int? = nil
 
+    var annotations: [MoodboardAnnotation] = []
+    var collapsed = false
+    var sectionOrder: Int?
+
+    // SQLite persists additional per-node fields in moodboard_nodes.meta_json.
     enum CodingKeys: String, CodingKey {
-        case id, itemId, x, y, w, h, zIndex, note
-        case kind, rotation, locked, aspectLocked, colorHex, title
-        case excerptImagePath, sourcePageNumber
+        case id, itemId, x, y, w, h, zIndex, note, kind, rotation, locked, meta
+        case positionLocked, aspectLocked, colorHex, title, excerptImagePath, sourcePageNumber, annotations, collapsed, sectionOrder
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(itemId, forKey: .itemId)
+        try c.encode(x, forKey: .x)
+        try c.encode(y, forKey: .y)
+        try c.encode(w, forKey: .w)
+        try c.encode(h, forKey: .h)
+        try c.encode(zIndex, forKey: .zIndex)
+        try c.encode(note, forKey: .note)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(rotation, forKey: .rotation)
+        try c.encode(locked, forKey: .locked)
+        var meta = c.nestedContainer(keyedBy: CodingKeys.self, forKey: .meta)
+        try meta.encode(positionLocked, forKey: .positionLocked)
+        try meta.encode(aspectLocked, forKey: .aspectLocked)
+        try meta.encode(colorHex, forKey: .colorHex)
+        try meta.encode(title, forKey: .title)
+        try meta.encodeIfPresent(excerptImagePath, forKey: .excerptImagePath)
+        try meta.encodeIfPresent(sourcePageNumber, forKey: .sourcePageNumber)
+        if collapsed { try meta.encode(true, forKey: .collapsed) }
+        try meta.encodeIfPresent(sectionOrder, forKey: .sectionOrder)
+        if !annotations.isEmpty { try meta.encode(annotations, forKey: .annotations) }
     }
 
     init(
@@ -420,6 +612,7 @@ struct MoodboardNode: Codable, Identifiable, Equatable {
         kind: MoodboardNodeKind = .image,
         rotation: Double = 0,
         locked: Bool = false,
+        positionLocked: Bool = false,
         aspectLocked: Bool = true,
         colorHex: String = "",
         title: String = "",
@@ -437,6 +630,7 @@ struct MoodboardNode: Codable, Identifiable, Equatable {
         self.kind = kind
         self.rotation = rotation
         self.locked = locked
+        self.positionLocked = positionLocked
         self.aspectLocked = aspectLocked
         self.colorHex = colorHex
         self.title = title
@@ -457,11 +651,16 @@ struct MoodboardNode: Codable, Identifiable, Equatable {
         self.kind = (try? c.decodeIfPresent(MoodboardNodeKind.self, forKey: .kind)) ?? .image
         self.rotation = (try? c.decodeIfPresent(Double.self, forKey: .rotation)) ?? 0
         self.locked = (try? c.decodeIfPresent(Bool.self, forKey: .locked)) ?? false
-        self.aspectLocked = (try? c.decodeIfPresent(Bool.self, forKey: .aspectLocked)) ?? true
-        self.colorHex = (try? c.decodeIfPresent(String.self, forKey: .colorHex)) ?? ""
-        self.title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
-        self.excerptImagePath = try? c.decodeIfPresent(String.self, forKey: .excerptImagePath)
-        self.sourcePageNumber = try? c.decodeIfPresent(Int.self, forKey: .sourcePageNumber)
+        let meta = (try? c.nestedContainer(keyedBy: CodingKeys.self, forKey: .meta)) ?? c
+        self.positionLocked = (try? meta.decodeIfPresent(Bool.self, forKey: .positionLocked)) ?? false
+        self.aspectLocked = (try? meta.decodeIfPresent(Bool.self, forKey: .aspectLocked)) ?? true
+        self.colorHex = (try? meta.decodeIfPresent(String.self, forKey: .colorHex)) ?? ""
+        self.title = (try? meta.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        self.excerptImagePath = try? meta.decodeIfPresent(String.self, forKey: .excerptImagePath)
+        self.sourcePageNumber = try? meta.decodeIfPresent(Int.self, forKey: .sourcePageNumber)
+        self.collapsed = (try? meta.decodeIfPresent(Bool.self, forKey: .collapsed)) ?? false
+        self.sectionOrder = try? meta.decodeIfPresent(Int.self, forKey: .sectionOrder)
+        self.annotations = (try? meta.decodeIfPresent([MoodboardAnnotation].self, forKey: .annotations)) ?? []
     }
 }
 
@@ -694,6 +893,7 @@ enum CompareViewMode: String, CaseIterable, Identifiable, Sendable {
     case splitWipe
     case onionSkin
     case quad
+    case difference
 
     var id: String { rawValue }
 
@@ -703,6 +903,7 @@ enum CompareViewMode: String, CaseIterable, Identifiable, Sendable {
         case .splitWipe: return TroveL10n.t("compare.mode.split_wipe", fallback: "分屏卷帘")
         case .onionSkin: return TroveL10n.t("compare.mode.onion_skin", fallback: "洋葱皮叠透")
         case .quad: return TroveL10n.t("compare.mode.quad", fallback: "四图同步")
+        case .difference: return TroveL10n.t("compare.mode.difference", fallback: "差异热图")
         }
     }
 
@@ -712,6 +913,7 @@ enum CompareViewMode: String, CaseIterable, Identifiable, Sendable {
         case .splitWipe: return "slider.horizontal.below.rectangle"
         case .onionSkin: return "square.on.square.intersection.dashed"
         case .quad: return "square.grid.2x2"
+        case .difference: return "square.on.square.dashed"
         }
     }
 }
@@ -725,9 +927,9 @@ enum ExportColorProfileOption: String, CaseIterable, Identifiable, Codable, Send
 
     var label: String {
         switch self {
-        case .preserve: return "保留原色域"
-        case .srgb: return "转换至 sRGB"
-        case .displayP3: return "转换至 Display P3"
+        case .preserve: return TroveL10n.t("export.color_profile.preserve", fallback: "保留原色域")
+        case .srgb: return TroveL10n.t("export.color_profile.srgb", fallback: "转换至 sRGB")
+        case .displayP3: return TroveL10n.t("export.color_profile.display_p3", fallback: "转换至 Display P3")
         }
     }
 }
@@ -799,9 +1001,9 @@ enum DetachedStageKind: String, Codable, Hashable, Sendable {
 
     var windowTitle: String {
         switch self {
-        case .lightbox: return "Trove — 副屏灯箱"
-        case .compare: return "Trove — 副屏对比"
-        case .moodboard: return "Trove — 副屏情绪板"
+        case .lightbox: return TroveL10n.t("stage.window.lightbox", fallback: "Trove — 副屏灯箱")
+        case .compare: return TroveL10n.t("stage.window.compare", fallback: "Trove — 副屏对比")
+        case .moodboard: return TroveL10n.t("stage.window.moodboard", fallback: "Trove — 副屏情绪板")
         }
     }
 }

@@ -12,22 +12,67 @@ use crate::read::{self, ASSET_SELECT_COLS, FOLDER_SELECT_COLS};
 use crate::schema::{rebuild_fts_in_tx, table_columns};
 use crate::{detect_fts_table, StoreResult};
 
-/// `workflow_kv.section` storing durable deletion tombstones (`key = "<kind>:<id>"`) so
-/// conflict resolution never resurrects hard-deleted assets/folders/boards/filters/tags even
-/// after `undo_log` compaction.
+/// Legacy `workflow_kv.section` storing deletion tombstones (`key = "<kind>:<id>"`) on pre-v4 DBs.
+/// Schema v4 persists unbounded structured entity & M:N edge tombstones in the `sync_tombstones` table.
 pub const SYNC_TOMBSTONES_SECTION: &str = "sync_tombstones";
-
-const MAX_PERSISTED_TOMBSTONES: usize = 20_000;
 
 fn tombstone_key(kind: &str, id: &str) -> String {
     format!("{kind}:{id}")
 }
 
-/// Harvest active deletion tombstones (`"<kind>:<id>" -> deleted_at_ms`) from:
-/// 1. Durable `workflow_kv(section = 'sync_tombstones')`, and
-/// 2. Active non-undone `undo_log` entries (`seq <= undo_cursor`).
-fn harvest_tombstones(conn: &Connection) -> HashMap<String, i64> {
-    let mut tombstones: HashMap<String, i64> = HashMap::new();
+/// Harvested entity (`"<kind>:<id>" -> ts_ms`) and M:N edge (`(entity_type, entity_id, edge_key) -> (hlc, ts_ms)`)
+/// tombstones from Schema v4 `sync_tombstones`, legacy `workflow_kv`, and active `undo_log`.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HarvestedTombstones {
+    entities: HashMap<String, i64>,
+    entity_hlcs: HashMap<String, String>,
+    edges: HashMap<(String, String, String), (String, i64)>,
+}
+
+pub(crate) fn harvest_tombstones(conn: &Connection) -> HarvestedTombstones {
+    let mut out = HarvestedTombstones::default();
+
+    // 0. Schema v4 first-class `sync_tombstones` table (unbounded, covers both entities & M:N edges)
+    if sqlite_has_table(conn, "sync_tombstones") {
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT entity_type, entity_id, edge_key, hlc FROM sync_tombstones",
+        ) {
+            if let Ok(mut rows) = stmt.query([]) {
+                while let Ok(Some(r)) = rows.next() {
+                    let Ok(et) = r.get::<_, String>(0) else { continue };
+                    let Ok(eid) = r.get::<_, String>(1) else { continue };
+                    let ekey = r.get::<_, String>(2).unwrap_or_default();
+                    let hlc = r.get::<_, String>(3).unwrap_or_default();
+                    let ts = crate::tx::hlc_b32_to_ts_ms(&hlc).unwrap_or(0);
+                    if ekey.is_empty() {
+                        let k = tombstone_key(&et, &eid);
+                        out.entities
+                            .entry(k.clone())
+                            .and_modify(|e| *e = (*e).max(ts))
+                            .or_insert(ts);
+                        out.entity_hlcs
+                            .entry(k)
+                            .and_modify(|e| {
+                                if hlc > *e {
+                                    *e = hlc.clone();
+                                }
+                            })
+                            .or_insert(hlc);
+                    } else {
+                        out.edges
+                            .entry((et, eid, ekey))
+                            .and_modify(|(prev_h, prev_ts)| {
+                                if hlc > *prev_h {
+                                    *prev_h = hlc.clone();
+                                }
+                                *prev_ts = (*prev_ts).max(ts);
+                            })
+                            .or_insert((hlc, ts));
+                    }
+                }
+            }
+        }
+    }
 
     if sqlite_has_table(conn, "workflow_kv") {
         if let Ok(mut stmt) = conn.prepare(
@@ -47,7 +92,7 @@ fn harvest_tombstones(conn: &Connection) -> HashMap<String, i64> {
                         })
                         .unwrap_or(0);
                     let ts = upd.max(parsed_ts);
-                    tombstones
+                    out.entities
                         .entry(key)
                         .and_modify(|e| *e = (*e).max(ts))
                         .or_insert(ts);
@@ -183,14 +228,14 @@ fn harvest_tombstones(conn: &Connection) -> HashMap<String, i64> {
             }
         }
         for (k, ts) in undo_tombstones {
-            tombstones
+            out.entities
                 .entry(k)
                 .and_modify(|e| *e = (*e).max(ts))
                 .or_insert(ts);
         }
     }
 
-    tombstones
+    out
 }
 
 fn value_updated_ts(v: &Value) -> Option<i64> {
@@ -615,6 +660,36 @@ where
     Ok(())
 }
 
+/// Shared by the read-only preview and the writer. A newer edit can restore a
+/// soft-deleted row, and a deletion wins a tie against a live primary row.
+pub(crate) fn prefer_conflict_row(
+    primary_mtime: i64,
+    primary_deleted: bool,
+    primary_deleted_at: Option<i64>,
+    conflict_mtime: i64,
+    conflict_deleted: bool,
+    conflict_deleted_at: Option<i64>,
+) -> bool {
+    let primary = primary_mtime.max(primary_deleted_at.unwrap_or(0));
+    let conflict = conflict_mtime.max(conflict_deleted_at.unwrap_or(0));
+    match (primary_deleted, conflict_deleted) {
+        (true, false) => conflict > primary,
+        (false, true) => conflict >= primary,
+        _ => conflict > primary || conflict_mtime > primary_mtime,
+    }
+}
+
+impl HarvestedTombstones {
+    pub(crate) fn asset_removed(&self, id: &str, timestamp: i64) -> bool {
+        self.entities.get(&tombstone_key("asset", id)).is_some_and(|ts| *ts >= timestamp)
+    }
+
+    pub(crate) fn tag_removed(&self, id: &str, name_lower: &str) -> bool {
+        self.edges.contains_key(&("edge:asset_tag".into(), id.into(), format!("{name_lower}:0")))
+            || self.entities.contains_key(&tombstone_key("tag", name_lower))
+    }
+}
+
 /// Full Schema v1 + v2 + v3 semantic merge from `cconn` (conflict DB) into `pconn` (primary DB).
 pub(crate) fn merge_conflict_db_into_primary(
     pconn: &mut Connection,
@@ -643,15 +718,43 @@ pub(crate) fn merge_conflict_db_into_primary(
         && p_asset_cols.contains("representation")
         && p_asset_cols.contains("bundle_policy");
 
-    // 0. Harvest deletion tombstones from BOTH primary and conflict DBs (`workflow_kv` + active `undo_log`).
-    let primary_tombstones = harvest_tombstones(&tx);
-    let conflict_tombstones = harvest_tombstones(cconn);
+    // 0. Harvest deletion tombstones (entities + M:N edges) from BOTH primary and conflict DBs
+    //    (`sync_tombstones` + legacy `workflow_kv` + active `undo_log`).
+    let primary_harvest = harvest_tombstones(&tx);
+    let conflict_harvest = harvest_tombstones(cconn);
+    let primary_tombstones = primary_harvest.entities;
+    let conflict_tombstones = conflict_harvest.entities;
     let mut combined_tombstones = primary_tombstones.clone();
     for (k, c_ts) in &conflict_tombstones {
         combined_tombstones
             .entry(k.clone())
             .and_modify(|p_ts| *p_ts = (*p_ts).max(*c_ts))
             .or_insert(*c_ts);
+    }
+    let mut combined_entity_hlcs = primary_harvest.entity_hlcs;
+    for (k, hlc) in conflict_harvest.entity_hlcs {
+        combined_entity_hlcs
+            .entry(k)
+            .and_modify(|p| {
+                if hlc > *p {
+                    *p = hlc.clone();
+                }
+            })
+            .or_insert(hlc);
+    }
+    let primary_edge_tombstones = primary_harvest.edges;
+    let conflict_edge_tombstones = conflict_harvest.edges;
+    let mut combined_edge_tombstones = primary_edge_tombstones.clone();
+    for (k, (hlc, c_ts)) in &conflict_edge_tombstones {
+        combined_edge_tombstones
+            .entry(k.clone())
+            .and_modify(|(p_hlc, p_ts)| {
+                if *hlc > *p_hlc {
+                    *p_hlc = hlc.clone();
+                }
+                *p_ts = (*p_ts).max(*c_ts);
+            })
+            .or_insert_with(|| (hlc.clone(), *c_ts));
     }
 
     // Preload primary asset state in one sequential scan (eliminates N per-asset SELECTs).
@@ -676,6 +779,7 @@ pub(crate) fn merge_conflict_db_into_primary(
     // Propagate conflict hard-delete tombstones against older primary assets so deletions sync cleanly.
     {
         let mut del_asset = tx.prepare_cached("DELETE FROM assets WHERE id = ?1")?;
+        let mut hard_deleted_ids: Vec<String> = Vec::new();
         for (tkey, &del_ts) in &conflict_tombstones {
             if let Some(aid) = tkey.strip_prefix("asset:") {
                 if let Some(&(pm, pb, _pdel, pdel_at)) = primary_assets.get(aid) {
@@ -683,11 +787,18 @@ pub(crate) fn merge_conflict_db_into_primary(
                     if p_eff <= del_ts {
                         if del_asset.execute(params![aid]).unwrap_or(0) > 0 {
                             primary_assets.remove(aid);
+                            hard_deleted_ids.push(aid.to_string());
                             merged_updated += 1;
                         }
                     }
                 }
             }
+        }
+        if !hard_deleted_ids.is_empty() {
+            let _ = crate::tx::assets::cleanup_workflow_kv_for_deleted_assets_in_tx(
+                &tx,
+                &hard_deleted_ids,
+            );
         }
     }
 
@@ -771,16 +882,9 @@ pub(crate) fn merge_conflict_db_into_primary(
             }
             let apply_ext = match primary_assets.get(&row.id).copied() {
                 Some((pm, _pb, p_deleted, p_del_at)) => {
-                    let p_eff = pm.max(p_del_at.unwrap_or(0));
-                    let should_update = if p_deleted && !row.is_deleted {
-                        // Primary soft-deleted: only resurrect if conflict was explicitly edited strictly AFTER delete.
-                        c_eff > p_eff
-                    } else if !p_deleted && row.is_deleted {
-                        // Conflict soft-deleted: deletion wins on newer OR equal timestamp.
-                        c_eff >= p_eff
-                    } else {
-                        c_eff > p_eff || row.mtime_ms > pm
-                    };
+                    let should_update = prefer_conflict_row(
+                        pm, p_deleted, p_del_at, row.mtime_ms, row.is_deleted, row.deleted_at_ms,
+                    );
                     if should_update {
                         upd_base.execute(params![
                             row.name, row.star, row.triage, row.annotation, row.url,
@@ -936,6 +1040,14 @@ pub(crate) fn merge_conflict_db_into_primary(
                 continue;
             }
             let is_shadow: i64 = r.get(3)?;
+            let edge_key = format!("{low}:{is_shadow}");
+            if combined_edge_tombstones.contains_key(&(
+                "edge:asset_tag".to_string(),
+                aid.clone(),
+                edge_key,
+            )) {
+                continue;
+            }
             let tid = if let Some(&id) = tag_ids.get(&low) {
                 Some(id)
             } else {
@@ -946,6 +1058,19 @@ pub(crate) fn merge_conflict_db_into_primary(
             };
             if let Some(tid) = tid {
                 let _ = ins_at.execute(params![aid, tid, is_shadow]);
+            }
+        }
+        // Apply conflict-side M:N `edge:asset_tag` deletion tombstones against primary `asset_tags`.
+        let mut del_at = tx.prepare_cached(
+            "DELETE FROM asset_tags WHERE asset_id = ?1 AND tag_id = ?2 AND is_shadow = ?3",
+        )?;
+        for ((et, aid, ekey), _) in &conflict_edge_tombstones {
+            if et == "edge:asset_tag" {
+                if let Some((low, sh_s)) = ekey.rsplit_once(':') {
+                    if let (Some(&tid), Ok(sh)) = (tag_ids.get(low), sh_s.parse::<i64>()) {
+                        let _ = del_at.execute(params![aid, tid, sh]);
+                    }
+                }
             }
         }
     }
@@ -1079,10 +1204,29 @@ pub(crate) fn merge_conflict_db_into_primary(
         &["asset_id", "folder_id", "added_at_ms"],
         false,
         |v| {
-            sql_str(v, 0).is_some_and(|a| primary_mtimes.contains_key(a))
-                && sql_str(v, 1).is_some_and(|f| primary_folder_upd.contains_key(f))
+            let Some(aid) = sql_str(v, 0) else { return false };
+            let Some(fid) = sql_str(v, 1) else { return false };
+            if !primary_mtimes.contains_key(aid) || !primary_folder_upd.contains_key(fid) {
+                return false;
+            }
+            !combined_edge_tombstones.contains_key(&(
+                "edge:asset_folder".to_string(),
+                aid.to_string(),
+                fid.to_string(),
+            ))
         },
     )?;
+    // Propagate conflict-side `edge:asset_folder` deletion tombstones against primary `asset_folders`.
+    {
+        let mut del_af = tx.prepare_cached(
+            "DELETE FROM asset_folders WHERE asset_id = ?1 AND folder_id = ?2",
+        )?;
+        for ((et, aid, fid), _) in &conflict_edge_tombstones {
+            if et == "edge:asset_folder" {
+                let _ = del_af.execute(params![aid, fid]);
+            }
+        }
+    }
 
     // 4. Merge `smart_folders`, `saved_filters`, `tag_groups`, `tag_group_members`, ontology & rules
     {
@@ -1148,14 +1292,32 @@ pub(crate) fn merge_conflict_db_into_primary(
     merge_table_ignore(cconn, &tx, "exclusive_folder_groups", &["id", "name", "folder_ids_json"], false, |_| true)?;
     merge_table_ignore(cconn, &tx, "auto_triage_rules", &["id", "name", "enabled", "rule_json", "sort_order"], false, |_| true)?;
 
-    // 5. Merge `stacks` & `stack_members`
+    // 5. Merge `stacks` & `stack_members` (with entity + M:N edge tombstone guards)
+    {
+        let mut del_st = tx.prepare_cached("DELETE FROM stacks WHERE id = ?1")?;
+        for (tkey, _) in &conflict_tombstones {
+            if let Some(sid) = tkey.strip_prefix("stack:") {
+                let _ = del_st.execute(params![sid]);
+            }
+        }
+    }
     merge_table_ignore(
         cconn,
         &tx,
         "stacks",
         &["id", "name", "lead_asset_id", "created_at_ms"],
         false,
-        |v| sql_str(v, 2).is_some_and(|a| primary_mtimes.contains_key(a)),
+        |v| {
+            let Some(sid) = sql_str(v, 0) else { return false };
+            let created = sql_i64(v, 3);
+            if combined_tombstones
+                .get(&tombstone_key("stack", sid))
+                .is_some_and(|&t| created <= t)
+            {
+                return false;
+            }
+            sql_str(v, 2).is_some_and(|a| primary_mtimes.contains_key(a))
+        },
     )?;
     let valid_stacks = load_id_set(&tx, "stacks", "id")?;
     merge_table_ignore(
@@ -1165,10 +1327,27 @@ pub(crate) fn merge_conflict_db_into_primary(
         &["stack_id", "asset_id", "position"],
         false,
         |v| {
-            sql_str(v, 0).is_some_and(|s| valid_stacks.contains(s))
-                && sql_str(v, 1).is_some_and(|a| primary_mtimes.contains_key(a))
+            let Some(sid) = sql_str(v, 0) else { return false };
+            let Some(aid) = sql_str(v, 1) else { return false };
+            valid_stacks.contains(sid)
+                && primary_mtimes.contains_key(aid)
+                && !combined_edge_tombstones.contains_key(&(
+                    "edge:stack_member".to_string(),
+                    sid.to_string(),
+                    aid.to_string(),
+                ))
         },
     )?;
+    {
+        let mut del_sm = tx.prepare_cached(
+            "DELETE FROM stack_members WHERE stack_id = ?1 AND asset_id = ?2",
+        )?;
+        for ((et, sid, aid), _) in &conflict_edge_tombstones {
+            if et == "edge:stack_member" {
+                let _ = del_sm.execute(params![sid, aid]);
+            }
+        }
+    }
 
     // 6. Merge `moodboards` & `moodboard_nodes` (v1 + v2 node columns)
     let mut newer_boards: HashSet<String> = HashSet::new();
@@ -1227,9 +1406,26 @@ pub(crate) fn merge_conflict_db_into_primary(
             "moodboard_nodes",
             mb_sel,
             &["id", "board_id", "asset_id", "x", "y", "w", "h", "z_index", "note", "rotation", "locked", "kind", "meta_json"],
-            |v| sql_str(v, 1).is_some_and(|b| valid_boards.contains(b)),
+            |v| {
+                let Some(nid) = sql_str(v, 0) else { return false };
+                let Some(bid) = sql_str(v, 1) else { return false };
+                valid_boards.contains(bid)
+                    && !combined_edge_tombstones.contains_key(&(
+                        "edge:moodboard_node".to_string(),
+                        bid.to_string(),
+                        nid.to_string(),
+                    ))
+            },
             |v| sql_str(v, 1).is_some_and(|b| newer_boards.contains(b)),
         )?;
+        let mut del_mbn = tx.prepare_cached(
+            "DELETE FROM moodboard_nodes WHERE board_id = ?1 AND id = ?2",
+        )?;
+        for ((et, bid, nid), _) in &conflict_edge_tombstones {
+            if et == "edge:moodboard_node" {
+                let _ = del_mbn.execute(params![bid, nid]);
+            }
+        }
     }
 
     // 7. Merge `people` & `asset_people`
@@ -1260,10 +1456,27 @@ pub(crate) fn merge_conflict_db_into_primary(
         &["asset_id", "person_id"],
         false,
         |v| {
-            sql_str(v, 0).is_some_and(|a| primary_mtimes.contains_key(a))
-                && sql_str(v, 1).is_some_and(|p| valid_people.contains(p))
+            let Some(aid) = sql_str(v, 0) else { return false };
+            let Some(pid) = sql_str(v, 1) else { return false };
+            primary_mtimes.contains_key(aid)
+                && valid_people.contains(pid)
+                && !combined_edge_tombstones.contains_key(&(
+                    "edge:asset_person".to_string(),
+                    aid.to_string(),
+                    pid.to_string(),
+                ))
         },
     )?;
+    {
+        let mut del_ap = tx.prepare_cached(
+            "DELETE FROM asset_people WHERE asset_id = ?1 AND person_id = ?2",
+        )?;
+        for ((et, aid, pid), _) in &conflict_edge_tombstones {
+            if et == "edge:asset_person" {
+                let _ = del_ap.execute(params![aid, pid]);
+            }
+        }
+    }
 
     // 8. Merge `asset_exif`, `asset_ai_meta`, `asset_ocr`
     let has_asset0 = |v: &[SqlValue]| sql_str(v, 0).is_some_and(|a| primary_mtimes.contains_key(a));
@@ -1337,14 +1550,35 @@ pub(crate) fn merge_conflict_db_into_primary(
     // or distinct entries in `vault_folders` / `shelf` / `video_bookmarks` / `watch_stats`).
     merge_workflow_kv_key_level(cconn, &tx)?;
 
-    // Persist combined deletion tombstones into durable `workflow_kv(section = 'sync_tombstones')`
-    // so subsequent conflict merges remember hard deletes even after `undo_log` compaction.
-    if !combined_tombstones.is_empty() && sqlite_has_table(&tx, "workflow_kv") {
-        let mut sorted: Vec<(&String, &i64)> = combined_tombstones.iter().collect();
-        if sorted.len() > MAX_PERSISTED_TOMBSTONES {
-            sorted.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-            sorted.truncate(MAX_PERSISTED_TOMBSTONES);
+    // Persist ALL combined entity & M:N edge tombstones into Schema v4 `sync_tombstones`
+    // with ZERO truncation cap (removing the legacy 20,000-entry `workflow_kv` ceiling).
+    if sqlite_has_table(&tx, "sync_tombstones") {
+        let mut ups_st = tx.prepare_cached(
+            "INSERT INTO sync_tombstones (entity_type, entity_id, edge_key, hlc)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(entity_type, entity_id, edge_key) DO UPDATE SET
+                hlc = CASE WHEN excluded.hlc > sync_tombstones.hlc THEN excluded.hlc ELSE sync_tombstones.hlc END",
+        )?;
+        for (k, &del_ts) in &combined_tombstones {
+            if let Some((et, eid)) = k.split_once(':') {
+                if !et.is_empty() && !eid.is_empty() {
+                    let hlc = combined_entity_hlcs
+                        .get(k)
+                        .cloned()
+                        .unwrap_or_else(|| crate::tx::format_hlc_b32(del_ts.max(0) as u64, 0, 0));
+                    let _ = ups_st.execute(params![et, eid, "", hlc]);
+                }
+            }
         }
+        for ((et, eid, ekey), (hlc, del_ts)) in &combined_edge_tombstones {
+            let eff_hlc = if hlc.is_empty() {
+                crate::tx::format_hlc_b32((*del_ts).max(0) as u64, 0, 0)
+            } else {
+                hlc.clone()
+            };
+            let _ = ups_st.execute(params![et, eid, ekey, eff_hlc]);
+        }
+    } else if !combined_tombstones.is_empty() && sqlite_has_table(&tx, "workflow_kv") {
         let mut ups_tomb = tx.prepare_cached(
             "INSERT INTO workflow_kv (section, key, value_json, updated_at_ms)
              VALUES (?1, ?2, ?3, ?4)
@@ -1353,7 +1587,7 @@ pub(crate) fn merge_conflict_db_into_primary(
                 updated_at_ms = excluded.updated_at_ms
              WHERE excluded.updated_at_ms > workflow_kv.updated_at_ms",
         )?;
-        for (k, &del_ts) in sorted {
+        for (k, &del_ts) in &combined_tombstones {
             let kind = k.split_once(':').map(|(p, _)| p).unwrap_or("entity");
             let val = json!({ "kind": kind, "deletedAtMs": del_ts }).to_string();
             let _ = ups_tomb.execute(params![SYNC_TOMBSTONES_SECTION, k, val, del_ts]);
@@ -1361,6 +1595,14 @@ pub(crate) fn merge_conflict_db_into_primary(
     }
 
     // 9b. Merge Schema v3 tables (when present in both conflict & primary DBs)
+    {
+        let mut del_am = tx.prepare_cached("DELETE FROM asset_members WHERE id = ?1")?;
+        for (tkey, _) in &conflict_tombstones {
+            if let Some(mid) = tkey.strip_prefix("asset_member:") {
+                let _ = del_am.execute(params![mid]);
+            }
+        }
+    }
     merge_table_ignore(
         cconn,
         &tx,
@@ -1372,7 +1614,13 @@ pub(crate) fn merge_conflict_db_into_primary(
             "is_missing", "meta_json",
         ],
         true,
-        |v| sql_str(v, 1).is_some_and(|p| primary_mtimes.contains_key(p)),
+        |v| {
+            let Some(mid) = sql_str(v, 0) else { return false };
+            if combined_tombstones.contains_key(&tombstone_key("asset_member", mid)) {
+                return false;
+            }
+            sql_str(v, 1).is_some_and(|p| primary_mtimes.contains_key(p))
+        },
     )?;
     merge_table_ignore(
         cconn,
@@ -1422,10 +1670,219 @@ pub(crate) fn merge_conflict_db_into_primary(
         &["src_asset_id", "dst_asset_id", "link_kind", "meta_json", "created_at_ms"],
         true,
         |v| {
-            sql_str(v, 0).is_some_and(|s| primary_mtimes.contains_key(s))
-                && sql_str(v, 1).is_some_and(|d| primary_mtimes.contains_key(d))
+            let Some(s) = sql_str(v, 0) else { return false };
+            let Some(d) = sql_str(v, 1) else { return false };
+            let Some(k) = sql_str(v, 2) else { return false };
+            primary_mtimes.contains_key(s)
+                && primary_mtimes.contains_key(d)
+                && !combined_edge_tombstones.contains_key(&(
+                    "edge:asset_link".to_string(),
+                    s.to_string(),
+                    format!("{d}:{k}"),
+                ))
         },
     )?;
+    {
+        let mut del_al = tx.prepare_cached(
+            "DELETE FROM asset_links WHERE src_asset_id = ?1 AND dst_asset_id = ?2 AND link_kind = ?3",
+        )?;
+        for ((et, src, ekey), _) in &conflict_edge_tombstones {
+            if et == "edge:asset_link" {
+                if let Some((dst, kind)) = ekey.split_once(':') {
+                    let _ = del_al.execute(params![src, dst, kind]);
+                }
+            }
+        }
+    }
+
+    // 9c. Merge Schema v4 tables (`moodboard_edges`, `asset_refs`, `visual_trails`, `trail_steps`, `asset_preservation`)
+    if sqlite_has_table(&tx, "moodboard_edges") && sqlite_has_table(cconn, "moodboard_edges") {
+        let valid_boards = load_id_set(&tx, "moodboards", "id")?;
+        let valid_nodes = load_id_set(&tx, "moodboard_nodes", "id")?;
+        merge_table_newer_ts(
+            cconn,
+            &tx,
+            "moodboard_edges",
+            &[
+                "id", "board_id", "from_node_id", "to_node_id", "relation_kind",
+                "label", "color_hex", "sync_asset_link", "updated_at_ms",
+            ],
+            &["id"],
+            true,
+            |v| {
+                let Some(eid) = sql_str(v, 0) else { return false };
+                let Some(bid) = sql_str(v, 1) else { return false };
+                let Some(fnid) = sql_str(v, 2) else { return false };
+                let Some(tnid) = sql_str(v, 3) else { return false };
+                valid_boards.contains(bid)
+                    && valid_nodes.contains(fnid)
+                    && valid_nodes.contains(tnid)
+                    && !combined_edge_tombstones.contains_key(&(
+                        "edge:moodboard_edge".to_string(),
+                        bid.to_string(),
+                        eid.to_string(),
+                    ))
+            },
+        )?;
+        let mut del_mbe = tx.prepare_cached(
+            "DELETE FROM moodboard_edges WHERE board_id = ?1 AND id = ?2",
+        )?;
+        for ((et, bid, eid), _) in &conflict_edge_tombstones {
+            if et == "edge:moodboard_edge" {
+                let _ = del_mbe.execute(params![bid, eid]);
+            }
+        }
+    }
+    if sqlite_has_table(&tx, "asset_refs") && sqlite_has_table(cconn, "asset_refs") {
+        let mut del_ar = tx.prepare_cached("DELETE FROM asset_refs WHERE id = ?1 AND updated_at_ms <= ?2")?;
+        for (tkey, &del_ts) in &conflict_tombstones {
+            if let Some(rid) = tkey.strip_prefix("asset_ref:") {
+                let _ = del_ar.execute(params![rid, del_ts]);
+            }
+        }
+        merge_table_newer_ts(
+            cconn,
+            &tx,
+            "asset_refs",
+            &[
+                "id", "asset_id", "ref_kind", "target_uri", "title",
+                "anchor_json", "note", "verified_at_ms", "updated_at_ms",
+            ],
+            &["id"],
+            true,
+            |v| {
+                let Some(rid) = sql_str(v, 0) else { return false };
+                let Some(aid) = sql_str(v, 1) else { return false };
+                let upd = sql_i64(v, 8);
+                primary_mtimes.contains_key(aid)
+                    && combined_tombstones
+                        .get(&tombstone_key("asset_ref", rid))
+                        .is_none_or(|&t| upd > t)
+            },
+        )?;
+    }
+    if sqlite_has_table(&tx, "visual_trails") && sqlite_has_table(cconn, "visual_trails") {
+        let mut del_vt = tx.prepare_cached("DELETE FROM visual_trails WHERE id = ?1 AND updated_at_ms <= ?2")?;
+        for (tkey, &del_ts) in &conflict_tombstones {
+            if let Some(tid) = tkey.strip_prefix("visual_trail:") {
+                let _ = del_vt.execute(params![tid, del_ts]);
+            }
+        }
+        merge_table_newer_ts(
+            cconn,
+            &tx,
+            "visual_trails",
+            &["id", "name", "description", "created_at_ms", "updated_at_ms"],
+            &["id"],
+            true,
+            |v| {
+                let Some(tid) = sql_str(v, 0) else { return false };
+                let upd = sql_i64(v, 4);
+                combined_tombstones
+                    .get(&tombstone_key("visual_trail", tid))
+                    .is_none_or(|&t| upd > t)
+            },
+        )?;
+    }
+    if sqlite_has_table(&tx, "trail_steps") && sqlite_has_table(cconn, "trail_steps") {
+        let mut del_ts = tx.prepare_cached("DELETE FROM trail_steps WHERE id = ?1")?;
+        for (tkey, _) in &conflict_tombstones {
+            if let Some(sid) = tkey.strip_prefix("trail_step:") {
+                let _ = del_ts.execute(params![sid]);
+            }
+        }
+        let valid_trails = load_id_set(&tx, "visual_trails", "id")?;
+        let valid_refs = if sqlite_has_table(&tx, "asset_refs") {
+            load_id_set(&tx, "asset_refs", "id")?
+        } else {
+            HashSet::new()
+        };
+        // Insert steps in parent-safe order (clear parent_step_id if missing)
+        merge_table_ignore(
+            cconn,
+            &tx,
+            "trail_steps",
+            &[
+                "id", "trail_id", "parent_step_id", "asset_id", "ref_id",
+                "anchor_uri", "note", "sort_order", "created_at_ms",
+            ],
+            true,
+            |v| {
+                let Some(sid) = sql_str(v, 0) else { return false };
+                let Some(tid) = sql_str(v, 1) else { return false };
+                let asset_ok = sql_str(v, 3).is_none_or(|a| primary_mtimes.contains_key(a));
+                let ref_ok = sql_str(v, 4).is_none_or(|r| valid_refs.contains(r));
+                let parent_ok = sql_str(v, 2).is_none();
+                valid_trails.contains(tid)
+                    && asset_ok
+                    && ref_ok
+                    && parent_ok
+                    && !combined_tombstones.contains_key(&tombstone_key("trail_step", sid))
+            },
+        )?;
+        let valid_steps = load_id_set(&tx, "trail_steps", "id")?;
+        merge_table_ignore(
+            cconn,
+            &tx,
+            "trail_steps",
+            &[
+                "id", "trail_id", "parent_step_id", "asset_id", "ref_id",
+                "anchor_uri", "note", "sort_order", "created_at_ms",
+            ],
+            true,
+            |v| {
+                let Some(sid) = sql_str(v, 0) else { return false };
+                let Some(tid) = sql_str(v, 1) else { return false };
+                let asset_ok = sql_str(v, 3).is_none_or(|a| primary_mtimes.contains_key(a));
+                let ref_ok = sql_str(v, 4).is_none_or(|r| valid_refs.contains(r));
+                let parent_ok = sql_str(v, 2).is_some_and(|p| valid_steps.contains(p));
+                valid_trails.contains(tid)
+                    && asset_ok
+                    && ref_ok
+                    && parent_ok
+                    && !combined_tombstones.contains_key(&tombstone_key("trail_step", sid))
+            },
+        )?;
+    }
+    if sqlite_has_table(&tx, "asset_preservation") && sqlite_has_table(cconn, "asset_preservation") {
+        let mut stmt = cconn.prepare(
+            "SELECT asset_id, member_id, preservation_tier, last_scrub_at_ms, last_scrub_status,
+                    parity_rel_path, parity_redundancy, c2pa_trust_status, c2pa_verified_at_ms
+             FROM asset_preservation",
+        )?;
+        let mut ups = tx.prepare_cached(
+            "INSERT INTO asset_preservation (
+                asset_id, member_id, preservation_tier, last_scrub_at_ms, last_scrub_status,
+                parity_rel_path, parity_redundancy, c2pa_trust_status, c2pa_verified_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(asset_id, member_id) DO UPDATE SET
+                preservation_tier = MAX(asset_preservation.preservation_tier, excluded.preservation_tier),
+                last_scrub_at_ms = CASE WHEN excluded.last_scrub_at_ms > asset_preservation.last_scrub_at_ms THEN excluded.last_scrub_at_ms ELSE asset_preservation.last_scrub_at_ms END,
+                last_scrub_status = CASE WHEN excluded.last_scrub_at_ms > asset_preservation.last_scrub_at_ms THEN excluded.last_scrub_status ELSE asset_preservation.last_scrub_status END,
+                parity_rel_path = COALESCE(excluded.parity_rel_path, asset_preservation.parity_rel_path),
+                parity_redundancy = MAX(asset_preservation.parity_redundancy, excluded.parity_redundancy),
+                c2pa_trust_status = CASE WHEN excluded.c2pa_verified_at_ms > asset_preservation.c2pa_verified_at_ms THEN excluded.c2pa_trust_status ELSE asset_preservation.c2pa_trust_status END,
+                c2pa_verified_at_ms = MAX(asset_preservation.c2pa_verified_at_ms, excluded.c2pa_verified_at_ms)",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let aid: String = r.get(0)?;
+            if !primary_mtimes.contains_key(&aid) {
+                continue;
+            }
+            let _ = ups.execute(params![
+                aid,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, i64>(8)?,
+            ]);
+        }
+    }
 
     // 10. Rebuild `fts_assets` if present so full-text search never drifts out of sync.
     if detect_fts_table(&tx) {
@@ -1761,6 +2218,231 @@ mod tests {
             .unwrap();
         let bms: Vec<serde_json::Value> = serde_json::from_str(&bm_raw).unwrap();
         assert_eq!(bms.len(), 2, "video_bookmarks must merge by id: {bms:?}");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn v100_schema_v4_conflict_merge_mn_tombstones_no_20k_cap_and_v4_tables() {
+        let base = std::env::temp_dir().join(format!(
+            "trove_v100_conflict_v4_{}_{}",
+            std::process::id(),
+            crate::now_ms()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let lib_dir = base.join("MergeV4.trovelib");
+        let mut st = Store::create_managed(&lib_dir, "MergeV4").unwrap();
+
+        let mk = |id: &str| AssetUpsert {
+            asset: AssetRow {
+                id: id.into(),
+                root_id: "managed".into(),
+                rel_path: format!("00/{id}.png"),
+                fs_dev: None,
+                fs_ino: None,
+                content_prefix_sha1: None,
+                content_sha256: None,
+                name: id.into(),
+                ext: "png".into(),
+                mime: Some("image/png".into()),
+                width: Some(100.0),
+                height: Some(100.0),
+                size_bytes: 16,
+                duration_sec: None,
+                btime_ms: 1000,
+                mtime_ms: 1000,
+                file_mtime_ns: 0,
+                star: 0,
+                triage: 0,
+                is_deleted: false,
+                deleted_at_ms: None,
+                is_missing: false,
+                url: String::new(),
+                annotation: String::new(),
+                dominant_rgb: None,
+                palettes_json: None,
+                thumb_rel_path: None,
+                thumb_max_dim: 0,
+                ai_privacy: 0,
+                extra_json: None,
+            },
+            folder_ids: vec!["F1".into()],
+            tags: vec!["zombie_tag".into(), "keep_tag".into()],
+            shadow_tags: Vec::new(),
+            person_ids: Vec::new(),
+            exif: None,
+            ai_meta: None,
+            ocr: None,
+        };
+        st.create_folders_batch(
+            &[crate::FolderCreate {
+                id: "F1".into(),
+                parent_id: None,
+                name: "Folder 1".into(),
+                description: String::new(),
+                icon: String::new(),
+                icon_color: String::new(),
+                source: "virtual".into(),
+                fs_rel_dir: None,
+                sort_order: 0,
+                order_by: "GLOBAL".into(),
+                sort_increase: false,
+                ai_indexing_allowed: true,
+                mcp_visible: true,
+                cloud_ai_allowed: true,
+                blueprint_json: None,
+                extra_json: None,
+            }],
+            "create F1",
+        )
+        .unwrap();
+        st.upsert_assets_batch(&[mk("A1"), mk("A2")], "seed").unwrap();
+        st.link_assets("A1", "A2", "related", None, false, "link").unwrap();
+        st.workflow_mutate_json(
+            "moodboard.upsert",
+            r#"{"id":"MB1","name":"Board","nodes":[{"id":"N1","assetId":"A1","x":0,"y":0,"w":100,"h":100},{"id":"N2","assetId":"A2","x":120,"y":0,"w":100,"h":100}]}"#,
+        )
+        .unwrap();
+        st.workflow_mutate_json(
+            "moodboard_edge.upsert",
+            r#"{"id":"E_ZOMBIE","boardId":"MB1","fromNodeId":"N1","toNodeId":"N2","relationKind":"related"}"#,
+        )
+        .unwrap();
+
+        // Snapshot into a conflict copy BEFORE primary removes M:N edges
+        let conflict_db = lib_dir.join("catalog (conflicted copy 2026-12-07).sqlite");
+        st.conn()
+            .execute("VACUUM INTO ?1", params![conflict_db.to_string_lossy().as_ref()])
+            .unwrap();
+
+        // On conflict copy, add Schema v4 rows (`asset_refs`, `visual_trails`, `trail_steps`, `asset_preservation`)
+        {
+            let cconn = Connection::open(&conflict_db).unwrap();
+            cconn
+                .execute_batch(
+                    "UPDATE assets SET annotation = 'conflict note' WHERE id = 'A1';
+                     INSERT INTO asset_refs (id, asset_id, ref_kind, target_uri, title, updated_at_ms)
+                     VALUES ('CREF1', 'A1', 'obsidian_backlink', 'obsidian://v/c', 'From Conflict', 5000);
+                     INSERT INTO visual_trails (id, name, description, created_at_ms, updated_at_ms)
+                     VALUES ('CTRAIL1', 'Conflict Trail', 'desc', 5000, 5000);
+                     INSERT INTO trail_steps (id, trail_id, asset_id, ref_id, note, sort_order, created_at_ms)
+                     VALUES ('CSTEP1', 'CTRAIL1', 'A1', 'CREF1', 'step1', 1, 5000);
+                     INSERT INTO asset_preservation (asset_id, member_id, preservation_tier, last_scrub_at_ms, last_scrub_status, c2pa_trust_status)
+                     VALUES ('A1', '', 2, 5000, 'ok', 'verified');",
+                )
+                .unwrap();
+        }
+
+        // On primary, remove M:N edges (which writes structured `sync_tombstones`!)
+        st.update_assets_batch(
+            &[crate::AssetPatch {
+                asset_id: "A1".into(),
+                tags: Some(vec!["keep_tag".into()]),
+                folder_ids: Some(Vec::new()),
+                ..Default::default()
+            }],
+            "rm tag & folder",
+        )
+        .unwrap();
+        st.link_assets("A1", "A2", "related", None, true, "unlink").unwrap();
+        st.workflow_mutate_json("moodboard_edge.delete", r#"{"id":"E_ZOMBIE"}"#)
+            .unwrap();
+
+        // Seed 20,050 tombstones into primary `sync_tombstones` to prove ZERO 20k truncation!
+        {
+            let tx = st.conn.unchecked_transaction().unwrap();
+            let mut ins = tx
+                .prepare(
+                    "INSERT OR REPLACE INTO sync_tombstones (entity_type, entity_id, edge_key, hlc)
+                     VALUES ('asset', ?1, '', '01M97F9SM400000000000001')",
+                )
+                .unwrap();
+            for i in 0..20_050 {
+                ins.execute(params![format!("BULK_TOMB_{i:05}")]).unwrap();
+            }
+            drop(ins);
+            tx.commit().unwrap();
+        }
+
+        drop(st);
+
+        let inspection = Store::inspect_sync_conflicts(&lib_dir).unwrap();
+        let sample = inspection.sqlite_diffs.iter().flat_map(|diff| &diff.samples)
+            .find(|item| item.asset_id == "A1").unwrap();
+        assert!(sample.primary_tags.iter().any(|tag| tag == "keep_tag"));
+        assert!(sample.conflict_tags.iter().any(|tag| tag == "zombie_tag"));
+        assert!(!sample.merged_tags.iter().any(|tag| tag == "zombie_tag"));
+        assert_eq!(sample.conflict_annotation, "conflict note");
+
+        // Reopen (conflicted read-only) and resolve via merge
+        {
+            let ro_st = Store::open_managed(&lib_dir).unwrap();
+            assert!(ro_st.has_sync_conflict());
+        }
+        let rep = Store::resolve_sync_conflicts(&lib_dir, "merge_latest", None, None).unwrap();
+        assert_eq!(rep.strategy, "merge_latest");
+        let st = Store::open_managed(&lib_dir).unwrap();
+        assert!(!st.has_sync_conflict());
+
+        // 1. Deleted M:N edges MUST NOT resurrect from the stale conflict copy!
+        let has_zombie_tag: i64 = st
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM asset_tags at JOIN tags t ON t.id = at.tag_id
+                 WHERE at.asset_id = 'A1' AND t.name_lower = 'zombie_tag'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_zombie_tag, 0, "deleted asset_tag edge must not resurrect");
+
+        let has_zombie_folder: i64 = st
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM asset_folders WHERE asset_id = 'A1' AND folder_id = 'F1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_zombie_folder, 0, "deleted asset_folder edge must not resurrect");
+
+        let has_zombie_link: i64 = st
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM asset_links WHERE src_asset_id = 'A1' AND dst_asset_id = 'A2' AND link_kind = 'related'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_zombie_link, 0, "deleted asset_link edge must not resurrect");
+
+        let has_zombie_edge: i64 = st
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM moodboard_edges WHERE id = 'E_ZOMBIE'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(has_zombie_edge, 0, "deleted moodboard_edge must not resurrect");
+
+        // 2. All >20,000 tombstones persisted without 20k truncation!
+        let tomb_cnt: i64 = st
+            .conn()
+            .query_row("SELECT COUNT(*) FROM sync_tombstones", [], |r| r.get(0))
+            .unwrap();
+        assert!(
+            tomb_cnt >= 20_050,
+            "sync_tombstones must NOT truncate at 20,000 (got {tomb_cnt})"
+        );
+
+        // 3. Schema v4 tables merged cleanly from conflict copy
+        assert_eq!(st.load_asset_refs("A1").unwrap().len(), 1);
+        assert_eq!(st.load_visual_trails().unwrap().len(), 1);
+        assert_eq!(st.load_trail_steps("CTRAIL1").unwrap().len(), 1);
+        let pres = st.load_asset_preservation("A1").unwrap();
+        assert_eq!(pres.len(), 1);
+        assert_eq!(pres[0].c2pa_trust_status, "verified");
 
         let _ = fs::remove_dir_all(&base);
     }

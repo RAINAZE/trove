@@ -40,7 +40,22 @@ final class AudioHoverPreviewController: ObservableObject {
     }
 
     @Published private(set) var visualState: HoverVisualState?
-    var onVisualStateChanged: (() -> Void)?
+    private var visualStateListeners: [ObjectIdentifier: () -> Void] = [:]
+
+    func addVisualStateListener(id: ObjectIdentifier, handler: @escaping () -> Void) {
+        visualStateListeners[id] = handler
+    }
+
+    func removeVisualStateListener(id: ObjectIdentifier) {
+        visualStateListeners.removeValue(forKey: id)
+    }
+
+    private func notifyVisualStateListeners() {
+        let listeners = Array(visualStateListeners.values)
+        for listener in listeners {
+            listener()
+        }
+    }
 
     // MARK: - Tuning Constants
 
@@ -500,7 +515,7 @@ final class AudioHoverPreviewController: ObservableObject {
         if ICloudPlatformService.isDataless(path: rawPath) {
             markUnavailable(
                 itemId: itemId,
-                reason: TroveL10n.t("audio.hover.cloud_only", fallback: "仅云端 · 点击下载"),
+                reason: TroveL10n.t("audio.hover.cloud_only", fallback: "仅云端 · 点按下载"),
                 cacheResult: false
             )
             return
@@ -1259,12 +1274,12 @@ final class AudioHoverPreviewController: ObservableObject {
         }
         lastVisualEmitWallTime = CACurrentMediaTime()
         visualState = newState
-        onVisualStateChanged?()
+        notifyVisualStateListeners()
     }
 
     private func clearVisualState() {
         guard visualState != nil else { return }
         visualState = nil
-        onVisualStateChanged?()
+        notifyVisualStateListeners()
     }
 }

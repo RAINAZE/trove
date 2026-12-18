@@ -30,6 +30,11 @@ final class BoundedLRUCache<Key: Hashable, Value> {
         self.maxBytes = max(0, maxBytes)
     }
 
+    deinit {
+        // Both links are strong so hot-path promotions avoid weak-reference traffic.
+        removeAll()
+    }
+
     var count: Int { nodes.count }
     var isEmpty: Bool { nodes.isEmpty }
     var head: Node? { lruHead }
@@ -194,23 +199,12 @@ final class BoundedLRUCache<Key: Hashable, Value> {
         keepingCapacity: Bool = false,
         onEvict: ((Key, Value, Int) -> Void)? = nil
     ) {
-        if let onEvict {
-            var cursor = lruHead
-            while let node = cursor {
-                let next = node.next
-                node.prev = nil
-                node.next = nil
-                onEvict(node.key, node.value, node.cost)
-                cursor = next
-            }
-        } else {
-            var cursor = lruHead
-            while let node = cursor {
-                let next = node.next
-                node.prev = nil
-                node.next = nil
-                cursor = next
-            }
+        var cursor = lruHead
+        while let node = cursor {
+            cursor = node.next
+            node.prev = nil
+            node.next = nil
+            onEvict?(node.key, node.value, node.cost)
         }
         nodes.removeAll(keepingCapacity: keepingCapacity)
         lruHead = nil

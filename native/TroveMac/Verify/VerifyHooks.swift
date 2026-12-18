@@ -85,7 +85,7 @@ extension MetalWallHostView {
         let fSeq = renderer.nextFrameNumber()
         let ringSlot = renderer.activeRingSlot
 
-        if overlayChromeAlpha <= 0.01 || activeLayout == nil {
+        if activeLayout == nil {
             renderer.beginOverlayChromeCollection()
         } else if let st = appState, let lay = activeLayout, let lib = st.libHandle, resizeSession == nil && zoomSession == nil {
             prepareNormalWallOverlaysBeforeBlit(
@@ -112,6 +112,19 @@ extension MetalWallHostView {
             ringSlot: ringSlot,
             completedFrame: renderer.completedFrameNumber
         )
+        let snapNowT = CACurrentMediaTime()
+        let preparedZoomComp = encodeZoomOffscreenTopLayerIfNeeded(
+            commandBuffer: cb,
+            targetTexture: target,
+            renderer: renderer,
+            pipeline: pipeline,
+            renderViewportSize: bounds.size,
+            visibleViewportSize: bounds.size,
+            scale: scale,
+            nowT: snapNowT,
+            ringSlot: ringSlot,
+            updateSideEffects: false
+        )
         guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else {
             renderer.signalFrameCompletion(commandBuffer: cb, frameNumber: fSeq)
             cb.commit()
@@ -126,9 +139,10 @@ extension MetalWallHostView {
             renderViewportSize: bounds.size,
             visibleViewportSize: bounds.size,
             scale: scale,
-            nowT: CACurrentMediaTime(),
+            nowT: snapNowT,
             ringSlot: ringSlot,
-            updateSideEffects: false
+            updateSideEffects: false,
+            preparedZoomComposite: preparedZoomComp
         )
         enc.endEncoding()
         TroveMetalCapabilities.synchronizeForCPUReadback(texture: target, on: cb)
@@ -221,6 +235,25 @@ struct E2ECaseResult {
     let durationMs: Double
     let detail: String
     let metrics: [String: Any]
+    let skipped: Bool
+
+    init(
+        suite: String,
+        name: String,
+        passed: Bool,
+        durationMs: Double,
+        detail: String,
+        metrics: [String: Any],
+        skipped: Bool = false
+    ) {
+        self.suite = suite
+        self.name = name
+        self.passed = passed
+        self.durationMs = durationMs
+        self.detail = detail
+        self.metrics = metrics
+        self.skipped = skipped
+    }
 
     func toDict() -> [String: Any] {
         var d: [String: Any] = [
@@ -230,6 +263,9 @@ struct E2ECaseResult {
             "duration_ms": (durationMs * 1000.0).rounded() / 1000.0,
             "detail": detail,
         ]
+        if skipped {
+            d["skipped"] = true
+        }
         if !metrics.isEmpty {
             d["metrics"] = metrics
         }
@@ -288,7 +324,55 @@ private final class OffscreenVerifyWindow: NSWindow {
 }
 
 enum E2EProbeUtil {
-    // MARK: - Case Runner & Assertions
+    /// A supplied bundle must be checked even if it is missing. Verify-only runs may have no app.
+    static func appBundle(in root: URL) -> URL? {
+        if let selected = ProcessInfo.processInfo.environment["TROVE_VERIFY_APP"] {
+            return URL(fileURLWithPath: selected, relativeTo: root)
+        }
+        #if arch(x86_64)
+        let app = root.appendingPathComponent("dist/x86_64/TroveNative.app")
+        #else
+        let app = root.appendingPathComponent("dist/TroveNative.app")
+        #endif
+        return FileManager.default.fileExists(atPath: app.path) ? app : nil
+    }
+
+    // MARK: - Case Runner, Filtering & Assertions
+
+    /// Optional case filter set by `--e2e-suite --case <substr>` (supports comma-separated substrings;
+    /// matched case-insensitively against `name` or `suite/name`).
+    @MainActor
+    static var caseFilter: String? = nil
+
+    @MainActor
+    static func matchesCaseFilter(suite: String, name: String) -> Bool {
+        guard let raw = caseFilter?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return true
+        }
+        let tokens = raw
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return true }
+        let lowerName = name.lowercased()
+        let lowerFull = "\(suite.lowercased())/\(lowerName)"
+        return tokens.contains { tok in
+            lowerName.contains(tok) || lowerFull.contains(tok)
+        }
+    }
+
+    @MainActor
+    static func makeSkippedResult(suite: String, name: String) -> E2ECaseResult {
+        E2ECaseResult(
+            suite: suite,
+            name: name,
+            passed: true,
+            durationMs: 0.0,
+            detail: "skipped by --case filter '\(caseFilter ?? "")'",
+            metrics: [:],
+            skipped: true
+        )
+    }
 
     @MainActor
     static func runCase(
@@ -296,6 +380,9 @@ enum E2EProbeUtil {
         name: String,
         _ body: @MainActor () async throws -> ProbeCaseOutcome
     ) async -> E2ECaseResult {
+        if !matchesCaseFilter(suite: suite, name: name) {
+            return makeSkippedResult(suite: suite, name: name)
+        }
         let t0 = CFAbsoluteTimeGetCurrent()
         do {
             let out = try await body()
@@ -783,7 +870,7 @@ enum E2EProbeUtil {
                 let bpr = CVPixelBufferGetBytesPerRow(pixelBuffer)
                 let ptr = base.assumingMemoryBound(to: UInt8.self)
                 let r = UInt8((40 + f * 14) % 255)
-                let g = UInt8((180 - f * 8 + 255) % 255)
+                let g = UInt8((180 + 255 - (f * 8) % 255) % 255)
                 let b = UInt8((90 + f * 10) % 255)
                 for y in 0..<height {
                     let row = ptr.advanced(by: y * bpr)
@@ -1394,5 +1481,41 @@ func verifySendRawHTTP(
         }
     }
     return VerifyRawHTTPResponse(statusCode: code, headers: hdrs, body: bodyData)
+}
+
+// MARK: - Suite: v100_zoom Real-Metal 6-Scenario Smoke Integration
+
+@MainActor
+func runV100ZoomRealMetalSmokeCase(tempRoot: URL) async -> E2ECaseResult {
+    await E2EProbeUtil.runCase(suite: "v100_zoom", name: "real_metal_zoom_branch_smoke_6_scenarios") {
+        let smoke = await runZoomBranchSmoke(
+            scenarioIDs: kZoomBranchDefaultSmokeScenarioIDs,
+            tempRoot: tempRoot,
+            outDir: nil
+        )
+        let metrics: [String: Any] = [
+            "requested_scenarios": kZoomBranchDefaultSmokeScenarioIDs,
+            "expected_count": kZoomBranchDefaultSmokeScenarioIDs.count,
+            "passed_scenarios": smoke.passed,
+            "failed_severe": smoke.failedSevere,
+        ]
+        try E2EProbeUtil.expect(
+            smoke.failedSevere == 0 && smoke.passed == kZoomBranchDefaultSmokeScenarioIDs.count,
+            "Real-Metal zoom branch smoke failed: \(smoke.summary)",
+            metrics: metrics
+        )
+        return ProbeCaseOutcome(
+            passed: true,
+            detail: "Real-Metal zoom branch smoke passed (\(smoke.summary))",
+            metrics: metrics
+        )
+    }
+}
+
+@MainActor
+func runV100ZoomProbeSuite(tempRoot: URL) async -> [E2ECaseResult] {
+    var results = await runV100ZoomCraftSuite(tempRoot: tempRoot)
+    results.append(await runV100ZoomRealMetalSmokeCase(tempRoot: tempRoot))
+    return results
 }
 #endif

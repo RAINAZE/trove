@@ -150,7 +150,7 @@ pub fn split_rel_dir_and_stem(rel_path: &str) -> (String, String) {
 }
 
 #[inline]
-fn is_camera_raw_ext(ext: &str) -> bool {
+pub fn is_camera_raw_ext(ext: &str) -> bool {
     matches!(
         ext,
         "raw"
@@ -171,13 +171,25 @@ fn is_camera_raw_ext(ext: &str) -> bool {
     )
 }
 
+pub fn is_camera_preview_ext(ext: &str) -> bool {
+    matches!(ext, "jpg" | "jpeg" | "heic" | "heif")
+}
+
+pub fn is_design_preview_ext(ext: &str) -> bool {
+    matches!(ext, "png" | "jpg" | "jpeg" | "webp")
+}
+
+pub fn capture_times_match(a: Option<i64>, b: Option<i64>) -> bool {
+    a.zip(b).is_none_or(|(a, b)| a.abs_diff(b) <= 5_000)
+}
+
 #[inline]
 fn is_preview_raster_ext(ext: &str) -> bool {
     matches!(ext, "jpg" | "jpeg" | "heic" | "heif" | "png" | "webp")
 }
 
 #[inline]
-fn is_design_source_ext(ext: &str) -> bool {
+pub fn is_design_source_ext(ext: &str) -> bool {
     matches!(
         ext,
         "psd"
@@ -740,7 +752,7 @@ pub fn detect_bundles_in_dir(
                 .copied()
                 .find(|c| is_camera_raw_ext(&c.ext_lower));
             let preview_item = items.iter().copied().find(|c| {
-                matches!(c.ext_lower.as_str(), "jpg" | "jpeg" | "heic" | "heif")
+                is_camera_preview_ext(&c.ext_lower)
             });
             let xmp_item = items.iter().copied().find(|c| c.ext_lower == "xmp");
 
@@ -752,10 +764,8 @@ pub fn detect_bundles_in_dir(
             }
             if let Some(prev) = preview_item {
                 // Guard: if both have taken_at_ms, require <= 5000 ms delta
-                if let (Some(t1), Some(t2)) = (raw.hint.taken_at_ms, prev.hint.taken_at_ms) {
-                    if (t1 - t2).abs() > 5_000 {
-                        continue;
-                    }
+                if !capture_times_match(raw.hint.taken_at_ms, prev.hint.taken_at_ms) {
+                    continue;
                 }
             }
 
@@ -1353,7 +1363,7 @@ pub fn detect_bundles_in_dir(
                 continue;
             }
             if is_design_source_ext(&c.ext_lower)
-                || matches!(c.ext_lower.as_str(), "png" | "jpg" | "jpeg" | "webp")
+                || is_design_preview_ext(&c.ext_lower)
             {
                 by_design_stem
                     .entry(c.file_stem.to_ascii_lowercase())
@@ -1375,7 +1385,7 @@ pub fn detect_bundles_in_dir(
                 .find(|c| !claimed.contains(c.id.as_str()) && is_design_source_ext(&c.ext_lower));
             let prev = items.iter().copied().find(|c| {
                 !claimed.contains(c.id.as_str())
-                    && matches!(c.ext_lower.as_str(), "png" | "jpg" | "jpeg" | "webp")
+                    && is_design_preview_ext(&c.ext_lower)
             });
             if let (Some(p), Some(img)) = (proj, prev) {
                 claimed.insert(p.id.as_str());

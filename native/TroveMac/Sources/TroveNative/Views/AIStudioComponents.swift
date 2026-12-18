@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - Shared Surface & Section Primitives
@@ -93,9 +94,24 @@ struct AIStatusBadge: View {
     let text: String
     let style: Style
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
     init(_ text: String, style: Style = .neutral) {
         self.text = text
         self.style = style
+    }
+
+    private var accentForeground: Color {
+        let base = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? NSColor.systemBlue
+        if colorScheme == .dark {
+            let fraction: CGFloat = (contrast == .increased) ? 0.62 : 0.48
+            return Color(nsColor: base.blended(withFraction: fraction, of: .white) ?? base)
+        }
+        if contrast == .increased {
+            return Color(nsColor: base.blended(withFraction: 0.18, of: .black) ?? base)
+        }
+        return Color.accentColor
     }
 
     var body: some View {
@@ -113,14 +129,21 @@ struct AIStatusBadge: View {
                 )
         case .accent:
             Text(text)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(Color.accentColor)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(accentForeground)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2.5)
-                .background(Color.accentColor.opacity(0.12), in: Capsule())
+                .background(
+                    Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.12),
+                    in: Capsule()
+                )
                 .overlay(
                     Capsule()
-                        .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 0.5)
+                        .strokeBorder(
+                            (colorScheme == .dark ? accentForeground : Color.accentColor)
+                                .opacity(contrast == .increased ? 0.55 : (colorScheme == .dark ? 0.38 : 0.28)),
+                            lineWidth: 0.5
+                        )
                 )
         case .active:
             HStack(spacing: 5) {
@@ -184,7 +207,7 @@ struct AICoverageMeter: View {
             }
         }
         .frame(height: 3)
-        .animation(.easeOut(duration: 0.16), value: fraction)
+        .troveMotion(.easeOut(duration: 0.16), value: fraction)
     }
 }
 
@@ -236,7 +259,7 @@ struct AIActivityBanner: View {
         case compact
     }
 
-    @ObservedObject var appState: AppState
+    let appState: AppState
     let style: Style
 
     @ObservedObject private var models: AIModelManager
@@ -342,14 +365,16 @@ struct AIActivityBanner: View {
                     downloadErrorCard
                 }
                 if !tasks.isEmpty {
-                    if scheduler.throttleLevel == .paused {
+                    if scheduler.throttleLevel == .memoryPressure {
+                        AIWarningBanner(scheduler.throttleLevel.label)
+                    } else if scheduler.throttleLevel == .paused {
                         AIWarningBanner("系统处于高热状态（\(scheduler.thermalStateDisplayLabel)），后台 AI 算力已自动暂停，降温后自动恢复。")
                     }
                     activeTasksCard(tasks)
                 }
             }
-            .animation(.easeOut(duration: 0.16), value: tasks.count)
-            .animation(.easeOut(duration: 0.16), value: hasDownloadError)
+            .troveMotion(.easeOut(duration: 0.16), value: tasks.count)
+            .troveMotion(.easeOut(duration: 0.16), value: hasDownloadError)
         }
     }
 
@@ -366,7 +391,9 @@ struct AIActivityBanner: View {
                     .font(isCompact ? .caption : .subheadline)
                     .foregroundStyle(.orange)
 
-                Text(packName.map { "\($0) 安装未完成" } ?? "模型安装未完成")
+                Text(packName.map {
+                    TroveL10n.f("ai.task.install_incomplete_named", fallback: "%@ 安装未完成", $0)
+                } ?? TroveL10n.t("ai.task.install_incomplete", fallback: "模型安装未完成"))
                     .font(isCompact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -374,7 +401,7 @@ struct AIActivityBanner: View {
                 Spacer(minLength: 6)
 
                 if let pid = p.packId {
-                    Button("重试") {
+                    Button(TroveL10n.t("common.retry", fallback: "重试")) {
                         models.startInstall(packId: pid)
                     }
                     .buttonStyle(.bordered)
@@ -391,8 +418,8 @@ struct AIActivityBanner: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("关闭错误提示")
-                .accessibilityLabel("关闭下载错误提示")
+                .help(TroveL10n.t("ai.task.dismiss_error", fallback: "关闭错误提示"))
+                .accessibilityLabel(TroveL10n.t("ai.task.dismiss_error_a11y", fallback: "关闭下载错误提示"))
             }
 
             if let err = p.error, !err.isEmpty {
@@ -488,12 +515,12 @@ struct AIActivityBanner: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Button("取消") {
+                Button(TroveL10n.t("common.cancel", fallback: "取消")) {
                     models.cancelDownload()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(isCompact ? .mini : .small)
-                .accessibilityLabel("取消模型下载")
+                .accessibilityLabel(TroveL10n.t("ai.task.cancel_download_a11y", fallback: "取消模型下载"))
             }
 
             if isIndeterminate {
@@ -531,19 +558,19 @@ struct AIActivityBanner: View {
                     .foregroundStyle(Color.accentColor)
                     .frame(width: isCompact ? 16 : 18)
 
-                Text("正在建立语义索引")
+                Text(TroveL10n.t("ai.task.semantic_building", fallback: "正在建立语义索引"))
                     .font(isCompact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
 
-                Button("暂停") {
+                Button(TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停")) {
                     semantic.cancelBuild()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(isCompact ? .mini : .small)
-                .help("暂停并保存已完成的索引进度")
-                .accessibilityLabel("暂停语义索引构建")
+                .help(TroveL10n.t("ai.task.semantic_pause_help", fallback: "暂停并保存已完成的索引进度"))
+                .accessibilityLabel(TroveL10n.t("ai.task.semantic_pause_a11y", fallback: "暂停语义索引构建"))
             }
 
             if hasTotal {
@@ -558,15 +585,15 @@ struct AIActivityBanner: View {
 
             HStack {
                 Text(hasTotal
-                    ? "已处理 \(TroveFormat.count(semantic.indexedCount)) / \(TroveFormat.count(total)) 项"
-                    : "正在准备素材列表…")
+                    ? TroveL10n.f("ai.task.processed_n_of_m", fallback: "已处理 %@ / %@ 项", TroveFormat.count(semantic.indexedCount), TroveFormat.count(total))
+                    : TroveL10n.t("ai.task.preparing_assets", fallback: "正在准备素材列表…"))
                     .font((isCompact ? Font.caption2 : Font.caption).monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
                 if semantic.itemsPerSec > 0.1 {
                     Text(isCompact
-                        ? String(format: "%.1f 项/秒 · %d%%", semantic.itemsPerSec, pct)
-                        : String(format: "%.1f 项/秒 · 剩余约 %.0f 秒", semantic.itemsPerSec, semantic.etaSeconds))
+                        ? TroveL10n.f("ai.task.rate_pct", fallback: "%.1f 项/秒 · %d%%", semantic.itemsPerSec, pct)
+                        : TroveL10n.f("aistudio.sem.rate_eta", fallback: "%.1f 项/秒 · 剩余约 %d 秒", semantic.itemsPerSec, Int(semantic.etaSeconds.rounded())))
                         .font((isCompact ? Font.caption2 : Font.caption).monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else if hasTotal {
@@ -587,18 +614,18 @@ struct AIActivityBanner: View {
                     .foregroundStyle(Color.accentColor)
                     .frame(width: isCompact ? 16 : 18)
 
-                Text("正在编码视频关键帧语义")
+                Text(TroveL10n.t("ai.task.video_kf_encoding", fallback: "正在编码视频关键帧语义"))
                     .font(isCompact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
 
-                Button("暂停") {
+                Button(TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停")) {
                     semantic.cancelVideoKeyframeIndexing()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(isCompact ? .mini : .small)
-                .accessibilityLabel("暂停视频关键帧编码")
+                .accessibilityLabel(TroveL10n.t("ai.task.video_kf_pause_a11y", fallback: "暂停视频关键帧编码"))
             }
             ProgressView()
                 .progressViewStyle(.linear)
@@ -619,19 +646,19 @@ struct AIActivityBanner: View {
                     .foregroundStyle(Color.accentColor)
                     .frame(width: isCompact ? 16 : 18)
 
-                Text("正在识别人物与人脸")
+                Text(TroveL10n.t("ai.task.face_scanning", fallback: "正在识别人物与人脸"))
                     .font(isCompact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
 
-                Button("暂停") {
+                Button(TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停")) {
                     face.cancelScan()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(isCompact ? .mini : .small)
-                .help("暂停并保存检查点进度，下次自动续扫")
-                .accessibilityLabel("暂停人物识别扫描")
+                .help(TroveL10n.t("ai.task.face_pause_help", fallback: "暂停并保存检查点进度，下次自动续扫"))
+                .accessibilityLabel(TroveL10n.t("ai.task.face_pause_a11y", fallback: "暂停人物识别扫描"))
             }
 
             if hasTotal {
@@ -646,8 +673,8 @@ struct AIActivityBanner: View {
 
             HStack {
                 Text(hasTotal
-                    ? "已扫描 \(TroveFormat.count(face.scannedCount)) / \(TroveFormat.count(total)) 项"
-                    : "正在准备扫描…")
+                    ? TroveL10n.f("ai.task.scanned_n_of_m", fallback: "已扫描 %@ / %@ 项", TroveFormat.count(face.scannedCount), TroveFormat.count(total))
+                    : TroveL10n.t("ai.task.preparing_scan", fallback: "正在准备扫描…"))
                     .font((isCompact ? Font.caption2 : Font.caption).monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -673,19 +700,19 @@ struct AIActivityBanner: View {
                     .foregroundStyle(Color.accentColor)
                     .frame(width: isCompact ? 16 : 18)
 
-                Text("正在识别图内文字")
+                Text(TroveL10n.t("ai.task.ocr_running", fallback: "正在识别图内文字"))
                     .font(isCompact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
 
-                Button("暂停") {
+                Button(TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停")) {
                     vision.cancelOCR()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(isCompact ? .mini : .small)
-                .help("暂停并保存已识别的文字")
-                .accessibilityLabel("暂停文字识别")
+                .help(TroveL10n.t("ai.task.ocr_pause_help", fallback: "暂停并保存已识别的文字"))
+                .accessibilityLabel(TroveL10n.t("ai.task.ocr_pause_a11y", fallback: "暂停文字识别"))
             }
 
             if hasTotal {
@@ -700,8 +727,8 @@ struct AIActivityBanner: View {
 
             HStack {
                 Text(hasTotal
-                    ? "已处理 \(TroveFormat.count(vision.ocrProcessedCount)) / \(TroveFormat.count(total)) 项"
-                    : "正在准备扫描…")
+                    ? TroveL10n.f("ai.task.processed_n_of_m", fallback: "已处理 %@ / %@ 项", TroveFormat.count(vision.ocrProcessedCount), TroveFormat.count(total))
+                    : TroveL10n.t("ai.task.preparing_scan", fallback: "正在准备扫描…"))
                     .font((isCompact ? Font.caption2 : Font.caption).monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -727,19 +754,19 @@ struct AIActivityBanner: View {
                     .foregroundStyle(Color.accentColor)
                     .frame(width: isCompact ? 16 : 18)
 
-                Text("正在构建离线视觉特征")
+                Text(TroveL10n.t("ai.task.vision_building", fallback: "正在构建离线视觉特征"))
                     .font(isCompact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
 
-                Button("暂停") {
+                Button(TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停")) {
                     vision.cancelFeaturePrints()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(isCompact ? .mini : .small)
-                .help("暂停并保存已构建的特征")
-                .accessibilityLabel("暂停离线视觉特征构建")
+                .help(TroveL10n.t("ai.task.vision_pause_help", fallback: "暂停并保存已构建的特征"))
+                .accessibilityLabel(TroveL10n.t("ai.task.vision_pause_a11y", fallback: "暂停离线视觉特征构建"))
             }
 
             if hasTotal {
@@ -754,8 +781,8 @@ struct AIActivityBanner: View {
 
             HStack {
                 Text(hasTotal
-                    ? "已处理 \(TroveFormat.count(vision.visionProcessedCount)) / \(TroveFormat.count(total)) 项"
-                    : "正在准备构建…")
+                    ? TroveL10n.f("ai.task.processed_n_of_m", fallback: "已处理 %@ / %@ 项", TroveFormat.count(vision.visionProcessedCount), TroveFormat.count(total))
+                    : TroveL10n.t("ai.task.preparing_build", fallback: "正在准备构建…"))
                     .font((isCompact ? Font.caption2 : Font.caption).monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -781,18 +808,18 @@ struct AIActivityBanner: View {
                     .foregroundStyle(Color.accentColor)
                     .frame(width: isCompact ? 16 : 18)
 
-                Text("正在执行 AI 辅助审片")
+                Text(TroveL10n.t("ai.task.culling_running", fallback: "正在执行 AI 辅助审片"))
                     .font(isCompact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
 
-                Button("暂停") {
+                Button(TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停")) {
                     culling.cancelAnalysis()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(isCompact ? .mini : .small)
-                .accessibilityLabel("暂停 AI 辅助审片")
+                .accessibilityLabel(TroveL10n.t("ai.task.culling_pause_a11y", fallback: "暂停 AI 辅助审片"))
             }
 
             if hasTotal {
@@ -807,8 +834,8 @@ struct AIActivityBanner: View {
 
             HStack {
                 Text(hasTotal
-                    ? "已评估 \(TroveFormat.count(culling.processedCount)) / \(TroveFormat.count(total)) 项"
-                    : "正在分析美学与清晰度…")
+                    ? TroveL10n.f("ai.task.evaluated_n_of_m", fallback: "已评估 %@ / %@ 项", TroveFormat.count(culling.processedCount), TroveFormat.count(total))
+                    : TroveL10n.t("intelligence.popover.cull.running", fallback: "正在分析美学与清晰度…"))
                     .font((isCompact ? Font.caption2 : Font.caption).monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -834,18 +861,18 @@ struct AIActivityBanner: View {
                     .foregroundStyle(Color.accentColor)
                     .frame(width: isCompact ? 16 : 18)
 
-                Text("Local VLM 正在理解画面")
+                Text(TroveL10n.t("ai.task.vlm_running", fallback: "正在本地理解画面语义"))
                     .font(isCompact ? .caption.weight(.medium) : .subheadline.weight(.medium))
                     .lineLimit(1)
 
                 Spacer(minLength: 6)
 
-                Button("暂停") {
+                Button(TroveL10n.t("intelligence.popover.btn.pause", fallback: "暂停")) {
                     vlm.cancelEnrichment()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(isCompact ? .mini : .small)
-                .accessibilityLabel("暂停 Local VLM 分析")
+                .accessibilityLabel(TroveL10n.t("ai.task.vlm_pause_a11y", fallback: "暂停本地视觉理解"))
             }
 
             ProgressView(value: min(1.0, max(0.0, vlm.enrichProgress)))
@@ -854,8 +881,8 @@ struct AIActivityBanner: View {
 
             HStack {
                 Text(hasTotal
-                    ? "已理解 \(TroveFormat.count(vlm.enrichProcessed)) / \(TroveFormat.count(total)) 项"
-                    : "正在连接本机 VLM…")
+                    ? TroveL10n.f("ai.task.understood_n_of_m", fallback: "已理解 %@ / %@ 项", TroveFormat.count(vlm.enrichProcessed), TroveFormat.count(total))
+                    : TroveL10n.t("ai.task.vlm_connecting", fallback: "正在连接本机视觉模型…"))
                     .font((isCompact ? Font.caption2 : Font.caption).monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()

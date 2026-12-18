@@ -29,21 +29,22 @@ extension AppState {
             isLoadingLibrary = true
         }
 
-        let (res, ok, sum) = await executeOnWriteQueue(lib: lib) { lib, jdir in
+        let (res, _, sum) = await executeOnWriteQueue(lib: lib) { lib, jdir in
             let res = operation(lib, jdir)
-            return (res, FFIJSON.isSuccess(res))
+            return (res, FFIJSON.didCommit(res))
         }
+        guard libHandle === lib else { return nil }
+        let ok = FFIJSON.isSuccess(res)
         let outcome = SerializedWriteOutcome(
             ok: ok,
             response: res,
-            summary: sum,
+            summary: ok ? sum : nil,
             errorMessage: res?["message"] as? String
         )
 
         if showBusySpinner {
             isLoadingLibrary = false
         }
-        guard libHandle === lib else { return outcome }
 
         if outcome.ok {
             if reloadSQLiteWorkflow && libraryKind != .eagleLegacy {
@@ -58,12 +59,12 @@ extension AppState {
                 refreshSummary()
             }
             if refreshQuery {
-                pendingScrollAnchor = wallView?.captureScrollAnchor()
+                pendingScrollAnchor = captureActiveScrollAnchor()
                 runQueryAndLayout()
             }
             loadPrimaryInspector()
         } else {
-            refreshWritableStatus(silent: true)
+            handleWriteFailure(res, lib: lib)
         }
 
         return outcome
@@ -72,9 +73,7 @@ extension AppState {
     // MARK: - Duplicate Detection & Merging
 
     func openCompare(indices: [UInt32]) {
-        let valid = Array(indices.prefix(4))
-        guard !valid.isEmpty else { return }
-        compareItemIndices = valid
+        startReview(.compare, indices: indices, source: .group)
     }
 
     func scanDuplicates(
@@ -442,12 +441,16 @@ extension AppState {
             let trashDesc = libraryKind == .inPlaceFolder
                 ? TroveL10n.t("dup.toast.hidden_verb", fallback: "已隐藏")
                 : TroveL10n.t("dup.toast.trashed_verb", fallback: "已移入废纸篓")
-            showToast(TroveL10n.f(
-                "dup.toast.merged_single",
-                fallback: "已合并保留所选素材，%d 项重复副本%@（可用 ⌘Z 撤销）",
-                cleanDrops.count,
-                trashDesc
-            ))
+            showToast(
+                TroveL10n.f(
+                    "toast.dup.merged_single",
+                    fallback: "已合并保留所选素材，%d 项重复副本%@",
+                    cleanDrops.count,
+                    trashDesc
+                ),
+                severity: .info,
+                undoable: canUndo
+            )
             return true
         } else {
             showToast(outcome.errorMessage ?? TroveL10n.t("dup.toast.merge_failed", fallback: "合并重复条目失败"))
@@ -530,15 +533,19 @@ extension AppState {
             } else {
                 refreshSummary()
             }
-            pendingScrollAnchor = wallView?.captureScrollAnchor()
+            pendingScrollAnchor = captureActiveScrollAnchor()
             runQueryAndLayout()
             loadPrimaryInspector()
-            showToast(TroveL10n.f(
-                "dup.toast.merged_all",
-                fallback: "已合并 %d 组，清理 %d 项重复素材（可用 ⌘Z 撤销）",
-                batchStats.mergedGroups,
-                batchStats.mergedDrops
-            ))
+            showToast(
+                TroveL10n.f(
+                    "toast.dup.merged_all",
+                    fallback: "已合并 %d 组，清理 %d 项重复素材",
+                    batchStats.mergedGroups,
+                    batchStats.mergedDrops
+                ),
+                severity: .info,
+                undoable: canUndo
+            )
         } else {
             refreshWritableStatus(silent: true)
             showToast(batchStats.lastError ?? TroveL10n.t("dup.toast.merge_all_failed", fallback: "批量合并重复组失败"))
@@ -578,9 +585,9 @@ extension AppState {
             return await exportApplePhotosItems(ids: cleanIds, request: request)
         }
 
-        // On-demand iCloud hydration gate: materialize any SF_DATALESS export targets with visible
+        // On-demand cloud hydration gate: materialize any SF_DATALESS export targets with visible
         // progress before invoking Rust export so batch export never stalls or fails on cloud stubs.
-        if isICloudLibrary {
+        if supportsCloudHydration {
             var datalessIds: [String] = []
             for iid in cleanIds {
                 if let idx = itemIndex(forItemId: iid),
@@ -637,11 +644,21 @@ extension AppState {
                         fallback: "已导出 %lld 项（%@）",
                         res.exportedCount,
                         TroveFormat.bytesU64(res.totalBytes)
-                    )
+                    ),
+                    severity: .success,
+                    viewActionTitle: TroveL10n.t("toast.action.reveal_in_finder", fallback: "在访达中显示"),
+                    onView: { @MainActor in
+                        NSWorkspace.shared.activateFileViewerSelecting([outDirURL])
+                    }
                 )
             } else if res.exportedCount > 0 {
                 showToast(
-                    TroveL10n.f("batchops.s2.export.done_partial", fallback: "已导出 %lld 项，失败 %lld 项", res.exportedCount, res.failedCount)
+                    TroveL10n.f("batchops.s2.export.done_partial", fallback: "已导出 %lld 项，失败 %lld 项", res.exportedCount, res.failedCount),
+                    severity: .warning,
+                    viewActionTitle: TroveL10n.t("toast.action.reveal_in_finder", fallback: "在访达中显示"),
+                    onView: { @MainActor in
+                        NSWorkspace.shared.activateFileViewerSelecting([outDirURL])
+                    }
                 )
             } else if let firstErr = res.errors.first {
                 showToast(TroveL10n.f("batchops.s2.export.failed_detail", fallback: "导出失败：%@", firstErr))
@@ -769,7 +786,11 @@ extension AppState {
             if isViewingDeletedTag {
                 setScope(.all)
             }
-            showToast(TroveL10n.f("batchops.s2.tag.deleted", fallback: "已删除标签 #%@（可用 ⌘Z 撤销）", clean))
+            showToast(
+                TroveL10n.f("toast.tag.deleted", fallback: "已删除标签 #%@", clean),
+                severity: .info,
+                undoable: canUndo
+            )
             return true
         } else {
             showToast(outcome.errorMessage ?? TroveL10n.t("batchops.s2.tag.delete_failed", fallback: "删除标签失败"))
@@ -818,12 +839,16 @@ extension AppState {
             if isViewingDeletedTag {
                 setScope(.all)
             } else {
-                pendingScrollAnchor = wallView?.captureScrollAnchor()
+                pendingScrollAnchor = captureActiveScrollAnchor()
                 runQueryAndLayout()
                 loadPrimaryInspector()
             }
             if counts.failed == 0 {
-                showToast(TroveL10n.f("batchops.s2.tag.batch_deleted", fallback: "已批量删除 %lld 个全局标签（可用 ⌘Z 撤销）", counts.deleted))
+                showToast(
+                    TroveL10n.f("toast.tag.batch_deleted", fallback: "已批量删除 %lld 个全局标签", counts.deleted),
+                    severity: .info,
+                    undoable: canUndo
+                )
             } else {
                 showToast(
                     TroveL10n.f("batchops.s2.tag.batch_deleted_partial", fallback: "已删除 %lld 个标签，%lld 个删除失败", counts.deleted, counts.failed),
@@ -1129,23 +1154,29 @@ extension AppState {
     func updateItemsAsync(
         ids: [String],
         spec: [String: Any],
+        triage: TriageFlag? = nil,
         successToast: String? = nil
     ) async -> Bool {
         guard !ids.isEmpty, !spec.isEmpty else { return false }
 
-        var normalizedSpec = spec
-        if let addT = spec["addTags"] as? [String], !addT.isEmpty {
-            normalizedSpec["addTags"] = addT.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
+        var normalized = spec
+        if let tags = spec["addTags"] as? [String] {
+            normalized["addTags"] = canonicalTags(tags)
         }
-        let specCopy = normalizedSpec
-
+        let specCopy = itemUpdatePayload(normalized, triage: triage)
         guard let outcome = await runSerializedWriteAsync(
+            refreshQuery: triage == nil,
             operation: { handle, jdir in
                 handle.updateItems(ids: ids, spec: specCopy, journalDir: jdir)
             }
         ) else { return false }
 
         if outcome.ok {
+            if let triage {
+                reflectItemUpdate(outcome.response, submitted: ids, triage: triage)
+                pendingScrollAnchor = captureActiveScrollAnchor()
+                runQueryAndLayout()
+            }
             if let successToast, !successToast.isEmpty {
                 showToast(successToast)
             }
@@ -1203,11 +1234,10 @@ extension AppState {
     }
 
     @discardableResult
-    func updateSelectedURL(_ url: String) async -> Bool {
-        let ids = selectedItemIds()
-        guard !ids.isEmpty else { return false }
+    func updateItemURL(itemId: String, url: String) async -> Bool {
+        guard !itemId.isEmpty else { return false }
         let clean = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        if ids.count == 1 {
+        if (inspector.selectedDetail?["id"] as? String) == itemId {
             inspector.urlDraft = clean
             if var det = inspector.selectedDetail {
                 det["url"] = clean
@@ -1218,143 +1248,28 @@ extension AppState {
             ? TroveL10n.t("batchops.s2.batch.cleared_url", fallback: "已清空来源链接")
             : TroveL10n.t("batchops.s2.batch.updated_url", fallback: "已更新来源链接")
         return await updateItemsAsync(
-            ids: ids,
+            ids: [itemId],
             spec: ["url": clean],
             successToast: toast
         )
     }
 
-    private struct RenameSourceItem: Sendable {
-        let id: String
-        let name: String
-        let ext: String
-        let dateStr: String
-        let camera: String
-        let dims: String
-        let folder: String
-        let parentDirCanonical: String
-    }
-
-    private nonisolated static func sanitizeFilenameToken(_ raw: String) -> String {
-        let cleaned = raw
-            .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: "\\", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned
-    }
-
-    private nonisolated static func renderMetadataTokens(
-        in text: String,
-        item: RenameSourceItem
-    ) -> String {
-        text
-            .replacingOccurrences(of: "{date}", with: item.dateStr)
-            .replacingOccurrences(of: "{camera}", with: item.camera)
-            .replacingOccurrences(of: "{w}x{h}", with: item.dims)
-            .replacingOccurrences(of: "{folder}", with: item.folder)
-            .replacingOccurrences(of: "{ext}", with: item.ext)
-    }
-
-    private nonisolated static func computeLocalBatchRenameRows(
-        items: [RenameSourceItem],
-        request: BatchRenameRequest,
-        checkDiskCollisions: Bool
-    ) -> [BatchRenamePreviewRow] {
-        var compiledRegex: NSRegularExpression? = nil
-        var regexError: String? = nil
-        if request.useRegex && !request.findText.isEmpty {
-            let opts: NSRegularExpression.Options = request.caseSensitive ? [] : [.caseInsensitive]
-            do {
-                compiledRegex = try NSRegularExpression(pattern: request.findText, options: opts)
-            } catch {
-                regexError = TroveL10n.f("batchops.s2.rename.invalid_regex", fallback: "正则表达式无效：%@", error.localizedDescription)
-            }
+    @discardableResult
+    func updateSelectedURL(_ url: String) async -> Bool {
+        let ids = selectedItemIds()
+        guard !ids.isEmpty else { return false }
+        if ids.count == 1 {
+            return await updateItemURL(itemId: ids[0], url: url)
         }
-
-        let digits = max(1, min(8, request.digits))
-        var seenDiskTargets = Set<String>()
-        var rows: [BatchRenamePreviewRow] = []
-        rows.reserveCapacity(items.count)
-
-        for (index, item) in items.enumerated() {
-            var base = item.name
-            var conflict: String? = nil
-
-            if let regexError {
-                conflict = regexError
-            } else if !request.findText.isEmpty {
-                if let regex = compiledRegex {
-                    let fullRange = NSRange(base.startIndex..., in: base)
-                    base = regex.stringByReplacingMatches(
-                        in: base,
-                        options: [],
-                        range: fullRange,
-                        withTemplate: request.replaceText
-                    )
-                } else {
-                    let cmpOpts: String.CompareOptions = request.caseSensitive ? [] : [.caseInsensitive]
-                    base = base.replacingOccurrences(of: request.findText, with: request.replaceText, options: cmpOpts)
-                }
-            }
-
-            let resolvedPrefix = renderMetadataTokens(in: request.prefix, item: item)
-            let resolvedSuffix = renderMetadataTokens(in: request.suffix, item: item)
-            var candidate = "\(resolvedPrefix)\(base)\(resolvedSuffix)"
-
-            if request.mode == .sequenceTemplate || request.enableNumbering {
-                let seqNum = request.startNumber + index
-                let padded = String(format: "%0*d", digits, seqNum)
-                let tpl = request.template.trimmingCharacters(in: .whitespacesAndNewlines)
-                if tpl.isEmpty {
-                    candidate = "\(candidate)_\(padded)"
-                } else {
-                    var rendered = renderMetadataTokens(
-                        in: tpl
-                            .replacingOccurrences(of: "{name}", with: candidate)
-                            .replacingOccurrences(of: "{n}", with: padded),
-                        item: item
-                    )
-                    if request.enableNumbering && request.mode != .sequenceTemplate && !tpl.contains("{n}") {
-                        rendered += "_\(padded)"
-                    }
-                    candidate = rendered
-                }
-            }
-
-            candidate = request.caseTransform.apply(to: candidate)
-
-            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-            if conflict == nil {
-                if trimmed.isEmpty {
-                    conflict = TroveL10n.t("batchops.s2.rename.conflict.empty", fallback: "新名称不能为空")
-                } else if trimmed == "." || trimmed == ".." {
-                    conflict = TroveL10n.t("batchops.s2.rename.conflict.dots", fallback: "新名称不能为 . 或 ..")
-                } else if trimmed.contains("/") || trimmed.contains("\\") || trimmed.contains(":") || trimmed.contains("\0") {
-                    conflict = TroveL10n.t("batchops.s2.rename.conflict.invalid_chars", fallback: "名称不能包含路径分隔符或冒号")
-                } else if trimmed.count > 200 {
-                    conflict = TroveL10n.t("batchops.s2.rename.conflict.too_long", fallback: "名称过长（最多 200 字符）")
-                } else if checkDiskCollisions {
-                    let dirKey = item.parentDirCanonical.lowercased()
-                    let key = "\(dirKey)/\(trimmed.lowercased()).\(item.ext.lowercased())"
-                    if !seenDiskTargets.insert(key).inserted {
-                        conflict = TroveL10n.t("batchops.s2.rename.conflict.disk_collision", fallback: "同目录下磁盘文件名冲突")
-                    }
-                }
-            }
-
-            let changed = (trimmed != item.name)
-            rows.append(BatchRenamePreviewRow(
-                id: item.id,
-                oldName: item.name,
-                newName: trimmed,
-                ext: item.ext,
-                changed: changed,
-                conflict: conflict
-            ))
-        }
-
-        return rows
+        let clean = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let toast = clean.isEmpty
+            ? TroveL10n.t("batchops.s2.batch.cleared_url", fallback: "已清空来源链接")
+            : TroveL10n.t("batchops.s2.batch.updated_url", fallback: "已更新来源链接")
+        return await updateItemsAsync(
+            ids: ids,
+            spec: ["url": clean],
+            successToast: toast
+        )
     }
 
     func previewBatchRename(
@@ -1363,145 +1278,28 @@ extension AppState {
         maxPreviewCount: Int? = nil
     ) async -> [BatchRenamePreviewRow] {
         guard let lib = libHandle, !ids.isEmpty else { return [] }
-        let targetIds = (maxPreviewCount != nil && maxPreviewCount! > 0 && ids.count > maxPreviewCount!)
-            ? Array(ids.prefix(maxPreviewCount!))
-            : ids
-        let isInPlace = (libraryKind == .inPlaceFolder)
-        let effectiveRenameDisk = isInPlace && request.renameDiskFile
-        let folderNameMap = Dictionary(
-            flatFolders.map { ($0.id, $0.name) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let cachedIndexMap: [String: UInt32]? = (itemIdToIndexRev == lib.rev) ? itemIdToIndexCache : nil
-        let needsExif = request.template.contains("{camera}")
-            || request.template.contains("{date}")
-            || request.prefix.contains("{camera}")
-            || request.suffix.contains("{camera}")
-            || request.prefix.contains("{date}")
-            || request.suffix.contains("{date}")
-
-        let detached = Task.detached(priority: .userInitiated) { () -> [BatchRenamePreviewRow] in
-            let indexMap: [String: UInt32]
-            if let cachedIndexMap {
-                indexMap = cachedIndexMap
-            } else {
-                let allIds = lib.allItemIds()
-                var built: [String: UInt32] = [:]
-                built.reserveCapacity(allIds.count)
-                for (i, iid) in allIds.enumerated() where !iid.isEmpty {
-                    built[iid] = UInt32(i)
-                }
-                indexMap = built
-            }
-
-            let df = DateFormatter()
-            df.dateFormat = "yyyyMMdd"
-
-            var orderedItems: [RenameSourceItem] = []
-            orderedItems.reserveCapacity(targetIds.count)
-            for (pos, iid) in targetIds.enumerated() {
-                if (pos & 0x3F) == 0 && Task.isCancelled { return [] }
-                guard let idx = indexMap[iid],
-                      let brief = lib.itemBrief(itemIdx: idx)
-                else { continue }
-                let exif = needsExif ? lib.itemExif(itemIdx: idx) : nil
-                let tsMs = exif?.takenAtMs ?? brief.btime ?? brief.mtime ?? 0
-                let tsSec = tsMs > 10_000_000_000 ? Double(tsMs) / 1000.0 : Double(tsMs)
-                let dateStr = tsSec > 0 ? df.string(from: Date(timeIntervalSince1970: tsSec)) : df.string(from: Date())
-                let camera = Self.sanitizeFilenameToken(exif?.camera ?? "")
-                let w = Int((brief.width ?? 0).rounded())
-                let h = Int((brief.height ?? 0).rounded())
-                let dims = (w > 0 && h > 0) ? "\(w)x\(h)" : ""
-                let firstFolder = brief.folders.first.flatMap { folderNameMap[$0] } ?? ""
-                let parentDirCanon: String
-                if effectiveRenameDisk {
-                    let origPath = lib.originalPath(itemIdx: idx) ?? brief.path ?? ""
-                    parentDirCanon = origPath.isEmpty
-                        ? ""
-                        : ImportPipelineController.canonicalNormalizedPath(
-                            URL(fileURLWithPath: origPath).deletingLastPathComponent()
-                        )
-                } else {
-                    parentDirCanon = ""
-                }
-                orderedItems.append(RenameSourceItem(
-                    id: iid,
-                    name: brief.name,
-                    ext: brief.ext,
-                    dateStr: dateStr,
-                    camera: camera,
-                    dims: dims,
-                    folder: Self.sanitizeFilenameToken(firstFolder),
-                    parentDirCanonical: parentDirCanon
-                ))
-            }
-            guard !orderedItems.isEmpty, !Task.isCancelled else { return [] }
-
-            var rows = Self.computeLocalBatchRenameRows(
-                items: orderedItems,
-                request: request,
-                checkDiskCollisions: effectiveRenameDisk
-            )
-            let validPairs: [(String, String)] = rows.compactMap { row in
-                guard row.changed && row.isValid else { return nil }
-                return (row.id, row.newName)
-            }
-            guard !validPairs.isEmpty, !Task.isCancelled else { return rows }
-
-            // Also run Rust `rename.batch` dry_run=true to merge backend validation / conflict checks.
-            if let dryRes = lib.previewRenameBatch(pairs: validPairs, renameDisk: effectiveRenameDisk, journalDir: nil),
-               (dryRes["status"] as? String) == "success",
-               let data = dryRes["data"] as? [String: Any]
-            {
-                var rustConflicts: [String: String] = [:]
-                if let failedArr = data["failed"] as? [[String: Any]] {
-                    for entry in failedArr {
-                        if let iid = entry["id"] as? String,
-                           let reason = (entry["reason"] as? String) ?? (entry["error"] as? String),
-                           !reason.isEmpty
-                        {
-                            rustConflicts[iid] = reason
-                        }
-                    }
-                }
-                if let previewItems = data["items"] as? [[String: Any]] {
-                    for entry in previewItems {
-                        guard let iid = entry["id"] as? String else { continue }
-                        let okFlag = (entry["ok"] as? Bool) ?? true
-                        let reason = (entry["reason"] as? String)
-                            ?? (entry["conflict"] as? String)
-                            ?? (entry["error"] as? String)
-                        if !okFlag, let reason, !reason.isEmpty {
-                            rustConflicts[iid] = reason
-                        } else if let reason, !reason.isEmpty, (entry["changed"] as? Bool) != false {
-                            rustConflicts[iid] = reason
-                        }
-                    }
-                }
-                if !rustConflicts.isEmpty {
-                    rows = rows.map { row in
-                        if row.conflict == nil, let rc = rustConflicts[row.id] {
-                            return BatchRenamePreviewRow(
-                                id: row.id,
-                                oldName: row.oldName,
-                                newName: row.newName,
-                                ext: row.ext,
-                                changed: row.changed,
-                                conflict: rc
-                            )
-                        }
-                        return row
-                    }
-                }
-            }
-            return rows
+        let targets = maxPreviewCount.flatMap { $0 > 0 ? Array(ids.prefix($0)) : nil } ?? ids
+        let renameDisk = isInPlaceLibrary && request.renameDiskFile
+        let revision = lib.rev
+        let indexMap: [String: UInt32]? = {
+            guard !request.findText.isEmpty,
+                  let indices = mediaPipeline?.itemMapping(for: lib, revision: revision)?.indices
+                    ?? (itemIdToIndexRev == revision ? itemIdToIndexCache : nil)
+            else { return nil }
+            var selected: [String: UInt32] = [:]
+            selected.reserveCapacity(targets.count)
+            for id in targets { selected[id] = indices[id] }
+            return selected
+        }()
+        let detached = Task.detached(priority: .userInitiated) {
+            lib.previewRenameBatch(ids: targets, request: request, renameDisk: renameDisk, indexMap: indexMap)
         }
         let rows = await withTaskCancellationHandler {
             await detached.value
         } onCancel: {
             detached.cancel()
         }
-        guard libHandle === lib, !Task.isCancelled else { return [] }
+        guard libHandle === lib, lib.rev == revision, !Task.isCancelled else { return [] }
         return rows
     }
 
@@ -1514,7 +1312,14 @@ extension AppState {
         guard guardWritableForLibraryMutation() else { return false }
         guard !ids.isEmpty else { return false }
 
+        let library = libHandle
+        let revision = library?.rev
+        let vaultRevision = privacyVault.stateRevision
         let rows = await previewBatchRename(ids: ids, request: request)
+        guard library === libHandle, revision == library?.rev, vaultRevision == privacyVault.stateRevision else {
+            showToast(WorkText.t("changed"), severity: .warning)
+            return false
+        }
         let validChanged = rows.filter { $0.changed && $0.isValid }
         if validChanged.isEmpty {
             if let firstConflict = rows.compactMap(\.conflict).first {
@@ -1532,9 +1337,12 @@ extension AppState {
         guard let outcome = await runSerializedWriteAsync(
             rebindMediaIndices: true,
             operation: { handle, jdir in
-                handle.executeRenameBatch(pairs: pairs, renameDisk: effectiveRenameDisk, journalDir: jdir)
+                guard handle === library, handle.rev == revision else { return ["status": "error", "message": WorkText.t("changed")] }
+                return handle.executeRenameBatch(pairs: pairs, renameDisk: effectiveRenameDisk, journalDir: jdir)
             }
-        ) else { return false }
+        ), library === libHandle else { return false }
+        workbench.recordRename(pairs, skipped: rows.filter { !$0.changed || !$0.isValid },
+                               response: outcome.response, error: outcome.errorMessage)
 
         if outcome.ok {
             let data = outcome.response?["data"] as? [String: Any]
@@ -1880,7 +1688,7 @@ extension AppState {
             detached.cancel()
         }
         guard libHandle === lib, !Task.isCancelled else { return [] }
-        return entries
+        return entries.filter { !isItemHiddenInLockedVault(itemIdx: $0.itemIdx) }
     }
 
     @discardableResult
@@ -1935,126 +1743,6 @@ extension AppState {
         }
     }
 
-    private nonisolated static func scanAutoRelinkMatches(
-        in scanRoot: URL,
-        entries: [MissingItemEntry]
-    ) -> [(itemId: String, newPath: String)] {
-        struct CandidateFile {
-            let url: URL
-            let extLower: String
-            let size: Int64
-        }
-
-        let fm = FileManager.default
-        var byFilename: [String: [CandidateFile]] = [:]
-        var byAssetIdPrefix: [String: [CandidateFile]] = [:]
-
-        if let enumerator = fm.enumerator(
-            at: scanRoot,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) {
-            while let rawObj = enumerator.nextObject() {
-                guard let url = rawObj as? URL else { continue }
-                let vals = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                guard vals?.isRegularFile == true else { continue }
-                let stdURL = url.standardizedFileURL
-                let fileNameLow = stdURL.lastPathComponent.lowercased()
-                let extLow = stdURL.pathExtension.lowercased()
-                let sz = Int64(vals?.fileSize ?? 0)
-                let cand = CandidateFile(url: stdURL, extLower: extLow, size: sz)
-                byFilename[fileNameLow, default: []].append(cand)
-                if let sepRange = fileNameLow.range(of: "__") {
-                    let prefix = String(fileNameLow[..<sepRange.lowerBound])
-                    if !prefix.isEmpty {
-                        byAssetIdPrefix[prefix, default: []].append(cand)
-                    }
-                }
-            }
-        }
-
-        func pickBestCandidate(from candidates: [CandidateFile], entry: MissingItemEntry) -> String? {
-            guard !candidates.isEmpty else { return nil }
-            let entryExtLow = entry.ext.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let extPool: [CandidateFile] = entryExtLow.isEmpty
-                ? candidates
-                : candidates.filter { $0.extLower == entryExtLow }
-            guard !extPool.isEmpty else { return nil }
-
-            let expectedParentLow: String = {
-                guard !entry.expectedPath.isEmpty else { return "" }
-                return URL(fileURLWithPath: entry.expectedPath)
-                    .deletingLastPathComponent()
-                    .lastPathComponent
-                    .lowercased()
-            }()
-
-            func disambiguateByParent(_ pool: [CandidateFile]) -> String? {
-                if pool.count == 1 { return pool[0].url.path }
-                guard !expectedParentLow.isEmpty else { return nil }
-                let parentHits = pool.filter {
-                    $0.url.deletingLastPathComponent().lastPathComponent.lowercased() == expectedParentLow
-                }
-                return parentHits.count == 1 ? parentHits[0].url.path : nil
-            }
-
-            // When the original file size is known, strictly verify size equality to prevent
-            // relinking to an unrelated file that happens to share the same filename (e.g. IMG_0001.JPG).
-            if entry.size > 0 {
-                let sizeMatched = extPool.filter { $0.size == entry.size }
-                guard !sizeMatched.isEmpty else { return nil }
-                return disambiguateByParent(sizeMatched)
-            }
-
-            return disambiguateByParent(extPool)
-        }
-
-        var resolved: [(String, String)] = []
-        resolved.reserveCapacity(entries.count)
-        for entry in entries {
-            var candidateNames: [String] = []
-            func appendName(_ raw: String) {
-                let low = raw.lowercased()
-                if !low.isEmpty && !candidateNames.contains(low) {
-                    candidateNames.append(low)
-                }
-            }
-
-            if !entry.expectedPath.isEmpty {
-                appendName(URL(fileURLWithPath: entry.expectedPath).lastPathComponent)
-            }
-            if !entry.name.isEmpty {
-                let origName = entry.ext.isEmpty ? entry.name : "\(entry.name).\(entry.ext)"
-                appendName(origName)
-                if !entry.id.isEmpty {
-                    appendName("\(entry.id)__\(origName)")
-                }
-            }
-
-            var pickedPath: String? = nil
-            for fname in candidateNames {
-                if let candidates = byFilename[fname],
-                   let picked = pickBestCandidate(from: candidates, entry: entry)
-                {
-                    pickedPath = picked
-                    break
-                }
-            }
-
-            if pickedPath == nil, !entry.id.isEmpty,
-               let idCandidates = byAssetIdPrefix[entry.id.lowercased()],
-               let picked = pickBestCandidate(from: idCandidates, entry: entry)
-            {
-                pickedPath = picked
-            }
-
-            if let pickedPath {
-                resolved.append((entry.id, pickedPath))
-            }
-        }
-        return resolved
-    }
-
     func autoRelinkMissingItems(in directoryURL: URL) async -> (relinked: Int, remaining: Int) {
         guard let lib = libHandle else { return (0, 0) }
         guard libraryKind != .eagleLegacy else {
@@ -2071,65 +1759,57 @@ extension AppState {
         }
 
         let scanRoot = directoryURL.standardizedFileURL
-        let matches: [(itemId: String, newPath: String)] = await Task.detached(priority: .userInitiated) {
-            Self.scanAutoRelinkMatches(in: scanRoot, entries: entries)
+        let plan = await Task.detached(priority: .userInitiated) {
+            MissingRelinkPlan.scan(root: scanRoot, entries: entries)
         }.value
-
-        guard libHandle === lib else { return (0, entries.count) }
+        guard libHandle === lib, !Task.isCancelled else { return (0, entries.count) }
+        let matches = plan.rows.compactMap { row in row.suggested.map { (row.id, $0) } }
         guard !matches.isEmpty else {
             showToast(TroveL10n.t("batchops.s2.relink.no_matches_in_dir", fallback: "在所选目录中未匹配到缺失文件"))
             return (0, entries.count)
         }
+        let completed = await commitMissingMatches(matches)
+        let count = completed.filter(\.succeeded).count
+        return (count, entries.count - count)
+    }
 
-        let jdir = journalDir
-        let pathSnap = libraryPath
-        let watcher = libraryWatcher
-        let wq = writeQueue
-        let isCloudManaged = (libraryKind == .troveManaged && isICloudLibrary && !pathSnap.isEmpty)
-        let leaseMgr = cloudSoftLease
-
-        watcher?.markSelfWrite()
-        let batchRes: (relinkedIds: [String], summary: [String: Any]?) =
-            await withCheckedContinuation { cont in
-                wq.async {
-                    watcher?.markSelfWrite()
-                    var okIds: [String] = []
-                    for (iid, newPath) in matches {
-                        let r = lib.relinkMissingItem(id: iid, newPath: newPath, journalDir: jdir)
-                        if (r?["status"] as? String) == "success" {
-                            okIds.append(iid)
-                        }
-                    }
-                    if !okIds.isEmpty && isCloudManaged {
-                        leaseMgr.noteLocalMutation(libraryURL: URL(fileURLWithPath: pathSnap))
-                    }
-                    watcher?.markSelfWrite()
-                    let sum = !okIds.isEmpty ? lib.summaryDict() : nil
-                    cont.resume(returning: (okIds, sum))
+    func commitMissingMatches(_ matches: [(String, MissingRelinkPlan.Candidate)]) async -> [MissingRelinkResult] {
+        guard !matches.isEmpty, libraryKind != .eagleLegacy, let lib = libHandle else { return [] }
+        let current = await loadMissingItemsAsync()
+        guard libHandle === lib, !Task.isCancelled, guardWritableForLibraryMutation() else { return [] }
+        let available = Set(current.map(\.id))
+        let (results, _, summary) = await executeOnWriteQueue(lib: lib) { handle, journalDir in
+            var results: [MissingRelinkResult] = []
+            for (id, candidate) in matches {
+                let path = candidate.url.path
+                guard available.contains(id), MissingRelinkPlan.Candidate(candidate.url) == candidate else {
+                    results.append(.init(itemId: id, newPath: path, succeeded: false, message: TroveL10n.t("delivery.maint.changed", fallback: "候选文件已更改或不可读，请重新扫描。")))
+                    continue
                 }
+                let result = handle.relinkMissingItem(id: id, newPath: path, journalDir: journalDir)
+                let success = FFIJSON.isSuccess(result)
+                results.append(.init(itemId: id, newPath: path, succeeded: success,
+                    message: success ? nil : ((result?["message"] as? String) ?? TroveL10n.t("delivery.maint.failed", fallback: "重连失败"))))
             }
-
-        guard libHandle === lib else { return (batchRes.relinkedIds.count, max(0, entries.count - batchRes.relinkedIds.count)) }
-
-        if !batchRes.relinkedIds.isEmpty {
-            for iid in batchRes.relinkedIds {
-                mediaPipeline?.invalidateItem(itemId: iid)
-            }
+            return (results, results.contains(where: \.succeeded))
+        }
+        guard libHandle === lib else { return [] }
+        if results.contains(where: \.succeeded) {
+            for result in results where result.succeeded { mediaPipeline?.invalidateItem(itemId: result.itemId) }
             mediaPipeline?.rebindItemIndices(lib: lib)
-            if let sum = batchRes.summary {
-                applySummaryDict(sum, fallbackPath: pathSnap, itemCount: lib.itemCount)
-            } else {
-                refreshSummary()
-            }
-            pendingScrollAnchor = wallView?.captureScrollAnchor()
+            if let summary { applySummaryDict(summary, fallbackPath: libraryPath, itemCount: lib.itemCount) }
+            pendingScrollAnchor = captureActiveScrollAnchor()
             runQueryAndLayout()
             loadPrimaryInspector()
         }
-
-        let relinked = batchRes.relinkedIds.count
-        let remaining = max(0, entries.count - relinked)
-        showToast(TroveL10n.f("batchops.s2.relink.auto_done", fallback: "自动重定位完成：成功 %lld 项，仍缺失 %lld 项", relinked, remaining))
-        return (relinked, remaining)
+        let entries = results.map { row in
+            let hidden = VaultCacheGate.shared.isVaultAsset(itemId: row.itemId, libraryPath: libraryPath)
+            return TaskEntry(assetID: row.itemId, title: hidden ? TroveL10n.t("delivery.private", fallback: "私密素材") : URL(fileURLWithPath: row.newPath).lastPathComponent,
+                             status: row.succeeded ? .success : .failed,
+                             detail: hidden ? "" : (row.message ?? TroveL10n.t("delivery.maint.updated", fallback: "已重连")), output: hidden ? nil : row.newPath)
+        }
+        workbench.record(TaskReceipt(libraryID: workbench.libraryID, kind: .repair, title: TroveL10n.t("delivery.maint.results", fallback: "重连候选"), entries: entries))
+        return results
     }
 
     func createLibrarySnapshot(destinationURL: URL) async -> LibrarySnapshotResult? {
@@ -2492,6 +2172,7 @@ extension AppState {
 
     @discardableResult
     func undoLastAsync() async -> Bool {
+        if reviewingTask { return stepTaskHistory(false) }
         let fallbackLabel = undoLabel
         guard let outcome = await runSerializedWriteAsync(
             rebindMediaIndices: true,
@@ -2537,6 +2218,7 @@ extension AppState {
 
     @discardableResult
     func redoLastAsync() async -> Bool {
+        if reviewingTask { return stepTaskHistory(true) }
         if libraryKind == .eagleLegacy {
             showToast(TroveL10n.t("batchops.s2.history.redo_eagle_unsupported", fallback: "Eagle 兼容库暂不支持重做（迁移为 .trovelib 后可用）"))
             return false
@@ -2762,7 +2444,7 @@ extension AppState {
         let pathSnap = libraryPath
         let watcher = libraryWatcher
         let wq = writeQueue
-        let isCloudManaged = (libraryKind == .troveManaged && isICloudLibrary && !pathSnap.isEmpty)
+        let isCloudManaged = (supportsCloudSoftLease && !pathSnap.isEmpty)
         let leaseMgr = cloudSoftLease
         let primaryFolderId = sourceFolders.first
         let extraFolderIds = Array(sourceFolders.dropFirst())
@@ -2822,10 +2504,6 @@ extension AppState {
 
     // MARK: - Smart Rules Extension Expansion & Async Execution
 
-    nonisolated static let commonRawExtensions: [String] = [
-        "dng", "cr2", "cr3", "arw", "nef", "raf", "orf", "rw2", "srw", "pef", "iiq", "3fr", "raw",
-    ]
-
     /// Parses comma / Chinese-comma / semicolon separated extension tokens, strips leading dots,
     /// and expands `"raw"` into common camera RAW extensions.
     nonisolated static func parseAutoRuleExtensions(_ raw: String) -> [String] {
@@ -2839,7 +2517,7 @@ extension AppState {
                 .lowercased()
             guard !clean.isEmpty else { continue }
             if clean == "raw" {
-                for rawExt in commonRawExtensions where seen.insert(rawExt).inserted {
+                for rawExt in AssetTaxonomy.rawExts.sorted() where seen.insert(rawExt).inserted {
                     out.append(rawExt)
                 }
             } else if seen.insert(clean).inserted {
@@ -2847,168 +2525,6 @@ extension AppState {
             }
         }
         return out
-    }
-
-    /// Evaluates a smart rule against the current view, supporting comma/Chinese-comma separated
-    /// extensions and expanding the `"raw"` alias to common camera RAW formats.
-    func matchingIndicesForSmartRule(_ rule: AutoTriageRule) -> [UInt32] {
-        guard let lib = libHandle, let qh = queryHandle else { return [] }
-        let exts = Self.parseAutoRuleExtensions(rule.extMatch)
-        let extSet = Set(exts)
-        let maxBytes = rule.maxSizeMB > 0 ? Int64(rule.maxSizeMB * 1024 * 1024) : Int64.max
-
-        var groups: [[String: Any]] = []
-        var condRules: [[String: Any]] = []
-        if rule.minWidth > 0 {
-            condRules.append(["property": "width", "method": ">=", "value": [rule.minWidth, 0]])
-        }
-        if rule.minStar > 0 {
-            condRules.append(["property": "rating", "method": "contain", "value": "\(rule.minStar)"])
-        }
-        if rule.maxSizeMB > 0 {
-            condRules.append(["property": "fileSize", "method": "<=", "value": [rule.maxSizeMB, 0], "unit": "mb"])
-        }
-        if !condRules.isEmpty {
-            groups.append(["match": "AND", "rules": condRules])
-        }
-
-        let singleExtFilter: String?
-        if exts.count == 1 {
-            singleExtFilter = exts[0]
-        } else {
-            singleExtFilter = nil
-            if exts.count > 1 {
-                let extRules: [[String: Any]] = exts.map { ["property": "type", "method": "equal", "value": $0] }
-                groups.append(["match": "OR", "rules": extRules])
-            }
-        }
-
-        let condJSON: String? = groups.isEmpty ? nil : {
-            guard let data = try? JSONSerialization.data(withJSONObject: groups) else { return nil }
-            return String(data: data, encoding: .utf8)
-        }()
-
-        if let subQ = lib.runQueryV2(
-            ext: singleExtFilter,
-            sort: "btime_desc",
-            conditionsJSON: condJSON,
-            includeDeleted: scope == .trash,
-            deletedOnly: scope == .trash
-        ) {
-            var matched: [UInt32] = []
-            matched.reserveCapacity(min(qh.total, subQ.total))
-            for p in 0..<subQ.total {
-                guard let idx = subQ.itemIdx(at: p), qh.pos(for: idx) != nil else { continue }
-                matched.append(idx)
-            }
-            return matched
-        }
-
-        var matched: [UInt32] = []
-        for p in 0..<qh.total {
-            guard let idx = qh.itemIdx(at: p),
-                  let brief = lib.itemBrief(itemIdx: idx) else { continue }
-            if !extSet.isEmpty && !extSet.contains(brief.ext.lowercased()) { continue }
-            if rule.minWidth > 0 && Int(brief.width ?? 0) < rule.minWidth { continue }
-            if rule.minStar > 0 && (brief.star ?? 0) < rule.minStar { continue }
-            if let sz = brief.size, sz > maxBytes { continue }
-            matched.append(idx)
-        }
-        return matched
-    }
-
-    /// Applies a smart rule asynchronously and returns the actual completion outcome so UI banners
-    /// and toasts report accurately only after the serialized write finishes.
-    func applySmartRuleAsync(_ rule: AutoTriageRule) async -> (matched: Int, succeeded: Bool, errorMessage: String?) {
-        guard let lib = libHandle else {
-            return (0, false, TroveL10n.t("batchops.s2.err.no_library_open", fallback: "尚未打开资源库"))
-        }
-        let matched = matchingIndicesForSmartRule(rule)
-        let allIds = lib.allItemIds()
-        let ids: [String] = matched.compactMap { idx in
-            let i = Int(idx)
-            return (i >= 0 && i < allIds.count && !allIds[i].isEmpty) ? allIds[i] : nil
-        }
-        guard !ids.isEmpty else {
-            showToast(TroveL10n.t("batchops.s2.rule.no_match_view", fallback: "当前视图无匹配该规则的素材"))
-            return (0, false, TroveL10n.f("batchops.s2.rule.no_match_named", fallback: "「%@」在当前视图无匹配素材", rule.name))
-        }
-
-        var spec: [String: Any] = [:]
-        var mergedTags = rule.addTags.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-        var effectiveTriage = rule.setTriage
-
-        if !rule.targetFolderId.isEmpty {
-            if libraryKind == .inPlaceFolder,
-               flatFolders.first(where: { $0.id == rule.targetFolderId })?.isPhysicalFS == true
-            {
-                let msg = TroveL10n.t("batchops.s2.rule.target_physical_readonly", fallback: "规则目标为只读原位物理目录，请改选虚拟合集")
-                showToast(msg, severity: .warning)
-                return (ids.count, false, msg)
-            }
-            spec["addFolders"] = [rule.targetFolderId]
-            let exclusiveRemovals = extendedMeta.siblingFolderIdsToRemove(whenAdding: rule.targetFolderId)
-            if !exclusiveRemovals.isEmpty {
-                spec["removeFolders"] = exclusiveRemovals
-            }
-            if let bp = extendedMeta.blueprint(for: rule.targetFolderId) {
-                if !bp.autoTags.isEmpty {
-                    let bpTags = bp.autoTags.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-                    mergedTags.append(contentsOf: bpTags)
-                }
-                if let s = bp.autoStar {
-                    spec["star"] = s
-                }
-                if effectiveTriage == nil, let t = bp.autoTriage {
-                    effectiveTriage = t
-                }
-            }
-        }
-        if !mergedTags.isEmpty {
-            var seen = Set<String>()
-            spec["addTags"] = mergedTags.filter { seen.insert($0.lowercased()).inserted }
-        }
-
-        if spec.isEmpty && effectiveTriage == nil {
-            return (ids.count, false, TroveL10n.t("batchops.s2.rule.no_actions", fallback: "该规则未配置任何可执行动作"))
-        }
-
-        if !spec.isEmpty {
-            guard guardWritableForLibraryMutation() else {
-                return (ids.count, false, readOnlyReasonMessage)
-            }
-            let toast = TroveL10n.f("batchops.s2.rule.processed", fallback: "规则「%@」已处理 %lld 项素材", rule.name, ids.count)
-            let ok = await updateItemsAsync(ids: ids, spec: spec, successToast: toast)
-            guard ok else {
-                return (ids.count, false, TroveL10n.f("batchops.s2.rule.apply_failed", fallback: "应用规则「%@」写入失败", rule.name))
-            }
-            if let tr = effectiveTriage {
-                _ = extendedMeta.setTriage(tr, for: ids)
-                recomputeInboxCount()
-                if scope == .inbox || scope == .triagePick || scope == .triageReject {
-                    runQueryAndLayout()
-                }
-            }
-            return (ids.count, true, nil)
-        } else if let tr = effectiveTriage {
-            if libraryKind != .eagleLegacy && !isWritable {
-                _ = guardWritableForLibraryMutation()
-                return (ids.count, false, readOnlyReasonMessage)
-            }
-            guard extendedMeta.setTriage(tr, for: ids) else {
-                showToast(readOnlyReasonMessage, severity: .warning)
-                return (ids.count, false, readOnlyReasonMessage)
-            }
-            recomputeInboxCount()
-            if scope == .inbox || scope == .triagePick || scope == .triageReject {
-                runQueryAndLayout()
-            } else {
-                recomputeLayoutOnly()
-            }
-            showToast(TroveL10n.f("batchops.s2.rule.processed", fallback: "规则「%@」已处理 %lld 项素材", rule.name, ids.count))
-            return (ids.count, true, nil)
-        }
-        return (ids.count, false, TroveL10n.t("batchops.s2.rule.no_changes", fallback: "未执行任何更改"))
     }
 
     // MARK: - Private Utilities

@@ -1,0 +1,22 @@
+{
+  "activity.running_paused": {
+    "en": "%d running · %d paused",
+    "zh-Hans": "%d 项进行中 · %d 项已暂停"
+  },
+  "search.recover.filters": {
+    "en": "Keep Search, Clear Filters",
+    "zh-Hans": "保留搜索词，清除筛选"
+  },
+  "search.recover.exclusions": {
+    "en": "Remove Exclusions",
+    "zh-Hans": "移除排除条件"
+  },
+  "search.recover.more": {
+    "en": "More Options",
+    "zh-Hans": "更多选项"
+  },
+  "history.filtered": {
+    "en": "%d filters",
+    "zh-Hans": "%d 项筛选"
+  }
+}

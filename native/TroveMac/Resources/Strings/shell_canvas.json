@@ -1,0 +1,4006 @@
+{
+  "banner.cloud_sync.dismiss_a11y": {
+    "en": "Dismiss Cloud Sync Tip",
+    "zh-Hans": "关闭云同步提示"
+  },
+  "banner.cloud_sync.dismiss_help": {
+    "en": "Dismiss for this session",
+    "zh-Hans": "本次会话不再提示"
+  },
+  "banner.cloud_sync.enable_safe": {
+    "en": "Enable Sync-Safe",
+    "zh-Hans": "启用云同步安全模式"
+  },
+  "banner.cloud_sync.tip_body_v1": {
+    "en": "Cloud-synced folder detected. Turn on Sync-Safe mode to prevent conflicts.",
+    "zh-Hans": "检测到云同步目录，建议开启云同步安全模式以防冲突"
+  },
+  "banner.cloud_sync.title": {
+    "en": "Cloud-Synced Folder Detected",
+    "zh-Hans": "检测到云同步盘目录"
+  },
+  "banner.eagle.title": {
+    "en": "Eagle Lock Active — Read-Only Mode",
+    "zh-Hans": "Eagle 正在占用 — 只读模式"
+  },
+  "banner.icloud_hydrating.title": {
+    "en": "Downloading library index from iCloud…",
+    "zh-Hans": "正在从 iCloud 获取资源库索引…"
+  },
+  "banner.icloud_lease.a11y": {
+    "en": "iCloud Multi-Mac Write Protection Notice",
+    "zh-Hans": "iCloud 多机写入保护提示"
+  },
+  "banner.icloud_lease.refresh": {
+    "en": "Refresh",
+    "zh-Hans": "刷新最新"
+  },
+  "banner.icloud_lease.refresh_help": {
+    "en": "Check whether \"%@\" has closed and reload the latest index",
+    "zh-Hans": "检查「%@」是否已关闭并同步最新索引"
+  },
+  "banner.icloud_lease.takeover_help": {
+    "en": "Pull the latest catalog and take over editing on this Mac",
+    "zh-Hans": "拉取最新目录并由本机接管编辑权"
+  },
+  "banner.icloud_lease.title": {
+    "en": "%@ is editing — Read-Only Protection",
+    "zh-Hans": "%@ 正在编辑 — 只读保护"
+  },
+  "banner.import.cancelling": {
+    "en": "Cancelling…",
+    "zh-Hans": "正在取消…"
+  },
+  "banner.import.cancelling_title": {
+    "en": "Cancelling Import…",
+    "zh-Hans": "正在取消导入…"
+  },
+  "banner.import.count": {
+    "en": "Importing %d item(s)…",
+    "zh-Hans": "正在导入 %d 项…"
+  },
+  "banner.import.finalizing": {
+    "en": "Updating index…",
+    "zh-Hans": "正在更新索引…"
+  },
+  "banner.import.processing": {
+    "en": "Processing import…",
+    "zh-Hans": "正在处理导入…"
+  },
+  "banner.import.progress": {
+    "en": "Importing %d / %d",
+    "zh-Hans": "正在导入 %d / %d"
+  },
+  "banner.import.scanning": {
+    "en": "Scanning import folder…",
+    "zh-Hans": "正在扫描导入目录…"
+  },
+  "banner.import.scanning_found": {
+    "en": "Scanning folder (%d found)…",
+    "zh-Hans": "正在扫描导入目录（已发现 %d 项）…"
+  },
+  "banner.indexing_library": {
+    "en": "Indexing Library…",
+    "zh-Hans": "正在索引资源库…"
+  },
+  "banner.offline.a11y": {
+    "en": "In-Place Folder Offline Notice",
+    "zh-Hans": "原位目录离线只读提示"
+  },
+  "banner.offline.rescan": {
+    "en": "Rescan",
+    "zh-Hans": "重新扫描"
+  },
+  "banner.offline.scanning": {
+    "en": "Scanning…",
+    "zh-Hans": "扫描中…"
+  },
+  "banner.offline.title": {
+    "en": "In-Place Volume Offline — Preview Mode",
+    "zh-Hans": "原位目录离线 — 只读预览"
+  },
+  "banner.painter.active": {
+    "en": "Format Painter Active · Click cards to apply rating & tags",
+    "zh-Hans": "格式刷已启用 · 点按卡片复制评分与标签"
+  },
+  "banner.readonly.a11y": {
+    "en": "Library Read-Only Mode Notice",
+    "zh-Hans": "资源库只读模式提示"
+  },
+  "banner.readonly.popover_title": {
+    "en": "This Library Is Read-Only",
+    "zh-Hans": "当前资源库处于只读模式"
+  },
+  "banner.readonly.recheck_btn": {
+    "en": "Check Again",
+    "zh-Hans": "重新检测"
+  },
+  "banner.safe_mode.a11y": {
+    "en": "Safe Mode Notice",
+    "zh-Hans": "安全模式提示"
+  },
+  "banner.safe_mode.exit_btn": {
+    "en": "Exit Safe Mode",
+    "zh-Hans": "退出安全模式"
+  },
+  "banner.safe_mode.restored_toast": {
+    "en": "Normal mode restored",
+    "zh-Hans": "已恢复正常模式"
+  },
+  "banner.semantic.exit": {
+    "en": "Exit Semantic Search",
+    "zh-Hans": "退出语义搜索"
+  },
+  "banner.similar.color_fmt": {
+    "en": "Similar Colors (%lld items)",
+    "zh-Hans": "相近色调（共 %lld 项）"
+  },
+  "banner.similar.exit": {
+    "en": "Exit Similar View",
+    "zh-Hans": "退出相似视图"
+  },
+  "banner.similar.visual_fmt": {
+    "en": "Similar to \"%@\" (%lld items)",
+    "zh-Hans": "与「%@」相似（共 %lld 项）"
+  },
+  "banner.sync_conflict.a11y": {
+    "en": "Cloud Sync Conflict Read-Only Banner",
+    "zh-Hans": "云同步冲突只读保护横幅"
+  },
+  "banner.sync_conflict.detail": {
+    "en": "Sync Conflict Protection: %d conflict(s) found — edits paused to prevent data loss",
+    "zh-Hans": "同步冲突只读保护：检测到 %d 处冲突，已暂停写入以防覆盖损坏库"
+  },
+  "banner.sync_conflict.files_prefix": {
+    "en": "Conflicting files:\n",
+    "zh-Hans": "冲突文件：\n"
+  },
+  "banner.sync_conflict.recheck_help": {
+    "en": "Recheck after resolving conflicts to resume editing",
+    "zh-Hans": "处理冲突副本后点按重新检测以恢复写入"
+  },
+  "banner.sync_conflict.resolve_btn": {
+    "en": "Resolve Conflicts…",
+    "zh-Hans": "解决冲突…"
+  },
+  "banner.sync_conflict.title": {
+    "en": "Cloud Sync Conflict — Read-Only Protection",
+    "zh-Hans": "检测到云同步冲突 — 已只读保护"
+  },
+  "breadcrumb.jump_help": {
+    "en": "Jump to \"%@\"",
+    "zh-Hans": "跳转到「%@」"
+  },
+  "canvas.ctx.add_to_folder": {
+    "en": "Add to Folder",
+    "zh-Hans": "添加到文件夹"
+  },
+  "canvas.ctx.add_to_moodboard": {
+    "en": "Add to Moodboard",
+    "zh-Hans": "加入情绪板"
+  },
+  "canvas.ctx.add_to_virtual_collection": {
+    "en": "Add to Virtual Collection",
+    "zh-Hans": "归档到虚拟合集"
+  },
+  "canvas.ctx.batch_rename_count": {
+    "en": "Batch Rename (%lld)…",
+    "zh-Hans": "批量重命名 (%lld)…"
+  },
+  "canvas.ctx.cancel_download": {
+    "en": "Cancel Download",
+    "zh-Hans": "取消下载"
+  },
+  "canvas.ctx.cancel_download_count": {
+    "en": "Cancel Download (%lld items)",
+    "zh-Hans": "取消下载（%lld 项）"
+  },
+  "canvas.ctx.clear_rating": {
+    "en": "Clear Rating",
+    "zh-Hans": "清除评分"
+  },
+  "canvas.ctx.compare": {
+    "en": "Compare",
+    "zh-Hans": "双图对比"
+  },
+  "canvas.ctx.copy_assets": {
+    "en": "Copy Assets",
+    "zh-Hans": "复制素材"
+  },
+  "canvas.ctx.copy_paths": {
+    "en": "Copy File Path",
+    "zh-Hans": "复制文件路径"
+  },
+  "canvas.ctx.create_stack": {
+    "en": "Create Stack",
+    "zh-Hans": "创建叠放组"
+  },
+  "canvas.ctx.export_offline_tip": {
+    "en": "In-place folder is offline and cannot be exported",
+    "zh-Hans": "原位目录当前离线，无法导出"
+  },
+  "canvas.ctx.export_selected_count": {
+    "en": "Export Selected (%lld)…",
+    "zh-Hans": "导出选中素材 (%lld)…"
+  },
+  "canvas.ctx.export_single": {
+    "en": "Export Asset…",
+    "zh-Hans": "导出素材…"
+  },
+  "canvas.ctx.find_color_similar": {
+    "en": "Find Similar Colors",
+    "zh-Hans": "查找相近色调"
+  },
+  "canvas.ctx.find_visual_similar": {
+    "en": "Find Visually Similar",
+    "zh-Hans": "查找相似画面"
+  },
+  "canvas.ctx.moodboard_current": {
+    "en": "%@ (Current)",
+    "zh-Hans": "%@（当前）"
+  },
+  "canvas.ctx.open_external": {
+    "en": "Open with Default App",
+    "zh-Hans": "用默认应用打开"
+  },
+  "canvas.ctx.open_lightbox": {
+    "en": "Open in Lightbox",
+    "zh-Hans": "查看大图"
+  },
+  "canvas.ctx.paste_import": {
+    "en": "Paste & Import Assets",
+    "zh-Hans": "粘贴导入素材"
+  },
+  "canvas.ctx.put_into_folder": {
+    "en": "Add to \"%@\"",
+    "zh-Hans": "放入「%@」"
+  },
+  "canvas.ctx.quick_look": {
+    "en": "Quick Look",
+    "zh-Hans": "快速查看"
+  },
+  "canvas.ctx.rating_menu": {
+    "en": "Rating",
+    "zh-Hans": "评分"
+  },
+  "canvas.ctx.rename": {
+    "en": "Rename…",
+    "zh-Hans": "重命名…"
+  },
+  "canvas.ctx.reveal_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "canvas.ctx.set_painter_source": {
+    "en": "Set as Format Painter Source",
+    "zh-Hans": "设为格式刷源"
+  },
+  "canvas.ctx.survey": {
+    "en": "Focused Survey",
+    "zh-Hans": "集中审视"
+  },
+  "canvas.ctx.toggle_shelf": {
+    "en": "Add or Remove from Shelf",
+    "zh-Hans": "加入或移出暂存架"
+  },
+  "canvas.ctx.triage_clear": {
+    "en": "Clear Flag",
+    "zh-Hans": "清除标记"
+  },
+  "canvas.ctx.triage_menu": {
+    "en": "Triage Flag",
+    "zh-Hans": "审片标记"
+  },
+  "canvas.ctx.triage_pick": {
+    "en": "Pick",
+    "zh-Hans": "精选"
+  },
+  "canvas.ctx.triage_reject": {
+    "en": "Reject",
+    "zh-Hans": "淘汰"
+  },
+  "canvas.error.back_welcome": {
+    "en": "Back to Welcome",
+    "zh-Hans": "返回欢迎页"
+  },
+  "canvas.error.continue_current": {
+    "en": "Return to Current Library",
+    "zh-Hans": "继续浏览当前库"
+  },
+  "canvas.error.open_title": {
+    "en": "Unable to Open Library",
+    "zh-Hans": "无法打开资源库"
+  },
+  "canvas.error.reload_title": {
+    "en": "Unable to Reload Library Index",
+    "zh-Hans": "无法刷新资源库索引"
+  },
+  "canvas.error.retry": {
+    "en": "Retry",
+    "zh-Hans": "重试"
+  },
+  "canvas.error.switch_library": {
+    "en": "Switch Library…",
+    "zh-Hans": "切换资源库…"
+  },
+  "day0.action.open": {
+    "en": "Open",
+    "zh-Hans": "打开"
+  },
+  "day0.card.create.badge": {
+    "en": "Recommended",
+    "zh-Hans": "推荐"
+  },
+  "day0.demo.cta": {
+    "en": "Explore Built-in Demo Library",
+    "zh-Hans": "先逛逛内置演示库"
+  },
+  "day0.demo.help": {
+    "en": "Try photography, video, audio, 3D, palettes, moodboards, and visual trails with zero commitment",
+    "zh-Hans": "无需导入个人文件，立即体验摄影、视频、音频、3D、色板、情绪板与视觉轨迹"
+  },
+  "day0.demo.meta": {
+    "en": "24 multimodal items · Ready in 3s",
+    "zh-Hans": "24 项多模态 · 3 秒开启"
+  },
+  "day0.demo.preparing": {
+    "en": "Preparing 24-item demo library…",
+    "zh-Hans": "正在准备 24 项多模态演示库…"
+  },
+  "day0.drop.invalid_toast": {
+    "en": "Drop a .trovelib package, Eagle .library, or a local folder to mount in place",
+    "zh-Hans": "请拖入 .trovelib、Eagle .library 资源库包，或普通文件夹进行原位挂载"
+  },
+  "day0.drop.mount_toast": {
+    "en": "Opened Mount Folder wizard to connect \"%@\" in place without copying files",
+    "zh-Hans": "已打开原位挂载向导，可将普通文件夹「%@」以零拷贝方式直连为工作区"
+  },
+  "day0.drop_eagle.migrate_rec": {
+    "en": "Migrate to Native Library (Recommended)",
+    "zh-Hans": "一键迁移为原生库（推荐）"
+  },
+  "day0.hero.tagline_v1": {
+    "en": "Every visual reference, instantly at hand.",
+    "zh-Hans": "全部视觉灵感，在此瞬息可达。"
+  },
+  "day0.icloud.header": {
+    "en": "Libraries in iCloud Drive",
+    "zh-Hans": "iCloud Drive 中的资源库"
+  },
+  "day0.icloud.subtitle": {
+    "en": "Auto-discovered · Synced across Macs",
+    "zh-Hans": "自动发现 · 跨 Mac 云同步"
+  },
+  "day0.item_count_fmt": {
+    "en": "%@ items",
+    "zh-Hans": "%@ 项"
+  },
+  "day0.open_existing": {
+    "en": "Open Existing Library…",
+    "zh-Hans": "打开已有资源库…"
+  },
+  "day0.quick_guide": {
+    "en": "Quick Start Guide…",
+    "zh-Hans": "快速上手指南…"
+  },
+  "day0.recent.header": {
+    "en": "Recent Libraries",
+    "zh-Hans": "最近打开的资源库"
+  },
+  "day0.recent.in_icloud": {
+    "en": "Stored in iCloud Drive",
+    "zh-Hans": "位于 iCloud Drive"
+  },
+  "day0.recent.migrate": {
+    "en": "Migrate",
+    "zh-Hans": "迁移"
+  },
+  "day0.recent.migrate_help_v1": {
+    "en": "Import losslessly into a native Trove library without modifying the original",
+    "zh-Hans": "无损迁入为 Trove 灵感素材库，不改动原库"
+  },
+  "day0.v1.drop_hint": {
+    "en": "Or drag any folder or library into this window",
+    "zh-Hans": "也可以直接将本地文件夹或素材库拖入此窗口"
+  },
+  "day0.v1.eagle.badge": {
+    "en": "Original untouched",
+    "zh-Hans": "原库无改动"
+  },
+  "day0.v1.eagle.cta": {
+    "en": "Import from Eagle…",
+    "zh-Hans": "从 Eagle 迁入…"
+  },
+  "day0.v1.eagle.desc": {
+    "en": "Same-disk migration uses zero extra space and preserves folders, tags, and moodboards.",
+    "zh-Hans": "同盘迁入不占额外空间，完整保留原有文件夹、标签与情绪板。"
+  },
+  "day0.v1.eagle.title": {
+    "en": "Import from Eagle",
+    "zh-Hans": "从 Eagle 无损迁入"
+  },
+  "day0.v1.folder.badge": {
+    "en": "Non-destructive",
+    "zh-Hans": "不改原文件"
+  },
+  "day0.v1.folder.cta": {
+    "en": "Choose Folder…",
+    "zh-Hans": "选择文件夹…"
+  },
+  "day0.v1.folder.desc": {
+    "en": "Files stay in place with zero hidden files written; deleting hides from index by default.",
+    "zh-Hans": "不移动素材，不在原目录写入隐藏文件，删除默认仅在索引隐藏。"
+  },
+  "day0.v1.folder.title": {
+    "en": "Connect Existing Folder",
+    "zh-Hans": "直连现有文件夹"
+  },
+  "day0.v1.managed.badge": {
+    "en": "Version History",
+    "zh-Hans": "版本保护"
+  },
+  "day0.v1.managed.cta": {
+    "en": "New Library…",
+    "zh-Hans": "新建素材库…"
+  },
+  "day0.v1.managed.desc": {
+    "en": "Self-contained library package with automatic snapshots when you edit in external apps.",
+    "zh-Hans": "单包便携存放，在外部软件修改作品时自动留存历史版本。"
+  },
+  "day0.v1.managed.title": {
+    "en": "Create Versioned Library",
+    "zh-Hans": "新建灵感素材库"
+  },
+  "day0.v1.photos.badge": {
+    "en": "Zero-Copy",
+    "zh-Hans": "零拷贝同步"
+  },
+  "day0.v1.photos.cta": {
+    "en": "Connect Photos…",
+    "zh-Hans": "接入照片图库…"
+  },
+  "day0.v1.photos.desc": {
+    "en": "Browse your system Photos library and albums without duplicating storage.",
+    "zh-Hans": "直接浏览系统照片与相簿，不重复占用本地储存空间。"
+  },
+  "day0.v1.photos.title": {
+    "en": "Connect Apple Photos",
+    "zh-Hans": "接入 Apple 照片"
+  },
+  "empty.cloud_only.desc": {
+    "en": "All asset originals in this library are already available locally.",
+    "zh-Hans": "当前资源库中的素材原文件均已在本地可用。"
+  },
+  "empty.cloud_only.title": {
+    "en": "No Cloud-Only Assets",
+    "zh-Hans": "暂无仅云端占位素材"
+  },
+  "empty.folder.desc_drop": {
+    "en": "Drop files or folders here to import, or drag assets onto the sidebar to file them.",
+    "zh-Hans": "将文件或文件夹拖放至此即可直接导入，或把其他视图的素材拖到侧边栏归类。"
+  },
+  "empty.folder.desc_physical": {
+    "en": "No indexable assets in this physical folder yet. Drop files to import into the In-Place workspace, or rescan after adding files in Finder.",
+    "zh-Hans": "该物理磁盘目录目前没有可索引素材；拖入文件可导入原位工作区，或在 Finder 添加文件后扫描对账。"
+  },
+  "empty.folder.import_btn": {
+    "en": "Import Files…",
+    "zh-Hans": "导入文件…"
+  },
+  "empty.folder.title": {
+    "en": "This Folder Is Empty",
+    "zh-Hans": "此文件夹为空"
+  },
+  "empty.inbox.desc": {
+    "en": "All assets have been filed, triaged, or rated. Drop new files here to import.",
+    "zh-Hans": "所有素材均已完成归类、审片或评分；拖入新文件可快速入库。"
+  },
+  "empty.inbox.title": {
+    "en": "Inbox Zero",
+    "zh-Hans": "收件箱已清空"
+  },
+  "empty.lib.drop_release": {
+    "en": "Release to Import Files or Folders",
+    "zh-Hans": "松开以导入文件或文件夹"
+  },
+  "empty.lib.footer_hint": {
+    "en": "Preserves folder hierarchy · ⌘V to paste screenshots, Figma, or links · Drop folders to import",
+    "zh-Hans": "支持保留文件夹层级 · ⌘V 粘贴截图/Figma/链接 · 拖拽目录直接入库"
+  },
+  "empty.lib.inplace_desc": {
+    "en": "Add images, videos, or design files to your mounted folder for automatic reconciliation, or rescan and paste from Clipboard.",
+    "zh-Hans": "向本地原位目录添加图片、视频或设计文件后会自动实时对账，也可手动触发扫描或粘贴剪贴板素材。"
+  },
+  "empty.lib.inplace_title": {
+    "en": "No Indexable Assets in Folder",
+    "zh-Hans": "原位目录暂无可索引素材"
+  },
+  "empty.lib.managed_desc": {
+    "en": "Drag images, videos, or entire folders here, paste from Clipboard, or set up browser extension capture.",
+    "zh-Hans": "将图片、视频或整个文件夹拖入此处，也可直接粘贴剪贴板或配置浏览器扩展自动采集。"
+  },
+  "empty.lib.managed_title": {
+    "en": "Library Is Empty",
+    "zh-Hans": "资源库还是空的"
+  },
+  "empty.lib.paste": {
+    "en": "Paste Clipboard",
+    "zh-Hans": "粘贴剪贴板"
+  },
+  "empty.lib.setup_capture": {
+    "en": "Set Up Capture…",
+    "zh-Hans": "配置采集…"
+  },
+  "empty.missing.desc": {
+    "en": "Every indexed asset points to an intact file on disk.",
+    "zh-Hans": "所有已索引素材的磁盘路径均完整有效。"
+  },
+  "empty.missing.title": {
+    "en": "No Missing Files",
+    "zh-Hans": "暂无缺失文件"
+  },
+  "empty.pick.desc": {
+    "en": "Press P in the library or Lightbox, or drag assets onto Pick in the sidebar.",
+    "zh-Hans": "在图库或灯箱中按 P，或将素材拖到侧边栏「精选」即可标记。"
+  },
+  "empty.pick.title": {
+    "en": "No Picked Assets",
+    "zh-Hans": "暂无精选素材"
+  },
+  "empty.reject.desc": {
+    "en": "Press X in the library or Lightbox, or drag assets onto Reject in the sidebar.",
+    "zh-Hans": "在图库或灯箱中按 X，或将素材拖到侧边栏「淘汰」即可标记。"
+  },
+  "empty.reject.title": {
+    "en": "No Rejected Assets",
+    "zh-Hans": "暂无淘汰素材"
+  },
+  "empty.scope.desc": {
+    "en": "Switch to another view or import new assets into this library.",
+    "zh-Hans": "可切换其他分类，或导入新素材到当前资源库。"
+  },
+  "empty.scope.title": {
+    "en": "No Assets in This View",
+    "zh-Hans": "当前视图暂无素材"
+  },
+  "empty.search.back_all_assets": {
+    "en": "Back to All Assets",
+    "zh-Hans": "返回全部素材"
+  },
+  "empty.search.clear_btn": {
+    "en": "Clear Search & Filters",
+    "zh-Hans": "清除搜索与筛选"
+  },
+  "empty.search.desc": {
+    "en": "Try adjusting your keywords or clearing active filters.",
+    "zh-Hans": "尝试调整搜索关键词或清除当前筛选条件。"
+  },
+  "empty.search.pause_ocr": {
+    "en": "Pause Text Scan",
+    "zh-Hans": "暂停图内文字扫描"
+  },
+  "empty.search.pause_ocr_help": {
+    "en": "Pause scanning and keep recognized text so far",
+    "zh-Hans": "暂停扫描并保留已识别文字"
+  },
+  "empty.search.run_ocr": {
+    "en": "Scan Text in Images (OCR)",
+    "zh-Hans": "扫描图内文字 (OCR)"
+  },
+  "empty.search.title": {
+    "en": "No Matching Assets",
+    "zh-Hans": "没有匹配的素材"
+  },
+  "empty.search.try_semantic": {
+    "en": "Try Semantic Search",
+    "zh-Hans": "尝试语义搜图"
+  },
+  "empty.semantic.broaden": {
+    "en": "Broaden Match Range",
+    "zh-Hans": "放宽匹配范围"
+  },
+  "empty.semantic.choose_model": {
+    "en": "Choose Model…",
+    "zh-Hans": "选择模型…"
+  },
+  "empty.semantic.direct_dl": {
+    "en": "Download Now (~%d MB)",
+    "zh-Hans": "直接下载（约 %d MB）"
+  },
+  "empty.semantic.indexing_desc": {
+    "en": "Analyzing visual features on this Mac. Pause anytime and resume where it left off.",
+    "zh-Hans": "正在本地分析资源库画面特征，可随时暂停并保留断点。"
+  },
+  "empty.semantic.indexing_title": {
+    "en": "Building Semantic Index",
+    "zh-Hans": "正在建立语义索引"
+  },
+  "empty.semantic.installing_title": {
+    "en": "Installing Semantic Search Model",
+    "zh-Hans": "正在安装语义搜图模型"
+  },
+  "empty.semantic.no_index_desc": {
+    "en": "Build a local semantic index for this library to search by visual content and style.",
+    "zh-Hans": "为当前资源库建立本地语义索引后，即可按画面内容与风格搜索。"
+  },
+  "empty.semantic.no_index_title": {
+    "en": "Semantic Index Not Built Yet",
+    "zh-Hans": "尚未建立语义索引"
+  },
+  "empty.semantic.no_model_desc": {
+    "en": "Install a local semantic model to search assets by scene, style, or mood.",
+    "zh-Hans": "安装本地语义模型后，即可通过画面描述快速查找素材。"
+  },
+  "empty.semantic.no_model_title": {
+    "en": "Semantic Search Model Not Installed",
+    "zh-Hans": "尚未安装语义搜图模型"
+  },
+  "empty.semantic.no_results_desc": {
+    "en": "Try rephrasing your description, broadening sensitivity, or clearing excluded terms.",
+    "zh-Hans": "尝试换一种描述方式、放宽匹配范围，或清除排除词。"
+  },
+  "empty.semantic.no_results_title": {
+    "en": "No Relevant Assets Found",
+    "zh-Hans": "未找到相关素材"
+  },
+  "empty.semantic.queue_fmt": {
+    "en": "Queue %@",
+    "zh-Hans": "队列 %@"
+  },
+  "empty.semantic.start_index": {
+    "en": "Start Indexing",
+    "zh-Hans": "开始建立索引"
+  },
+  "empty.smart_folder.desc": {
+    "en": "Secondary-click this Smart Folder in the sidebar to edit its filter rules.",
+    "zh-Hans": "右键侧边栏智能文件夹可调整筛选规则。"
+  },
+  "empty.smart_folder.title": {
+    "en": "No Matching Assets",
+    "zh-Hans": "暂无符合条件的素材"
+  },
+  "empty.stacks.desc": {
+    "en": "Select multiple related assets in the library and press ⌘G to group them into a stack.",
+    "zh-Hans": "在图库选中多张关联素材并按 ⌘G 即可创建叠放组。"
+  },
+  "empty.stacks.title": {
+    "en": "No Stacks",
+    "zh-Hans": "暂无叠放组"
+  },
+  "empty.tag.desc": {
+    "en": "Drag assets onto a tag in the sidebar to batch-tag them.",
+    "zh-Hans": "将素材拖到侧边栏对应标签上即可快速批量打标。"
+  },
+  "empty.tag.title_fmt": {
+    "en": "No Assets Tagged #%@",
+    "zh-Hans": "标签 #%@ 下暂无素材"
+  },
+  "empty.trash.desc": {
+    "en": "Assets moved to Trash stay here and can be restored before emptying.",
+    "zh-Hans": "移入废纸篓的素材会暂存于此，清空前均可还原。"
+  },
+  "empty.trash.inplace_desc": {
+    "en": "In-Place assets hidden from the index appear here and can be restored anytime.",
+    "zh-Hans": "从索引隐藏的原位素材会集中显示在此处，随时可一键还原。"
+  },
+  "empty.trash.inplace_title": {
+    "en": "No Hidden Assets",
+    "zh-Hans": "暂无已隐藏素材"
+  },
+  "empty.trash.title": {
+    "en": "Trash Is Empty",
+    "zh-Hans": "废纸篓为空"
+  },
+  "empty.unfiled.desc": {
+    "en": "Every asset in this library belongs to at least one folder.",
+    "zh-Hans": "当前资源库中的所有素材均已归入至少一个文件夹。"
+  },
+  "empty.unfiled.title": {
+    "en": "No Unfiled Assets",
+    "zh-Hans": "暂无未分类素材"
+  },
+  "empty.untagged.desc": {
+    "en": "Every asset in this library already has at least one tag.",
+    "zh-Hans": "当前资源库中的所有素材均已打上标签。"
+  },
+  "empty.untagged.title": {
+    "en": "No Untagged Assets",
+    "zh-Hans": "暂无无标签素材"
+  },
+  "groupby.domain": {
+    "en": "Asset Domain",
+    "zh-Hans": "资产域"
+  },
+  "groupby.folder": {
+    "en": "Folder",
+    "zh-Hans": "文件夹"
+  },
+  "groupby.format": {
+    "en": "Format",
+    "zh-Hans": "格式"
+  },
+  "groupby.none": {
+    "en": "None",
+    "zh-Hans": "不分组"
+  },
+  "groupby.person": {
+    "en": "Person",
+    "zh-Hans": "人物"
+  },
+  "groupby.representation": {
+    "en": "Representation",
+    "zh-Hans": "载体形态"
+  },
+  "groupby.resolution": {
+    "en": "Resolution",
+    "zh-Hans": "分辨率"
+  },
+  "groupby.subtype": {
+    "en": "Subtype",
+    "zh-Hans": "细分类型"
+  },
+  "groupby.tag": {
+    "en": "Tag",
+    "zh-Hans": "标签"
+  },
+  "hud.batch.clear_star_help": {
+    "en": "Clear Rating (0)",
+    "zh-Hans": "清除星级 (0)"
+  },
+  "hud.batch.deselect": {
+    "en": "Deselect All",
+    "zh-Hans": "取消选择"
+  },
+  "hud.batch.export_a11y": {
+    "en": "Export Selected Assets",
+    "zh-Hans": "导出选中素材"
+  },
+  "hud.batch.export_help": {
+    "en": "Export Selected Assets… (⇧⌘E)",
+    "zh-Hans": "导出选中素材… (⇧⌘E)"
+  },
+  "hud.batch.file": {
+    "en": "Add to",
+    "zh-Hans": "归档"
+  },
+  "hud.batch.file_a11y": {
+    "en": "Add Selected Assets to Folder",
+    "zh-Hans": "归档所选素材"
+  },
+  "hud.batch.create_file": {
+    "en": "Create Folder and File Selection (M)",
+    "zh-Hans": "新建文件夹并归档 (M)"
+  },
+  "hud.batch.file_folder_help": {
+    "en": "Add to Folder (M)",
+    "zh-Hans": "归档到文件夹 (M)"
+  },
+  "hud.batch.file_virtual_help": {
+    "en": "Add to Virtual Collection (M)",
+    "zh-Hans": "归档到虚拟合集 (M)"
+  },
+  "hud.batch.icloud_dl_a11y": {
+    "en": "Download selected cloud-only assets",
+    "zh-Hans": "下载选中的仅云端素材"
+  },
+  "hud.batch.icloud_dl_help": {
+    "en": "Download %d cloud-only asset(s) from iCloud",
+    "zh-Hans": "从 iCloud 下载选中的 %d 项仅云端素材"
+  },
+  "hud.batch.more_actions_help": {
+    "en": "More Batch Actions",
+    "zh-Hans": "更多批量操作"
+  },
+  "hud.batch.pick_a11y": {
+    "en": "Flag as Pick",
+    "zh-Hans": "标记为精选"
+  },
+  "hud.batch.pick_help": {
+    "en": "Pick (P)",
+    "zh-Hans": "精选 (P)"
+  },
+  "hud.batch.reject_a11y": {
+    "en": "Flag as Reject",
+    "zh-Hans": "标记为淘汰"
+  },
+  "hud.batch.reject_help": {
+    "en": "Reject (X)",
+    "zh-Hans": "淘汰 (X)"
+  },
+  "hud.batch.rename_a11y": {
+    "en": "Batch Rename",
+    "zh-Hans": "批量重命名"
+  },
+  "hud.batch.rename_help": {
+    "en": "Batch Rename Selected Assets… (⇧⌘B)",
+    "zh-Hans": "批量重命名所选素材… (⇧⌘B)"
+  },
+  "hud.batch.selected": {
+    "en": "%d Selected",
+    "zh-Hans": "已选 %d 项"
+  },
+  "hud.batch.selected_a11y": {
+    "en": "%d asset(s) selected",
+    "zh-Hans": "已选中 %d 项素材"
+  },
+  "hud.batch.set_star_a11y": {
+    "en": "Set %d Star(s)",
+    "zh-Hans": "设为 %d 星"
+  },
+  "hud.batch.set_star_help": {
+    "en": "Rate All %d Star(s)",
+    "zh-Hans": "全部设为 %d 星"
+  },
+  "hud.batch.shelf_a11y": {
+    "en": "Add to Shelf",
+    "zh-Hans": "加入暂存架"
+  },
+  "hud.batch.shelf_help": {
+    "en": "Add to Shelf (B)",
+    "zh-Hans": "加入暂存架 (B)"
+  },
+  "hud.batch.stack_a11y": {
+    "en": "Create Stack",
+    "zh-Hans": "创建叠放组"
+  },
+  "hud.batch.stack_help": {
+    "en": "Create Stack (⌘G)",
+    "zh-Hans": "创建叠放组 (⌘G)"
+  },
+  "hud.batch.tag_a11y": {
+    "en": "Batch Tag",
+    "zh-Hans": "批量打标"
+  },
+  "hud.batch.tag_help": {
+    "en": "Quick Batch Tag",
+    "zh-Hans": "批量快捷打标"
+  },
+  "hud.batch.tag_title": {
+    "en": "Add Tags to %d Selected",
+    "zh-Hans": "为已选 %d 项添加标签"
+  },
+  "hud.batch.unflag_a11y": {
+    "en": "Clear Triage Flag",
+    "zh-Hans": "清除审片标记"
+  },
+  "hud.batch.unflag_help": {
+    "en": "Clear Triage Flag (U)",
+    "zh-Hans": "清除审片标记 (U)"
+  },
+  "hud.selection.rename_a11y": {
+    "en": "Rename",
+    "zh-Hans": "重命名"
+  },
+  "hud.selection.rename_help": {
+    "en": "Rename selected item…",
+    "zh-Hans": "重命名所选素材…"
+  },
+  "hud.selection.set_star_help": {
+    "en": "Set rating to %d stars",
+    "zh-Hans": "设为 %d 星"
+  },
+  "hud.selection.tag_a11y": {
+    "en": "Add tags",
+    "zh-Hans": "添加标签"
+  },
+  "hud.selection.tag_help": {
+    "en": "Quick tag",
+    "zh-Hans": "快捷打标"
+  },
+  "hud.selection.tag_title": {
+    "en": "Add tags to selected item",
+    "zh-Hans": "为所选素材添加标签"
+  },
+  "hud.sem.cancel_dl_help": {
+    "en": "Cancel current model download",
+    "zh-Hans": "取消当前模型下载"
+  },
+  "hud.sem.excl": {
+    "en": "Exclude",
+    "zh-Hans": "排除"
+  },
+  "hud.sem.excl_desc": {
+    "en": "Enter elements or styles to exclude, e.g. text, monochrome, watermark",
+    "zh-Hans": "输入不希望出现的元素或风格，例如：文字、黑白、水印"
+  },
+  "hud.sem.excl_desc_global": {
+    "en": "Exclude visual concepts across the whole library or combine with semantic search. Separate multiple concepts with commas (e.g. text, monochrome, watermark)",
+    "zh-Hans": "支持全库直接语义排除，也可叠加正向语义检索；多个概念用顿号或逗号分隔，例如：文字、黑白、水印"
+  },
+  "hud.sem.excl_fmt": {
+    "en": "Exclude: %@",
+    "zh-Hans": "排除：%@"
+  },
+  "hud.sem.excl_help": {
+    "en": "Specify visual elements to exclude from results",
+    "zh-Hans": "设置不希望出现在结果中的画面元素"
+  },
+  "hud.sem.excl_only_status": {
+    "en": "%@ excl. · %@ shown",
+    "zh-Hans": "已排 %@ · 剩余 %@"
+  },
+  "hud.sem.excl_ph": {
+    "en": "Enter terms to exclude…",
+    "zh-Hans": "输入排除词…"
+  },
+  "hud.sem.excl_title": {
+    "en": "Exclude Visual Content",
+    "zh-Hans": "排除画面内容"
+  },
+  "hud.sem.exit": {
+    "en": "Exit Semantic Search",
+    "zh-Hans": "退出语义搜索"
+  },
+  "hud.sem.indexing": {
+    "en": "Indexing…",
+    "zh-Hans": "正在建立索引…"
+  },
+  "hud.sem.indexing_n": {
+    "en": "Indexing %d/%d",
+    "zh-Hans": "索引 %d/%d"
+  },
+  "hud.sem.install_model": {
+    "en": "Install Model…",
+    "zh-Hans": "安装模型…"
+  },
+  "hud.sem.need_model": {
+    "en": "Local semantic model required",
+    "zh-Hans": "需要本地语义模型"
+  },
+  "hud.sem.not_indexed": {
+    "en": "Semantic index not built yet",
+    "zh-Hans": "尚未建立语义索引"
+  },
+  "hud.sem.pause_build_help": {
+    "en": "Pause indexing and keep progress so far",
+    "zh-Hans": "暂停分析并自动保留已完成进度"
+  },
+  "hud.sem.pause_update_help": {
+    "en": "Pause index update and keep progress so far",
+    "zh-Hans": "暂停索引更新并自动保留已完成进度"
+  },
+  "hud.sem.remove_ref": {
+    "en": "Remove reference image",
+    "zh-Hans": "移除参考图"
+  },
+  "hud.sem.sens_help": {
+    "en": "Adjust semantic match sensitivity",
+    "zh-Hans": "调整语义匹配范围"
+  },
+  "hud.sem.start_index": {
+    "en": "Start Indexing",
+    "zh-Hans": "开始分析"
+  },
+  "hud.sem.title": {
+    "en": "Semantic Search",
+    "zh-Hans": "语义搜图"
+  },
+  "hud.sem.truncated_help": {
+    "en": "Semantic search reached the display cap; switch to a stricter sensitivity or add filters to narrow results",
+    "zh-Hans": "语义检索已达单次展示上限，可切换更严格匹配范围或叠加筛选条件进一步收窄结果"
+  },
+  "hud.sem.updating": {
+    "en": "Updating",
+    "zh-Hans": "更新中"
+  },
+  "hud.zoom.cols": {
+    "en": "%d cols",
+    "zh-Hans": "%d 列"
+  },
+  "hud.zoom.cols_help": {
+    "en": "Columns per row (double-click to reset)",
+    "zh-Hans": "当前每行列数（双击复位默认）"
+  },
+  "hud.zoom.cols_reset_a11y": {
+    "en": "%d columns; click to reset default zoom",
+    "zh-Hans": "当前 %d 列，点按复位默认缩放"
+  },
+  "hud.zoom.cols_reset_help": {
+    "en": "Current columns per row (click to reset default)",
+    "zh-Hans": "当前每行列数（点按复位默认）"
+  },
+  "hud.zoom.in_a11y": {
+    "en": "Zoom In",
+    "zh-Hans": "放大卡片"
+  },
+  "hud.zoom.in_help": {
+    "en": "Zoom In / Fewer Columns (⌘=)",
+    "zh-Hans": "放大卡片 / 减少列数 (⌘=)"
+  },
+  "hud.zoom.out_a11y": {
+    "en": "Zoom Out",
+    "zh-Hans": "缩小卡片"
+  },
+  "hud.zoom.out_help": {
+    "en": "Zoom Out / More Columns (⌘-)",
+    "zh-Hans": "缩小卡片 / 增加列数 (⌘-)"
+  },
+  "hud.zoom.slider_help": {
+    "en": "Adjust column count and card size (double-click count to reset)",
+    "zh-Hans": "平滑缩放列数与卡片尺寸（双击列数复位默认）"
+  },
+  "ingest.pairing.open_settings_cta": {
+    "en": "Open Capture Settings",
+    "zh-Hans": "打开采集设置"
+  },
+  "ingest.pairing.toast_generic": {
+    "en": "Browser extension requested a pairing PIN — open Capture Settings to view it",
+    "zh-Hans": "浏览器扩展请求配对验证码，请在采集设置中查看"
+  },
+  "ingest.pairing.toast_pin_fmt": {
+    "en": "Browser extension pairing PIN: %@",
+    "zh-Hans": "浏览器扩展配对验证码：%@"
+  },
+  "lens.audio_strip": {
+    "en": "Audio Strip",
+    "zh-Hans": "声波条带"
+  },
+  "lens.auto": {
+    "en": "Adaptive",
+    "zh-Hans": "自适应"
+  },
+  "lens.back_to_mixed": {
+    "en": "Mixed",
+    "zh-Hans": "混排"
+  },
+  "lens.back_to_mixed.help": {
+    "en": "Switch back to Mixed Wall",
+    "zh-Hans": "切换回通用混排墙"
+  },
+  "lens.font_wall": {
+    "en": "Font Tryout Wall",
+    "zh-Hans": "字体试字墙"
+  },
+  "lens.list": {
+    "en": "List",
+    "zh-Hans": "列表"
+  },
+  "lens.lut_wall": {
+    "en": "LUT Filter Wall",
+    "zh-Hans": "LUT 滤镜墙"
+  },
+  "lens.mixed_wall": {
+    "en": "Mixed Wall",
+    "zh-Hans": "混排墙"
+  },
+  "lens.return_mixed": {
+    "en": "Mixed Wall",
+    "zh-Hans": "返回混排墙"
+  },
+  "lens.suggest.dismiss": {
+    "en": "Dismiss suggestion",
+    "zh-Hans": "忽略建议"
+  },
+  "lens.suggest.prompt": {
+    "en": "Mostly uniform assets here — switch to \"%@\" lens?",
+    "zh-Hans": "当前目录以同类素材为主，推荐切换至「%@」视角"
+  },
+  "lens.suggest.switch": {
+    "en": "Switch Now",
+    "zh-Hans": "立即切换"
+  },
+  "lens.switcher.label": {
+    "en": "Workspace Lens",
+    "zh-Hans": "工作台视角"
+  },
+  "lens.typo_grid": {
+    "en": "Reading Grid",
+    "zh-Hans": "文字排版网格"
+  },
+  "lens.video_wall": {
+    "en": "Video Review Wall",
+    "zh-Hans": "视频审片墙"
+  },
+  "list.a11y.table": {
+    "en": "Asset List",
+    "zh-Hans": "素材列表"
+  },
+  "list.cloud.cloud_only": {
+    "en": "☁ Cloud Only",
+    "zh-Hans": "☁ 仅云端"
+  },
+  "list.cloud.conflicted": {
+    "en": "⚠ Conflict",
+    "zh-Hans": "⚠ 冲突"
+  },
+  "list.cloud.downloaded": {
+    "en": "☁ Downloaded",
+    "zh-Hans": "☁ 已下载"
+  },
+  "list.cloud.error": {
+    "en": "⚠ Error",
+    "zh-Hans": "⚠ 异常"
+  },
+  "list.cloud.local_only": {
+    "en": "Local",
+    "zh-Hans": "本地"
+  },
+  "list.cloud.uploading": {
+    "en": "↑ Uploading",
+    "zh-Hans": "↑ 上传中"
+  },
+  "list.col.btime": {
+    "en": "Date Added",
+    "zh-Hans": "导入时间"
+  },
+  "list.col.camera": {
+    "en": "Camera",
+    "zh-Hans": "相机"
+  },
+  "list.col.cloud": {
+    "en": "iCloud Status",
+    "zh-Hans": "iCloud 状态"
+  },
+  "list.col.dims": {
+    "en": "Dimensions",
+    "zh-Hans": "分辨率"
+  },
+  "list.col.duration": {
+    "en": "Duration",
+    "zh-Hans": "时长"
+  },
+  "list.col.ext": {
+    "en": "Format",
+    "zh-Hans": "格式"
+  },
+  "list.col.folders": {
+    "en": "Folders",
+    "zh-Hans": "文件夹"
+  },
+  "list.col.name": {
+    "en": "Name",
+    "zh-Hans": "名称"
+  },
+  "list.col.size": {
+    "en": "Size",
+    "zh-Hans": "大小"
+  },
+  "list.col.star": {
+    "en": "Rating",
+    "zh-Hans": "评分"
+  },
+  "list.col.tags": {
+    "en": "Tags",
+    "zh-Hans": "标签"
+  },
+  "list.col.triage": {
+    "en": "Triage",
+    "zh-Hans": "审片"
+  },
+  "list.header_menu.title": {
+    "en": "Columns",
+    "zh-Hans": "显示列"
+  },
+  "list.menu.add_moodboard": {
+    "en": "Add to Moodboard",
+    "zh-Hans": "加入情绪板"
+  },
+  "list.menu.archive_collection": {
+    "en": "Add to Virtual Collection",
+    "zh-Hans": "归档到虚拟合集"
+  },
+  "list.menu.archive_folder": {
+    "en": "Add to Folder",
+    "zh-Hans": "归档到文件夹"
+  },
+  "list.menu.cancel_download": {
+    "en": "Cancel Download",
+    "zh-Hans": "取消下载"
+  },
+  "list.menu.cancel_download_n": {
+    "en": "Cancel Downloads (%d)",
+    "zh-Hans": "取消下载（%d 项）"
+  },
+  "list.menu.clear_rating": {
+    "en": "Clear Rating (0)",
+    "zh-Hans": "清除评分 (0)"
+  },
+  "list.menu.copy_assets": {
+    "en": "Copy Assets",
+    "zh-Hans": "复制素材"
+  },
+  "list.menu.create_stack": {
+    "en": "Create Stack (⌘G)",
+    "zh-Hans": "创建叠放组 (⌘G)"
+  },
+  "list.menu.export_selected": {
+    "en": "Export Selected… (⇧⌘E)",
+    "zh-Hans": "导出选中素材… (⇧⌘E)"
+  },
+  "list.menu.more_folders": {
+    "en": "More Folders (%d)…",
+    "zh-Hans": "更多文件夹（%d）…"
+  },
+  "list.menu.rating": {
+    "en": "Rating",
+    "zh-Hans": "星级评分"
+  },
+  "list.menu.toggle_shelf": {
+    "en": "Add to / Remove from Shelf (B)",
+    "zh-Hans": "加入 / 移出暂存架 (B)"
+  },
+  "list.menu.triage": {
+    "en": "Triage Flag",
+    "zh-Hans": "审片标记"
+  },
+  "list.menu.triage_clear": {
+    "en": "Clear Flag (U)",
+    "zh-Hans": "清除审片标记 (U)"
+  },
+  "list.menu.triage_pick": {
+    "en": "Flag as Pick (P)",
+    "zh-Hans": "标记为精选 (P)"
+  },
+  "list.menu.triage_reject": {
+    "en": "Flag as Reject (X)",
+    "zh-Hans": "标记为淘汰 (X)"
+  },
+  "list.menu.view_lightbox": {
+    "en": "Open in Lightbox",
+    "zh-Hans": "查看大图"
+  },
+  "list.subtitle.folders_count": {
+    "en": "%d folders",
+    "zh-Hans": "%d 个文件夹"
+  },
+  "list.subtitle.inline_virtual": {
+    "en": "Inline Asset",
+    "zh-Hans": "轻量内联"
+  },
+  "list.subtitle.missing_file": {
+    "en": "Original Missing",
+    "zh-Hans": "原文件缺失"
+  },
+  "list.triage.pick": {
+    "en": "Pick",
+    "zh-Hans": "精选"
+  },
+  "list.triage.reject": {
+    "en": "Reject",
+    "zh-Hans": "淘汰"
+  },
+  "onboarding.action.create_lib": {
+    "en": "Create .trovelib Library…",
+    "zh-Hans": "新建 .trovelib 资源库…"
+  },
+  "onboarding.action.finish": {
+    "en": "Start Using Trove",
+    "zh-Hans": "开始使用 Trove"
+  },
+  "onboarding.action.mount_inplace": {
+    "en": "Mount Local Folder…",
+    "zh-Hans": "挂载现有本地文件夹…"
+  },
+  "onboarding.action.next": {
+    "en": "Continue",
+    "zh-Hans": "继续"
+  },
+  "onboarding.action.previous": {
+    "en": "Back",
+    "zh-Hans": "上一步"
+  },
+  "onboarding.action.skip": {
+    "en": "Skip Guide",
+    "zh-Hans": "跳过引导"
+  },
+  "onboarding.eco.cli.install_btn": {
+    "en": "Install CLI",
+    "zh-Hans": "一键安装 CLI"
+  },
+  "onboarding.eco.cli.installed": {
+    "en": "Installed at %@; run trove search / stats / export directly in Terminal",
+    "zh-Hans": "已安装至 %@，可在终端直接运行 trove search / stats / export"
+  },
+  "onboarding.eco.cli.not_installed": {
+    "en": "Symlink the bundled trove CLI into ~/.local/bin or /usr/local/bin in one step",
+    "zh-Hans": "一键软链内置 trove CLI 至 ~/.local/bin 或 /usr/local/bin，无需单独安装"
+  },
+  "onboarding.eco.cli.title": {
+    "en": "Single-Bundle trove CLI",
+    "zh-Hans": "单包内置 trove 命令行工具"
+  },
+  "onboarding.eco.ext.ready": {
+    "en": "Zero-Python 127.0.0.1 loopback ingest service; pair the extension anytime in Capture & Watch settings",
+    "zh-Hans": "零 Python 内嵌 127.0.0.1 回环服务，可在「采集与监控」设置页一键配对扩展"
+  },
+  "onboarding.eco.ext.reveal": {
+    "en": "Open Extension Folder",
+    "zh-Hans": "打开扩展目录"
+  },
+  "onboarding.eco.ext.running_plain": {
+    "en": "Local capture service is ready for full-res web images, long screenshots, and video frames",
+    "zh-Hans": "本地采集服务已就绪，支持网页原图、长截图与视频截帧"
+  },
+  "onboarding.eco.ext.settings": {
+    "en": "Capture Settings…",
+    "zh-Hans": "采集设置…"
+  },
+  "onboarding.eco.ext.title": {
+    "en": "Browser Extension (Chrome / Arc / Edge)",
+    "zh-Hans": "浏览器采集扩展（Chrome / Arc / Edge）"
+  },
+  "onboarding.eco.mcp.open_btn": {
+    "en": "Configure MCP…",
+    "zh-Hans": "配置 MCP…"
+  },
+  "onboarding.eco.mcp.sub": {
+    "en": "Supports tiered toolsets (core / curate / full) and allowlisted roots with one-click setup for Claude, Cursor, VS Code, Windsurf, and Codex",
+    "zh-Hans": "支持分级工具集（core / curate / full）与受控目录白名单，一键写入 Claude、Cursor、VS Code、Windsurf 与 Codex 配置"
+  },
+  "onboarding.eco.mcp.title": {
+    "en": "MCP 3.0 · Native AI Agent Access",
+    "zh-Hans": "MCP 3.0 · AI Agent 原生接入"
+  },
+  "onboarding.eco.system.body": {
+    "en": "Search non-private assets from macOS Spotlight, send items from Finder or any app via “Services → Collect to Trove”, and automate with trove:// links. Reopen this guide anytime in Settings → General.",
+    "zh-Hans": "支持在系统 Spotlight 直接搜图定位、在 Finder / 任意应用通过右键「服务 → 采集到 Trove」入库，以及通过 trove:// 链接串联自动化流程。随时可在「设置 → 通用」重新打开此引导。"
+  },
+  "onboarding.eco.system.title": {
+    "en": "Deep macOS Integration",
+    "zh-Hans": "macOS 系统深度集成"
+  },
+  "onboarding.ext_tip.body": {
+    "en": "Capture full-res web images and video frames with one click?",
+    "zh-Hans": "想一键收集网页图片与视频帧？"
+  },
+  "onboarding.ext_tip.cta": {
+    "en": "Install Browser Extension",
+    "zh-Hans": "安装浏览器扩展"
+  },
+  "onboarding.ext_tip.dismiss_a11y": {
+    "en": "Dismiss extension tip",
+    "zh-Hans": "关闭扩展提示"
+  },
+  "onboarding.ext_tip.dismiss_help": {
+    "en": "Don't show this tip again",
+    "zh-Hans": "不再显示此提示"
+  },
+  "onboarding.key.boss_key": {
+    "en": "Boss-Key Privacy Shield",
+    "zh-Hans": "一键隐身遮罩（老板键）"
+  },
+  "onboarding.key.boss_key_desc": {
+    "en": "Instantly blur every window and mute all media",
+    "zh-Hans": "瞬间模糊全部窗口并静音音视频"
+  },
+  "onboarding.key.inspector": {
+    "en": "Inspector / View Options",
+    "zh-Hans": "检查器 / 显示选项"
+  },
+  "onboarding.key.inspector_desc": {
+    "en": "Inspect metadata, revisions, C2PA, and card styles",
+    "zh-Hans": "查看元数据、版本链、C2PA 与卡片样式"
+  },
+  "onboarding.key.layouts": {
+    "en": "Switch Canvas Layout",
+    "zh-Hans": "切换画布布局"
+  },
+  "onboarding.key.layouts_desc": {
+    "en": "Masonry, Grid, Justified, and List views",
+    "zh-Hans": "瀑布流、网格、等高对齐与列表"
+  },
+  "onboarding.key.preview": {
+    "en": "Built-in Lightbox / Quick Look",
+    "zh-Hans": "内置灯箱 / 快速查看"
+  },
+  "onboarding.key.preview_desc": {
+    "en": "Open full-screen Lightbox or system Quick Look",
+    "zh-Hans": "即时展开全屏灯箱或系统 Quick Look"
+  },
+  "onboarding.key.quick_jump": {
+    "en": "Quick Jump & Command Palette",
+    "zh-Hans": "快速跳转与命令面板"
+  },
+  "onboarding.key.quick_jump_desc": {
+    "en": "Jump to folders, tags, smart rules, and actions",
+    "zh-Hans": "直达文件夹、标签、智能规则与操作命令"
+  },
+  "onboarding.key.vault_lock": {
+    "en": "Lock Private Vault",
+    "zh-Hans": "锁定私密空间"
+  },
+  "onboarding.key.vault_lock_desc": {
+    "en": "Relock immediately; unlock with Touch ID or login password",
+    "zh-Hans": "立即重锁，需触控 ID 或系统密码解锁"
+  },
+  "onboarding.mode.eagle.badge": {
+    "en": "Zero-Convert",
+    "zh-Hans": "免转换"
+  },
+  "onboarding.mode.eagle.p1": {
+    "en": "Open existing .library directly with Eagle write-lock protection",
+    "zh-Hans": "直接打开既有 .library，自动避让 Eagle 并发写锁"
+  },
+  "onboarding.mode.eagle.p2": {
+    "en": "Migrate losslessly to native .trovelib anytime",
+    "zh-Hans": "随时可一键无损迁移为原生 .trovelib"
+  },
+  "onboarding.mode.eagle.p3": {
+    "en": "Zero private-file pollution inside .library",
+    "zh-Hans": "保持原库零私有文件污染"
+  },
+  "onboarding.mode.eagle.title": {
+    "en": "Eagle Compatible (.library)",
+    "zh-Hans": "兼容 Eagle (.library)"
+  },
+  "onboarding.mode.inplace.badge": {
+    "en": "Zero Pollution",
+    "zh-Hans": "零污染"
+  },
+  "onboarding.mode.inplace.p1": {
+    "en": "Zero private hidden files written; directory tree untouched",
+    "zh-Hans": "100% 不写入私有隐藏文件，不改目录结构"
+  },
+  "onboarding.mode.inplace.p2": {
+    "en": "Renaming updates display alias by default without renaming disk files",
+    "zh-Hans": "重命名默认仅改显示别名，不动原文件名"
+  },
+  "onboarding.mode.inplace.p3": {
+    "en": "Deleting hides from index by default; Move to Trash requires confirmation",
+    "zh-Hans": "删除默认仅索引隐藏，移废纸篓需二次确认"
+  },
+  "onboarding.mode.inplace.title": {
+    "en": "In-Place Folder",
+    "zh-Hans": "原位文件夹 (In-Place)"
+  },
+  "onboarding.mode.managed.badge": {
+    "en": "Recommended",
+    "zh-Hans": "推荐"
+  },
+  "onboarding.mode.managed.p1": {
+    "en": "Portable single package with APFS copy-on-write revisions",
+    "zh-Hans": "单包便携，支持 APFS 零拷贝版本留痕"
+  },
+  "onboarding.mode.managed.p2": {
+    "en": "Automatic revision snapshots after external editor saves",
+    "zh-Hans": "外部编辑自动保存历史快照"
+  },
+  "onboarding.mode.managed.p3": {
+    "en": "Supports iCloud Drive and Sync-Safe cloud mode",
+    "zh-Hans": "支持 iCloud Drive 与 Sync-Safe 同步"
+  },
+  "onboarding.mode.managed.title": {
+    "en": "Managed Library (.trovelib)",
+    "zh-Hans": "原生托管库 (.trovelib)"
+  },
+  "onboarding.step1.headline": {
+    "en": "Organize Every Creative Asset Your Way",
+    "zh-Hans": "按你的方式管理每一份灵感资产"
+  },
+  "onboarding.step1.subtitle": {
+    "en": "Choose a portable managed library, a zero-pollution In-Place folder, or an existing Eagle library. All caches and indexes stay outside your media folders.",
+    "zh-Hans": "自由选择单包托管库、原位零污染文件夹或直连既有 Eagle 资源库，所有索引与缓存均保存在库外。"
+  },
+  "onboarding.step1.tab": {
+    "en": "Library Modes",
+    "zh-Hans": "三模资源库"
+  },
+  "onboarding.step2.headline": {
+    "en": "Keyboard-First Review, Zero-Leak Privacy",
+    "zh-Hans": "全键盘流畅审片，隐私零泄漏隔离"
+  },
+  "onboarding.step2.subtitle": {
+    "en": "Instant keyboard navigation paired with Touch ID Private Vaults that isolate private assets from search, Spotlight, AI, and MCP.",
+    "zh-Hans": "毫秒级快速跳转与触控 ID 私密空间，锁定时全库、搜索、Spotlight 与 MCP 接口均自动隔离。"
+  },
+  "onboarding.step2.tab": {
+    "en": "Shortcuts & Privacy",
+    "zh-Hans": "快捷键与隐私"
+  },
+  "onboarding.step3.headline": {
+    "en": "Connect Browser, Terminal, and AI Agents",
+    "zh-Hans": "打通浏览器、终端与 AI Agent 工作流"
+  },
+  "onboarding.step3.subtitle": {
+    "en": "Zero Python or external daemons required. Enable the browser extension, bundled trove CLI, and MCP 3.0 integration whenever ready.",
+    "zh-Hans": "无需 Python 或额外守护进程，随时启用浏览器采集扩展、内置 trove 命令行工具与 MCP 3.0 服务。"
+  },
+  "onboarding.step3.tab": {
+    "en": "Extension, CLI & MCP",
+    "zh-Hans": "扩展、CLI 与 MCP"
+  },
+  "onboarding.step_counter": {
+    "en": "Step %d of %d",
+    "zh-Hans": "第 %d 步，共 %d 步"
+  },
+  "onboarding.title": {
+    "en": "Welcome to Trove",
+    "zh-Hans": "欢迎使用 Trove"
+  },
+  "onboarding.vault.body": {
+    "en": "Control-click any sidebar folder to move it into a Private Vault. Vaulted folders and subfolders never enter macOS Spotlight, AI indexing, or MCP queries, and relock automatically on display sleep or user switch.",
+    "zh-Hans": "在侧边栏右键任意文件夹即可设为私密空间。私密文件夹及其全部子目录永不进入 macOS Spotlight 索引、AI 扫描或 MCP Agent 查询，息屏与切换用户也会自动重锁。"
+  },
+  "onboarding.vault.title": {
+    "en": "Private Vault · 0-Byte Isolation",
+    "zh-Hans": "私密空间 · 全程 0 字节隔离"
+  },
+  "onboarding.zero_pollution.body": {
+    "en": "Thumbnails, semantic/face indexes, AI models, logs, and lock files are stored strictly outside your libraries in Application Support/Trove, keeping your original folders completely clean.",
+    "zh-Hans": "缩略图缓存、语义/人脸索引、AI 模型、日志与锁文件全部保存在库外目录（Application Support/Trove）。永远不会污染原始素材文件夹。"
+  },
+  "onboarding.zero_pollution.title": {
+    "en": "In-Place Zero-Pollution Guarantee",
+    "zh-Hans": "原位零污染与库外派生承诺"
+  },
+  "painter.toast.disabled": {
+    "en": "Format Painter turned off",
+    "zh-Hans": "已关闭格式刷"
+  },
+  "painter.toast.enabled": {
+    "en": "Format Painter active · Click other cards to apply rating and tags",
+    "zh-Hans": "格式刷已启用 · 点按其他卡片应用评分与标签"
+  },
+  "painter.toast.need_selection": {
+    "en": "Select an asset first to pick as the Format Painter source",
+    "zh-Hans": "先选中一张素材作为格式刷源"
+  },
+  "painter.toast.picked": {
+    "en": "Picked selected asset as Format Painter source",
+    "zh-Hans": "已吸取当前选中项作为格式刷源"
+  },
+  "preset.v095.darkroom_culling": {
+    "en": "Darkroom Culling",
+    "zh-Hans": "暗房挑片"
+  },
+  "preset.v095.delete_a11y": {
+    "en": "Delete custom preset %@",
+    "zh-Hans": "删除自定义场景 %@"
+  },
+  "preset.v095.delete_confirm_btn": {
+    "en": "Delete Preset",
+    "zh-Hans": "删除场景"
+  },
+  "preset.v095.delete_confirm_msg": {
+    "en": "This deletes only the custom workspace preset and does not affect any assets in the library.",
+    "zh-Hans": "仅删除该自定义工作台场景，不会影响资源库中的任何素材。"
+  },
+  "preset.v095.delete_confirm_title": {
+    "en": "Delete Custom Preset “%@”?",
+    "zh-Hans": "删除自定义场景「%@」？"
+  },
+  "preset.v095.delete_help": {
+    "en": "Delete this custom workspace preset",
+    "zh-Hans": "删除此自定义场景"
+  },
+  "preset.v095.font_selection": {
+    "en": "Font Selection",
+    "zh-Hans": "字体选型"
+  },
+  "preset.v095.minimal_gallery": {
+    "en": "Minimal Gallery",
+    "zh-Hans": "极简画廊"
+  },
+  "preset.v095.name_placeholder": {
+    "en": "Preset name (e.g., “Client Review”)…",
+    "zh-Hans": "输入场景名称，如「商业精修」…"
+  },
+  "preset.v095.panes.full": {
+    "en": "Both Panes",
+    "zh-Hans": "双栏展开"
+  },
+  "preset.v095.panes.no_inspector": {
+    "en": "No Inspector",
+    "zh-Hans": "隐藏检查器"
+  },
+  "preset.v095.panes.no_sidebar": {
+    "en": "No Sidebar",
+    "zh-Hans": "隐藏边栏"
+  },
+  "preset.v095.panes.zen": {
+    "en": "Full Canvas",
+    "zh-Hans": "纯净全画布"
+  },
+  "preset.v095.save_btn": {
+    "en": "Save Preset",
+    "zh-Hans": "保存场景"
+  },
+  "preset.v095.save_current_btn": {
+    "en": "Save Current Workspace…",
+    "zh-Hans": "保存当前场景…"
+  },
+  "preset.v095.save_current_title": {
+    "en": "Save Current Workspace as Custom Preset",
+    "zh-Hans": "保存当前工作台为自定义场景"
+  },
+  "preset.v095.section.builtin": {
+    "en": "Built-In Presets",
+    "zh-Hans": "内置工作台场景"
+  },
+  "preset.v095.section.custom": {
+    "en": "Custom Presets",
+    "zh-Hans": "自定义场景"
+  },
+  "preset.v095.sfx_audition": {
+    "en": "SFX Audition",
+    "zh-Hans": "音效听审"
+  },
+  "preset.v095.storage.library": {
+    "en": "Switch layout, lens, sort, and panes in one click",
+    "zh-Hans": "一键切换布局、专业视角、排序与边栏组合"
+  },
+  "preset.v095.storage.local": {
+    "en": "Eagle Legacy library: custom presets are stored locally",
+    "zh-Hans": "当前为 Eagle 旧库，自定义场景保存于本机偏好"
+  },
+  "preset.v095.title": {
+    "en": "Workspace Scene Presets",
+    "zh-Hans": "工作台场景预设"
+  },
+  "preset.v095.toast.applied": {
+    "en": "Switched to workspace preset “%@”",
+    "zh-Hans": "已切换至工作台场景「%@」"
+  },
+  "preset.v095.toast.deleted": {
+    "en": "Deleted custom preset “%@”",
+    "zh-Hans": "已删除自定义场景「%@」"
+  },
+  "preset.v095.toast.saved": {
+    "en": "Saved workspace preset “%@”",
+    "zh-Hans": "已保存工作台场景「%@」"
+  },
+  "preset.v095.video_rough_cut": {
+    "en": "Video Rough Cut",
+    "zh-Hans": "视频粗剪"
+  },
+  "quickjump.asset.sub": {
+    "en": "Jump to and select asset",
+    "zh-Hans": "直达并选中素材"
+  },
+  "quickjump.badge.new_window": {
+    "en": "⌥⏎ New Window",
+    "zh-Hans": "⌥⏎ 新窗口"
+  },
+  "quickjump.cmd.aistudio": {
+    "en": "Intelligence Center",
+    "zh-Hans": "智能中心"
+  },
+  "quickjump.cmd.aistudio.sub": {
+    "en": "Manage local models, index status, and storage",
+    "zh-Hans": "管理本地模型、索引状态与存储空间"
+  },
+  "quickjump.cmd.appearance": {
+    "en": "Appearance: %@",
+    "zh-Hans": "外观：%@"
+  },
+  "quickjump.cmd.appearance.sub": {
+    "en": "Switch between Light, Dark, or System appearance",
+    "zh-Hans": "切换浅色或深色外观"
+  },
+  "quickjump.cmd.boss_key.sub": {
+    "en": "Immediately blur the window and mute media playback",
+    "zh-Hans": "老板键：立即模糊整窗并静音音视频播放"
+  },
+  "quickjump.cmd.cloudmove.sub": {
+    "en": "Guided atomic .trovelib move keeping thumbnails and AI index",
+    "zh-Hans": "引导式原子迁移 .trovelib，保留缩略图与 AI 索引"
+  },
+  "quickjump.cmd.conflict.sub": {
+    "en": "Compare catalog, conflict copies, and NSFileVersion to merge or archive",
+    "zh-Hans": "对比主库、冲突副本与 NSFileVersion 并安全合并或归档"
+  },
+  "quickjump.cmd.dup": {
+    "en": "Find Duplicates & Similar Assets…",
+    "zh-Hans": "查找重复与相似素材…"
+  },
+  "quickjump.cmd.dup.sub": {
+    "en": "Find exact SHA-1 duplicates and visually similar images to merge",
+    "zh-Hans": "精确 SHA-1 查重与 dHash 视觉相似查重合并"
+  },
+  "quickjump.cmd.emptytrash.sub": {
+    "en": "Permanently remove %d item(s) in Trash",
+    "zh-Hans": "清空废纸篓中的 %d 项素材"
+  },
+  "quickjump.cmd.export.sub": {
+    "en": "Export originals or convert and resize to JPEG, PNG, WebP, or HEIC",
+    "zh-Hans": "原图导出或转码缩放为 JPEG/PNG/WebP/HEIC"
+  },
+  "quickjump.cmd.facescan": {
+    "en": "Scan People",
+    "zh-Hans": "扫描人物"
+  },
+  "quickjump.cmd.facescan.sub": {
+    "en": "Detect and group faces across library assets",
+    "zh-Hans": "自动识别素材中的人物并聚类分组"
+  },
+  "quickjump.cmd.filter.sub": {
+    "en": "Top dynamic filter bar",
+    "zh-Hans": "顶部动态筛选条"
+  },
+  "quickjump.cmd.filter_hide": {
+    "en": "Hide Filter Bar",
+    "zh-Hans": "隐藏筛选栏"
+  },
+  "quickjump.cmd.filter_show": {
+    "en": "Show Filter Bar",
+    "zh-Hans": "显示筛选栏"
+  },
+  "quickjump.cmd.icloud.sub": {
+    "en": "View iCloud status, optimize storage, and view sync logs",
+    "zh-Hans": "查看 iCloud 状态、优化储存空间与活动诊断日志"
+  },
+  "quickjump.cmd.ingest.sub": {
+    "en": "Manage browser extension capture on 127.0.0.1 and watch folders",
+    "zh-Hans": "管理浏览器扩展 127.0.0.1 采集服务与自动监控文件夹"
+  },
+  "quickjump.cmd.insp.sub": {
+    "en": "Right metadata inspector panel",
+    "zh-Hans": "右侧属性面板"
+  },
+  "quickjump.cmd.insp_hide": {
+    "en": "Hide Inspector",
+    "zh-Hans": "隐藏检查器"
+  },
+  "quickjump.cmd.insp_show": {
+    "en": "Show Inspector",
+    "zh-Hans": "显示检查器"
+  },
+  "quickjump.cmd.layout": {
+    "en": "Layout: %@",
+    "zh-Hans": "切换布局：%@"
+  },
+  "quickjump.cmd.layout.sub": {
+    "en": "View mode",
+    "zh-Hans": "视图模式"
+  },
+  "quickjump.cmd.lens": {
+    "en": "Switch View: %@",
+    "zh-Hans": "切换视角：%@"
+  },
+  "quickjump.cmd.lens.sub": {
+    "en": "Focused workspace view",
+    "zh-Hans": "工作台专业视角"
+  },
+  "quickjump.cmd.maint": {
+    "en": "Snapshots & Missing File Repair…",
+    "zh-Hans": "库快照与缺失文件修复…"
+  },
+  "quickjump.cmd.maint.sub": {
+    "en": "Create consistent SQLite snapshots or relink missing files",
+    "zh-Hans": "创建一致性 SQLite 快照或自动重定位缺失文件"
+  },
+  "quickjump.cmd.mcp.sub": {
+    "en": "Configure Claude, Cursor, Antigravity, or Raycast and privacy firewall",
+    "zh-Hans": "配置 Claude / Cursor / Antigravity / Raycast 一键接入与隐私防火墙"
+  },
+  "quickjump.cmd.new_window.sub": {
+    "en": "Browse this or another library side by side in a separate window",
+    "zh-Hans": "在独立窗口中并排浏览当前或其他资源库"
+  },
+  "quickjump.cmd.newsmart": {
+    "en": "New Smart Folder…",
+    "zh-Hans": "新建智能文件夹…"
+  },
+  "quickjump.cmd.newsmart.sub": {
+    "en": "Create dynamic multi-condition filter rules",
+    "zh-Hans": "自定义多条件动态筛选规则"
+  },
+  "quickjump.cmd.ocr": {
+    "en": "Recognize Text in Images (OCR)",
+    "zh-Hans": "图片文字识别 (OCR)"
+  },
+  "quickjump.cmd.ocr.sub": {
+    "en": "Index multilingual text in images for library-wide search",
+    "zh-Hans": "全库识别图片中的多语言文字以支持全局搜索"
+  },
+  "quickjump.cmd.ocr_pause": {
+    "en": "Pause Text Recognition (OCR)",
+    "zh-Hans": "暂停图片文字识别 (OCR)"
+  },
+  "quickjump.cmd.ocr_pause.sub": {
+    "en": "Pause OCR scan and keep recognized text",
+    "zh-Hans": "暂停当前 OCR 扫描并保留已识别文字"
+  },
+  "quickjump.cmd.ont": {
+    "en": "Tag Relations & Ontology…",
+    "zh-Hans": "标签关系与管理…"
+  },
+  "quickjump.cmd.ont.sub": {
+    "en": "Synonyms, parent-child hierarchy, and shadow tags",
+    "zh-Hans": "同义词、上下级关系与影子标签"
+  },
+  "quickjump.cmd.open": {
+    "en": "Open Another Library…",
+    "zh-Hans": "打开其他资源库…"
+  },
+  "quickjump.cmd.open.sub": {
+    "en": "Switch to or open another library",
+    "zh-Hans": "切换或载入资源库"
+  },
+  "quickjump.cmd.redo.sub": {
+    "en": "Reapply the last undone edit",
+    "zh-Hans": "恢复已撤销的编辑操作"
+  },
+  "quickjump.cmd.reload": {
+    "en": "Refresh Index",
+    "zh-Hans": "刷新索引"
+  },
+  "quickjump.cmd.reload.sub": {
+    "en": "Rescan and sync external changes",
+    "zh-Hans": "重新扫描同步外部修改"
+  },
+  "quickjump.cmd.rename": {
+    "en": "Batch Rename Selected Assets…",
+    "zh-Hans": "批量重命名选中素材…"
+  },
+  "quickjump.cmd.rename.sub": {
+    "en": "Prefix, suffix, regex, and numbering (%d selected)",
+    "zh-Hans": "前后缀、正则替换与序号模板（已选 %d 项）"
+  },
+  "quickjump.cmd.rescan_inplace.sub": {
+    "en": "Rescan folders on disk and reconcile the In-Place index",
+    "zh-Hans": "重新扫描磁盘目录并与原位索引对账"
+  },
+  "quickjump.cmd.rules": {
+    "en": "Manual Rule Sets & Exclusive Groups…",
+    "zh-Hans": "手动规则集与互斥组…"
+  },
+  "quickjump.cmd.rules.sub": {
+    "en": "Configure one-click manual rule sets and mutually exclusive folders",
+    "zh-Hans": "配置手动规则集（点按立即应用）与互斥文件夹组"
+  },
+  "quickjump.cmd.sembuild": {
+    "en": "Update Semantic Index",
+    "zh-Hans": "更新语义索引"
+  },
+  "quickjump.cmd.sembuild.sub": {
+    "en": "Build or incrementally update the visual semantic search index",
+    "zh-Hans": "建立或增量更新画面语义搜图索引"
+  },
+  "quickjump.cmd.semmode": {
+    "en": "Semantic Search",
+    "zh-Hans": "语义搜图"
+  },
+  "quickjump.cmd.semmode.sub": {
+    "en": "Search by visual content, style, or scene",
+    "zh-Hans": "按画面内容、风格与场景搜索"
+  },
+  "quickjump.cmd.settings": {
+    "en": "Open Settings…",
+    "zh-Hans": "打开设置…"
+  },
+  "quickjump.cmd.settings.sub": {
+    "en": "Appearance, language, browsing, on-device intelligence, and sync",
+    "zh-Hans": "外观、语言、画布浏览、本地智能与同步偏好"
+  },
+  "quickjump.cmd.shelf.sub": {
+    "en": "Cross-view staging tray",
+    "zh-Hans": "跨视图中转收集箱"
+  },
+  "quickjump.cmd.shelf_hide": {
+    "en": "Hide Shelf",
+    "zh-Hans": "隐藏暂存架"
+  },
+  "quickjump.cmd.shelf_show": {
+    "en": "Show Shelf",
+    "zh-Hans": "打开暂存架"
+  },
+  "quickjump.cmd.switch_lib": {
+    "en": "Switch Library: %@",
+    "zh-Hans": "切换资源库：%@"
+  },
+  "quickjump.cmd.tagmgr.sub": {
+    "en": "Tag overview, groups, hierarchy tree, and unused tag cleanup",
+    "zh-Hans": "标签总览、标签组、本体层级树与孤立清理"
+  },
+  "quickjump.cmd.undo.sub": {
+    "en": "Revert to state before the last edit",
+    "zh-Hans": "恢复到上一次编辑前的状态"
+  },
+  "quickjump.cmd.viewopt": {
+    "en": "View Options…",
+    "zh-Hans": "显示选项…"
+  },
+  "quickjump.cmd.viewopt.sub": {
+    "en": "Adjust card spacing, corner radius, labels, and grouping",
+    "zh-Hans": "调整卡片间距、圆角、显示信息与分组"
+  },
+  "quickjump.cmd.vis": {
+    "en": "Build Visual Feature Index",
+    "zh-Hans": "构建全库视觉特征索引"
+  },
+  "quickjump.cmd.vis.sub": {
+    "en": "Build offline visual similarity features as semantic search fallback",
+    "zh-Hans": "全库构建离线视觉相似特征，未装语义模型时作兜底"
+  },
+  "quickjump.cmd.vis_pause": {
+    "en": "Pause Visual Feature Indexing",
+    "zh-Hans": "暂停构建视觉特征索引"
+  },
+  "quickjump.cmd.vis_pause.sub": {
+    "en": "Pause indexing and save progress so far",
+    "zh-Hans": "暂停当前视觉特征构建并保存已完成进度"
+  },
+  "quickjump.dom.sub": {
+    "en": "Browse by asset domain",
+    "zh-Hans": "按多模态资产域浏览"
+  },
+  "quickjump.dom.title": {
+    "en": "Domain: %@",
+    "zh-Hans": "资产域：%@"
+  },
+  "quickjump.empty.desc": {
+    "en": "Try a different keyword or switch categories to browse all commands.",
+    "zh-Hans": "尝试更换关键词，或切换分类查看全部命令。"
+  },
+  "quickjump.empty.title": {
+    "en": "No Matching Results",
+    "zh-Hans": "没有匹配的结果"
+  },
+  "quickjump.fmt.sub": {
+    "en": "Browse by media type",
+    "zh-Hans": "按媒体类型查看"
+  },
+  "quickjump.fmt.title": {
+    "en": "Format: %@",
+    "zh-Hans": "格式：%@"
+  },
+  "quickjump.group.recent": {
+    "en": "Recently Used",
+    "zh-Hans": "最近使用"
+  },
+  "quickjump.hint.close": {
+    "en": "Esc Close",
+    "zh-Hans": "Esc 关闭"
+  },
+  "quickjump.hint.open": {
+    "en": "⏎ Open",
+    "zh-Hans": "⏎ 打开"
+  },
+  "quickjump.hint.select": {
+    "en": "↑↓ Select",
+    "zh-Hans": "↑↓ 选择"
+  },
+  "quickjump.hint.tab": {
+    "en": "Tab / ⇧Tab Switch Category",
+    "zh-Hans": "Tab / ⇧Tab 切换分类"
+  },
+  "quickjump.p.land": {
+    "en": "Filter: Landscape",
+    "zh-Hans": "筛选：横图"
+  },
+  "quickjump.p.land.sub": {
+    "en": "Horizontal aspect ratio assets",
+    "zh-Hans": "横向比例素材"
+  },
+  "quickjump.p.port": {
+    "en": "Filter: Portrait",
+    "zh-Hans": "筛选：竖图"
+  },
+  "quickjump.p.port.sub": {
+    "en": "Vertical aspect ratio assets",
+    "zh-Hans": "纵向比例素材"
+  },
+  "quickjump.p.star4": {
+    "en": "Filter: 4 Stars & Above",
+    "zh-Hans": "筛选：4 星及以上"
+  },
+  "quickjump.p.star4.sub": {
+    "en": "Assets rated 4 stars or higher",
+    "zh-Hans": "4 星及以上评价素材"
+  },
+  "quickjump.p.star5": {
+    "en": "Filter: 5-Star Assets",
+    "zh-Hans": "筛选：5 星素材"
+  },
+  "quickjump.p.star5.sub": {
+    "en": "Show only 5-star rated assets",
+    "zh-Hans": "仅查看 5 星评价素材"
+  },
+  "quickjump.p.uhd": {
+    "en": "Filter: 4K & Above",
+    "zh-Hans": "筛选：4K 及以上"
+  },
+  "quickjump.p.uhd.sub": {
+    "en": "Width ≥ 3840 or height ≥ 2160",
+    "zh-Hans": "宽 ≥ 3840 或高 ≥ 2160"
+  },
+  "quickjump.p.week7": {
+    "en": "Filter: Imported Last 7 Days",
+    "zh-Hans": "筛选：近 7 天导入"
+  },
+  "quickjump.p.week7.sub": {
+    "en": "Assets added within the past week",
+    "zh-Hans": "最近一周新入库素材"
+  },
+  "quickjump.placeholder": {
+    "en": "Search assets, folders, tags, libraries, or commands…",
+    "zh-Hans": "搜索素材文件名、文件夹、标签、最近库或命令…"
+  },
+  "quickjump.ppl.sub": {
+    "en": "Filter by person",
+    "zh-Hans": "按人物筛选"
+  },
+  "quickjump.ppl.sub_n": {
+    "en": "Filter by person (%d)",
+    "zh-Hans": "按人物筛选 (%d 张)"
+  },
+  "quickjump.ppl.title": {
+    "en": "Person: %@",
+    "zh-Hans": "人物：%@"
+  },
+  "quickjump.search_a11y": {
+    "en": "Quick Jump search",
+    "zh-Hans": "快速跳转命令与素材搜索"
+  },
+  "quickjump.sem.query": {
+    "en": "Semantic Search “%@”",
+    "zh-Hans": "语义搜图「%@」"
+  },
+  "quickjump.sub.root_folder": {
+    "en": "Root Folder",
+    "zh-Hans": "根文件夹"
+  },
+  "quickjump.sub.smart_folder": {
+    "en": "Smart Folder",
+    "zh-Hans": "智能文件夹"
+  },
+  "quickjump.sub.subfolder_lvl": {
+    "en": "Level %d Subfolder",
+    "zh-Hans": "第 %d 层子文件夹"
+  },
+  "quickjump.sub.tag": {
+    "en": "Tag",
+    "zh-Hans": "标签"
+  },
+  "quickjump.tab.all": {
+    "en": "All",
+    "zh-Hans": "全部"
+  },
+  "quickjump.tab.assets": {
+    "en": "Assets",
+    "zh-Hans": "素材"
+  },
+  "quickjump.tab.commands": {
+    "en": "Commands",
+    "zh-Hans": "命令"
+  },
+  "quickjump.tab.folders": {
+    "en": "Folders",
+    "zh-Hans": "文件夹"
+  },
+  "quickjump.tab.tags": {
+    "en": "Tags",
+    "zh-Hans": "标签"
+  },
+  "quickjump.tab.views": {
+    "en": "Views & Filters",
+    "zh-Hans": "视图与筛选"
+  },
+  "quickjump.v.all": {
+    "en": "All Assets",
+    "zh-Hans": "全部素材"
+  },
+  "quickjump.v.all.sub": {
+    "en": "Clear all filters and show the entire library",
+    "zh-Hans": "清除所有筛选并查看全库"
+  },
+  "quickjump.v.cloudonly": {
+    "en": "Cloud-Only Assets",
+    "zh-Hans": "仅云端素材（未下载）"
+  },
+  "quickjump.v.cloudonly.sub": {
+    "en": "Assets stored in iCloud and not yet downloaded",
+    "zh-Hans": "查看位于 iCloud 尚未下载到本地的占位素材"
+  },
+  "quickjump.v.inbox": {
+    "en": "Inbox",
+    "zh-Hans": "待整理收件箱"
+  },
+  "quickjump.v.inbox.sub": {
+    "en": "Unfiled, unflagged, and unrated assets to organize",
+    "zh-Hans": "未分类且尚未审片或评分的待整理队列"
+  },
+  "quickjump.v.missing": {
+    "en": "Missing Files",
+    "zh-Hans": "缺失文件"
+  },
+  "quickjump.v.missing.sub": {
+    "en": "Inspect assets with missing source files",
+    "zh-Hans": "原文件缺失检查"
+  },
+  "quickjump.v.mood": {
+    "en": "Moodboards",
+    "zh-Hans": "情绪板画布"
+  },
+  "quickjump.v.mood.sub_n": {
+    "en": "Freeform boards and color layouts (%d)",
+    "zh-Hans": "自由画板与色调排布（%d 个）"
+  },
+  "quickjump.v.people.sub": {
+    "en": "Browse and manage detected faces",
+    "zh-Hans": "按人物浏览与管理人脸"
+  },
+  "quickjump.v.pick.sub": {
+    "en": "Assets flagged as Pick",
+    "zh-Hans": "已标记精选的素材"
+  },
+  "quickjump.v.reject.sub": {
+    "en": "Assets flagged as Reject for cleanup",
+    "zh-Hans": "待清理的淘汰素材"
+  },
+  "quickjump.v.stacks": {
+    "en": "Stacks",
+    "zh-Hans": "叠放组"
+  },
+  "quickjump.v.stacks.sub": {
+    "en": "View burst shots and stacked groups",
+    "zh-Hans": "查看版本连拍与叠放合集"
+  },
+  "quickjump.v.trash.sub": {
+    "en": "Assets moved to Trash",
+    "zh-Hans": "已标记删除的素材"
+  },
+  "quickjump.v.trash_inplace.sub": {
+    "en": "Hidden from index only (files untouched on disk)",
+    "zh-Hans": "已从索引隐藏的素材（未动磁盘文件）"
+  },
+  "quickjump.v.unfiled": {
+    "en": "Unfiled Assets",
+    "zh-Hans": "未分类素材"
+  },
+  "quickjump.v.unfiled.sub": {
+    "en": "Not assigned to any folder",
+    "zh-Hans": "尚未归入任何文件夹"
+  },
+  "quickjump.v.untagged": {
+    "en": "Untagged Assets",
+    "zh-Hans": "无标签素材"
+  },
+  "quickjump.v.untagged.sub": {
+    "en": "Assets without any tags",
+    "zh-Hans": "尚未添加标签"
+  },
+  "quickjump.v095.badge.active": {
+    "en": "Active",
+    "zh-Hans": "当前"
+  },
+  "quickjump.v095.badge.add_board": {
+    "en": "⏎ Add",
+    "zh-Hans": "⏎ 入板"
+  },
+  "quickjump.v095.badge.add_tag": {
+    "en": "⏎ Tag",
+    "zh-Hans": "⏎ 添加"
+  },
+  "quickjump.v095.badge.add_tag_opt": {
+    "en": "⌥⏎ Add",
+    "zh-Hans": "⌥⏎ 添加"
+  },
+  "quickjump.v095.badge.archive": {
+    "en": "⏎ File",
+    "zh-Hans": "⏎ 归档"
+  },
+  "quickjump.v095.badge.jump": {
+    "en": "⌥⏎ Open",
+    "zh-Hans": "⌥⏎ 跳转"
+  },
+  "quickjump.v095.badge.move": {
+    "en": "⌥⏎ Move",
+    "zh-Hans": "⌥⏎ 移动"
+  },
+  "quickjump.v095.badge.remove_tag": {
+    "en": "⌥⏎ Remove",
+    "zh-Hans": "⌥⏎ 移除"
+  },
+  "quickjump.v095.browse_tag": {
+    "en": "Filter Tag: # %@",
+    "zh-Hans": "筛选标签：# %@"
+  },
+  "quickjump.v095.cmd.dsl_assist": {
+    "en": "Open Search Syntax Guide",
+    "zh-Hans": "打开搜索语法引导卡"
+  },
+  "quickjump.v095.cmd.dsl_assist_sub": {
+    "en": "Live completion for VLM, quality scores, C2PA, lineage, and relative dates",
+    "zh-Hans": "实时补全 VLM、画质评分、C2PA、血缘与相对日期查询"
+  },
+  "quickjump.v095.cmd.follow_off": {
+    "en": "Pause Secondary Follow Selection",
+    "zh-Hans": "关闭副屏跟随主墙选区"
+  },
+  "quickjump.v095.cmd.follow_on": {
+    "en": "Enable Secondary Follow Selection",
+    "zh-Hans": "开启副屏跟随主墙选区"
+  },
+  "quickjump.v095.cmd.follow_sub": {
+    "en": "Push main wall selection live to detached secondary Lightbox",
+    "zh-Hans": "主墙切换选中素材时自动推送至副屏灯箱呈现"
+  },
+  "quickjump.v095.cmd.shortcuts": {
+    "en": "Shortcut Cheat Sheet…",
+    "zh-Hans": "快捷键指南…"
+  },
+  "quickjump.v095.cmd.shortcuts_sub": {
+    "en": "Context-aware shortcuts pinned for the active workbench focus",
+    "zh-Hans": "按当前焦点工作台动态置顶专业快捷键"
+  },
+  "quickjump.v095.dyn.tag_add": {
+    "en": "Add Tag %@ (%d items)",
+    "zh-Hans": "添加标签 %@（%d 项）"
+  },
+  "quickjump.v095.dyn.tag_add_sub": {
+    "en": "Batch add tags (comma-separated) · ⌥⏎ Remove",
+    "zh-Hans": "为所选素材批量添加（支持逗号分隔多标签）· ⌥⏎ 移除"
+  },
+  "quickjump.v095.dyn.tag_remove": {
+    "en": "Remove Tag %@ (%d items)",
+    "zh-Hans": "移除标签 %@（%d 项）"
+  },
+  "quickjump.v095.dyn.tag_remove_sub": {
+    "en": "Batch remove tags from selection · ⌥⏎ Add instead",
+    "zh-Hans": "从所选素材批量移除 · ⌥⏎ 改为添加"
+  },
+  "quickjump.v095.mb.add_sub": {
+    "en": "Add %d selected items to board (%d existing) · ⌥⏎ Open board",
+    "zh-Hans": "将所选 %d 项加入画板（现有 %d 项）· ⌥⏎ 直接打开"
+  },
+  "quickjump.v095.mb.add_title": {
+    "en": "Moodboard: %@",
+    "zh-Hans": "情绪板：%@"
+  },
+  "quickjump.v095.mb.added_toast": {
+    "en": "Added %d items to moodboard “%@”",
+    "zh-Hans": "已将 %d 项加入情绪板「%@」"
+  },
+  "quickjump.v095.mb.open_sub": {
+    "en": "Jump to moodboard canvas (%d nodes)",
+    "zh-Hans": "跳转至自由情绪板画布（%d 个节点）"
+  },
+  "quickjump.v095.mb.open_title": {
+    "en": "Moodboard: %@",
+    "zh-Hans": "情绪板：%@"
+  },
+  "quickjump.v095.mode.file": {
+    "en": "Quick File (M)",
+    "zh-Hans": "快捷归档 (M)"
+  },
+  "quickjump.v095.mode.selection": {
+    "en": "Selection Actions First",
+    "zh-Hans": "选中操作优先"
+  },
+  "quickjump.v095.mode.tag": {
+    "en": "Quick Tag (T)",
+    "zh-Hans": "快捷打标 (T)"
+  },
+  "quickjump.v095.open_folder": {
+    "en": "Open Folder: %@",
+    "zh-Hans": "打开文件夹：%@"
+  },
+  "quickjump.v095.placeholder.file": {
+    "en": "Type folder name · ⏎ File · ⌥⏎ Move…",
+    "zh-Hans": "输入文件夹名 · ⏎ 归档所选 · ⌥⏎ 移动…"
+  },
+  "quickjump.v095.placeholder.selection": {
+    "en": "Type folder to file, #tag to batch edit, moodboard, preset, or command…",
+    "zh-Hans": "输入文件夹归档、#标签 批增删、情绪板、场景预设或命令…"
+  },
+  "quickjump.v095.placeholder.tag": {
+    "en": "Type tag (or -tag to remove) · ⏎ Add · ⌥⏎ Remove…",
+    "zh-Hans": "输入标签名（或 -标签 移除）· ⏎ 添加 · ⌥⏎ 移除…"
+  },
+  "quickjump.v095.preset.builtin_sub": {
+    "en": "Built-in workspace layout, lens, and pane configuration",
+    "zh-Hans": "内置工作台布局、视角与筛选场景"
+  },
+  "quickjump.v095.preset.custom_sub": {
+    "en": "Custom workspace scene preset",
+    "zh-Hans": "自定义工作台场景预设"
+  },
+  "quickjump.v095.preset.title": {
+    "en": "Scene Preset: %@",
+    "zh-Hans": "场景预设：%@"
+  },
+  "quickjump.v095.readonly_badge": {
+    "en": "Read-Only",
+    "zh-Hans": "只读保护"
+  },
+  "quickjump.v095.sel.add_shelf": {
+    "en": "Add to Drop-Shelf (%d items)",
+    "zh-Hans": "放入暂存架（%d 项）"
+  },
+  "quickjump.v095.sel.add_shelf_sub": {
+    "en": "Collect in bottom tray for whole-batch drag out, compare, or moodboard",
+    "zh-Hans": "收集至底部暂存架，便于整批拖出、对比或生成情绪板"
+  },
+  "quickjump.v095.sel.compare": {
+    "en": "Compare Selected (%d items)",
+    "zh-Hans": "并排对比所选（%d 项）"
+  },
+  "quickjump.v095.sel.compare_sub": {
+    "en": "Open side-by-side compare and diff inspection",
+    "zh-Hans": "进入全屏并排对比与差值检视"
+  },
+  "quickjump.v095.sel.export": {
+    "en": "Export Selected (%d items)…",
+    "zh-Hans": "导出所选素材（%d 项）…"
+  },
+  "quickjump.v095.sel.folder_sub": {
+    "en": "File %d selected items here · %@ · ⌥⏎ Move",
+    "zh-Hans": "归档所选 %d 项至此 · %@ · ⌥⏎ 移动"
+  },
+  "quickjump.v095.sel.new_mood": {
+    "en": "New Moodboard from Selected (%d items)",
+    "zh-Hans": "新建情绪板并放入所选（%d 项）"
+  },
+  "quickjump.v095.sel.new_mood_sub": {
+    "en": "Create a fresh moodboard laid out with selected items",
+    "zh-Hans": "创建新画板并自动排布当前选中素材"
+  },
+  "quickjump.v095.sel.survey": {
+    "en": "Contact Sheet Survey (%d items)",
+    "zh-Hans": "联系表审片（%d 项）"
+  },
+  "quickjump.v095.sel.survey_sub": {
+    "en": "Open multi-item contact sheet triage",
+    "zh-Hans": "按选区进入联系表挑片视图"
+  },
+  "quickjump.v095.sel.tag_sub": {
+    "en": "Tag %d selected items (%d used) · ⌥⏎ Remove",
+    "zh-Hans": "为所选 %d 项添加标签（共 %d 项使用）· ⌥⏎ 移除"
+  },
+  "quickjump.v095.selected_n": {
+    "en": "%d Selected",
+    "zh-Hans": "已选 %d 项"
+  },
+  "quickjump.v095.show_all_actions": {
+    "en": "All Commands",
+    "zh-Hans": "切换全部命令"
+  },
+  "quickjump.v095.tab.selection": {
+    "en": "Selection",
+    "zh-Hans": "选中操作"
+  },
+  "quickjump.v095.tip_inline": {
+    "en": "Folder to file · #tag to batch edit",
+    "zh-Hans": "键入文件夹归档 · #标签 批改"
+  },
+  "quickjump.v095.toast.moved_to_folder": {
+    "en": "Moved %lld items to “%@”",
+    "zh-Hans": "已移动 %lld 项到「%@」"
+  },
+  "quickjump.v095.toast.select_before_file": {
+    "en": "Select one or more items first, then press M to quick-file",
+    "zh-Hans": "请先选中素材，再按 M 快捷归档"
+  },
+  "quickjump.v095.toast.select_before_tag": {
+    "en": "Select one or more items first, then press T to quick-tag",
+    "zh-Hans": "请先选中素材，再按 T 快捷打标"
+  },
+  "quickjump.v095.toast.tags_removed": {
+    "en": "Removed tag #%@",
+    "zh-Hans": "已移除标签 #%@"
+  },
+  "scope.action.close": {
+    "en": "Close Scopes and Release VRAM",
+    "zh-Hans": "关闭示波器并释放显存"
+  },
+  "scope.all": {
+    "en": "All Assets",
+    "zh-Hans": "全部素材"
+  },
+  "scope.cie.p3": {
+    "en": "Display P3",
+    "zh-Hans": "Display P3"
+  },
+  "scope.cie.rec2020": {
+    "en": "Rec.2020",
+    "zh-Hans": "Rec.2020"
+  },
+  "scope.cie.srgb": {
+    "en": "sRGB",
+    "zh-Hans": "sRGB"
+  },
+  "scope.cloud_only": {
+    "en": "Cloud Only",
+    "zh-Hans": "仅在 iCloud"
+  },
+  "scope.dual.hint": {
+    "en": "Dual-Color Overlay",
+    "zh-Hans": "双色叠加对比"
+  },
+  "scope.elzone.close": {
+    "en": "Close EL Zone False Color (⌥E)",
+    "zh-Hans": "关闭 EL Zone 曝光伪色 (⌥E)"
+  },
+  "scope.elzone.title": {
+    "en": "EL Zone ±6 EV",
+    "zh-Hans": "EL Zone ±6 EV"
+  },
+  "scope.folder_fallback": {
+    "en": "Folder",
+    "zh-Hans": "文件夹"
+  },
+  "scope.inbox": {
+    "en": "Inbox",
+    "zh-Hans": "收件箱"
+  },
+  "scope.missing": {
+    "en": "Missing Files",
+    "zh-Hans": "缺失文件"
+  },
+  "scope.mode.cie_uv": {
+    "en": "CIE u'v'",
+    "zh-Hans": "CIE u'v'"
+  },
+  "scope.mode.off": {
+    "en": "Off",
+    "zh-Hans": "关闭"
+  },
+  "scope.mode.parade": {
+    "en": "RGB Parade",
+    "zh-Hans": "RGB Parade"
+  },
+  "scope.mode.vectorscope": {
+    "en": "Vectorscope",
+    "zh-Hans": "Vectorscope"
+  },
+  "scope.mode.waveform": {
+    "en": "Waveform",
+    "zh-Hans": "Waveform"
+  },
+  "scope.moodboards": {
+    "en": "Moodboards",
+    "zh-Hans": "情绪板"
+  },
+  "scope.people": {
+    "en": "People",
+    "zh-Hans": "人物"
+  },
+  "scope.pick": {
+    "en": "Picks",
+    "zh-Hans": "精选"
+  },
+  "scope.reject": {
+    "en": "Rejected",
+    "zh-Hans": "淘汰"
+  },
+  "scope.scale.ire": {
+    "en": "0–100 IRE",
+    "zh-Hans": "0–100 IRE"
+  },
+  "scope.scale.pq_nits": {
+    "en": "PQ nits",
+    "zh-Hans": "PQ nits"
+  },
+  "scope.smart_folder_fallback": {
+    "en": "Smart Folder",
+    "zh-Hans": "智能文件夹"
+  },
+  "scope.stacks": {
+    "en": "Stacks",
+    "zh-Hans": "叠放组"
+  },
+  "scope.subtitle.empty": {
+    "en": "Open or drop a library to start browsing",
+    "zh-Hans": "打开或拖入资源库开始浏览"
+  },
+  "scope.subtitle.moodboards_active": {
+    "en": "%lld boards · %lld items",
+    "zh-Hans": "%lld 个画板 · 当前 %lld 项元素"
+  },
+  "scope.subtitle.moodboards_count": {
+    "en": "%lld boards",
+    "zh-Hans": "%lld 个画板"
+  },
+  "scope.subtitle.people_fmt": {
+    "en": "%@ people · %@ faces",
+    "zh-Hans": "%@ 位人物 · %@ 张人脸"
+  },
+  "scope.subtitle.person_stats": {
+    "en": "%@ items · %@ faces · %@",
+    "zh-Hans": "%@ 项 · %@ 张人脸 · %@"
+  },
+  "scope.subtitle.stats": {
+    "en": "%@ items · %@",
+    "zh-Hans": "%@ 项 · %@"
+  },
+  "scope.unfiled": {
+    "en": "Unfiled",
+    "zh-Hans": "未分类"
+  },
+  "scope.untagged": {
+    "en": "Untagged",
+    "zh-Hans": "无标签"
+  },
+  "shelf.a11y.archive": {
+    "en": "File shelf assets into a folder",
+    "zh-Hans": "将暂存架素材归档到文件夹"
+  },
+  "shelf.a11y.clear": {
+    "en": "Clear Shelf",
+    "zh-Hans": "清空暂存架"
+  },
+  "shelf.a11y.collapse": {
+    "en": "Hide Shelf",
+    "zh-Hans": "收起暂存架"
+  },
+  "shelf.a11y.copy_assets": {
+    "en": "Copy shelf assets",
+    "zh-Hans": "复制暂存架素材"
+  },
+  "shelf.a11y.count": {
+    "en": "Shelf, %d items",
+    "zh-Hans": "暂存架，共 %d 项"
+  },
+  "shelf.a11y.export": {
+    "en": "Export shelf assets",
+    "zh-Hans": "导出暂存架素材"
+  },
+  "shelf.a11y.moodboard": {
+    "en": "Add to Moodboard",
+    "zh-Hans": "加入情绪板"
+  },
+  "shelf.a11y.tag": {
+    "en": "Batch tag shelf assets",
+    "zh-Hans": "为暂存架素材批量打标签"
+  },
+  "shelf.action.archive": {
+    "en": "File",
+    "zh-Hans": "归档"
+  },
+  "shelf.action.archive_collection_help": {
+    "en": "Add to virtual collection",
+    "zh-Hans": "归档到虚拟合集"
+  },
+  "shelf.action.archive_collection_opt_help": {
+    "en": "Add to virtual collection (hold ⌥ to move & clear Shelf)",
+    "zh-Hans": "归档到虚拟合集（按住 ⌥ 移动并清空暂存架）"
+  },
+  "shelf.action.archive_folder_help": {
+    "en": "Add to folder",
+    "zh-Hans": "归档到文件夹"
+  },
+  "shelf.action.archive_folder_opt_help": {
+    "en": "Add to folder (hold ⌥ to move & clear Shelf)",
+    "zh-Hans": "归档到文件夹（按住 ⌥ 移动并清空暂存架）"
+  },
+  "shelf.action.clear": {
+    "en": "Clear",
+    "zh-Hans": "清空"
+  },
+  "shelf.resume_audio": {
+    "en": "Resume audio. Collapse the shelf to see the full player.",
+    "zh-Hans": "继续试听音频。收起暂存架可显示完整播放器。"
+  },
+  "shelf.action.collapse_help": {
+    "en": "Hide Shelf (B)",
+    "zh-Hans": "收起暂存架 (B)"
+  },
+  "shelf.action.compare": {
+    "en": "Compare",
+    "zh-Hans": "对比"
+  },
+  "shelf.action.copy_assets_help": {
+    "en": "Copy assets to clipboard",
+    "zh-Hans": "复制素材到剪贴板"
+  },
+  "shelf.action.copy_paths_help": {
+    "en": "Copy all file paths",
+    "zh-Hans": "复制所有文件路径"
+  },
+  "shelf.action.export_help": {
+    "en": "Export all %d shelf assets…",
+    "zh-Hans": "导出暂存架全部 %d 项素材…"
+  },
+  "shelf.action.moodboard_help": {
+    "en": "Add shelf assets to moodboard",
+    "zh-Hans": "将暂存架素材加入情绪板"
+  },
+  "shelf.action.move_and_clear": {
+    "en": "Move & Clear",
+    "zh-Hans": "移入并清空"
+  },
+  "shelf.action.move_and_clear_help": {
+    "en": "Move all staged Shelf items into a folder and clear the Shelf",
+    "zh-Hans": "将暂存架全部素材移入目标文件夹并清空暂存架"
+  },
+  "shelf.action.stack": {
+    "en": "Stack",
+    "zh-Hans": "成叠"
+  },
+  "shelf.action.stack_help": {
+    "en": "Group shelf assets into a stack",
+    "zh-Hans": "将暂存架素材创建为叠放组"
+  },
+  "shelf.action.tag": {
+    "en": "Tag",
+    "zh-Hans": "打标签"
+  },
+  "shelf.action.tag_help": {
+    "en": "Batch add tags to shelf assets",
+    "zh-Hans": "批量为暂存架素材添加标签"
+  },
+  "shelf.collapsed_pill_a11y": {
+    "en": "Expand Shelf (%lld items staged)",
+    "zh-Hans": "展开暂存架，当前暂存 %lld 项素材"
+  },
+  "shelf.collapsed_pill_fmt": {
+    "en": "Shelf · %lld",
+    "zh-Hans": "暂存架 · %lld"
+  },
+  "shelf.collapsed_pill_help": {
+    "en": "Click to expand Shelf (B), or drop assets here to stage",
+    "zh-Hans": "点按展开暂存架 (B)，或拖入素材暂存"
+  },
+  "shelf.drop_import.added_toast": {
+    "en": "Imported %d assets and added to Shelf",
+    "zh-Hans": "已导入 %d 项素材并加入暂存架"
+  },
+  "shelf.drop_import.duplicates_toast": {
+    "en": "Skipped %d duplicate assets",
+    "zh-Hans": "已跳过 %d 项重复素材"
+  },
+  "shelf.drop_import.reason": {
+    "en": "Dropped onto Shelf",
+    "zh-Hans": "拖入暂存架"
+  },
+  "shelf.empty_hint": {
+    "en": "Select assets and press B, or drag from the canvas or Finder to collect items across views and drag them to Finder, Figma, or sidebar folders.",
+    "zh-Hans": "选中素材按 B 或从画布/Finder 直接拖入暂存架，可跨视图收集并拖出至 Finder / Figma / 侧栏文件夹。"
+  },
+  "shelf.tag.placeholder": {
+    "en": "Enter tags (comma-separated)",
+    "zh-Hans": "输入标签（逗号分隔）"
+  },
+  "shelf.tag.popover_title": {
+    "en": "Add tags to %d shelf items",
+    "zh-Hans": "为暂存架 %d 项添加标签"
+  },
+  "shelf.thumb.remove": {
+    "en": "Remove from Shelf",
+    "zh-Hans": "移出暂存架"
+  },
+  "shelf.thumb.reveal_in_library": {
+    "en": "Reveal in Library",
+    "zh-Hans": "在图库中定位"
+  },
+  "shelf.thumb.view_lightbox": {
+    "en": "Open in Lightbox",
+    "zh-Hans": "查看大图"
+  },
+  "shelf.toast.stack_created": {
+    "en": "Created stack “%@” from Shelf",
+    "zh-Hans": "已由暂存架创建叠放组「%@」"
+  },
+  "shelf.v095.action.new_moodboard": {
+    "en": "New Moodboard",
+    "zh-Hans": "新建情绪板"
+  },
+  "shelf.v095.compare_ordered_help": {
+    "en": "Compare first 4 items in shelf order",
+    "zh-Hans": "按暂存架顺序并排对比前 4 项"
+  },
+  "shelf.v095.drag_all": {
+    "en": "Drag All %d",
+    "zh-Hans": "拖出全部 %d 项"
+  },
+  "shelf.v095.drag_all_help": {
+    "en": "Drag all shelf files at once into Figma, DaVinci Resolve, Logic Pro, Finder, or a Moodboard",
+    "zh-Hans": "按住并整批拖出至 Figma、DaVinci Resolve、Logic Pro、Finder 或情绪板"
+  },
+  "shelf.v095.drag_all_no_local": {
+    "en": "These items have no local files and can only be dragged within Trove.",
+    "zh-Hans": "这些素材没有可用的本地文件，仅可在 Trove 内拖放。"
+  },
+  "shelf.v095.drag_all_partial": {
+    "en": "All %d items can be dragged within Trove. Only %d have local files for other apps.",
+    "zh-Hans": "全部 %d 项均可在 Trove 内拖放，其中 %d 项有本地文件可拖到其他应用。"
+  },
+  "shelf.v095.new_board_name": {
+    "en": "Shelf Board %lld",
+    "zh-Hans": "暂存画板 %lld"
+  },
+  "shelf.v095.new_moodboard_help": {
+    "en": "Create a new moodboard ordered by the current shelf sequence",
+    "zh-Hans": "按暂存架当前顺序一键新建情绪板"
+  },
+  "shelf.v095.survey_ordered_help": {
+    "en": "Open contact sheet survey in shelf order",
+    "zh-Hans": "按暂存架顺序进入联系表审片"
+  },
+  "shelf.v095.thumb.move_left": {
+    "en": "Move Left",
+    "zh-Hans": "向前移动一位"
+  },
+  "shelf.v095.thumb.move_right": {
+    "en": "Move Right",
+    "zh-Hans": "向后移动一位"
+  },
+  "shelf.v095.toast.board_created": {
+    "en": "Created moodboard “%@” in shelf order (%lld items)",
+    "zh-Hans": "已按暂存架顺序创建情绪板「%@」（%lld 项）"
+  },
+  "shortcuts.v095.a.bpm": {
+    "en": "Filter by bpm>=, musical key:, and loudness lufs<= in search",
+    "zh-Hans": "搜索框按 BPM、调式 key: 与响度 lufs<= 筛选"
+  },
+  "shortcuts.v095.a.loop": {
+    "en": "Toggle seamless loop / A-B region audition",
+    "zh-Hans": "切换无缝循环 / A-B 区间循环试听"
+  },
+  "shortcuts.v095.a.pick": {
+    "en": "Mark Pick / Reject while blind-auditioning",
+    "zh-Hans": "盲听快速标记精选 / 淘汰"
+  },
+  "shortcuts.v095.a.play": {
+    "en": "Play / pause current audio track",
+    "zh-Hans": "播放 / 暂停当前音轨试听"
+  },
+  "shortcuts.v095.a.scrub": {
+    "en": "Step to previous / next track or nudge playhead",
+    "zh-Hans": "切换上一条 / 下一条音效或微调播放头"
+  },
+  "shortcuts.v095.c.esc": {
+    "en": "Exit Compare or Contact Sheet view",
+    "zh-Hans": "退出对比或联系表视图"
+  },
+  "shortcuts.v095.c.pick": {
+    "en": "Flag Pick, Reject, or star rating on active candidate",
+    "zh-Hans": "直接为候选素材标记精选、淘汰与星级"
+  },
+  "shortcuts.v095.c.swap": {
+    "en": "Switch candidate or focus card",
+    "zh-Hans": "切换候选对比项或焦点卡片"
+  },
+  "shortcuts.v095.c.sync": {
+    "en": "Synchronized pan & zoom with wipe curtain and diff heatmap",
+    "zh-Hans": "双图联动缩放平移，并支持滑动卷帘与差值热图"
+  },
+  "shortcuts.v095.empty.desc": {
+    "en": "Try another keyword or clear the filter to view all shortcuts.",
+    "zh-Hans": "请更换筛选词或清空搜索以查看全部快捷键。"
+  },
+  "shortcuts.v095.empty.title": {
+    "en": "No Matching Shortcuts",
+    "zh-Hans": "未找到匹配的快捷键"
+  },
+  "shortcuts.v095.filter_placeholder": {
+    "en": "Filter shortcuts…",
+    "zh-Hans": "筛选快捷键…"
+  },
+  "shortcuts.v095.focus.audio": {
+    "en": "Focus: Audio Strip",
+    "zh-Hans": "当前焦点：声波条带听审"
+  },
+  "shortcuts.v095.focus.compare": {
+    "en": "Focus: Compare & Survey",
+    "zh-Hans": "当前焦点：对比与联系表审片"
+  },
+  "shortcuts.v095.focus.moodboard": {
+    "en": "Focus: Moodboard Canvas",
+    "zh-Hans": "当前焦点：情绪板画布"
+  },
+  "shortcuts.v095.focus.stage": {
+    "en": "Focus: 14-Stage · %@",
+    "zh-Hans": "当前焦点：14 路舞台 · %@"
+  },
+  "shortcuts.v095.focus.wall": {
+    "en": "Focus: Main Wall",
+    "zh-Hans": "当前焦点：主素材墙"
+  },
+  "shortcuts.v095.footer_hint": {
+    "en": "Press ⌘/ from any view to toggle this context-aware guide",
+    "zh-Hans": "在任意视图按 ⌘/ 随时唤起或关闭本指南"
+  },
+  "shortcuts.v095.g.boss": {
+    "en": "Boss Key Privacy Shield (instant blur & mute)",
+    "zh-Hans": "一键隐身遮罩（立即模糊整窗并静音）"
+  },
+  "shortcuts.v095.g.filter": {
+    "en": "Show or hide top filter bar",
+    "zh-Hans": "显示或隐藏顶部筛选条"
+  },
+  "shortcuts.v095.g.help": {
+    "en": "Show or hide context-aware shortcut guide",
+    "zh-Hans": "打开或关闭语境快捷键指南"
+  },
+  "shortcuts.v095.g.insp": {
+    "en": "Show or hide Inspector sidebar",
+    "zh-Hans": "显示或隐藏右侧检查器"
+  },
+  "shortcuts.v095.g.undo": {
+    "en": "Undo / redo recent catalog edit",
+    "zh-Hans": "撤销 / 重做最近资产修改"
+  },
+  "shortcuts.v095.g.vault": {
+    "en": "Lock Private Vault immediately",
+    "zh-Hans": "立即锁定私密保险箱"
+  },
+  "shortcuts.v095.g.win": {
+    "en": "Open a new independent library window",
+    "zh-Hans": "新建独立资源库窗口"
+  },
+  "shortcuts.v095.group.audio": {
+    "en": "Audio Strip & Sound Stage",
+    "zh-Hans": "声波条带听审与音频舞台"
+  },
+  "shortcuts.v095.group.compare": {
+    "en": "Compare & Contact Sheet",
+    "zh-Hans": "对比审片与联系表"
+  },
+  "shortcuts.v095.group.global": {
+    "en": "Global Workspace & Privacy",
+    "zh-Hans": "全局工作区与隐私安全"
+  },
+  "shortcuts.v095.group.moodboard": {
+    "en": "Moodboard 2.0 & Floating Board",
+    "zh-Hans": "情绪板 2.0 与悬浮参考板"
+  },
+  "shortcuts.v095.group.stage": {
+    "en": "14-Stage Lightbox",
+    "zh-Hans": "14 路专业舞台与灯箱"
+  },
+  "shortcuts.v095.group.wall": {
+    "en": "Main Wall & Quick Curation",
+    "zh-Hans": "主墙浏览与快筛整理"
+  },
+  "shortcuts.v095.m.centroid": {
+    "en": "Search library for matches using board or selection centroid",
+    "zh-Hans": "以整板或框选区视觉质心反查全库相似素材"
+  },
+  "shortcuts.v095.m.cluster": {
+    "en": "Group board images into semantic Frames using the selected model",
+    "zh-Hans": "按画面语义分组并生成画框"
+  },
+  "shortcuts.v095.m.float": {
+    "en": "Floating board: Grayscale (G) / Flip H (H) / Unlock Click-Through (⌥⌘P)",
+    "zh-Hans": "悬浮参考板：黑白明度检查 (G) / 水平镜像 (H) / 穿透解锁 (⌥⌘P)"
+  },
+  "shortcuts.v095.m.pan": {
+    "en": "Pan infinite canvas and scroll to zoom",
+    "zh-Hans": "平移无限画布，滚轮缩放视角"
+  },
+  "shortcuts.v095.m.undo": {
+    "en": "Independent canvas & floating board Undo / Redo",
+    "zh-Hans": "画布与悬浮参考板独立撤销 / 重做"
+  },
+  "shortcuts.v095.menu_item": {
+    "en": "Shortcut Cheat Sheet… (⌘/)",
+    "zh-Hans": "语境快捷键指南… (⌘/)"
+  },
+  "shortcuts.v095.pinned_badge": {
+    "en": "Active Focus",
+    "zh-Hans": "当前置顶"
+  },
+  "shortcuts.v095.s.3d_orbit": {
+    "en": "Orbit 3D viewport · Press R to reset camera and lighting",
+    "zh-Hans": "3D 轨道旋转审视 · 按 R 重置相机与光照视角"
+  },
+  "shortcuts.v095.s.esc": {
+    "en": "Exit full-screen stage back to asset wall",
+    "zh-Hans": "退出全屏舞台返回素材墙"
+  },
+  "shortcuts.v095.s.font_type": {
+    "en": "Edit live specimen text, point size, and variable font axes",
+    "zh-Hans": "实时编辑试字样张、字号与可变字重滑杆"
+  },
+  "shortcuts.v095.s.img_hud": {
+    "en": "Toggle metadata HUD, guide grid, and 100% pixel inspection",
+    "zh-Hans": "切换参数浮层、辅助网格与原图细节检视"
+  },
+  "shortcuts.v095.s.insp": {
+    "en": "Show or hide right Inspector",
+    "zh-Hans": "展开或收起右侧检查器"
+  },
+  "shortcuts.v095.s.nav": {
+    "en": "Step to previous / next asset",
+    "zh-Hans": "切换上一项 / 下一项素材"
+  },
+  "shortcuts.v095.s.triage": {
+    "en": "Full-screen Pick, Reject, and star rating",
+    "zh-Hans": "全屏挑片精选、淘汰与星级评价"
+  },
+  "shortcuts.v095.s.v_frame": {
+    "en": "Step backward / forward one video frame",
+    "zh-Hans": "逐帧后退 / 逐帧前进"
+  },
+  "shortcuts.v095.s.v_io": {
+    "en": "Mark video In and Out trim range",
+    "zh-Hans": "设置视频入点 (In) 与出点 (Out) 区间"
+  },
+  "shortcuts.v095.s.v_jkl": {
+    "en": "Shuttle reverse / pause / fast-forward playback",
+    "zh-Hans": "剪辑台倒放 / 暂停 / 倍速播放"
+  },
+  "shortcuts.v095.s.v_jkl_gen": {
+    "en": "Video stage shuttle J/K/L and frame-by-frame stepping",
+    "zh-Hans": "视频舞台倒放 / 暂停 / 倍速与逐帧步进"
+  },
+  "shortcuts.v095.s.zoom": {
+    "en": "Zoom in/out, fit to window, or view at 100% pixels",
+    "zh-Hans": "缩放画面 / 适配窗口 / 100% 原始像素"
+  },
+  "shortcuts.v095.subtitle": {
+    "en": "Pinned shortcuts for your active workbench focus",
+    "zh-Hans": "已自动置顶当前焦点工作台的高频快捷键"
+  },
+  "shortcuts.v095.title": {
+    "en": "Context-Aware Shortcuts",
+    "zh-Hans": "语境快捷键指南"
+  },
+  "shortcuts.v095.w.compare": {
+    "en": "Side-by-side Compare (C) / Contact Sheet Survey (N)",
+    "zh-Hans": "并排对比 (C) / 联系表审片 (N)"
+  },
+  "shortcuts.v095.w.file": {
+    "en": "Quick-file selected items to folder (⌥⏎ Move)",
+    "zh-Hans": "快捷归档选中素材至文件夹（⌥⏎ 移动）"
+  },
+  "shortcuts.v095.w.layout": {
+    "en": "Masonry / Grid / Justified / List layout",
+    "zh-Hans": "瀑布流 / 等格 / 水平等高 / 列表视图"
+  },
+  "shortcuts.v095.w.nav": {
+    "en": "Back / Forward history (restores search, filters & lens)",
+    "zh-Hans": "后退 / 前进导航历史（还原搜索、筛选与视角）"
+  },
+  "shortcuts.v095.w.qj": {
+    "en": "Action-First Command Palette (file, tag, boards, presets)",
+    "zh-Hans": "行动优先指令板（归档 / 打标 / 情绪板 / 场景）"
+  },
+  "shortcuts.v095.w.search": {
+    "en": "Focus capsule search & open DSL syntax assist",
+    "zh-Hans": "聚焦混合胶囊搜索并展开 DSL 语法引导卡"
+  },
+  "shortcuts.v095.w.sem": {
+    "en": "Toggle local semantic search",
+    "zh-Hans": "切换本地语义搜图"
+  },
+  "shortcuts.v095.w.shelf": {
+    "en": "Toggle Drop-Shelf / add selected items to shelf",
+    "zh-Hans": "切换暂存架 / 放入选中素材"
+  },
+  "shortcuts.v095.w.space": {
+    "en": "Open or close full-screen Lightbox stage",
+    "zh-Hans": "打开或关闭全屏灯箱舞台"
+  },
+  "shortcuts.v095.w.star": {
+    "en": "Set 0 to 5 star rating",
+    "zh-Hans": "快速设置 0 至 5 星评分"
+  },
+  "shortcuts.v095.w.tag": {
+    "en": "Quick batch add or remove tags on selection",
+    "zh-Hans": "快捷为选中素材批量增删标签"
+  },
+  "shortcuts.v095.w.triage": {
+    "en": "Triage flag: Pick / Reject / Clear",
+    "zh-Hans": "挑片标记：精选 / 淘汰 / 清除标记"
+  },
+  "shortcuts.v100.c.modes": {
+    "en": "Switch Side-by-Side / Split Wipe / Onion / Grid & Pixel ΔE00 Diff (5)",
+    "zh-Hans": "切换并排 / 卷帘 / 叠影 / 网格及像素 ΔE00 差值热图 (5)"
+  },
+  "shortcuts.v100.c.pick_winner": {
+    "en": "Pick active winner and reject all other candidates",
+    "zh-Hans": "精选当前胜出图并自动淘汰其余候选"
+  },
+  "shortcuts.v100.click_run_help": {
+    "en": "Click to run this command now",
+    "zh-Hans": "点按直接执行此命令"
+  },
+  "shortcuts.v100.g.batch_rename": {
+    "en": "Batch rename selected assets…",
+    "zh-Hans": "批量重命名所选素材…"
+  },
+  "shortcuts.v100.g.duplicates": {
+    "en": "Find and merge duplicate assets…",
+    "zh-Hans": "检测并清理重复素材…"
+  },
+  "shortcuts.v100.g.export": {
+    "en": "Export or transcode selected assets…",
+    "zh-Hans": "导出或转码所选素材…"
+  },
+  "shortcuts.v100.g.libmgr": {
+    "en": "Open Library Manager & switcher",
+    "zh-Hans": "打开资源库管理与切换面板"
+  },
+  "shortcuts.v100.g.rules": {
+    "en": "Open Smart Auto-Filing Rules…",
+    "zh-Hans": "打开自动归类规则…"
+  },
+  "shortcuts.v100.g.tags": {
+    "en": "Open Global Tag Manager…",
+    "zh-Hans": "打开全局标签管理器…"
+  },
+  "shortcuts.v100.g.viewopts": {
+    "en": "Open View, Sort & Workspace Presets popover",
+    "zh-Hans": "打开视图、排序与工作台预设菜单"
+  },
+  "shortcuts.v100.m.landmarks": {
+    "en": "Fly to pinned canvas landmark viewpoints",
+    "zh-Hans": "飞跃至已钉选的画布地标视角"
+  },
+  "shortcuts.v100.m.minimap": {
+    "en": "Toggle Spatial Atlas overview minimap",
+    "zh-Hans": "显示或隐藏空间图集缩略小地图"
+  },
+  "shortcuts.v100.m.pan": {
+    "en": "Hold Space and drag to pan the infinite canvas; scroll to zoom",
+    "zh-Hans": "按住空格拖拽平移无限画布，滚轮缩放视角"
+  },
+  "shortcuts.v100.s.3d_reset": {
+    "en": "Reset 3D orbit camera & lighting (drag to orbit model)",
+    "zh-Hans": "重置 3D 轨道相机与环境光视角（拖拽旋转模型）"
+  },
+  "shortcuts.v100.s.font_size": {
+    "en": "Adjust live type specimen size & variable axes",
+    "zh-Hans": "实时调整字体试字样张字号与可变字重"
+  },
+  "shortcuts.v100.s.optical_probe": {
+    "en": "Toggle Live Optical Cursor Probe & pixel sampler",
+    "zh-Hans": "开启光学指针取色与像素探针"
+  },
+  "shortcuts.v100.s.pin_ref": {
+    "en": "Pin current frame as comparison reference",
+    "zh-Hans": "将当前画面钉选为对比参考图"
+  },
+  "shortcuts.v100.s.soft_proof": {
+    "en": "Toggle ColorSync Soft-Proof & gamut warning",
+    "zh-Hans": "切换 ColorSync 软打样与色域预警"
+  },
+  "shortcuts.v100.w.preview": {
+    "en": "Full-screen Lightbox Stage (Space) / System Quick Look (⌥Space)",
+    "zh-Hans": "全屏灯箱舞台 (Space) / 系统快速查看 (⌥Space)"
+  },
+  "shortcuts.v100.w.reveal_copy": {
+    "en": "Reveal in Finder (⌥⌘R) / Copy File Path (⌥⌘C)",
+    "zh-Hans": "在访达中显示 (⌥⌘R) / 复制文件路径 (⌥⌘C)"
+  },
+  "shortcuts.v100.w.stack": {
+    "en": "Create Stack (⌘G) / Dissolve Stack (⇧⌘G)",
+    "zh-Hans": "合并叠放组 (⌘G) / 拆散叠放组 (⇧⌘G)"
+  },
+  "shortcuts.v100.w.trash": {
+    "en": "Move to Trash or hide from In-Place index (confirms by default)",
+    "zh-Hans": "移入废纸篓或从原位索引隐藏（默认二次确认）"
+  },
+  "sort.last_viewed": {
+    "en": "Last Viewed",
+    "zh-Hans": "最近观看"
+  },
+  "sort.play_count": {
+    "en": "Play Count",
+    "zh-Hans": "观看次数"
+  },
+  "stage.window.compare": {
+    "en": "Trove — Compare",
+    "zh-Hans": "Trove — 副屏对比"
+  },
+  "stage.window.lightbox": {
+    "en": "Trove — Lightbox",
+    "zh-Hans": "Trove — 副屏灯箱"
+  },
+  "stage.window.moodboard": {
+    "en": "Trove — Moodboard",
+    "zh-Hans": "Trove — 副屏情绪板"
+  },
+  "terrain.bucket.count": {
+    "en": "%lld items in bucket",
+    "zh-Hans": "本区 %lld 项"
+  },
+  "terrain.scrollbar.a11y": {
+    "en": "Macro terrain scrollbar",
+    "zh-Hans": "宏观地形滚动轨"
+  },
+  "terrain.scrollbar.a11y_val": {
+    "en": "%lld%% · %lld items total",
+    "zh-Hans": "%lld%% · 共 %lld 项"
+  },
+  "terrain.scrollbar.menu_hide": {
+    "en": "Hide Macro Terrain Scrollbar",
+    "zh-Hans": "隐藏宏观地形滚动条"
+  },
+  "terrain.scrollbar.menu_show": {
+    "en": "Show Macro Terrain Scrollbar",
+    "zh-Hans": "显示宏观地形滚动条"
+  },
+  "terrain.scrollbar.quickjump_sub": {
+    "en": "Trailing-edge fluid navigation rail with hover preview and quick scrubbing",
+    "zh-Hans": "大库右侧流体导航轨，支持悬停预览与快速定位"
+  },
+  "terrain.scrollbar.subtitle": {
+    "en": "Show a fluid navigation rail on the trailing edge for 200+ items with hover preview and quick scrubbing",
+    "zh-Hans": "素材达 200 项以上时在画布右侧显示流体导航轨，支持悬停预览与拖拽跳转"
+  },
+  "terrain.scrollbar.toggle": {
+    "en": "Macro Terrain Scrollbar",
+    "zh-Hans": "宏观地形滚动条"
+  },
+  "toast.action.open_folder": {
+    "en": "Open Folder",
+    "zh-Hans": "打开文件夹"
+  },
+  "toast.action.open_short": {
+    "en": "Open",
+    "zh-Hans": "打开"
+  },
+  "toast.action.reveal_in_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在访达中显示"
+  },
+  "toast.action.view_hidden": {
+    "en": "View Hidden",
+    "zh-Hans": "查看隐藏项"
+  },
+  "toast.action.view_trash": {
+    "en": "View Trash",
+    "zh-Hans": "查看废纸篓"
+  },
+  "toast.dup.merged_all": {
+    "en": "Merged %d groups, cleaned %d duplicates",
+    "zh-Hans": "已合并 %d 组，清理 %d 项重复素材"
+  },
+  "toast.dup.merged_single": {
+    "en": "Merged into kept asset; %d duplicate(s) %@",
+    "zh-Hans": "已合并保留所选素材，%d 项重复副本%@"
+  },
+  "toast.folder.deleted": {
+    "en": "Folder deleted",
+    "zh-Hans": "已删除文件夹"
+  },
+  "toast.folder.filed_named_fmt": {
+    "en": "Filed %lld items into \"%@\"",
+    "zh-Hans": "已归档 %lld 项到「%@」"
+  },
+  "toast.folder.removed_items_fmt": {
+    "en": "Removed from \"%@\" (%lld items)",
+    "zh-Hans": "已从「%@」移出 %lld 项"
+  },
+  "toast.inplace.hidden_fmt": {
+    "en": "Hidden %d items from Trove (disk files untouched)",
+    "zh-Hans": "已从 Trove 隐藏 %d 项（磁盘原文件未改动）"
+  },
+  "toast.painter.applied_fmt": {
+    "en": "Format Painter applied (★%d · %lld tags)",
+    "zh-Hans": "格式刷已应用（★%d · %lld 个标签）"
+  },
+  "toast.shelf.added_count_fmt": {
+    "en": "Added to Shelf (%lld staged)",
+    "zh-Hans": "已加入暂存架（共 %lld 项）"
+  },
+  "toast.shelf.added_delta_fmt": {
+    "en": "Added to Shelf (+%lld · %lld staged)",
+    "zh-Hans": "已加入暂存架（+%lld · 共 %lld 项）"
+  },
+  "toast.shelf.cleared_fmt": {
+    "en": "Cleared %lld items from Shelf",
+    "zh-Hans": "已清空暂存架中的 %lld 项素材"
+  },
+  "toast.folder.already_filed": {
+    "en": "%lld items already in “%@”. No changes needed.",
+    "zh-Hans": "%lld 项已在「%@」中，无需更改。"
+  },
+  "toast.folder.filed_existing": {
+    "en": "Filed in “%@”. Updated %lld items, %lld already up to date.",
+    "zh-Hans": "归档到「%@」时更新了 %lld 项，另有 %lld 项无需更改。"
+  },
+  "toast.shelf.filed_existing": {
+    "en": "Filed in “%@”. Updated %lld items, %lld already up to date. Removed this batch from the Shelf.",
+    "zh-Hans": "「%@」中更新 %lld 项，%lld 项无需更改。已从暂存架移出这批素材。"
+  },
+  "toast.items.partial_result": {
+    "en": "Completed %lld items. Check the other %lld before retrying.",
+    "zh-Hans": "已完成 %lld 项，另有 %lld 项未能确认，请核对后重试。"
+  },
+  "toast.shelf.moved_out_fmt": {
+    "en": "Moved %lld items to \"%@\" and removed them from the Shelf",
+    "zh-Hans": "已移动 %lld 项到「%@」并从暂存架移出"
+  },
+  "toast.shelf.removed": {
+    "en": "Removed from Shelf",
+    "zh-Hans": "已移出暂存架"
+  },
+  "toast.shelf.restored_fmt": {
+    "en": "Restored %lld items to Shelf",
+    "zh-Hans": "已还原暂存架中的 %lld 项素材"
+  },
+  "toast.similar.no_palette": {
+    "en": "This asset has no extracted color palette yet",
+    "zh-Hans": "该素材缺少可用调色板信息"
+  },
+  "toast.similar.none_found": {
+    "en": "No more visually similar assets found",
+    "zh-Hans": "未找到更多相似画面"
+  },
+  "toast.similar.searching": {
+    "en": "Finding visually similar assets…",
+    "zh-Hans": "正在查找相似画面…"
+  },
+  "toast.stack.created_fmt": {
+    "en": "Created stack \"%@\"",
+    "zh-Hans": "已创建叠放「%@」"
+  },
+  "toast.stack.dissolved": {
+    "en": "Dissolved stack",
+    "zh-Hans": "已拆散叠放组"
+  },
+  "toast.stack.need_two": {
+    "en": "Select at least 2 items to create a stack",
+    "zh-Hans": "请至少选中 2 项以创建叠放组"
+  },
+  "toast.star.cleared_fmt": {
+    "en": "Cleared rating for %lld items",
+    "zh-Hans": "已清除 %lld 项评分"
+  },
+  "toast.star.rated_one": {
+    "en": "Rated “%@” %d★",
+    "zh-Hans": "「%@」已评为 %d 星"
+  },
+  "toast.star.cleared_one": {
+    "en": "Cleared rating for “%@”",
+    "zh-Hans": "已清除「%@」的评分"
+  },
+  "toast.star.rated_fmt": {
+    "en": "Rated %lld items %d★",
+    "zh-Hans": "已为 %lld 项评为 %d 星"
+  },
+  "toast.tag.batch_deleted": {
+    "en": "Deleted %lld global tags",
+    "zh-Hans": "已批量删除 %lld 个全局标签"
+  },
+  "toast.tag.deleted": {
+    "en": "Deleted tag #%@",
+    "zh-Hans": "已删除标签 #%@"
+  },
+  "toast.trash.moved_fmt": {
+    "en": "Moved %lld items to Trash",
+    "zh-Hans": "已将 %lld 项移入废纸篓"
+  },
+  "toast.trash.restored_fmt": {
+    "en": "Restored %lld items from Trash",
+    "zh-Hans": "已从废纸篓还原 %lld 项"
+  },
+  "toast.triage.cleared": {
+    "en": "Cleared triage flag",
+    "zh-Hans": "已清除审片标记"
+  },
+  "toast.triage.picked": {
+    "en": "Marked as Pick",
+    "zh-Hans": "已标记为精选"
+  },
+  "toast.triage.rejected": {
+    "en": "Marked as Reject",
+    "zh-Hans": "已标记为淘汰"
+  },
+  "toast.triage.undone": {
+    "en": "Triage flag undone",
+    "zh-Hans": "已撤销审片标记"
+  },
+  "quickaction.repeat.add_folder": {
+    "en": "File to “%@”",
+    "zh-Hans": "归档到「%@」"
+  },
+  "quickaction.repeat.move_folder": {
+    "en": "Move to “%@”",
+    "zh-Hans": "移动到「%@」"
+  },
+  "quickaction.repeat.add_tags": {
+    "en": "Add tags %@",
+    "zh-Hans": "添加标签 %@"
+  },
+  "quickaction.repeat.remove_tags": {
+    "en": "Remove tags %@",
+    "zh-Hans": "移除标签 %@"
+  },
+  "quickaction.repeat.empty": {
+    "en": "No filing or tagging action to repeat yet (press M or T once first)",
+    "zh-Hans": "尚无可重复的归档或打标操作（先按 M 或 T 执行一次）"
+  },
+  "quickjump.hint.keep_open": {
+    "en": "⇧⏎ Apply & Keep Open",
+    "zh-Hans": "⇧⏎ 连打"
+  },
+  "quickjump.repeat_last.title": {
+    "en": "Repeat Last: %@",
+    "zh-Hans": "重复上次：%@"
+  },
+  "quickjump.repeat_last.sub": {
+    "en": "Apply the same filing or tagging action to %d selected items",
+    "zh-Hans": "一键对所选 %d 项执行相同归档或打标操作"
+  },
+  "shortcuts.v095.w.repeat": {
+    "en": "Repeat last filing or tagging action on selection",
+    "zh-Hans": "一键重复上一次归档或打标操作"
+  },
+  "shortcuts.v095.s.file_tag": {
+    "en": "Quick file (M), quick tag (T), or repeat last action (.)",
+    "zh-Hans": "快捷归档 (M)、快速打标 (T) 与重复上次操作 (.)"
+  },
+  "toolbar.agent_proposals.a11y": {
+    "en": "%d pending AI proposals",
+    "zh-Hans": "%d 项待审 AI 提案"
+  },
+  "toolbar.agent_proposals.badge": {
+    "en": "%d Proposals",
+    "zh-Hans": "%d 项待审提案"
+  },
+  "toolbar.agent_proposals.help": {
+    "en": "Review and approve curation proposals submitted by AI agents",
+    "zh-Hans": "查看并审批 AI 代理提交的整理提案"
+  },
+  "toolbar.arrange.tab_browsing": {
+    "en": "Browsing",
+    "zh-Hans": "浏览"
+  },
+  "toolbar.arrange.tab_display": {
+    "en": "Layout",
+    "zh-Hans": "布局"
+  },
+  "toolbar.arrange.tab_lens": {
+    "en": "Lenses",
+    "zh-Hans": "视角与预设"
+  },
+  "toolbar.arrange.tab_sort": {
+    "en": "Sort",
+    "zh-Hans": "排序"
+  },
+  "toolbar.arrange.tab_tools": {
+    "en": "Tools",
+    "zh-Hans": "工具"
+  },
+  "toolbar.canvas.atlas": {
+    "en": "Spatial Atlas",
+    "zh-Hans": "空间图集"
+  },
+  "toolbar.canvas.list": {
+    "en": "List",
+    "zh-Hans": "列表"
+  },
+  "toolbar.canvas.wall": {
+    "en": "Wall",
+    "zh-Hans": "墙面"
+  },
+  "toolbar.filter": {
+    "en": "Filter",
+    "zh-Hans": "筛选"
+  },
+  "toolbar.filter.a11y": {
+    "en": "Filter Bar",
+    "zh-Hans": "筛选栏"
+  },
+  "toolbar.filter.active_count_a11y": {
+    "en": "Filter Bar (%d active filters)",
+    "zh-Hans": "筛选栏，已启用 %d 项筛选"
+  },
+  "toolbar.filter.active_count_help": {
+    "en": "Show or Hide Filter Bar (⇧⌘F) · %d active filters",
+    "zh-Hans": "显示或隐藏筛选栏 (⇧⌘F) · 当前 %d 项筛选生效"
+  },
+  "toolbar.filter.help": {
+    "en": "Show or Hide Filter Bar (⇧⌘F)",
+    "zh-Hans": "显示或隐藏筛选栏 (⇧⌘F)"
+  },
+  "toolbar.inspector.help": {
+    "en": "Show or Hide Inspector (⌥⌘I)",
+    "zh-Hans": "显示或隐藏检查器 (⌥⌘I)"
+  },
+  "toolbar.intel.a11y": {
+    "en": "Local Intelligence Hub",
+    "zh-Hans": "本地智能中心"
+  },
+  "toolbar.menu.find_dups": {
+    "en": "Find Duplicates & Similar…",
+    "zh-Hans": "查找重复与相似素材…"
+  },
+  "toolbar.menu.import_apple_photos": {
+    "en": "Import Albums from Apple Photos…",
+    "zh-Hans": "从 Apple 照片导入相簿…"
+  },
+  "toolbar.menu.lib_files": {
+    "en": "Library & Files",
+    "zh-Hans": "资源库与文件"
+  },
+  "toolbar.menu.maint_undo": {
+    "en": "Maintenance & Undo",
+    "zh-Hans": "维护与撤销"
+  },
+  "toolbar.menu.maintenance": {
+    "en": "Snapshots & Relink Missing Files…",
+    "zh-Hans": "库快照与缺失文件修复…"
+  },
+  "toolbar.menu.migrate_eagle": {
+    "en": "Migrate from Eagle…",
+    "zh-Hans": "从 Eagle 迁移…"
+  },
+  "toolbar.menu.mount_apple_photos": {
+    "en": "Mount Apple Photos…",
+    "zh-Hans": "挂载 Apple 照片…"
+  },
+  "toolbar.menu.mount_folder": {
+    "en": "Mount Local Folder…",
+    "zh-Hans": "挂载本地文件夹…"
+  },
+  "toolbar.menu.new_folder": {
+    "en": "New Folder…",
+    "zh-Hans": "新建文件夹…"
+  },
+  "toolbar.menu.new_lib": {
+    "en": "New Library…",
+    "zh-Hans": "新建资源库…"
+  },
+  "toolbar.menu.new_smart_folder": {
+    "en": "New Smart Folder…",
+    "zh-Hans": "新建智能文件夹…"
+  },
+  "toolbar.menu.new_vcol": {
+    "en": "New Virtual Collection…",
+    "zh-Hans": "新建虚拟合集…"
+  },
+  "toolbar.menu.organize": {
+    "en": "Organize & Batch Tools",
+    "zh-Hans": "整理与批量工具"
+  },
+  "toolbar.menu.paste": {
+    "en": "Paste from Clipboard",
+    "zh-Hans": "粘贴剪贴板素材"
+  },
+  "toolbar.menu.quick_jump": {
+    "en": "Quick Jump… (⌘K)",
+    "zh-Hans": "快速跳转… (⌘K)"
+  },
+  "toolbar.menu.recent": {
+    "en": "Recent Libraries",
+    "zh-Hans": "最近打开"
+  },
+  "toolbar.menu.reconcile_now": {
+    "en": "Reconcile Now",
+    "zh-Hans": "立即扫描对账"
+  },
+  "toolbar.menu.reconciling": {
+    "en": "Reconciling Folder…",
+    "zh-Hans": "正在扫描对账…"
+  },
+  "toolbar.menu.reload": {
+    "en": "Reload Library",
+    "zh-Hans": "刷新资源库"
+  },
+  "toolbar.menu.stage_compare": {
+    "en": "Detached Compare",
+    "zh-Hans": "副屏对比审片"
+  },
+  "toolbar.menu.stage_lightbox": {
+    "en": "Detached Lightbox",
+    "zh-Hans": "副屏灯箱"
+  },
+  "toolbar.menu.stage_moodboard": {
+    "en": "Detached Moodboard",
+    "zh-Hans": "副屏情绪板"
+  },
+  "toolbar.menu.windows": {
+    "en": "Detached Stages & Windows",
+    "zh-Hans": "副屏与多窗口"
+  },
+  "toolbar.more": {
+    "en": "More",
+    "zh-Hans": "更多"
+  },
+  "toolbar.more.a11y": {
+    "en": "More Actions Menu",
+    "zh-Hans": "更多操作菜单"
+  },
+  "toolbar.more.help": {
+    "en": "More Actions",
+    "zh-Hans": "更多操作"
+  },
+  "toolbar.nav.back_help": {
+    "en": "Back (⌘[) · Right-click for history",
+    "zh-Hans": "返回上一视图 (⌘[) · 右键查看历史"
+  },
+  "toolbar.nav.forward_help": {
+    "en": "Forward (⌘]) · Right-click for history",
+    "zh-Hans": "前进到下一视图 (⌘]) · 右键查看历史"
+  },
+  "toolbar.nav.no_history": {
+    "en": "No history yet",
+    "zh-Hans": "暂无历史记录"
+  },
+  "toolbar.painter": {
+    "en": "Format Painter",
+    "zh-Hans": "格式刷"
+  },
+  "toolbar.painter.close": {
+    "en": "Turn Off Format Painter",
+    "zh-Hans": "关闭格式刷"
+  },
+  "toolbar.sort.direction": {
+    "en": "Sort order",
+    "zh-Hans": "排序方向"
+  },
+  "toolbar.sort.relevance_short": {
+    "en": "Relevance",
+    "zh-Hans": "相关度"
+  },
+  "toolbar.sort.section": {
+    "en": "Sort By",
+    "zh-Hans": "排序方式"
+  },
+  "toolbar.sort.watch_history": {
+    "en": "Viewing history",
+    "zh-Hans": "观看记录"
+  },
+  "toolbar.tools.intel_sub": {
+    "en": "Semantic search, OCR, and local models",
+    "zh-Hans": "语义索引、OCR 与本地模型"
+  },
+  "toolbar.tools.painter_sub": {
+    "en": "Copy ratings and tags across cards",
+    "zh-Hans": "跨卡片复制评分与标签"
+  },
+  "toolbar.tools.quick_jump": {
+    "en": "Command Palette ⌘K",
+    "zh-Hans": "指令面板 ⌘K"
+  },
+  "toolbar.tools.quick_jump_short": {
+    "en": "⌘K",
+    "zh-Hans": "⌘K"
+  },
+  "toolbar.tools.shortcuts_short": {
+    "en": "⌘/",
+    "zh-Hans": "⌘/"
+  },
+  "toolbar.tools.trails": {
+    "en": "Visual Trails Drawer",
+    "zh-Hans": "视觉轨迹抽屉"
+  },
+  "toolbar.tools.trails_sub": {
+    "en": "Capture branching exploration trails",
+    "zh-Hans": "记录可分叉的灵感探索路径"
+  },
+  "toolbar.view_arrange.a11y": {
+    "en": "View and Arrange",
+    "zh-Hans": "视图与排布"
+  },
+  "toolbar.view_arrange.help": {
+    "en": "View options, sorting, grouping, lens, and workspace presets (⌘J)",
+    "zh-Hans": "视图选项、排序、分组、视角与场景预设 (⌘J)"
+  },
+  "toolbar.view_arrange.title": {
+    "en": "View & Arrange",
+    "zh-Hans": "视图与排布"
+  },
+  "toolbar.view_mode.a11y": {
+    "en": "Canvas Layout Mode",
+    "zh-Hans": "画布布局模式"
+  },
+  "toolbar.view_mode.help_v2": {
+    "en": "Canvas view: %@",
+    "zh-Hans": "画布形态：%@"
+  },
+  "trails.atlas_board_name": {
+    "en": "Trail: %@",
+    "zh-Hans": "轨迹：%@"
+  },
+  "trails.branch.active_parent": {
+    "en": "Next step branches after #%lld",
+    "zh-Hans": "下一节点将挂载在 #%lld 之后"
+  },
+  "trails.branch.reset_root": {
+    "en": "Start new branch from root",
+    "zh-Hans": "从根新建分支"
+  },
+  "trails.default_first_name": {
+    "en": "Visual Exploration Trail",
+    "zh-Hans": "灵感探索轨迹"
+  },
+  "trails.default_name": {
+    "en": "Visual Trail %d",
+    "zh-Hans": "视觉轨迹 %d"
+  },
+  "trails.delete.confirm_btn": {
+    "en": "Delete Trail",
+    "zh-Hans": "删除轨迹"
+  },
+  "trails.delete.confirm_msg": {
+    "en": "Deletes only trail records and step notes; library assets remain untouched.",
+    "zh-Hans": "仅删除轨迹记录与步骤批注，不会改动资源库中的原始素材。"
+  },
+  "trails.delete.confirm_title": {
+    "en": "Delete Current Visual Trail?",
+    "zh-Hans": "删除当前视觉轨迹？"
+  },
+  "trails.drawer.a11y": {
+    "en": "Visual Trails Drawer",
+    "zh-Hans": "视觉联想轨迹面板"
+  },
+  "trails.drawer.close_a11y": {
+    "en": "Close Visual Trails Drawer",
+    "zh-Hans": "关闭视觉轨迹面板"
+  },
+  "trails.empty.desc": {
+    "en": "Select an asset or run a query, then choose an action above to save branchable visual trails.",
+    "zh-Hans": "选中素材或输入检索词后点按上方按钮，保存可分叉的视觉研究脉络。"
+  },
+  "trails.empty.title": {
+    "en": "No Trail Steps Recorded",
+    "zh-Hans": "尚未记录探索轨迹"
+  },
+  "trails.error.load_failed": {
+    "en": "Could not load visual trails from the library.",
+    "zh-Hans": "无法从资源库读取视觉轨迹。"
+  },
+  "trails.error.retry_help": {
+    "en": "Reload visual trails from the current library",
+    "zh-Hans": "重新载入当前资源库的视觉轨迹"
+  },
+  "trails.error.save_failed": {
+    "en": "Could not save visual trail changes.",
+    "zh-Hans": "无法保存视觉轨迹更改。"
+  },
+  "trails.error.title": {
+    "en": "Unable to Sync Visual Trails",
+    "zh-Hans": "视觉轨迹同步失败"
+  },
+  "trails.filter.a11y": {
+    "en": "Filter trail steps",
+    "zh-Hans": "筛选轨迹步骤"
+  },
+  "trails.filter.clear": {
+    "en": "Clear Filter",
+    "zh-Hans": "清除筛选"
+  },
+  "trails.filter.placeholder": {
+    "en": "Filter steps or notes…",
+    "zh-Hans": "筛选步骤或批注…"
+  },
+  "trails.filtered_empty.desc": {
+    "en": "No steps or notes match \"%@\" in this trail.",
+    "zh-Hans": "当前轨迹中没有包含「%@」的步骤或批注。"
+  },
+  "trails.filtered_empty.title": {
+    "en": "No Matching Steps",
+    "zh-Hans": "没有匹配的轨迹步骤"
+  },
+  "trails.loading.desc": {
+    "en": "Loading trail history and step notes from the library",
+    "zh-Hans": "正在读取资源库中的轨迹与步骤记录"
+  },
+  "trails.loading.title": {
+    "en": "Loading Visual Trails…",
+    "zh-Hans": "正在载入视觉轨迹…"
+  },
+  "trails.menu.a11y": {
+    "en": "Switch visual trail",
+    "zh-Hans": "切换视觉轨迹"
+  },
+  "trails.menu.delete": {
+    "en": "Delete Current Trail…",
+    "zh-Hans": "删除当前轨迹…"
+  },
+  "trails.menu.help": {
+    "en": "Switch, create, or expand a visual trail into a Spatial Atlas board",
+    "zh-Hans": "切换、新建或将视觉轨迹展开为空间图集"
+  },
+  "trails.menu.new": {
+    "en": "New Visual Trail…",
+    "zh-Hans": "新建视觉轨迹…"
+  },
+  "trails.menu.open_atlas": {
+    "en": "Open as Spatial Atlas",
+    "zh-Hans": "展开为空间图集"
+  },
+  "trails.new.a11y": {
+    "en": "New visual trail name",
+    "zh-Hans": "新视觉轨迹名称"
+  },
+  "trails.new.create_btn": {
+    "en": "Create",
+    "zh-Hans": "创建"
+  },
+  "trails.new.placeholder": {
+    "en": "Trail topic (e.g. Rainy Neon Study)",
+    "zh-Hans": "输入轨迹主题（如：雨夜霓虹调研）"
+  },
+  "trails.note.a11y": {
+    "en": "Step association note",
+    "zh-Hans": "步骤联想备注"
+  },
+  "trails.note.placeholder": {
+    "en": "Record association note (optional)…",
+    "zh-Hans": "记录联想理由（可选）…"
+  },
+  "trails.open_drawer_help": {
+    "en": "Open Visual Trails Drawer",
+    "zh-Hans": "打开视觉轨迹面板"
+  },
+  "trails.record.asset": {
+    "en": "Record Selected Asset",
+    "zh-Hans": "记录当前素材"
+  },
+  "trails.record.asset_help": {
+    "en": "Append selected asset to active trail branch",
+    "zh-Hans": "将当前选中的素材追加到活跃轨迹分支"
+  },
+  "trails.record.query": {
+    "en": "Record Current Query",
+    "zh-Hans": "记录当前检索"
+  },
+  "trails.record.query_help": {
+    "en": "Store current search query as a trail step",
+    "zh-Hans": "将当前搜索条件作为联想节点存入轨迹"
+  },
+  "trails.step.branch_a11y": {
+    "en": "Branch from this step",
+    "zh-Hans": "从此节点分叉"
+  },
+  "trails.step.branch_help": {
+    "en": "Branch subsequent steps from this node",
+    "zh-Hans": "从此节点分叉记录后续步骤"
+  },
+  "trails.step.delete_help": {
+    "en": "Remove step",
+    "zh-Hans": "移除此步骤"
+  },
+  "trails.step.edit_note_help": {
+    "en": "Edit step note",
+    "zh-Hans": "编辑步骤批注"
+  },
+  "trails.step.jump_help": {
+    "en": "Jump to trail step",
+    "zh-Hans": "跳转至该轨迹节点"
+  },
+  "trails.step.query_title": {
+    "en": "Query Jump",
+    "zh-Hans": "检索跃迁"
+  },
+  "trails.title": {
+    "en": "Visual Trails",
+    "zh-Hans": "视觉轨迹"
+  },
+  "trails.toast.added_asset": {
+    "en": "Recorded to active visual trail",
+    "zh-Hans": "已记录至当前视觉轨迹"
+  },
+  "trails.toast.opened_as_atlas": {
+    "en": "Expanded trail \"%@\" as a Spatial Atlas board",
+    "zh-Hans": "已将轨迹「%@」展开为空间图集"
+  },
+  "trails.vault_locked_help": {
+    "en": "Asset is inside a locked Private Vault",
+    "zh-Hans": "该素材位于已锁定的私密空间"
+  },
+  "viewopt.appearance": {
+    "en": "Appearance",
+    "zh-Hans": "外观模式"
+  },
+  "viewopt.audio_hover_preview": {
+    "en": "Hover Audio Audition",
+    "zh-Hans": "悬停试听音频"
+  },
+  "viewopt.audio_hover_volume": {
+    "en": "Volume",
+    "zh-Hans": "试听音量"
+  },
+  "viewopt.checkerboard": {
+    "en": "Transparency Grid",
+    "zh-Hans": "透明背景网格"
+  },
+  "viewopt.checkerboard.always": {
+    "en": "Always",
+    "zh-Hans": "总是显示"
+  },
+  "viewopt.checkerboard.auto": {
+    "en": "Automatic",
+    "zh-Hans": "智能检测"
+  },
+  "viewopt.checkerboard.never": {
+    "en": "Never",
+    "zh-Hans": "隐藏"
+  },
+  "viewopt.collapse_compounds": {
+    "en": "Merge Compound Bundles",
+    "zh-Hans": "合并复合资产"
+  },
+  "viewopt.collapse_stacks": {
+    "en": "Collapse Stacks",
+    "zh-Hans": "叠放同类素材"
+  },
+  "viewopt.compound_badge": {
+    "en": "Compound assets",
+    "zh-Hans": "复合资产"
+  },
+  "viewopt.corner_radius": {
+    "en": "Card Corner Radius",
+    "zh-Hans": "卡片圆角"
+  },
+  "viewopt.edr.sdr_only": {
+    "en": "Current display is SDR",
+    "zh-Hans": "当前显示器为 SDR"
+  },
+  "viewopt.edr.supported": {
+    "en": "EDR supported · Up to %.1f×",
+    "zh-Hans": "支持 EDR · 最高 %.1f×"
+  },
+  "viewopt.gap_x": {
+    "en": "Horizontal Spacing",
+    "zh-Hans": "水平间距"
+  },
+  "viewopt.gap_y": {
+    "en": "Vertical Spacing",
+    "zh-Hans": "垂直间距"
+  },
+  "viewopt.grid_fit": {
+    "en": "Grid Fit",
+    "zh-Hans": "网格适应"
+  },
+  "viewopt.grid_fit.help": {
+    "en": "Choose how cards fit within grid cells",
+    "zh-Hans": "设置网格卡片适应方式"
+  },
+  "viewopt.group_by": {
+    "en": "Group By",
+    "zh-Hans": "分组方式"
+  },
+  "viewopt.group_by.help": {
+    "en": "Group canvas cards by attribute",
+    "zh-Hans": "按维度对画布卡片进行分组"
+  },
+  "viewopt.group_by.unsupported_help": {
+    "en": "Grouping isn’t available in List or Audio Strip views",
+    "zh-Hans": "列表与声波条带视图暂不支持分组"
+  },
+  "viewopt.hdr_display": {
+    "en": "HDR / EDR Display",
+    "zh-Hans": "HDR / EDR 显示"
+  },
+  "viewopt.hover_live_playback": {
+    "en": "Live Hover Animations / Video",
+    "zh-Hans": "悬停实播动图 / 视频"
+  },
+  "viewopt.list_mode_na": {
+    "en": "Switch to a wall layout to adjust card spacing and details.",
+    "zh-Hans": "切换到墙面布局即可设置卡片间距和信息。"
+  },
+  "viewopt.name_lines.label": {
+    "en": "Filename lines",
+    "zh-Hans": "文件名行数"
+  },
+  "viewopt.name_lines.one": {
+    "en": "1 Line",
+    "zh-Hans": "1 行"
+  },
+  "viewopt.name_lines.two": {
+    "en": "2 Lines",
+    "zh-Hans": "2 行"
+  },
+  "viewopt.reset_browsing": {
+    "en": "Reset Browsing",
+    "zh-Hans": "还原浏览设置"
+  },
+  "viewopt.reset_layout": {
+    "en": "Reset Layout",
+    "zh-Hans": "还原布局"
+  },
+  "viewopt.section.badges": {
+    "en": "Card badges",
+    "zh-Hans": "卡片角标"
+  },
+  "viewopt.section.browsing": {
+    "en": "Browsing & Appearance",
+    "zh-Hans": "浏览与外观"
+  },
+  "viewopt.section.card_info": {
+    "en": "Card Info",
+    "zh-Hans": "卡片信息"
+  },
+  "viewopt.section.layout": {
+    "en": "Layout & Grouping",
+    "zh-Hans": "布局与分组"
+  },
+  "viewopt.section.preview": {
+    "en": "Hover previews",
+    "zh-Hans": "悬停预览"
+  },
+  "viewopt.section.spacing": {
+    "en": "Spacing & Style",
+    "zh-Hans": "间距与外观"
+  },
+  "viewopt.show_dimensions": {
+    "en": "Show Dimensions",
+    "zh-Hans": "显示像素尺寸"
+  },
+  "viewopt.show_file_size": {
+    "en": "Show File Size",
+    "zh-Hans": "显示文件大小"
+  },
+  "viewopt.show_format_badge": {
+    "en": "Format & Duration",
+    "zh-Hans": "格式与时长"
+  },
+  "viewopt.show_name": {
+    "en": "Show Filename",
+    "zh-Hans": "显示文件名"
+  },
+  "viewopt.show_star_badge": {
+    "en": "Star Rating",
+    "zh-Hans": "星级评分"
+  },
+  "viewopt.show_triage_badge": {
+    "en": "Triage Flag",
+    "zh-Hans": "审片标记"
+  },
+  "viewopt.smooth_animations": {
+    "en": "Smooth Zoom & Transitions",
+    "zh-Hans": "平滑缩放与过渡动效"
+  },
+  "viewopt.spacing.compact": {
+    "en": "Tight",
+    "zh-Hans": "紧凑"
+  },
+  "viewopt.spacing.custom": {
+    "en": "Custom",
+    "zh-Hans": "自定义"
+  },
+  "viewopt.spacing.loose": {
+    "en": "Loose",
+    "zh-Hans": "宽松"
+  },
+  "viewopt.spacing.standard": {
+    "en": "Normal",
+    "zh-Hans": "适中"
+  },
+  "viewopt.video_skimming": {
+    "en": "Video Hover Skimming",
+    "zh-Hans": "悬停预览视频"
+  },
+  "wall.badge.missing": {
+    "en": "Missing",
+    "zh-Hans": "缺失"
+  },
+  "wall.drop_eagle.body": {
+    "en": "\"%@\" is an Eagle .library package. One-click migration to a native .trovelib (zero extra space on same APFS volume) is recommended, or open in compatibility mode.",
+    "zh-Hans": "「%@」是 Eagle .library 资源库。推荐一键迁移为 .trovelib 原生库（同卷 APFS 零占盘），也可以兼容模式直接切换打开。"
+  },
+  "wall.drop_eagle.compat_open": {
+    "en": "Open in Compatibility Mode",
+    "zh-Hans": "兼容模式打开"
+  },
+  "wall.drop_eagle.migrate": {
+    "en": "Migrate to Native Library",
+    "zh-Hans": "一键迁移为原生库"
+  },
+  "wall.drop_eagle.title": {
+    "en": "Eagle Library Detected",
+    "zh-Hans": "检测到 Eagle 资源库"
+  },
+  "wall.drop_library.body": {
+    "en": "\"%@\" is a Trove library package. Switch to open this library instead of importing it as assets?",
+    "zh-Hans": "检测到「%@」是 Trove 资源库包体，是否切换打开该资源库（而非作为普通素材导入）？"
+  },
+  "wall.drop_library.switch_open": {
+    "en": "Switch & Open",
+    "zh-Hans": "切换打开"
+  },
+  "wall.drop_library.title": {
+    "en": "Switch Library?",
+    "zh-Hans": "切换打开资源库？"
+  },
+  "wall.section.item_count": {
+    "en": "%d items",
+    "zh-Hans": "%d 项"
+  },
+  "wall.section.item_count_truncated": {
+    "en": "%@+ items",
+    "zh-Hans": "%@+ 项"
+  },
+  "wall.xray.active_pill": {
+    "en": "⌥ X-Ray · Lineage · Quality · C2PA",
+    "zh-Hans": "⌥ X-Ray · 血缘 · 画质 · C2PA"
+  },
+  "welcome.action.demo_library": {
+    "en": "Explore Built-in Demo Library",
+    "zh-Hans": "先逛逛内置演示库"
+  },
+  "toast.shelf.changed": {
+    "en": "The shelf has changed. Your current items were kept.",
+    "zh-Hans": "暂存架已有新变化，已保留当前内容。"
+  },
+  "toast.shelf.already_added": {
+    "en": "These items are already on the shelf.",
+    "zh-Hans": "这些素材已在暂存架中。"
+  },
+  "toast.shelf.unavailable": {
+    "en": "Some items are unavailable. The shelf was left unchanged.",
+    "zh-Hans": "部分素材已不可用，暂存架保持原样。"
+  }
+}

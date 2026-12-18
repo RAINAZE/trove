@@ -25,11 +25,12 @@ enum FaceClustering {
         return assign
     }
 
-    static func buildLibraryPeopleMap(meta: FaceIndexMeta) -> [String: [String]] {
+    static func buildLibraryPeopleMap(meta: FaceIndexMeta, itemID: String? = nil) -> [String: [String]] {
         let byId = Dictionary(uniqueKeysWithValues: meta.people.map { ($0.id, $0) })
+        let assignments = itemID.map { [$0: meta.assign[$0] ?? []] } ?? meta.assign
         var out: [String: [String]] = [:]
-        out.reserveCapacity(meta.assign.count)
-        for (iid, pids) in meta.assign {
+        out.reserveCapacity(assignments.count)
+        for (iid, pids) in assignments {
             var names: [String] = []
             for pid in pids {
                 if let p = byId[pid] {
@@ -37,7 +38,7 @@ enum FaceClustering {
                     if !names.contains(lbl) { names.append(lbl) }
                 }
             }
-            if !names.isEmpty {
+            if !names.isEmpty || itemID != nil {
                 out[iid] = names
             }
         }
@@ -151,13 +152,16 @@ enum FaceClustering {
         prevMeta: FaceIndexMeta?,
         prevEmbs: [Float],
         cropsDir: URL,
-        faceCropsDir: URL
+        faceCropsDir: URL,
+        retainedFaceCount: Int = 0,
+        writeCovers: Bool = true
     ) -> (meta: FaceIndexMeta, matrix: [Float]) {
         var faces = inputFaces
         let F = faces.count
         if F == 0 {
             let emptyMeta = FaceIndexMeta(
                 v: 2,
+                cropVersion: FaceDetectionAligner.portraitCropVersion,
                 library: libraryPath,
                 modelId: modelId,
                 dim: dim,
@@ -180,7 +184,8 @@ enum FaceClustering {
         var unclusteredRows: [Int] = []
         for i in 0..<F {
             if faces[i].ignored ?? false { continue }
-            if (faces[i].pinned ?? false) && !faces[i].p.isEmpty, oldPeopleById[faces[i].p] != nil {
+            // Scoped updates retain existing assignments without marking them as manual edits.
+            if (i < retainedFaceCount || faces[i].pinned == true) && !faces[i].p.isEmpty, oldPeopleById[faces[i].p] != nil {
                 pinnedByPid[faces[i].p, default: []].append(i)
             } else {
                 faces[i].p = ""
@@ -330,9 +335,12 @@ enum FaceClustering {
         var finalPeople: [FacePersonRecord] = []
         var centroidMatrix: [Float] = []
 
-        for (pid, rows) in pinnedByPid.sorted(by: { $0.value.count > $1.value.count }) {
-            guard !rows.isEmpty, let oldP = oldPeopleById[pid] else { continue }
-            let allRowsForPid = (0..<F).filter { faces[$0].p == pid && !(faces[$0].ignored ?? false) }
+        var rowsByPid = [String: [Int]]()
+        for row in faces.indices where faces[row].ignored != true && !faces[row].p.isEmpty {
+            rowsByPid[faces[row].p, default: []].append(row)
+        }
+        for (pid, _) in pinnedByPid.sorted(by: { $0.value.count > $1.value.count }) {
+            guard let allRowsForPid = rowsByPid[pid], let oldP = oldPeopleById[pid] else { continue }
             let cover = (oldP.cover >= 0 && oldP.cover < F && faces[oldP.cover].p == pid)
                 ? oldP.cover
                 : (allRowsForPid.max { coverScore(for: faces[$0]) < coverScore(for: faces[$1]) } ?? allRowsForPid[0])
@@ -403,14 +411,18 @@ enum FaceClustering {
             ))
         }
 
-        // Write person cover crops
-        let fm = FileManager.default
-        for p in finalPeople {
-            let dst = cropsDir.appendingPathComponent("\(p.id).jpg")
-            let src = faceCropsDir.appendingPathComponent("\(p.cover).jpg")
-            if fm.fileExists(atPath: src.path) {
-                try? fm.removeItem(at: dst)
-                try? fm.copyItem(at: src, to: dst)
+        // Silent consolidation commits its changed covers after checking the
+        // library and catalog revision. Full scans write into their staging area.
+        if writeCovers {
+            let fm = FileManager.default
+            for p in finalPeople {
+                let dst = cropsDir.appendingPathComponent("\(p.id).jpg")
+                if p.cover < retainedFaceCount && fm.fileExists(atPath: dst.path) { continue }
+                let src = faceCropsDir.appendingPathComponent("\(p.cover).jpg")
+                if fm.fileExists(atPath: src.path) {
+                    try? fm.removeItem(at: dst)
+                    try? fm.copyItem(at: src, to: dst)
+                }
             }
         }
 
@@ -423,6 +435,7 @@ enum FaceClustering {
 
         let outMeta = FaceIndexMeta(
             v: 2,
+            cropVersion: prevMeta != nil ? prevMeta?.cropVersion : FaceDetectionAligner.portraitCropVersion,
             library: libraryPath,
             modelId: modelId,
             dim: dim,

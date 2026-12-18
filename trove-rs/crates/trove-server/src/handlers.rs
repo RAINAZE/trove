@@ -128,9 +128,17 @@ fn json_opt_str_vec(val: &Value, key: &str) -> Option<Vec<String>> {
 }
 
 pub fn json_err(status: StatusCode, code: &str, msg: &str) -> Response {
-    let payload = json!({"status": "error", "code": code, "message": msg});
+    let payload = trove_write::response::error_payload(code, msg);
     let bytes = Bytes::from(serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec()));
     resp_json_bytes(status, bytes, None, "no-store", false)
+}
+
+fn committed_refresh_error(err: impl std::fmt::Display) -> Response {
+    json_err(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        trove_write::response::COMMITTED_REFRESH_FAILED,
+        &trove_core::library::committed_refresh_message(err),
+    )
 }
 
 pub fn write_err_resp(e: WriteError) -> Response {
@@ -1470,7 +1478,7 @@ pub async fn get_missing(State(st): State<Arc<AppState>>) -> Response {
     let mut alive = 0usize;
     for idx in idxs {
         let rec = &lib.records[idx];
-        if lib.is_rec_mcp_hidden(rec) || rec.ext.is_empty() || rec.original.is_some() {
+        if lib.is_rec_mcp_hidden(rec) || !rec.is_missing() {
             continue;
         }
         if !rec.is_deleted {
@@ -1855,6 +1863,7 @@ pub async fn post_collect(State(st): State<Arc<AppState>>, body: Bytes) -> Respo
     run_blocking(move || {
         let rules_file = st.state_dir.join("collect-rules.json");
         let existing_urls = st.active_collected_urls();
+        let mut refresh_error = None;
         let res = collect_with_importer(
             &st.state_dir,
             &req,
@@ -1889,8 +1898,10 @@ pub async fn post_collect(State(st): State<Arc<AppState>>, body: Bytes) -> Respo
                     })
                     .unwrap_or_default();
                 if !ids.is_empty() {
-                    st.refresh_items(&ids);
-                    st.emit_event("items_updated", json!({"op": "collect", "ids": ids}));
+                    match st.refresh_items(&ids) {
+                        Ok(()) => st.emit_event("items_updated", json!({"op": "collect", "ids": ids})),
+                        Err(e) => refresh_error = Some(e),
+                    }
                 }
                 Ok(imp)
             },
@@ -1898,6 +1909,9 @@ pub async fn post_collect(State(st): State<Arc<AppState>>, body: Bytes) -> Respo
         match res {
             Ok(out) => {
                 st.record_collected_urls(&out.url_to_id);
+                if let Some(e) = refresh_error {
+                    return committed_refresh_error(e);
+                }
                 json_ok_no_store(serde_json::to_value(&out).unwrap_or_else(|_| json!({})))
             }
             Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, "collect_failed", &e),
@@ -2333,7 +2347,9 @@ pub async fn post_collect_upload(
                 };
                 {
                     let mut w = st.lib.write().unwrap();
-                    w.sync_from_store_delta(&[id.clone()], false, Some(history));
+                    if let Err(err) = w.sync_from_store_delta(&[id.clone()], false, Some(history)) {
+                        return committed_refresh_error(err);
+                    }
                     final_rev = w.rev;
                 }
                 st.sync_media_map();
@@ -2415,7 +2431,9 @@ pub async fn post_collect_upload(
         };
         let ids = json_str_vec(&imp, "ids");
         if !ids.is_empty() {
-            st.refresh_items(&ids);
+            if let Err(err) = st.refresh_items(&ids) {
+                return committed_refresh_error(err);
+            }
             st.emit_event("items_updated", json!({"op": "collect_upload", "ids": ids}));
         }
         let final_rev = st.lib.read().unwrap().rev;
@@ -2527,7 +2545,9 @@ pub async fn post_collect_asset(State(st): State<Arc<AppState>>, body: Bytes) ->
         };
         let final_rev = {
             let mut w = st.lib.write().unwrap();
-            w.sync_from_store_delta(&[created_id.clone()], false, Some(history));
+            if let Err(err) = w.sync_from_store_delta(&[created_id.clone()], false, Some(history)) {
+                return committed_refresh_error(err);
+            }
             w.rev
         };
         st.sync_media_map();
@@ -2606,11 +2626,13 @@ pub async fn post_item_update(State(st): State<Arc<AppState>>, body: Bytes) -> R
                         let meta_changed = !rep.touched_folder_ids.is_empty();
                         {
                             let mut w = st.lib.write().unwrap();
-                            w.sync_from_store_delta(
+                            if let Err(err) = w.sync_from_store_delta(
                                 &rep.touched_asset_ids,
                                 meta_changed,
                                 Some(rep.history),
-                            );
+                            ) {
+                                return committed_refresh_error(err);
+                            }
                         }
                         st.sync_media_map();
                         *st.library_json_cache.write().unwrap() = None;
@@ -2652,7 +2674,9 @@ pub async fn post_item_update(State(st): State<Arc<AppState>>, body: Bytes) -> R
             Err(e) => return write_err_resp(e),
         };
         let upd_ids = json_str_vec(&r, "ids");
-        st.refresh_items(&upd_ids);
+        if let Err(err) = st.refresh_items(&upd_ids) {
+            return committed_refresh_error(err);
+        }
         st.emit_event("items_updated", json!({"op": "item.update", "ids": upd_ids}));
         if let Some(o) = r.as_object_mut() {
             o.insert("notes".into(), Value::Object(notes));
@@ -2674,11 +2698,13 @@ pub async fn post_undo(State(st): State<Arc<AppState>>, body: Bytes) -> Response
                     let meta_changed = !res.touched_folder_ids.is_empty() || res.workflow_changed;
                     {
                         let mut w = st.lib.write().unwrap();
-                        w.sync_from_store_delta(
+                        if let Err(err) = w.sync_from_store_delta(
                             &res.touched_asset_ids,
                             meta_changed,
                             Some(res.history),
-                        );
+                        ) {
+                            return committed_refresh_error(err);
+                        }
                     }
                     st.sync_media_map();
                     *st.library_json_cache.write().unwrap() = None;
@@ -2851,7 +2877,9 @@ where
     match res {
         Ok(v) => {
             if is_store || reload_legacy_meta {
-                st.reload_meta();
+                if let Err(err) = st.refresh_items_and_meta(&[], true) {
+                    return committed_refresh_error(err);
+                }
             }
             st.emit_event(event_name, event_data);
             json_ok_no_store(v)
@@ -2892,7 +2920,9 @@ where
     match res {
         Ok(v) => {
             let ids = json_str_vec(&v, "ids");
-            st.refresh_items_and_meta(&ids, true);
+            if let Err(err) = st.refresh_items_and_meta(&ids, true) {
+                return committed_refresh_error(err);
+            }
             st.emit_event("tags_updated", event_data);
             json_ok_no_store(v)
         }
@@ -2984,7 +3014,9 @@ pub async fn post_folder_delete(State(st): State<Arc<AppState>>, body: Bytes) ->
         };
         match res {
             Ok(v) => {
-                st.refresh_items_and_meta(&strip_ids, true);
+                if let Err(err) = st.refresh_items_and_meta(&strip_ids, true) {
+                    return committed_refresh_error(err);
+                }
                 st.emit_event("folders_updated", json!({"op": "folder.delete", "id": fid}));
                 json_ok_no_store(v)
             }
@@ -3112,7 +3144,9 @@ pub async fn post_tag_set(State(st): State<Arc<AppState>>, body: Bytes) -> Respo
         };
         match res {
             Ok(v) => {
-                st.refresh_items(&[id.to_string()]);
+                if let Err(err) = st.refresh_items(&[id.to_string()]) {
+                    return committed_refresh_error(err);
+                }
                 st.emit_event("items_updated", json!({"op": "tag.set", "ids": [id]}));
                 json_ok_no_store(v)
             }
@@ -3141,7 +3175,9 @@ pub async fn post_item_rename(State(st): State<Arc<AppState>>, body: Bytes) -> R
         match res {
             Ok(v) => {
                 if is_store {
-                    st.refresh_items(&[id.to_string()]);
+                    if let Err(err) = st.refresh_items(&[id.to_string()]) {
+                        return committed_refresh_error(err);
+                    }
                 } else {
                     let new_n = v["new"].as_str().unwrap_or("");
                     if st.lib.write().unwrap().apply_rename(id, new_n) {
@@ -3189,7 +3225,9 @@ pub async fn post_item_rename_batch(State(st): State<Arc<AppState>>, body: Bytes
         match res {
             Ok(v) => {
                 if is_store {
-                    st.refresh_items(&ids);
+                    if let Err(err) = st.refresh_items(&ids) {
+                        return committed_refresh_error(err);
+                    }
                 } else {
                     let _ = st.reload_library();
                 }
@@ -3553,7 +3591,9 @@ pub async fn post_import(State(st): State<Arc<AppState>>, body: Bytes) -> Respon
         if !imported_ids.is_empty() || !folders.is_empty() {
             let is_store = st.lib.read().unwrap().mode != LibraryMode::EagleLegacy;
             if is_store {
-                st.refresh_items_and_meta(&imported_ids, tree || !folders.is_empty());
+                if let Err(err) = st.refresh_items_and_meta(&imported_ids, tree || !folders.is_empty()) {
+                    return committed_refresh_error(err);
+                }
             } else {
                 let recs = Library::load_records_from_disk(&lib_path, &imported_ids);
                 if recs.len() == imported_ids.len() {
@@ -3627,7 +3667,9 @@ pub async fn post_action(State(st): State<Arc<AppState>>, body: Bytes) -> Respon
                 if will_write {
                     let cat = meta.get("category").and_then(|v| v.as_str()).unwrap_or("");
                     if matches!(cat, "folder" | "smartfolder" | "taggroup") {
-                        st.reload_meta();
+                        if let Err(err) = st.refresh_items_and_meta(&[], true) {
+                            return committed_refresh_error(err);
+                        }
                     } else {
                         let _ = st.reload_library();
                     }
@@ -3676,7 +3718,9 @@ pub async fn post_dup_merge(State(st): State<Arc<AppState>>, body: Bytes) -> Res
                 if is_store {
                     let mut touched = ids.clone();
                     touched.push(keep.to_string());
-                    st.refresh_items_and_meta(&touched, true);
+                    if let Err(err) = st.refresh_items_and_meta(&touched, true) {
+                        return committed_refresh_error(err);
+                    }
                 } else {
                     let _ = st.reload_library();
                 }

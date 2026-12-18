@@ -763,6 +763,13 @@ struct Spatial3DMaterialStageView: View {
         .troveOnChange(of: modelShadingMode) { _, _ in
             updateKeyboardMonitorHandler()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .troveLightboxEscapePressed)) { note in
+            guard let box = note.object as? LightboxEscapeConsumeBox, !box.consumed else { return }
+            if showLookDevPopover {
+                showLookDevPopover = false
+                box.consumed = true
+            }
+        }
         .onDisappear {
             keyMonitorController.detach()
         }
@@ -1307,15 +1314,157 @@ struct Spatial3DMaterialStageView: View {
 
     @ViewBuilder
     private var stageControlsBar: some View {
-        ViewThatFits(in: .horizontal) {
-            stageControlsContent
-            ScrollView(.horizontal, showsIndicators: false) {
-                stageControlsContent
+        Group {
+            if activeMode == .model3D, case .loaded(let stats) = effectiveModelLoadState {
+                model3DLoadedControlsBar(stats: stats)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    stageControlsContent
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        stageControlsContent
+                    }
+                }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .troveDarkStageGlassCard(cornerRadius: 10, interactive: false)
+    }
+
+    /// Loaded 3D model bottom bar: keeps the trailing shortcut hint OUTSIDE the outer
+    /// `ViewThatFits` / `ScrollView` so it receives the exact finite remaining width and
+    /// degrades cleanly (full hint -> short hint -> `info.circle` tooltip) with zero hard clipping.
+    @ViewBuilder
+    private func model3DLoadedControlsBar(stats: Spatial3DGeometryStats) -> some View {
+        let shortcutHintText = TroveL10n.t("spatial.3d.hint_shortcuts", fallback: "拖拽旋转 · 滚轮缩放 · 双击 / R 复位 · W 线框")
+        HStack(spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                model3DPrimaryControls(stats: stats)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    model3DPrimaryControls(stats: stats)
+                }
+            }
+            .layoutPriority(1)
+
+            Spacer(minLength: 4)
+
+            ViewThatFits(in: .horizontal) {
+                Text(shortcutHintText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(TroveL10n.t("spatial.3d.hint", fallback: "左键轨道旋转 · 滚轮缩放 · 双击复位视角"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Image(systemName: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+                    .help(shortcutHintText)
+                    .accessibilityLabel(shortcutHintText)
+            }
+            .layoutPriority(0)
+        }
+    }
+
+    @ViewBuilder
+    private func model3DPrimaryControls(stats: Spatial3DGeometryStats) -> some View {
+        HStack(spacing: 10) {
+            Picker("", selection: $modelShadingMode) {
+                ForEach(Model3DShadingMode.allCases) { m in
+                    Text(m.label).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 240)
+
+            Button {
+                modelResetCameraToken += 1
+            } label: {
+                Label(TroveL10n.t("spatial.3d.reset_view", fallback: "复位视角"), systemImage: "arrow.counterclockwise")
+                    .font(.caption)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(TroveL10n.t("spatial.3d.reset_view.help", fallback: "复位默认影棚视角（快捷键 R 或双击画布）"))
+
+            Button {
+                modelAutoRotate.toggle()
+            } label: {
+                Label(TroveL10n.t("spatial.3d.turntable", fallback: "自动旋转"), systemImage: "rotate.3d")
+                    .font(.caption)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.bordered)
+            .tint(modelAutoRotate ? .accentColor : nil)
+            .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(TroveL10n.t("spatial.3d.turntable.help", fallback: "开启或关闭 360° 转台自动旋转（拖拽时自动暂停）"))
+
+            if stats.hasAnimations {
+                Button {
+                    modelIsAnimPlaying.toggle()
+                } label: {
+                    Label(
+                        modelIsAnimPlaying
+                            ? TroveL10n.t("spatial.3d.anim.pause", fallback: "暂停动画")
+                            : TroveL10n.t("spatial.3d.anim.play", fallback: "播放动画"),
+                        systemImage: modelIsAnimPlaying ? "pause.fill" : "play.fill"
+                    )
+                    .font(.caption)
+                    .lineLimit(1)
+                }
+                .buttonStyle(.bordered)
+                .tint(modelIsAnimPlaying ? .accentColor : nil)
+                .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+
+            if stats.hasMorphTargets {
+                HStack(spacing: 5) {
+                    Toggle(isOn: $modelMorphOverrideEnabled) {
+                        Text(TroveL10n.t("spatial.3d.morph_inspect", fallback: "变形"))
+                            .font(.caption)
+                    }
+                    .toggleStyle(.checkbox)
+                    if modelMorphOverrideEnabled {
+                        Slider(value: $modelMorphWeight, in: 0.0...1.0, step: 0.02)
+                            .frame(width: 68)
+                        Text(String(format: "%.0f%%", modelMorphWeight * 100))
+                            .font(.caption2.monospacedDigit())
+                            .frame(width: 30, alignment: .trailing)
+                    }
+                }
+            }
+
+            Button {
+                showLookDevPopover.toggle()
+                if showLookDevPopover {
+                    loadLookDevLibraryCandidates()
+                }
+            } label: {
+                Label(
+                    TroveL10n.t("spatial.lookdev.button", fallback: "Look-Dev 材质/光"),
+                    systemImage: "sparkles.rectangle.stack"
+                )
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(.bordered)
+            .tint((stageEnv.activePBRTryOn != nil || stageEnv.activeHDRIPath != nil) ? .cyan : nil)
+            .controlSize(.small)
+            .fixedSize(horizontal: true, vertical: false)
+            .popover(isPresented: $showLookDevPopover, arrowEdge: .top) {
+                lookDevLibraryPopover
+            }
+        }
     }
 
     @ViewBuilder
@@ -1407,8 +1556,8 @@ struct Spatial3DMaterialStageView: View {
                         )
                         .font(.caption.weight(.semibold))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(isTryingOn ? .green : .cyan)
+                    .buttonStyle(.bordered)
+                    .tint(isTryingOn ? .green : .accentColor)
                     .controlSize(.small)
 
                     Picker("", selection: $pbrExportStandard) {
@@ -1551,94 +1700,7 @@ struct Spatial3DMaterialStageView: View {
             case .model3D:
                 switch effectiveModelLoadState {
                 case .loaded(let stats):
-                    Picker("", selection: $modelShadingMode) {
-                        ForEach(Model3DShadingMode.allCases) { m in
-                            Text(m.label).tag(m)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 240)
-
-                    Button {
-                        modelResetCameraToken += 1
-                    } label: {
-                        Label(TroveL10n.t("spatial.3d.reset_view", fallback: "复位视角"), systemImage: "arrow.counterclockwise")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help(TroveL10n.t("spatial.3d.reset_view.help", fallback: "复位默认影棚视角（快捷键 R 或双击画布）"))
-
-                    Button {
-                        modelAutoRotate.toggle()
-                    } label: {
-                        Label(TroveL10n.t("spatial.3d.turntable", fallback: "自动旋转"), systemImage: "rotate.3d")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(modelAutoRotate ? .accentColor : nil)
-                    .controlSize(.small)
-                    .help(TroveL10n.t("spatial.3d.turntable.help", fallback: "开启或关闭 360° 转台自动旋转（拖拽时自动暂停）"))
-
-                    if stats.hasAnimations {
-                        Button {
-                            modelIsAnimPlaying.toggle()
-                        } label: {
-                            Label(
-                                modelIsAnimPlaying
-                                    ? TroveL10n.t("spatial.3d.anim.pause", fallback: "暂停动画")
-                                    : TroveL10n.t("spatial.3d.anim.play", fallback: "播放动画"),
-                                systemImage: modelIsAnimPlaying ? "pause.fill" : "play.fill"
-                            )
-                            .font(.caption)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(modelIsAnimPlaying ? .accentColor : nil)
-                        .controlSize(.small)
-                    }
-
-                    if stats.hasMorphTargets {
-                        HStack(spacing: 5) {
-                            Toggle(isOn: $modelMorphOverrideEnabled) {
-                                Text(TroveL10n.t("spatial.3d.morph_inspect", fallback: "变形"))
-                                    .font(.caption)
-                            }
-                            .toggleStyle(.checkbox)
-                            if modelMorphOverrideEnabled {
-                                Slider(value: $modelMorphWeight, in: 0.0...1.0, step: 0.02)
-                                    .frame(width: 68)
-                                Text(String(format: "%.0f%%", modelMorphWeight * 100))
-                                    .font(.caption2.monospacedDigit())
-                                    .frame(width: 30, alignment: .trailing)
-                            }
-                        }
-                    }
-
-                    Button {
-                        showLookDevPopover.toggle()
-                        if showLookDevPopover {
-                            loadLookDevLibraryCandidates()
-                        }
-                    } label: {
-                        Label(
-                            TroveL10n.t("spatial.lookdev.button", fallback: "Look-Dev 材质/光"),
-                            systemImage: "sparkles.rectangle.stack"
-                        )
-                        .font(.caption.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint((stageEnv.activePBRTryOn != nil || stageEnv.activeHDRIPath != nil) ? .cyan : nil)
-                    .controlSize(.small)
-                    .popover(isPresented: $showLookDevPopover, arrowEdge: .top) {
-                        lookDevLibraryPopover
-                    }
-
-                    Spacer(minLength: 4)
-
-                    Text(TroveL10n.t("spatial.3d.hint_shortcuts", fallback: "拖拽旋转 · 滚轮缩放 · 双击 / R 复位 · W 线框"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    model3DPrimaryControls(stats: stats)
 
                 case .loading:
                     Spacer()
@@ -1788,7 +1850,7 @@ struct Spatial3DMaterialStageView: View {
                 if libraryPBRCandidates.isEmpty {
                     Text(
                         libHandle == nil
-                            ? TroveL10n.t("spatial.lookdev.pbr_hint_stage", fallback: "打开任意 PBR 材质束点击「试穿到 3D 模型」即可联动预览")
+                            ? TroveL10n.t("spatial.lookdev.pbr_hint_stage", fallback: "打开任意 PBR 材质束点按「试穿到 3D 模型」即可联动预览")
                             : TroveL10n.t("spatial.lookdev.pbr_empty", fallback: "当前库未发现可用 PBR 材质束（支持 PBR 纹理组或 .mtlx）")
                     )
                     .font(.caption2)
@@ -2211,7 +2273,7 @@ private enum Spatial3DFallbackInspector {
         var formatBadge = ext.uppercased()
 
         if size > 0 {
-            details.append(SpatialKeyValue(key: "文件大小", value: TroveFormat.formatStorageBytes(size)))
+            details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.file_size", fallback: "文件大小"), value: TroveFormat.formatStorageBytes(size)))
         }
 
         guard !ICloudPlatformService.isDataless(path: url.path) else {
@@ -2231,26 +2293,26 @@ private enum Spatial3DFallbackInspector {
             if let json = readGLTFJSON(url: url, isGLB: ext == "glb") {
                 if let asset = json["asset"] as? [String: Any] {
                     if let ver = asset["version"] as? String {
-                        details.append(SpatialKeyValue(key: "glTF 版本", value: ver))
+                        details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.gltf_version", fallback: "glTF 版本"), value: ver))
                     }
                     if let gen = asset["generator"] as? String, !gen.isEmpty {
-                        details.append(SpatialKeyValue(key: "导出工具", value: gen))
+                        details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.generator", fallback: "导出工具"), value: gen))
                     }
                 }
                 if let meshes = json["meshes"] as? [Any] {
-                    details.append(SpatialKeyValue(key: "网格数 (Meshes)", value: "\(meshes.count)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.meshes", fallback: "网格数"), value: "\(meshes.count)"))
                 }
                 if let mats = json["materials"] as? [Any] {
-                    details.append(SpatialKeyValue(key: "材质数 (Materials)", value: "\(mats.count)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.materials", fallback: "材质数"), value: "\(mats.count)"))
                 }
                 if let texs = json["textures"] as? [Any] {
-                    details.append(SpatialKeyValue(key: "贴图数 (Textures)", value: "\(texs.count)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.textures", fallback: "贴图数"), value: "\(texs.count)"))
                 }
                 if let nodes = json["nodes"] as? [Any] {
-                    details.append(SpatialKeyValue(key: "节点数 (Nodes)", value: "\(nodes.count)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.nodes", fallback: "节点数"), value: "\(nodes.count)"))
                 }
                 if let anims = json["animations"] as? [Any], !anims.isEmpty {
-                    details.append(SpatialKeyValue(key: "动画轨道", value: "\(anims.count)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.animations", fallback: "动画轨道"), value: "\(anims.count)"))
                 }
                 if let exts = json["extensionsUsed"] as? [String] {
                     extensionsUsed = exts
@@ -2260,10 +2322,10 @@ private enum Spatial3DFallbackInspector {
         case "3mf":
             formatBadge = "3D Manufacturing Format (.3mf)"
             let entries = ZipEmbeddedDecoder.listEntries(atPath: url.path, maxEntries: 256)
-            details.append(SpatialKeyValue(key: "包内条目", value: "\(entries.count)"))
+            details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.package_entries", fallback: "包内条目"), value: "\(entries.count)"))
             let modelEntries = entries.filter { $0.name.lowercased().hasSuffix(".model") }
             if !modelEntries.isEmpty {
-                details.append(SpatialKeyValue(key: "3D 模型组件", value: "\(modelEntries.count)"))
+                details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.model_parts", fallback: "3D 模型组件"), value: "\(modelEntries.count)"))
             }
             if let thumbEntry = entries.first(where: {
                 let low = $0.name.lowercased()
@@ -2284,12 +2346,12 @@ private enum Spatial3DFallbackInspector {
                     let ptrBits = (hdr[7] == UInt8(ascii: "-")) ? "64-bit" : "32-bit"
                     let verRaw = String(bytes: hdr[9..<12], encoding: .ascii) ?? ""
                     let verPretty = verRaw.count == 3 ? "v\(verRaw.prefix(1)).\(verRaw.dropFirst())" : verRaw
-                    details.append(SpatialKeyValue(key: "Blender 版本", value: verPretty))
-                    details.append(SpatialKeyValue(key: "架构", value: ptrBits))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.blender_version", fallback: "Blender 版本"), value: verPretty))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.arch", fallback: "架构"), value: ptrBits))
                 } else if hdr.count >= 4, hdr[0] == 0x28, hdr[1] == 0xB5, hdr[2] == 0x2F, hdr[3] == 0xFD {
-                    details.append(SpatialKeyValue(key: "压缩格式", value: "Zstandard (.blend)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.compression", fallback: "压缩格式"), value: "Zstandard (.blend)"))
                 } else if hdr.count >= 2, hdr[0] == 0x1F, hdr[1] == 0x8B {
-                    details.append(SpatialKeyValue(key: "压缩格式", value: "Gzip (.blend)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.compression", fallback: "压缩格式"), value: "Gzip (.blend)"))
                 }
             }
 
@@ -2301,16 +2363,16 @@ private enum Spatial3DFallbackInspector {
                 try? fh.close()
                 if hdr.count >= 27, String(bytes: hdr.prefix(18), encoding: .ascii) == "Kaydara FBX Binary" {
                     let ver = hdr.subdata(in: 23..<27).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
-                    details.append(SpatialKeyValue(key: "编码", value: "Binary FBX"))
-                    details.append(SpatialKeyValue(key: "FBX 版本", value: String(format: "v%.1f (%u)", Double(ver) / 1000.0, ver)))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.encoding", fallback: "编码"), value: "Binary FBX"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.fbx_version", fallback: "FBX 版本"), value: String(format: "v%.1f (%u)", Double(ver) / 1000.0, ver)))
                 } else {
-                    details.append(SpatialKeyValue(key: "编码", value: "ASCII FBX"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.encoding", fallback: "编码"), value: "ASCII FBX"))
                 }
             }
 
         case "c4d":
             formatBadge = "Cinema 4D Project (.c4d)"
-            details.append(SpatialKeyValue(key: "格式说明", value: "Maxon Cinema 4D 专有工程文件"))
+            details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.format_note", fallback: "格式说明"), value: TroveL10n.t("spatial3d.meta.c4d_desc", fallback: "Maxon Cinema 4D 工程文件")))
 
         case "vdb":
             formatBadge = "OpenVDB Volume (.vdb)"
@@ -2321,8 +2383,8 @@ private enum Spatial3DFallbackInspector {
                 if hdr.count >= 16, hdr[0] == 0x20, hdr[1] == 0x42, hdr[2] == 0x44, hdr[3] == 0x56 {
                     let fileVer = hdr.subdata(in: 8..<12).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
                     let gridCount = hdr.subdata(in: 12..<16).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
-                    details.append(SpatialKeyValue(key: "OpenVDB 格式版本", value: "v\(fileVer)"))
-                    details.append(SpatialKeyValue(key: "体素网格", value: "\(gridCount)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.openvdb_version", fallback: "OpenVDB 格式版本"), value: "v\(fileVer)"))
+                    details.append(SpatialKeyValue(key: TroveL10n.t("spatial3d.meta.voxel_grids", fallback: "体素网格"), value: "\(gridCount)"))
                 }
             }
 

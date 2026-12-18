@@ -502,6 +502,25 @@ private func runActionsBatchEditRenamePreviewExecUndoRedo(tempRoot: URL) async -
             && previewRows.map(\.newName) == expectedNewNames
             && ids.compactMap { E2EProbeUtil.itemBrief(id: $0, in: appState)?.name } == names // preview did not mutate
 
+        let untouched = await appState.previewBatchRename(ids: ids, request: BatchRenameRequest())
+        try E2EProbeUtil.expect(untouched.count == ids.count && untouched.allSatisfy { $0.isValid && !$0.changed },
+                               "Unchanged names should stay neutral in preview")
+        let regexRequest = BatchRenameRequest(prefix: "{w}x{h}_", findText: "^img_(.*)$", replaceText: "$1",
+                                               useRegex: true, enableNumbering: true, template: "{name}_{seq}",
+                                               caseTransform: .uppercase)
+        let regexRows = await appState.previewBatchRename(ids: ids, request: regexRequest, maxPreviewCount: 2)
+        try E2EProbeUtil.expect(regexRows.map(\.newName) == ["64X64_ONE_001", "64X64_TWO_002"],
+                               "Native capture groups, metadata and Rust sequence expansion")
+        let invalid = await appState.previewBatchRename(ids: ids, request: BatchRenameRequest(prefix: "/"))
+        try E2EProbeUtil.expect(invalid.count == ids.count && invalid.allSatisfy { !$0.isValid },
+                               "Rust rejected invalid names before writing")
+        if let path = Bundle.main.path(forResource: TroveL10n.activeLanguageCode, ofType: "lproj"),
+           let bundle = Bundle(path: path) {
+            let expected = bundle.localizedString(forKey: "batchops.s2.rename.conflict.invalid_chars",
+                                                  value: nil, table: "Localizable")
+            try E2EProbeUtil.expect(invalid.allSatisfy { $0.conflict == expected },
+                                   "Invalid-name preview lost its localized conflict")
+        }
         let execOk = await appState.executeBatchRename(ids: ids, request: req)
         let afterExecNames = ids.compactMap { E2EProbeUtil.itemBrief(id: $0, in: appState)?.name }
         let execVerified = execOk && afterExecNames == expectedNewNames

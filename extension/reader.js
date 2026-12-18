@@ -655,4 +655,175 @@
       return { ok: false, error: msg };
     }
   };
+
+  // ---------------- W3C Web Annotation Data Model (oa: JSON-LD) ----------------
+
+  function buildStableCssSelector(el) {
+    if (!el || el.nodeType !== 1) return '';
+    const parts = [];
+    let cur = el;
+    let depth = 0;
+    while (cur && cur.nodeType === 1 && depth < 6) {
+      const tag = (cur.tagName || '').toLowerCase();
+      if (!tag || tag === 'html') break;
+      if (cur.id && /^[A-Za-z_][A-Za-z0-9_-]{0,48}$/.test(cur.id)) {
+        parts.unshift(tag + '#' + cur.id);
+        break;
+      }
+      let idx = 1;
+      let sib = cur.previousElementSibling;
+      while (sib) {
+        if ((sib.tagName || '').toLowerCase() === tag) idx++;
+        sib = sib.previousElementSibling;
+      }
+      parts.unshift(tag + (idx > 1 ? (':nth-of-type(' + idx + ')') : ''));
+      cur = cur.parentElement;
+      depth++;
+    }
+    return parts.join(' > ');
+  }
+
+  function extractTextQuoteContext(selection) {
+    if (!selection || selection.rangeCount === 0) {
+      return { exact: '', prefix: '', suffix: '', cssSelector: '' };
+    }
+    const exact = String(selection.toString() || '').trim();
+    if (!exact) return { exact: '', prefix: '', suffix: '', cssSelector: '' };
+
+    let prefix = '';
+    let suffix = '';
+    let cssSelector = '';
+    try {
+      const range = selection.getRangeAt(0);
+      const container = range.commonAncestorContainer;
+      const anchorEl = container.nodeType === 1 ? container : container.parentElement;
+      cssSelector = buildStableCssSelector(anchorEl);
+      const blockText = String((anchorEl && (anchorEl.innerText || anchorEl.textContent)) || '');
+      const pos = blockText.indexOf(exact);
+      if (pos >= 0) {
+        prefix = cleanText(blockText.slice(Math.max(0, pos - 48), pos));
+        suffix = cleanText(blockText.slice(pos + exact.length, pos + exact.length + 48));
+      }
+    } catch (e) {}
+    return { exact: exact, prefix: prefix, suffix: suffix, cssSelector: cssSelector };
+  }
+
+  T.extractWebAnnotation = function (opts) {
+    opts = opts || {};
+    const meta = extractArticleMeta();
+    const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    const quoteCtx = extractTextQuoteContext(sel);
+    let exact = quoteCtx.exact || cleanText(opts.selectionText || '');
+    let motivation = 'highlighting';
+
+    if (!exact) {
+      const doc = T.extractReaderMarkdown(opts);
+      exact = (doc && doc.ok && doc.previewText) ? doc.previewText : (meta.description || meta.title);
+      motivation = 'bookmarking';
+    }
+    if (!exact) {
+      return { ok: false, error: T.t('errAnnotationEmpty', 'Select text or open an article page to create a Web Annotation') };
+    }
+
+    const created = new Date().toISOString();
+    const selectors = [
+      {
+        type: 'TextQuoteSelector',
+        exact: exact.slice(0, 4000),
+        prefix: quoteCtx.prefix,
+        suffix: quoteCtx.suffix
+      }
+    ];
+    if (quoteCtx.cssSelector) {
+      selectors.push({
+        type: 'CssSelector',
+        value: quoteCtx.cssSelector
+      });
+    }
+
+    const annotationJsonLd = {
+      '@context': 'http://www.w3.org/ns/anno.jsonld',
+      type: 'Annotation',
+      motivation: motivation,
+      created: created,
+      body: {
+        type: 'TextualBody',
+        value: exact.slice(0, 8000),
+        format: 'text/markdown',
+        purpose: motivation
+      },
+      target: {
+        source: meta.sourceUrl,
+        title: meta.title,
+        selector: selectors
+      }
+    };
+
+    const quoteLines = exact.split(/\r?\n/).map(function (ln) { return '> ' + ln; }).join('\n');
+    const mdLines = [
+      '# ' + meta.title,
+      '',
+      quoteLines,
+      '',
+      '- **Source**: ' + meta.sourceUrl,
+      '- **Standard**: W3C Web Annotation (`oa:Annotation`)'
+    ];
+    if (meta.author) mdLines.push('- **Author**: ' + meta.author);
+    if (quoteCtx.cssSelector) mdLines.push('- **Selector**: `' + quoteCtx.cssSelector + '`');
+    mdLines.push('- **Captured**: ' + created.slice(0, 16).replace('T', ' ') + ' UTC');
+
+    return {
+      ok: true,
+      title: (exact.slice(0, 56).replace(/\s+/g, ' ') + (exact.length > 56 ? '…' : '')) || meta.title,
+      sourceUrl: meta.sourceUrl,
+      pageTitle: meta.title,
+      markdown: mdLines.join('\n'),
+      previewText: exact.replace(/\s+/g, ' ').slice(0, 240),
+      annotationJsonLd: annotationJsonLd
+    };
+  };
+
+  T.collectWebAnnotation = async function (opts) {
+    opts = opts || {};
+    const tr = T.t || function (k, fb) { return fb !== undefined ? String(fb) : String(k || ''); };
+    if (!T.enabled) return { ok: false, off: true, error: tr('errCollectorDisabled', 'Collector is turned off') };
+    try {
+      const anno = T.extractWebAnnotation(opts);
+      if (!anno || !anno.ok) {
+        const err = (anno && anno.error) || tr('errAnnotationEmpty', 'Select text or open an article page to create a Web Annotation');
+        if (T.toast) T.toast(err);
+        return { ok: false, error: err };
+      }
+
+      const r = await T.send({
+        type: 'collectWebAnnotation',
+        title: anno.title,
+        pageUrl: anno.sourceUrl,
+        url: anno.sourceUrl,
+        bodyText: anno.markdown,
+        bodyJson: anno.annotationJsonLd,
+        previewText: anno.previewText,
+        annotation: 'W3C Web Annotation · ' + anno.pageTitle,
+        codeLang: 'markdown',
+        folderId: opts.folderId !== undefined ? opts.folderId : undefined,
+        tags: Array.isArray(opts.tags) ? opts.tags : undefined
+      });
+
+      if (r && r.ok) {
+        const msg = r.canonicalUri
+          ? tr('toastAnnotationSavedUri', 'Saved W3C Web Annotation · Canonical URI ready')
+          : tr('toastAnnotationSaved', 'Saved W3C Web Annotation to Trove');
+        if (T.toast) T.toast(msg);
+      } else if (r && r.queued) {
+        if (T.toast) T.toast(r.error);
+      } else if (r && r.error) {
+        if (T.toast) T.toast(tr('toastAnnotationFailed', 'Web Annotation failed: $1', [r.error]));
+      }
+      return r || { ok: false, error: tr('errAnnotationNoResponse', 'No response from Web Annotation') };
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      if (T.toast) T.toast(tr('toastAnnotationFailed', 'Web Annotation failed: $1', [msg]));
+      return { ok: false, error: msg };
+    }
+  };
 })();

@@ -18,6 +18,8 @@
 //! - Outer `catch_unwind` isolates every worker and accept iteration.
 
 use base64::Engine as _;
+use rand::rngs::OsRng;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -30,16 +32,19 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use trove_core::net_guard::{
     ct_eq, loopback_host_allowed, origin_sec_fetch_allowed, percent_decode, OriginPolicy,
 };
 
 use crate::collect::CollectRequest;
+use crate::uds_bus::UdsPairingControl;
 
 pub const HTTP_WORKER_THREADS: usize = 8;
 pub const MAX_CONCURRENT_COLLECT: usize = 2;
 pub const MAX_CONCURRENT_SEMANTIC: usize = 4;
+pub const PIN_PAIRING_TTL_SECS: u64 = 120;
+pub const MAX_PIN_PAIRING_ATTEMPTS: u32 = 5;
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_UPLOAD_RAW_BYTES: usize = 16 * 1024 * 1024;
@@ -67,6 +72,106 @@ pub struct SemanticSearchRequest {
     pub limit: Option<usize>,
 }
 
+/// Request payload for `POST /api/v1/similar` (browser reverse visual / dedup lookup).
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimilarSearchRequest {
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default, alias = "item_id")]
+    pub item_id: Option<String>,
+    #[serde(default, alias = "image_base64", alias = "dataUrl", alias = "data_url")]
+    pub image_base64: Option<String>,
+    #[serde(default)]
+    pub colors: Vec<String>,
+    #[serde(default, alias = "top_k")]
+    pub top_k: Option<usize>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub threshold: Option<u32>,
+}
+
+impl SimilarSearchRequest {
+    pub fn effective_limit(&self) -> usize {
+        self.top_k.or(self.limit).unwrap_or(12).clamp(1, 50)
+    }
+
+    pub fn effective_query(&self) -> Option<&str> {
+        self.query
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+    }
+
+    pub fn has_any_signal(&self) -> bool {
+        self.url.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || self.sha256.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || self.item_id.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || self
+                .image_base64
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+            || self.effective_query().is_some()
+            || !self.colors.is_empty()
+    }
+}
+
+/// Active 6-digit one-time pairing PIN metadata (ONLY exposed to local GUI / C-ABI / UDS, never HTTP).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingPinInfo {
+    pub pin: String,
+    pub expires_at_ms: i64,
+    pub ttl_seconds: u64,
+}
+
+/// Non-sensitive pairing status safe to expose over HTTP `GET /api/pair/status`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingPinStatus {
+    pub active: bool,
+    pub expires_at_ms: Option<i64>,
+    pub attempts_remaining: u32,
+}
+
+#[derive(Debug, Clone)]
+struct ActivePairingPin {
+    pin: String,
+    expires_at: Instant,
+    expires_at_ms: i64,
+    failed_attempts: u32,
+}
+
+fn generate_6_digit_pin() -> String {
+    let mut buf = [0u8; 4];
+    OsRng.fill_bytes(&mut buf);
+    let val = u32::from_le_bytes(buf) % 1_000_000;
+    format!("{val:06}")
+}
+
+fn generate_random_hex_token() -> String {
+    let mut buf = [0u8; 24];
+    OsRng.fill_bytes(&mut buf);
+    let mut out = String::with_capacity(48);
+    for b in buf {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
 /// Lightweight discovery record written to `STATE_DIR/ingest-runtime.json` while the loopback
 /// HTTP server is alive so `TroveNative --mcp` can locate the running GUI port and optional token.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -75,6 +180,8 @@ pub struct IngestRuntimeDiscovery {
     pub pid: u32,
     pub host: String,
     pub port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub socket_path: Option<String>,
     pub library_path: Option<String>,
     pub auth_required: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -241,6 +348,120 @@ pub trait IngestHttpBackend: Send + Sync + 'static {
             "语义搜索桥接未就绪（请确认 TroveNative 正在运行且已启用语义引擎）".into(),
         ))
     }
+    /// Execute a `POST /api/v1/similar` reverse lookup request (strictly `NO_MCP` / Private Vault filtered).
+    /// Default implementation combines URL/SHA-256 pre-dedup check with semantic bridge fallback.
+    fn handle_similar_search(
+        &self,
+        req: SimilarSearchRequest,
+    ) -> Result<Value, (u16, String, String)> {
+        let limit = req.effective_limit();
+        let mut matches: Vec<Value> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut modes_used: Vec<&'static str> = Vec::new();
+        let mut has_exact = false;
+
+        if req.url.is_some() || req.sha256.is_some() {
+            let chk = CollectCheckRequest {
+                urls: req
+                    .url
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                sha256s: req
+                    .sha256
+                    .iter()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                url: None,
+                sha256: None,
+            };
+            if let Ok(chk_val) = self.handle_collect_check(chk) {
+                if let Some(arr) = chk_val.get("matches").and_then(Value::as_array) {
+                    for m in arr {
+                        let Some(id) = m
+                            .get("itemId")
+                            .or_else(|| m.get("id"))
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        else {
+                            continue;
+                        };
+                        if !seen.insert(id.to_string()) {
+                            continue;
+                        }
+                        let kind = if m.get("sha256").is_some() {
+                            "exact_sha256"
+                        } else {
+                            "exact_url"
+                        };
+                        if !modes_used.contains(&kind) {
+                            modes_used.push(kind);
+                        }
+                        has_exact = true;
+                        matches.push(json!({
+                            "id": id,
+                            "name": m.get("name").and_then(Value::as_str).unwrap_or(""),
+                            "ext": m.get("ext").and_then(Value::as_str).unwrap_or(""),
+                            "score": 1.0,
+                            "matchKind": kind,
+                            "url": m.get("url").cloned().unwrap_or(Value::Null),
+                            "sha256": m.get("sha256").cloned().unwrap_or(Value::Null),
+                        }));
+                        if matches.len() >= limit {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if matches.len() < limit {
+            if let Some(q) = req.effective_query() {
+                let sreq = SemanticSearchRequest {
+                    query: q.to_string(),
+                    negative_query: None,
+                    limit: Some(limit),
+                };
+                if let Ok(sem_val) = self.handle_semantic_search(sreq) {
+                    if let Some(arr) = sem_val.get("items").and_then(Value::as_array) {
+                        if !arr.is_empty() && !modes_used.contains(&"semantic") {
+                            modes_used.push("semantic");
+                        }
+                        for it in arr {
+                            if matches.len() >= limit {
+                                break;
+                            }
+                            let Some(id) = it.get("id").and_then(Value::as_str) else {
+                                continue;
+                            };
+                            if !seen.insert(id.to_string()) {
+                                continue;
+                            }
+                            let mut obj = it.clone();
+                            if let Some(map) = obj.as_object_mut() {
+                                map.entry("matchKind".to_string())
+                                    .or_insert_with(|| json!("semantic"));
+                            }
+                            matches.push(obj);
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(json!({
+            "matches": matches,
+            "items": matches,
+            "returned": matches.len(),
+            "hasExactMatch": has_exact,
+            "modesUsed": modes_used,
+        }))
+    }
+    /// Optional notification invoked when a 6-digit pairing PIN is issued (e.g. from `/api/pair/request`)
+    /// so the native GUI can surface the 6-digit code to the human user.
+    fn on_pairing_pin_issued(&self, _info: &PairingPinInfo, _client: Option<&str>) {}
 }
 
 #[derive(Debug, Clone)]
@@ -260,6 +481,8 @@ struct ServerShared {
     fallback_used: bool,
     stop: AtomicBool,
     token: RwLock<Option<String>>,
+    socket_path: RwLock<Option<String>>,
+    pairing_pin: Mutex<Option<ActivePairingPin>>,
     active_collects: AtomicUsize,
     active_semantic: AtomicUsize,
     state_dir: Option<PathBuf>,
@@ -267,6 +490,141 @@ struct ServerShared {
 }
 
 impl ServerShared {
+    fn issue_pairing_pin_with_ttl(&self, ttl: Duration, client: Option<&str>) -> PairingPinInfo {
+        let pin = generate_6_digit_pin();
+        let ttl_secs = ttl.as_secs().max(1);
+        let now_ms = now_epoch_ms();
+        let expires_at_ms = now_ms.saturating_add(ttl.as_millis() as i64);
+        let expires_at = Instant::now() + ttl;
+        {
+            let mut g = self.pairing_pin.lock().unwrap_or_else(|e| e.into_inner());
+            *g = Some(ActivePairingPin {
+                pin: pin.clone(),
+                expires_at,
+                expires_at_ms,
+                failed_attempts: 0,
+            });
+        }
+        let info = PairingPinInfo {
+            pin,
+            expires_at_ms,
+            ttl_seconds: ttl_secs,
+        };
+        self.backend.on_pairing_pin_issued(&info, client);
+        info
+    }
+
+    fn pairing_pin_info_active(&self) -> Option<PairingPinInfo> {
+        let mut g = self.pairing_pin.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if let Some(ref active) = *g {
+            if now < active.expires_at && active.failed_attempts < MAX_PIN_PAIRING_ATTEMPTS {
+                let rem = active
+                    .expires_at
+                    .saturating_duration_since(now)
+                    .as_secs()
+                    .max(1);
+                return Some(PairingPinInfo {
+                    pin: active.pin.clone(),
+                    expires_at_ms: active.expires_at_ms,
+                    ttl_seconds: rem,
+                });
+            }
+        }
+        *g = None;
+        None
+    }
+
+    fn pairing_pin_status(&self) -> PairingPinStatus {
+        let mut g = self.pairing_pin.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if let Some(ref active) = *g {
+            if now < active.expires_at && active.failed_attempts < MAX_PIN_PAIRING_ATTEMPTS {
+                return PairingPinStatus {
+                    active: true,
+                    expires_at_ms: Some(active.expires_at_ms),
+                    attempts_remaining: MAX_PIN_PAIRING_ATTEMPTS
+                        .saturating_sub(active.failed_attempts),
+                };
+            }
+        }
+        *g = None;
+        PairingPinStatus {
+            active: false,
+            expires_at_ms: None,
+            attempts_remaining: 0,
+        }
+    }
+
+    fn revoke_pairing_pin(&self) {
+        let mut g = self.pairing_pin.lock().unwrap_or_else(|e| e.into_inner());
+        *g = None;
+    }
+
+    /// Constant-time one-time 6-digit PIN exchange for the loopback auth token.
+    /// Invalidates the PIN after successful exchange or after `MAX_PIN_PAIRING_ATTEMPTS` failures.
+    fn exchange_pairing_pin(&self, candidate_pin: &str) -> Result<String, (u16, &'static str, String)> {
+        let got = candidate_pin.trim();
+        if got.len() != 6 || !got.bytes().all(|b| b.is_ascii_digit()) {
+            return Err((400, "invalid_pin_format", "配对码必须为 6 位数字".into()));
+        }
+        let matched = {
+            let mut g = self.pairing_pin.lock().unwrap_or_else(|e| e.into_inner());
+            let now = Instant::now();
+            let Some(active) = g.as_mut() else {
+                return Err((
+                    401,
+                    "pin_expired_or_missing",
+                    "配对码不存在或已过期，请在 Trove 中重新生成 6 位配对码".into(),
+                ));
+            };
+            if now >= active.expires_at {
+                *g = None;
+                return Err((
+                    401,
+                    "pin_expired_or_missing",
+                    "配对码已过期（120 秒有效），请重新生成".into(),
+                ));
+            }
+            if ct_eq(active.pin.as_bytes(), got.as_bytes()) {
+                // One-time consumption: clear immediately upon success!
+                *g = None;
+                true
+            } else {
+                active.failed_attempts = active.failed_attempts.saturating_add(1);
+                let remaining = MAX_PIN_PAIRING_ATTEMPTS.saturating_sub(active.failed_attempts);
+                if remaining == 0 {
+                    *g = None;
+                    return Err((
+                        429,
+                        "pin_locked",
+                        "配对码连续输错次数过多，已自动失效，请重新生成".into(),
+                    ));
+                }
+                return Err((
+                    401,
+                    "invalid_pin",
+                    format!("配对码不正确（剩余 {remaining} 次尝试机会）"),
+                ));
+            }
+        };
+        debug_assert!(matched);
+
+        // Return existing token, or mint a high-entropy token if none was configured yet.
+        let tok = {
+            let mut tg = self.token.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = tg.clone() {
+                existing
+            } else {
+                let fresh = generate_random_hex_token();
+                *tg = Some(fresh.clone());
+                fresh
+            }
+        };
+        self.sync_runtime_discovery();
+        Ok(tok)
+    }
+
     fn sync_runtime_discovery(&self) {
         let Some(ref sdir) = self.state_dir else {
             return;
@@ -275,6 +633,11 @@ impl ServerShared {
             return;
         }
         let tok = self.token.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let sock = self
+            .socket_path
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         let lib_path = self
             .backend
             .library_snapshot()
@@ -284,6 +647,7 @@ impl ServerShared {
             pid: std::process::id(),
             host: "127.0.0.1".into(),
             port: self.bound_port,
+            socket_path: sock,
             library_path: lib_path,
             auth_required: tok.is_some(),
             token: tok,
@@ -296,6 +660,19 @@ impl ServerShared {
         if let Some(ref sdir) = self.state_dir {
             remove_runtime_discovery(sdir, std::process::id(), self.bound_port);
         }
+    }
+}
+
+struct SharedPairingControl(Arc<ServerShared>);
+
+impl UdsPairingControl for SharedPairingControl {
+    fn issue_pin(&self) -> PairingPinInfo {
+        self.0
+            .issue_pairing_pin_with_ttl(Duration::from_secs(PIN_PAIRING_TTL_SECS), Some("uds"))
+    }
+
+    fn revoke_pin(&self) {
+        self.0.revoke_pairing_pin();
     }
 }
 
@@ -369,6 +746,8 @@ impl LoopbackHttpServer {
             fallback_used,
             stop: AtomicBool::new(false),
             token: RwLock::new(clean_token),
+            socket_path: RwLock::new(None),
+            pairing_pin: Mutex::new(None),
             active_collects: AtomicUsize::new(0),
             active_semantic: AtomicUsize::new(0),
             state_dir,
@@ -454,6 +833,53 @@ impl LoopbackHttpServer {
             *g = clean;
         }
         self.shared.sync_runtime_discovery();
+    }
+
+    /// Record the co-located `trove-bus.sock` path into `STATE_DIR/ingest-runtime.json`.
+    pub fn set_socket_path(&self, socket_path: Option<String>) {
+        let clean = socket_path
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        {
+            let mut g = self
+                .shared
+                .socket_path
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            *g = clean;
+        }
+        self.shared.sync_runtime_discovery();
+    }
+
+    /// Issue a fresh 6-digit one-time pairing PIN (120s TTL, in-memory only).
+    pub fn issue_pairing_pin(&self) -> PairingPinInfo {
+        self.shared
+            .issue_pairing_pin_with_ttl(Duration::from_secs(PIN_PAIRING_TTL_SECS), Some("gui"))
+    }
+
+    /// Issue a 6-digit one-time pairing PIN with custom TTL (primarily for deterministic tests).
+    pub fn issue_pairing_pin_with_ttl(&self, ttl: Duration) -> PairingPinInfo {
+        self.shared.issue_pairing_pin_with_ttl(ttl, Some("gui"))
+    }
+
+    /// Return currently active 6-digit PIN info for local in-process GUI display (never call from HTTP).
+    pub fn active_pairing_pin(&self) -> Option<PairingPinInfo> {
+        self.shared.pairing_pin_info_active()
+    }
+
+    /// Return non-sensitive pairing status.
+    pub fn pairing_pin_status(&self) -> PairingPinStatus {
+        self.shared.pairing_pin_status()
+    }
+
+    /// Immediately invalidate any active pairing PIN.
+    pub fn revoke_pairing_pin(&self) {
+        self.shared.revoke_pairing_pin();
+    }
+
+    /// Handle passed into `UdsBusServer` so local same-UID processes can trigger PIN issuance.
+    pub fn pairing_control_handle(&self) -> Arc<dyn UdsPairingControl> {
+        Arc::new(SharedPairingControl(Arc::clone(&self.shared)))
     }
 
     /// Refresh `STATE_DIR/ingest-runtime.json` (e.g. after binding or switching a library).
@@ -585,16 +1011,7 @@ fn send_ok(stream: &mut TcpStream, data: Value) {
 }
 
 fn send_err(stream: &mut TcpStream, code: u16, err_code: &str, msg: &str) {
-    let _ = write_json_response(
-        stream,
-        code,
-        status_reason(code),
-        &json!({
-            "status": "error",
-            "code": err_code,
-            "message": msg,
-        }),
-    );
+    let _ = write_json_response(stream, code, status_reason(code), &trove_write::response::error_payload(err_code, msg));
 }
 
 fn send_snapshot(stream: &mut TcpStream, snap: Option<Value>) {
@@ -849,7 +1266,7 @@ fn handle_connection(mut stream: TcpStream, shared: &ServerShared) {
         (Some(_), None) => false,
     };
 
-    // 7. Strict 9-endpoint allowlist dispatch
+    // 7. Strict endpoint allowlist dispatch
     let query_str = raw_target.split_once('?').map(|(_, q)| q).unwrap_or("");
     match (method, path) {
         ("GET", "/api/health") => {
@@ -863,6 +1280,15 @@ fn handle_connection(mut stream: TcpStream, shared: &ServerShared) {
                 .and_then(|v| v.get("name"))
                 .and_then(|v| v.as_str())
                 .map(str::to_string);
+            let sock_path = if authenticated {
+                shared
+                    .socket_path
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone()
+            } else {
+                None
+            };
             send_ok(
                 &mut stream,
                 json!({
@@ -875,6 +1301,9 @@ fn handle_connection(mut stream: TcpStream, shared: &ServerShared) {
                         "collect_upload",
                         "collect_asset",
                         "semantic_search",
+                        "similar_v1",
+                        "pin_pairing",
+                        "uds_bus",
                         "collect_bookmark",
                         "collect_snippet",
                         "collect_palette",
@@ -882,6 +1311,7 @@ fn handle_connection(mut stream: TcpStream, shared: &ServerShared) {
                     ],
                     "host": "127.0.0.1",
                     "port": shared.bound_port,
+                    "socketPath": sock_path,
                     "fallbackUsed": shared.fallback_used,
                     "tokenRequired": token_required,
                     "authenticated": authenticated,
@@ -889,6 +1319,86 @@ fn handle_connection(mut stream: TcpStream, shared: &ServerShared) {
                     "library": lib_info,
                 }),
             );
+        }
+        ("POST", "/api/pair/request") | ("POST", "/api/v1/pair/request") => {
+            let client_label = if body.is_empty() {
+                None
+            } else {
+                serde_json::from_slice::<Value>(&body)
+                    .ok()
+                    .and_then(|v| {
+                        v.get("client")
+                            .or_else(|| v.get("clientName"))
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(|s| s.chars().take(64).collect::<String>())
+                    })
+            };
+            // Issue 6-digit PIN in memory (120s TTL) and notify GUI; NEVER echo the PIN over HTTP!
+            let info = shared.issue_pairing_pin_with_ttl(
+                Duration::from_secs(PIN_PAIRING_TTL_SECS),
+                client_label.as_deref(),
+            );
+            send_ok(
+                &mut stream,
+                json!({
+                    "requested": true,
+                    "expiresAtMs": info.expires_at_ms,
+                    "ttlSeconds": info.ttl_seconds,
+                    "hint": "请在 Trove 设置中查看 6 位配对码并输入完成配对",
+                }),
+            );
+        }
+        ("GET", "/api/pair/status") | ("GET", "/api/v1/pair/status") => {
+            let st = shared.pairing_pin_status();
+            send_ok(
+                &mut stream,
+                json!({
+                    "active": st.active,
+                    "expiresAtMs": st.expires_at_ms,
+                    "attemptsRemaining": st.attempts_remaining,
+                    "tokenRequired": token_required,
+                    "authenticated": authenticated,
+                }),
+            );
+        }
+        ("POST", "/api/pair/exchange") | ("POST", "/api/v1/pair/exchange") => {
+            let parsed: Value = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(e) => {
+                    send_err(&mut stream, 400, "bad_request", &format!("JSON 解析失败：{e}"));
+                    return;
+                }
+            };
+            let pin_opt = parsed
+                .get("pin")
+                .or_else(|| parsed.get("code"))
+                .and_then(Value::as_str);
+            let Some(pin_raw) = pin_opt else {
+                send_err(&mut stream, 400, "bad_request", "缺少 6 位配对码字段 pin");
+                return;
+            };
+            match shared.exchange_pairing_pin(pin_raw) {
+                Ok(tok) => {
+                    let lib_name = shared
+                        .backend
+                        .library_snapshot()
+                        .and_then(|v| v.get("name").and_then(Value::as_str).map(str::to_string));
+                    send_ok(
+                        &mut stream,
+                        json!({
+                            "paired": true,
+                            "token": tok,
+                            "tokenHeader": "X-Trove-Token",
+                            "host": "127.0.0.1",
+                            "port": shared.bound_port,
+                            "libraryName": lib_name,
+                        }),
+                    );
+                }
+                Err((code, err_code, msg)) => send_err(&mut stream, code, err_code, &msg),
+            }
         }
         ("GET", "/api/library") => {
             if require_auth(&mut stream, authenticated) {
@@ -1009,6 +1519,39 @@ fn handle_connection(mut stream: TcpStream, shared: &ServerShared) {
             }
             send_result(&mut stream, shared.backend.handle_semantic_search(req));
         }
+        ("POST", "/api/v1/similar") => {
+            if !require_auth(&mut stream, authenticated) {
+                return;
+            }
+            let Some(_slot) =
+                SlotGuard::try_acquire(&shared.active_semantic, MAX_CONCURRENT_SEMANTIC)
+            else {
+                send_err(
+                    &mut stream,
+                    429,
+                    "too_many_requests",
+                    "并发相似查重请求已达上限（4），请稍候重试",
+                );
+                return;
+            };
+            let req: SimilarSearchRequest = match serde_json::from_slice(&body) {
+                Ok(r) => r,
+                Err(e) => {
+                    send_err(&mut stream, 400, "bad_request", &format!("JSON 解析失败：{e}"));
+                    return;
+                }
+            };
+            if !req.has_any_signal() {
+                send_err(
+                    &mut stream,
+                    400,
+                    "bad_request",
+                    "similar 查重至少需要提供 url / sha256 / query / title / itemId / imageBase64 / colors 之一",
+                );
+                return;
+            }
+            send_result(&mut stream, shared.backend.handle_similar_search(req));
+        }
         (
             _,
             "/api/health"
@@ -1019,7 +1562,14 @@ fn handle_connection(mut stream: TcpStream, shared: &ServerShared) {
             | "/api/collect/check"
             | "/api/collect/upload"
             | "/api/collect/asset"
-            | "/api/ai/semantic-search",
+            | "/api/ai/semantic-search"
+            | "/api/v1/similar"
+            | "/api/pair/request"
+            | "/api/pair/status"
+            | "/api/pair/exchange"
+            | "/api/v1/pair/request"
+            | "/api/v1/pair/status"
+            | "/api/v1/pair/exchange",
         ) => {
             send_err(&mut stream, 405, "method_not_allowed", "不支持的 HTTP 方法");
         }
@@ -2108,11 +2658,11 @@ pub fn parse_collect_upload_request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Barrier;
+    use std::sync::mpsc;
 
+    #[derive(Default)]
     struct DummyBackend {
-        delay: Duration,
-        barrier: Option<Arc<Barrier>>,
+        collect_started: Option<mpsc::Sender<mpsc::Sender<()>>>,
     }
 
     impl IngestHttpBackend for DummyBackend {
@@ -2123,11 +2673,10 @@ mod tests {
             Some(json!({"flat": [{"id": "F1", "name": "Inbox", "depth": 0}], "tree": []}))
         }
         fn handle_collect(&self, req: CollectRequest) -> Result<Value, (u16, &'static str, String)> {
-            if let Some(ref b) = self.barrier {
-                b.wait();
-            }
-            if !self.delay.is_zero() {
-                thread::sleep(self.delay);
+            if let Some(started) = &self.collect_started {
+                let (resume, wait) = mpsc::channel();
+                started.send(resume).unwrap();
+                wait.recv().unwrap();
             }
             Ok(json!({"imported": req.items.len(), "ids": ["IT1"], "skipped": [], "notes": []}))
         }
@@ -2159,10 +2708,7 @@ mod tests {
             0,
             0,
             Some("secret-token-123".into()),
-            Arc::new(DummyBackend {
-                delay: Duration::ZERO,
-                barrier: None,
-            }),
+            Arc::new(DummyBackend::default()),
         )
         .unwrap();
         let p = srv.port();
@@ -2247,14 +2793,14 @@ mod tests {
     }
 
     #[test]
-    fn collect_semaphore_caps_at_2_and_keeps_reads_fast() {
+    fn collect_limit_keeps_health_available_during_two_imports() {
+        let (started, pending) = mpsc::channel();
         let srv = LoopbackHttpServer::start(
             0,
             0,
             None,
             Arc::new(DummyBackend {
-                delay: Duration::from_millis(250),
-                barrier: None,
+                collect_started: Some(started),
             }),
         )
         .unwrap();
@@ -2269,17 +2815,17 @@ mod tests {
         let r2_req = post_req.clone();
         let h1 = thread::spawn(move || raw_http(p, &r1_req));
         let h2 = thread::spawn(move || raw_http(p, &r2_req));
-        thread::sleep(Duration::from_millis(60));
+        let first = pending.recv_timeout(Duration::from_secs(5)).unwrap();
+        let second = pending.recv_timeout(Duration::from_secs(5)).unwrap();
 
-        // 3rd concurrent collect gets 429 immediately!
+        // Both imports are still running when the third request and the health check arrive.
         let r3 = raw_http(p, &post_req);
         assert!(r3.starts_with("HTTP/1.1 429"), "expected 429, got: {r3}");
 
-        // Meanwhile GET /api/health still responds immediately (<50ms)
-        let t0 = std::time::Instant::now();
         let rh = raw_http(p, &format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\n\r\n"));
         assert!(rh.starts_with("HTTP/1.1 200"), "{rh}");
-        assert!(t0.elapsed() < Duration::from_millis(150));
+        first.send(()).unwrap();
+        second.send(()).unwrap();
 
         assert!(h1.join().unwrap().starts_with("HTTP/1.1 200"));
         assert!(h2.join().unwrap().starts_with("HTTP/1.1 200"));
@@ -2424,10 +2970,7 @@ mod tests {
             0,
             Some("tok-xyz".into()),
             Some(state_dir.clone()),
-            Arc::new(DummyBackend {
-                delay: Duration::ZERO,
-                barrier: None,
-            }),
+            Arc::new(DummyBackend::default()),
         )
         .unwrap();
         let p = srv.port();
@@ -2876,5 +3419,137 @@ mod tests {
         assert!(low_html.contains("src=\"ok.png\""), "{clean_html}");
         assert!(low_html.contains("src=\"ok2.png\""), "{clean_html}");
         assert!(low_html.contains("<p class=\"keep\">hello</p>"), "{clean_html}");
+    }
+
+    #[test]
+    fn v100_pin_pairing_constant_time_one_time_ttl_lockout_and_similar_v1() {
+        let srv = LoopbackHttpServer::start(
+            0,
+            0,
+            Some("tok-secret-v1".into()),
+            Arc::new(DummyBackend::default()),
+        )
+        .unwrap();
+        let p = srv.port();
+
+        // 1. /api/pair/request triggers PIN in memory without echoing PIN in HTTP response and emits ZERO CORS
+        let r_req = raw_http(
+            p,
+            &format!(
+                "POST /api/pair/request HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nOrigin: chrome-extension://abcdefghijklmnop\r\nSec-Fetch-Site: cross-site\r\nContent-Type: application/json\r\nContent-Length: 23\r\n\r\n{{\"client\":\"ext-v5-dev\"}}"
+            ),
+        );
+        assert!(r_req.starts_with("HTTP/1.1 200 OK"), "{r_req}");
+        assert!(!r_req.to_ascii_lowercase().contains("access-control-allow-origin"));
+        let active = srv.active_pairing_pin().expect("active 6-digit PIN");
+        assert_eq!(active.pin.len(), 6);
+        assert!(active.pin.bytes().all(|b| b.is_ascii_digit()));
+        assert!(!r_req.contains(&active.pin), "HTTP response must NEVER echo the PIN!");
+
+        // 2. /api/pair/status reports active without leaking PIN
+        let r_st = raw_http(
+            p,
+            &format!("GET /api/pair/status HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\n\r\n"),
+        );
+        assert!(r_st.starts_with("HTTP/1.1 200 OK"), "{r_st}");
+        assert!(r_st.contains("\"active\":true"), "{r_st}");
+        assert!(!r_st.contains(&active.pin), "status must NEVER leak PIN");
+
+        // 3. Cross-origin webpage attempting /api/pair/exchange is strictly rejected (403)
+        let bad_origin = raw_http(
+            p,
+            &format!(
+                "POST /api/pair/exchange HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nOrigin: https://evil.example\r\nSec-Fetch-Site: cross-site\r\nContent-Type: application/json\r\nContent-Length: 16\r\n\r\n{{\"pin\":\"{}\"}}",
+                active.pin
+            ),
+        );
+        assert!(bad_origin.starts_with("HTTP/1.1 403 Forbidden"), "{bad_origin}");
+
+        // 4. Wrong PIN fails 4 times (401) and locks on 5th attempt (429 pin_locked)
+        let wrong_pin = if active.pin == "000000" { "999999" } else { "000000" };
+        for attempt in 1..=MAX_PIN_PAIRING_ATTEMPTS {
+            let body = format!(r#"{{"pin":"{wrong_pin}"}}"#);
+            let r_bad = raw_http(
+                p,
+                &format!(
+                    "POST /api/v1/pair/exchange HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                ),
+            );
+            if attempt < MAX_PIN_PAIRING_ATTEMPTS {
+                assert!(r_bad.starts_with("HTTP/1.1 401 Unauthorized"), "attempt {attempt}: {r_bad}");
+                assert!(r_bad.contains("invalid_pin"), "{r_bad}");
+            } else {
+                assert!(r_bad.starts_with("HTTP/1.1 429 Too Many Requests"), "attempt {attempt}: {r_bad}");
+                assert!(r_bad.contains("pin_locked"), "{r_bad}");
+            }
+        }
+        assert!(srv.active_pairing_pin().is_none(), "locked PIN must be invalidated");
+
+        // 5. Fresh PIN succeeds ONCE and returns X-Trove-Token, replay fails with 401
+        let pin2 = srv.issue_pairing_pin();
+        let body2 = format!(r#"{{"pin":"{}"}}"#, pin2.pin);
+        let r_ok = raw_http(
+            p,
+            &format!(
+                "POST /api/pair/exchange HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nOrigin: chrome-extension://abcdefghijklmnop\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body2}",
+                body2.len()
+            ),
+        );
+        assert!(r_ok.starts_with("HTTP/1.1 200 OK"), "{r_ok}");
+        assert!(r_ok.contains("\"paired\":true"), "{r_ok}");
+        assert!(r_ok.contains("\"token\":\"tok-secret-v1\""), "{r_ok}");
+        assert!(!r_ok.to_ascii_lowercase().contains("access-control-allow-origin"));
+
+        // Replay must fail (one-time use)
+        let r_replay = raw_http(
+            p,
+            &format!(
+                "POST /api/pair/exchange HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body2}",
+                body2.len()
+            ),
+        );
+        assert!(r_replay.starts_with("HTTP/1.1 401 Unauthorized"), "{r_replay}");
+        assert!(r_replay.contains("pin_expired_or_missing"), "{r_replay}");
+
+        // 6. Expired PIN (short TTL) is rejected
+        let pin_exp = srv.issue_pairing_pin_with_ttl(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(40));
+        let body_exp = format!(r#"{{"pin":"{}"}}"#, pin_exp.pin);
+        let r_exp = raw_http(
+            p,
+            &format!(
+                "POST /api/pair/exchange HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body_exp}",
+                body_exp.len()
+            ),
+        );
+        assert!(r_exp.starts_with("HTTP/1.1 401 Unauthorized"), "{r_exp}");
+        assert!(r_exp.contains("pin_expired_or_missing"), "{r_exp}");
+
+        // 7. POST /api/v1/similar requires X-Trove-Token and returns matches + items
+        let sim_body = r#"{"title":"sunset beach","topK":5}"#;
+        let r_sim_unauth = raw_http(
+            p,
+            &format!(
+                "POST /api/v1/similar HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{sim_body}",
+                sim_body.len()
+            ),
+        );
+        assert!(r_sim_unauth.starts_with("HTTP/1.1 401 Unauthorized"), "{r_sim_unauth}");
+
+        let r_sim_ok = raw_http(
+            p,
+            &format!(
+                "POST /api/v1/similar HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nX-Trove-Token: tok-secret-v1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{sim_body}",
+                sim_body.len()
+            ),
+        );
+        assert!(r_sim_ok.starts_with("HTTP/1.1 200 OK"), "{r_sim_ok}");
+        assert!(r_sim_ok.contains("\"matches\":"), "{r_sim_ok}");
+        assert!(r_sim_ok.contains("\"items\":"), "{r_sim_ok}");
+        assert!(r_sim_ok.contains("\"IT1\""), "{r_sim_ok}");
+        assert!(!r_sim_ok.to_ascii_lowercase().contains("access-control-allow-origin"));
+
+        drop(srv);
     }
 }

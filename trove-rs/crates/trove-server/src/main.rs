@@ -60,7 +60,10 @@ impl WatchBatchHandler for ServerWatchHandler {
             &|| {},
         )?;
         if !res.imported_ids.is_empty() || res.meta_changed {
-            st.refresh_items_and_meta(&res.imported_ids, res.meta_changed);
+            if let Err(e) = st.refresh_items_and_meta(&res.imported_ids, res.meta_changed) {
+                self.on_error(&rule_id, &batch.rule.dir, &format!("导入已提交，内存刷新失败。{e}"));
+                return Ok(res.failed_paths);
+            }
             st.emit_event(
                 "watch_imported",
                 json!({"ruleId": rule_id, "ids": res.imported_ids, "count": res.imported_ids.len()}),

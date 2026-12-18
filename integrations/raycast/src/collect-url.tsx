@@ -86,7 +86,7 @@ export default function CollectUrlCommand() {
     setIsSubmitting(true);
     const toast = await showToast({ style: Toast.Style.Animated, title: "Sending to Trove…" });
     const parsedTags = values.tags
-      .split(",")
+      .split(/[,，]/)
       .map((s) => s.trim())
       .filter(Boolean);
     const targetFolder = values.folderId && values.folderId !== "__default__" ? values.folderId : undefined;
@@ -94,7 +94,8 @@ export default function CollectUrlCommand() {
     try {
       if (values.mode === "text_clip") {
         const sourceUrl = values.url.trim() ? validateHttpUrl(values.url) ?? undefined : undefined;
-        await clipTextViaTrove({
+        const clip = await clipTextViaTrove({
+          prefs,
           text: values.text,
           title: values.title,
           tags: parsedTags,
@@ -102,9 +103,10 @@ export default function CollectUrlCommand() {
           sourceUrl,
         });
         toast.style = Toast.Style.Success;
-        toast.title = "Sent text clip to Trove";
+        toast.title = clip.id ? "Saved text clip in Trove" : "Sent to Trove · Save not confirmed";
+        toast.message = clip.id;
         await closeMainWindow();
-        await showHUD("Clipped to Trove");
+        await showHUD(clip.id ? "Saved in Trove · " + clip.id : "Sent to Trove · Save not confirmed");
       } else {
         const result = await collectUrlViaTrove({
           url: values.url,
@@ -133,8 +135,8 @@ export default function CollectUrlCommand() {
   }
 
   const connectionSummary = health
-    ? `Connected to Trove loopback (${health.host}:${health.port})${health.libraryName ? ` · Library: ${health.libraryName}` : ""}`
-    : "Trove GUI loopback offline — bookmarks save offline via CLI; media & clips launch Trove via trove://";
+    ? `Connected to Trove (${health.host}:${health.port})${health.libraryName ? ` · Library: ${health.libraryName}` : ""}`
+    : "Trove is not running — bookmarks save offline via CLI; media and clips will launch Trove";
 
   return (
     <Form
@@ -165,7 +167,7 @@ export default function CollectUrlCommand() {
           placeholder="https://example.com/reference.png"
           value={urlValue}
           onChange={setUrlValue}
-          info="Strictly validated to http:// or https:// on local loopback."
+          info="Accepts http:// or https:// web links."
         />
       ) : (
         <>
@@ -175,7 +177,7 @@ export default function CollectUrlCommand() {
             placeholder="Paste an AI prompt, color palette (#FF5500 #1E1E2E), code snippet, or note…"
             value={textValue}
             onChange={setTextValue}
-            info="Saved as a zero-disk-pollution virtual asset in Trove (up to 256 KB)."
+            info="Saved as a lightweight note in Trove (up to 256 KB)."
           />
           <Form.TextField
             id="url"

@@ -62,6 +62,7 @@ let package = Package(
                 .linkedFramework("Photos"),
                 .linkedFramework("CoreSpotlight"),
                 .linkedFramework("Carbon"),
+                .linkedFramework("NetFS"),
             ]
         ),
     ]

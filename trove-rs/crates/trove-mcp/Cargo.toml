@@ -8,8 +8,10 @@ base64 = "0.23"
 rusqlite = { version = "0.43", default-features = false, features = ["cache"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 trove-conditions = { path = "../trove-conditions" }
 trove-core = { path = "../trove-core" }
+trove-migrate = { path = "../trove-migrate" }
 trove-store = { path = "../trove-store" }
 trove-types = { path = "../trove-types" }
 trove-write = { path = "../trove-write" }

@@ -335,63 +335,36 @@ impl AppState {
         Ok(())
     }
 
-    pub fn reload_meta(&self) {
-        {
-            let mut w = self.lib.write().unwrap();
-            w.load_meta();
-            Self::sync_legacy_vault_folders(&mut w, &self.state_dir);
-        }
-        self.sync_media_map();
-        *self.library_json_cache.write().unwrap() = None;
+    pub fn refresh_items(&self, ids: &[String]) -> Result<(), String> {
+        self.refresh_items_and_meta(ids, false)
     }
 
-    pub fn refresh_items(&self, ids: &[String]) {
-        if ids.is_empty() {
-            return;
+    pub fn refresh_items_and_meta(&self, ids: &[String], meta_changed: bool) -> Result<(), String> {
+        if ids.is_empty() && !meta_changed {
+            return Ok(());
         }
         let (lib_path, mode) = {
             let l = self.lib.read().unwrap();
             (l.path.clone(), l.mode)
         };
-        if mode != LibraryMode::EagleLegacy {
-            {
-                let mut w = self.lib.write().unwrap();
-                w.sync_from_store_delta(ids, false, None);
+        if mode == LibraryMode::EagleLegacy {
+            let recs = Library::load_records_from_disk(&lib_path, ids);
+            if recs.len() != ids.len() {
+                return self.reload_library();
             }
-            self.sync_media_map();
-            *self.library_json_cache.write().unwrap() = None;
-            return;
-        }
-        let recs = Library::load_records_from_disk(&lib_path, ids);
-        if recs.len() != ids.len() {
-            let _ = self.reload_library();
-            return;
-        }
-        {
             let mut w = self.lib.write().unwrap();
+            if meta_changed {
+                w.load_meta();
+                Self::sync_legacy_vault_folders(&mut w, &self.state_dir);
+            }
             w.apply_records_batch(recs, false);
+        } else {
+            self.lib.write().unwrap().sync_from_store_delta(ids, meta_changed, None)
+                .map_err(|e| e.to_string())?;
         }
         self.sync_media_map();
         *self.library_json_cache.write().unwrap() = None;
-    }
-
-    pub fn refresh_items_and_meta(&self, ids: &[String], meta_changed: bool) {
-        let mode = self.lib.read().unwrap().mode;
-        if mode != LibraryMode::EagleLegacy {
-            {
-                let mut w = self.lib.write().unwrap();
-                w.sync_from_store_delta(ids, meta_changed, None);
-            }
-            self.sync_media_map();
-            *self.library_json_cache.write().unwrap() = None;
-            return;
-        }
-        if meta_changed {
-            self.reload_meta();
-        }
-        if !ids.is_empty() {
-            self.refresh_items(ids);
-        }
+        Ok(())
     }
 
     pub fn write_state_cached(&self) -> (bool, bool, Value) {

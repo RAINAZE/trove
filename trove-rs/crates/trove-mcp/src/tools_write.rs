@@ -417,7 +417,7 @@ pub(crate) fn tool_item_update(
         let label = format!("MCP 更新资产 ({})", diffs.len());
         let (_, res) = update_items_from_spec_managed(
             &sess.path,
-            sess.lib.as_ref(),
+            sess.lib.as_deref(),
             &target_ids,
             &normalized_spec,
             Some(&label),
@@ -432,7 +432,7 @@ pub(crate) fn tool_item_update(
         out.insert("undoMode".into(), json!("sqlite_tx"));
         out.insert("items".into(), Value::Array(diffs));
         let out_val = Value::Object(out);
-        sess.after_self_write(&out_val);
+        sess.after_self_write(&out_val)?;
         return Ok(out_val);
     }
 
@@ -606,7 +606,7 @@ pub(crate) fn run_moodboard_create(
         "nodeCount": node_count,
         "itemIds": seen_node_items,
     });
-    sess.after_self_write(&out);
+    sess.after_self_write(&out)?;
     Ok(out)
 }
 
@@ -682,7 +682,7 @@ pub(crate) fn run_stack_create(
         "leadId": lead_id,
         "ids": dedup_ids,
     });
-    sess.after_self_write(&out);
+    sess.after_self_write(&out)?;
     Ok(out)
 }
 
@@ -1060,7 +1060,7 @@ pub(crate) fn run_moodboard_update(
         "itemIds": visible_item_ids,
         "undoSupported": true,
     });
-    sess.after_self_write(&out);
+    sess.after_self_write(&out)?;
     Ok(out)
 }
 
@@ -1289,7 +1289,7 @@ pub(crate) fn run_stack_update(
         "memberCount": next_stack.member_ids.len(),
         "undoSupported": true,
     });
-    sess.after_self_write(&out);
+    sess.after_self_write(&out)?;
     Ok(out)
 }
 
@@ -1376,7 +1376,7 @@ pub(crate) fn run_stack_dissolve(
         "ids": member_ids,
         "undoSupported": true,
     });
-    sess.after_self_write(&out);
+    sess.after_self_write(&out)?;
     Ok(out)
 }
 
@@ -1598,7 +1598,7 @@ pub(crate) fn run_video_bookmarks_mutate(
         "count": next_bookmarks.len(),
         "bookmarks": next_bookmarks,
     });
-    sess.after_self_write(&out);
+    sess.after_self_write(&out)?;
     Ok(out)
 }
 
@@ -1922,7 +1922,7 @@ pub(crate) fn tool_import_from_root(
     let tags_opt = (!tags.is_empty()).then_some(tags.as_slice());
     let mut res = import_files_with_lib(
         &lib_path,
-        sess.lib.as_ref(),
+        sess.lib.as_deref(),
         &accepted,
         folder_id.as_deref(),
         tags_opt,
@@ -1939,7 +1939,7 @@ pub(crate) fn tool_import_from_root(
         obj.insert("rejectedCount".into(), json!(rejected.len()));
         obj.insert("rejected".into(), Value::Array(rejected));
     }
-    sess.after_self_write(&res);
+    sess.after_self_write(&res)?;
     Ok(res)
 }
 
@@ -2127,7 +2127,7 @@ pub(crate) fn tool_collect_url(
 
     match call_loopback_collect(&host, port, token.as_deref(), &req_body) {
         CollectBridgeOutcome::Ok(data) => {
-            sess.after_self_write(&data);
+            sess.after_self_write(&data)?;
             let mut out = data.as_object().cloned().unwrap_or_default();
             out.insert("ok".into(), json!(true));
             out.insert("action".into(), json!("collect_url"));

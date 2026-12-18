@@ -3,22 +3,22 @@ import SwiftUI
 
 struct InspectorScopeOverview: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var searchDSL: SearchDSLStore
+    @ObservedObject private var cloudSync: CloudSyncStore
     @ObservedObject private var faceEngine: FaceRecognitionEngine
     @ObservedObject private var aiModels: AIModelManager
     @ObservedObject private var extendedMeta: ExtendedMetadataStore
     @ObservedObject private var connectorStore = MoodboardConnectorStore.shared
+    @ObservedObject private var atlasStore = AtlasCanvasStore.shared
 
     @ViewState private var isManageTagsHovered: Bool = false
     @ViewState private var isPersonFavHovered: Bool = false
-    @ViewState private var showThresholdPopover: Bool = false
-    @ViewState private var thresholdDraft: Float = 0.48
-    @ViewState private var showIgnoredFacesTrash: Bool = false
     @ViewState private var renamingPerson: FacePersonRecord? = nil
-    @ViewState private var mergingSource: FacePersonRecord? = nil
-    @ViewState private var managingFacesPerson: FacePersonRecord? = nil
 
     init(appState: AppState) {
         self.appState = appState
+        self._searchDSL = ObservedObject(wrappedValue: appState.searchDSL)
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
         self._faceEngine = ObservedObject(wrappedValue: appState.faceEngine)
         self._aiModels = ObservedObject(wrappedValue: appState.aiModels)
         self._extendedMeta = ObservedObject(wrappedValue: appState.extendedMeta)
@@ -37,7 +37,7 @@ struct InspectorScopeOverview: View {
         case "cyan", "aqua", "teal": return "#32ADE6"
         case "blue": return "#007AFF"
         case "purple": return "#AF52DE"
-        case "pink", "magenta": return "#FF2D55"
+        case "pink", "magenta": return "#F45FB5"
         case "brown": return "#996B42"
         case "white", "gray", "grey", "black": return "grayscale"
         default: return nil
@@ -48,9 +48,7 @@ struct InspectorScopeOverview: View {
         let facets = appState.currentFacets
 
         Group {
-            if appState.scope == .people {
-                peopleOverviewInspector
-            } else if case .person(let personName) = appState.scope {
+            if case .person(let personName) = appState.scope {
                 personDetailInspector(personName: personName, facets: facets)
             } else if appState.scope == .moodboards {
                 moodboardScopeInspector
@@ -61,35 +59,18 @@ struct InspectorScopeOverview: View {
         .sheet(item: $renamingPerson) { person in
             PersonRenameSheet(appState: appState, faceEngine: faceEngine, person: person)
         }
-        .sheet(item: $mergingSource) { src in
-            PersonMergeSheet(appState: appState, faceEngine: faceEngine, source: src)
-        }
-        .sheet(item: $managingFacesPerson) { person in
-            PersonFacesDetailSheet(
-                appState: appState,
-                faceEngine: faceEngine,
-                person: person,
-                onRequestRename: { p in
-                    managingFacesPerson = nil
-                    DispatchQueue.main.async {
-                        renamingPerson = p
-                    }
-                },
-                onOpenItemInLightbox: { itemId in
-                    managingFacesPerson = nil
-                    appState.openItemInLightboxFromPeople(itemId: itemId, highlightPersonId: person.id)
-                }
-            )
-        }
-        .sheet(isPresented: $showIgnoredFacesTrash) {
-            IgnoredFacesTrashSheet(appState: appState, faceEngine: faceEngine)
-        }
+
     }
 
     private func standardScopeInspector(facets: QueryFacets) -> some View {
-        VStack(alignment: .leading, spacing: 15) {
+        let rawSymbol = appState.currentScopeSymbol
+        let resolvedSymbol = (appState.layoutMode == .list && rawSymbol == "square.grid.2x2")
+            ? "list.bullet"
+            : rawSymbol
+
+        return VStack(alignment: .leading, spacing: 15) {
             InspectorScopeHeaderView(
-                symbol: appState.currentScopeSymbol,
+                symbol: resolvedSymbol,
                 title: appState.currentScopeTitle,
                 subtitle: appState.currentScopeSubtitle
             )
@@ -138,9 +119,12 @@ struct InspectorScopeOverview: View {
         let annotationCount = nodes.count - assetCount
         let lockedCount = nodes.filter(\.locked).count
         let libKey = appState.libraryPath.isEmpty ? "" : TrovePaths.libraryKey(for: URL(fileURLWithPath: appState.libraryPath))
-        let connectorCount = (activeBoard != nil && !libKey.isEmpty)
-            ? connectorStore.connectors(forBoardId: activeBoard!.id, libKey: libKey).count
-            : 0
+        let connectorCount: Int = {
+            guard let bid = activeBoard?.id else { return 0 }
+            let sqliteEdges = atlasStore.edges(forBoardId: bid).count
+            let legacyConns = !libKey.isEmpty ? connectorStore.connectors(forBoardId: bid, libKey: libKey).count : 0
+            return max(sqliteEdges, legacyConns)
+        }()
 
         let subtitle: String = {
             if boards.isEmpty {
@@ -208,7 +192,7 @@ struct InspectorScopeOverview: View {
                             )
                         )
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(TroveGlassTokens.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -231,7 +215,7 @@ struct InspectorScopeOverview: View {
                                 HStack(spacing: 6) {
                                     Image(systemName: isCurrent ? "checkmark.circle.fill" : "rectangle.3.group")
                                         .font(.caption)
-                                        .foregroundStyle(isCurrent ? Color.accentColor : Color.secondary)
+                                        .foregroundStyle(isCurrent ? Color.accentColor : TroveGlassTokens.secondaryText)
                                     Text(board.name)
                                         .font(.caption.weight(isCurrent ? .semibold : .regular))
                                         .foregroundStyle(.primary)
@@ -239,7 +223,7 @@ struct InspectorScopeOverview: View {
                                     Spacer(minLength: 4)
                                     Text(TroveFormat.count(board.items.count))
                                         .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(TroveGlassTokens.secondaryText)
                                 }
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
@@ -250,7 +234,6 @@ struct InspectorScopeOverview: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .troveNoFocusRing()
                         }
                     }
                 }
@@ -280,7 +263,6 @@ struct InspectorScopeOverview: View {
                         .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
                     }
                     .buttonStyle(.plain)
-                    .troveNoFocusRing()
 
                     Text(
                         TroveL10n.t(
@@ -289,263 +271,8 @@ struct InspectorScopeOverview: View {
                         )
                     )
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            TroveGlassDivider()
-            libraryInfoSection(initiallyExpanded: false)
-        }
-    }
-
-    // MARK: - People Overview Inspector (`scope == .people`)
-
-    private var peopleOverviewInspector: some View {
-        let allPeople = faceEngine.people
-        var namedCount = 0
-        var unnamedCount = 0
-        var favoriteCount = 0
-        var singleCount = 0
-        var hiddenCount = 0
-        for p in allPeople {
-            if p.hidden ?? false {
-                hiddenCount += 1
-            } else {
-                if p.isNamed { namedCount += 1 } else { unnamedCount += 1 }
-                if p.favorite ?? false { favoriteCount += 1 }
-                if p.n == 1 { singleCount += 1 }
-            }
-        }
-        let isReady = aiModels.isFaceReady
-        let hasData = !allPeople.isEmpty || faceEngine.scannedItemsCount > 0 || faceEngine.totalFaces > 0
-        let isMismatch = !faceEngine.isScanning
-            && (!allPeople.isEmpty || faceEngine.totalFaces > 0)
-            && !faceEngine.activeModelId.isEmpty
-            && faceEngine.activeModelId != aiModels.activeFacePackId
-
-        return VStack(alignment: .leading, spacing: 16) {
-            InspectorScopeHeaderView(
-                symbol: "person.2",
-                title: TroveL10n.t("scope.people", fallback: "人物"),
-                subtitle: appState.currentScopeSubtitle
-            )
-            .equatable()
-
-            TroveGlassDivider()
-
-            statusAndReadOnlySection
-
-            InspectorDisclosureSection(
-                TroveL10n.t("inspector.people.stats_title", fallback: "人物统计"),
-                initiallyExpanded: true,
-                animationsEnabled: animationsEnabled
-            ) {
-                VStack(alignment: .leading, spacing: 8) {
-                    LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)],
-                        spacing: 6
-                    ) {
-                        inspectorStatWell(
-                            label: TroveL10n.t("people.tab.named", fallback: "已命名"),
-                            value: namedCount,
-                            isSelected: appState.peopleBrowseState.activeTab == .named
-                        ) {
-                            appState.peopleBrowseState.activeTab = (appState.peopleBrowseState.activeTab == .named) ? .all : .named
-                        }
-                        inspectorStatWell(
-                            label: TroveL10n.t("people.tab.unnamed", fallback: "未命名"),
-                            value: unnamedCount,
-                            isSelected: appState.peopleBrowseState.activeTab == .unnamed
-                        ) {
-                            appState.peopleBrowseState.activeTab = (appState.peopleBrowseState.activeTab == .unnamed) ? .all : .unnamed
-                        }
-                        inspectorStatWell(
-                            label: TroveL10n.t("people.tab.favorite", fallback: "收藏"),
-                            value: favoriteCount,
-                            isSelected: appState.peopleBrowseState.activeTab == .favorite
-                        ) {
-                            appState.peopleBrowseState.activeTab = (appState.peopleBrowseState.activeTab == .favorite) ? .all : .favorite
-                        }
-                        inspectorStatWell(
-                            label: TroveL10n.t("people.section.single_face", fallback: "单张人脸"),
-                            value: singleCount,
-                            isSelected: appState.peopleBrowseState.activeTab == .single
-                        ) {
-                            appState.peopleBrowseState.activeTab = (appState.peopleBrowseState.activeTab == .single) ? .all : .single
-                        }
-                    }
-
-                    VStack(spacing: 4) {
-                        inspectorMetricRow(
-                            symbol: "face.smiling",
-                            label: TroveL10n.t("inspector.people.total_faces", fallback: "有效人脸"),
-                            value: TroveFormat.count(faceEngine.totalFaces)
-                        )
-                        inspectorMetricRow(
-                            symbol: "eye.slash",
-                            label: TroveL10n.t("people.tab.hidden", fallback: "已隐藏"),
-                            value: TroveFormat.count(hiddenCount)
-                        )
-                        inspectorMetricRow(
-                            symbol: "person.crop.circle.badge.xmark",
-                            label: TroveL10n.t("inspector.people.ignored_faces", fallback: "已忽略人脸"),
-                            value: TroveFormat.count(faceEngine.ignoredFacesCount)
-                        )
-                        if !faceEngine.mergeSuggestions.isEmpty {
-                            inspectorMetricRow(
-                                symbol: "arrow.triangle.merge",
-                                label: TroveL10n.t("people.suggestions.title", fallback: "可能为同一人"),
-                                value: TroveFormat.count(faceEngine.mergeSuggestions.count),
-                                tint: Color.accentColor
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
-                }
-            }
-
-            TroveGlassDivider()
-
-            InspectorDisclosureSection(
-                TroveL10n.t("inspector.people.recognition_title", fallback: "识别与管理"),
-                initiallyExpanded: true,
-                animationsEnabled: animationsEnabled
-            ) {
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(isReady ? Color.green : Color.secondary.opacity(0.45))
-                                .frame(width: 6, height: 6)
-                            Text(isReady
-                                ? aiModels.activeFaceSpec.displayName
-                                : TroveL10n.t("people.options.no_model", fallback: "尚未安装人物识别模型"))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(isReady ? .primary : .secondary)
-                                .lineLimit(1)
-                            Spacer(minLength: 4)
-                            if isMismatch {
-                                AIStatusBadge(TroveL10n.t("inspector.people.model_mismatch_badge", fallback: "待重扫"), style: .warning)
-                            }
-                        }
-
-                        if faceEngine.isScanning {
-                            VStack(alignment: .leading, spacing: 4) {
-                                ProgressView(value: faceEngine.scanProgress)
-                                    .progressViewStyle(.linear)
-                                    .controlSize(.small)
-                                Text(
-                                    faceEngine.totalCandidates > 0
-                                        ? "\(TroveFormat.count(faceEngine.scannedCount)) / \(TroveFormat.count(faceEngine.totalCandidates))"
-                                        : TroveL10n.t("people.scan.preparing", fallback: "准备中")
-                                )
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                            }
-                        } else if faceEngine.scannedItemsCount > 0 {
-                            Text(
-                                TroveL10n.f(
-                                    "inspector.people.scanned_summary",
-                                    fallback: "已扫描 %@ 项素材",
-                                    TroveFormat.count(faceEngine.scannedItemsCount)
-                                )
-                            )
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
-
-                    LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)],
-                        spacing: 6
-                    ) {
-                        if faceEngine.isScanning {
-                            TroveGlassPillButton(
-                                title: TroveL10n.t("people.scan.pause", fallback: "暂停扫描"),
-                                systemImage: "pause.circle",
-                                style: .subtle,
-                                fillWidth: true,
-                                compact: true
-                            ) {
-                                faceEngine.cancelScan()
-                            }
-                        } else if !isReady {
-                            TroveGlassPillButton(
-                                title: TroveL10n.t("people.action.install_model", fallback: "安装模型…"),
-                                systemImage: "arrow.down.circle",
-                                style: .accent,
-                                fillWidth: true,
-                                compact: true
-                            ) {
-                                appState.openAIStudio(tab: .models)
-                            }
-                        } else {
-                            TroveGlassPillButton(
-                                title: isMismatch
-                                    ? TroveL10n.t("people.action.rescan", fallback: "重新识别")
-                                    : (hasData
-                                        ? TroveL10n.t("people.action.update_scan", fallback: "更新识别")
-                                        : TroveL10n.t("people.action.start_scan", fallback: "开始识别")),
-                                systemImage: "person.2.badge.gearshape",
-                                style: isMismatch ? .accent : .subtle,
-                                isDisabled: appState.libHandle == nil,
-                                fillWidth: true,
-                                compact: true
-                            ) {
-                                faceEngine.scanLibrary(appState: appState, forceRescan: isMismatch)
-                            }
-                        }
-
-                        TroveGlassPillButton(
-                            title: TroveL10n.t("inspector.people.options_short", fallback: "聚类选项…"),
-                            systemImage: "slider.horizontal.3",
-                            style: .subtle,
-                            fillWidth: true,
-                            compact: true
-                        ) {
-                            thresholdDraft = faceEngine.clusterThreshold
-                            showThresholdPopover = true
-                        }
-                        .popover(isPresented: $showThresholdPopover, arrowEdge: .leading) {
-                            PeopleRecognitionOptionsPopoverView(
-                                appState: appState,
-                                faceEngine: faceEngine,
-                                aiModels: aiModels,
-                                thresholdDraft: $thresholdDraft,
-                                showThresholdPopover: $showThresholdPopover
-                            )
-                        }
-
-                        TroveGlassPillButton(
-                            title: TroveL10n.f(
-                                "inspector.people.ignored_btn_fmt",
-                                fallback: "回收站 (%d)",
-                                faceEngine.ignoredFacesCount
-                            ),
-                            systemImage: "person.crop.circle.badge.xmark",
-                            style: .subtle,
-                            fillWidth: true,
-                            compact: true
-                        ) {
-                            showIgnoredFacesTrash = true
-                        }
-
-                        TroveGlassPillButton(
-                            title: TroveL10n.t("people.menu.manage_models", fallback: "管理模型…"),
-                            systemImage: "sparkles",
-                            style: .subtle,
-                            fillWidth: true,
-                            compact: true
-                        ) {
-                            appState.openAIStudio(tab: .models)
-                        }
-                    }
                 }
             }
 
@@ -557,9 +284,9 @@ struct InspectorScopeOverview: View {
     // MARK: - Person Detail Inspector (`scope == .person(...)`)
 
     private func personDetailInspector(personName: String, facets: QueryFacets) -> some View {
-        let person = faceEngine.person(matchingDisplayLabel: personName)
-        let coverPath = person.flatMap { faceEngine.coverImagePath(for: $0.id) }
-        let displayTitle = person?.displayLabel ?? personName
+        let person = appState.visiblePeopleCatalog.person(named: personName)
+        let coverPath = person.flatMap { appState.peopleCover($0.id) }
+        let displayTitle = person?.displayLabel ?? PeopleText.t("scope.unavailable")
         let isFavorite = person?.favorite ?? false
         let isHidden = person?.hidden ?? false
 
@@ -582,7 +309,7 @@ struct InspectorScopeOverview: View {
                         if isHidden {
                             Text(TroveL10n.t("people.scope.hidden_badge", fallback: "已隐藏"))
                                 .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(TroveGlassTokens.secondaryText)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(TroveGlassTokens.recessedWellFill, in: Capsule())
@@ -591,7 +318,7 @@ struct InspectorScopeOverview: View {
 
                     Text(appState.currentScopeSubtitle)
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(TroveGlassTokens.secondaryText)
                         .lineLimit(1)
                 }
 
@@ -607,7 +334,7 @@ struct InspectorScopeOverview: View {
                         Label(favTitle, systemImage: isFavorite ? "heart.fill" : "heart")
                             .labelStyle(.iconOnly)
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(isFavorite ? Color.pink : Color.secondary)
+                            .foregroundStyle(isFavorite ? Color.pink : TroveGlassTokens.secondaryText)
                             .frame(width: 26, height: 26)
                             .background(
                                 isPersonFavHovered ? TroveGlassTokens.rowHoverFill : Color.clear,
@@ -647,18 +374,18 @@ struct InspectorScopeOverview: View {
                             fillWidth: true,
                             compact: true
                         ) {
-                            managingFacesPerson = person
+                            appState.enterFaceGrid(person)
                         }
 
                         TroveGlassPillButton(
                             title: TroveL10n.t("inspector.people.merge_short", fallback: "合并…"),
                             systemImage: "arrow.triangle.merge",
                             style: .subtle,
-                            isDisabled: faceEngine.people.count <= 1,
+                            isDisabled: appState.visiblePeopleCatalog.people.count <= 1,
                             fillWidth: true,
                             compact: true
                         ) {
-                            mergingSource = person
+                            appState.peopleWorkspace.mergeIDs = [person.id]
                         }
 
                         TroveGlassPillButton(
@@ -720,40 +447,11 @@ struct InspectorScopeOverview: View {
         }
     }
 
-    private func inspectorStatWell(
-        label: String,
-        value: Int,
-        isSelected: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(TroveFormat.count(value))
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(isSelected ? Color.accentColor : .primary)
-                    .lineLimit(1)
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .troveRecessedWell(
-                cornerRadius: TroveGlassTokens.controlRadius,
-                tint: isSelected ? Color.accentColor.opacity(0.10) : nil
-            )
-            .contentShape(RoundedRectangle(cornerRadius: TroveGlassTokens.controlRadius, style: .continuous))
-        }
-        .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-    }
-
     private func inspectorMetricRow(
         symbol: String,
         label: String,
         value: String,
-        tint: Color = .secondary
+        tint: Color = TroveGlassTokens.secondaryText
     ) -> some View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
@@ -762,7 +460,7 @@ struct InspectorScopeOverview: View {
                 .frame(width: 14)
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(TroveGlassTokens.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: 4)
             Text(value)
@@ -780,26 +478,26 @@ struct InspectorScopeOverview: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.red)
-                    Text("云同步冲突 · 只读保护")
+                    Text(TroveL10n.t("inspector.scope.sync_conflict.title", fallback: "云同步冲突 · 只读保护"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.red)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Text("\(conflictCount) 处冲突")
+                    Text(TroveL10n.f("inspector.scope.sync_conflict.count", fallback: "%lld 处冲突", conflictCount))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.red.opacity(0.85))
                         .lineLimit(1)
                 }
-                Text("检测到云盘冲突数据库副本或 NSFileVersion 版本，已自动暂停写入以防静默覆盖。")
+                Text(TroveL10n.t("inspector.scope.sync_conflict.desc", fallback: "检测到云盘冲突副本，已自动暂停写入以防止覆盖。请检视并合并后恢复编辑。"))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 if !appState.syncConflictFiles.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(appState.syncConflictFiles.prefix(3)), id: \.self) { f in
                             Text("• \(URL(fileURLWithPath: f).lastPathComponent)")
                                 .font(.system(size: 10.5).monospaced())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(TroveGlassTokens.secondaryText)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -816,10 +514,20 @@ struct InspectorScopeOverview: View {
                         appState.openBatchSheet(.syncConflict)
                     }
                     HStack(spacing: 6) {
-                        TroveGlassPillButton(title: "Finder 定位", style: .subtle, fillWidth: true, compact: true) {
+                        TroveGlassPillButton(
+                            title: TroveL10n.t("inspector.scope.sync_conflict.reveal_finder", fallback: "Finder 定位"),
+                            style: .subtle,
+                            fillWidth: true,
+                            compact: true
+                        ) {
                             appState.revealSyncConflictFilesInFinder()
                         }
-                        TroveGlassPillButton(title: "重检", style: .subtle, fillWidth: true, compact: true) {
+                        TroveGlassPillButton(
+                            title: TroveL10n.t("inspector.scope.sync_conflict.recheck", fallback: "重检"),
+                            style: .subtle,
+                            fillWidth: true,
+                            compact: true
+                        ) {
                             appState.refreshWritableStatus()
                         }
                     }
@@ -830,17 +538,19 @@ struct InspectorScopeOverview: View {
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .troveRecessedWell(cornerRadius: TroveGlassTokens.cardRadius, tint: Color.red.opacity(0.08))
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("云同步冲突警告：检测到 \(conflictCount) 个冲突副本")
+            .accessibilityLabel(TroveL10n.f("inspector.scope.sync_conflict.a11y", fallback: "云同步冲突警告：检测到 %lld 个冲突副本", conflictCount))
 
             TroveGlassDivider()
         } else if appState.isInPlaceOfflineReadOnly {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
                     Image(systemName: "externaldrive.badge.xmark").font(.caption).foregroundStyle(.orange)
-                    Text("离线只读模式").font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                    Text(TroveL10n.t("inspector.scope.offline.title", fallback: "离线只读模式")).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                     Spacer(minLength: 4)
                     TroveGlassPillButton(
-                        title: appState.isReconcilingInPlace ? "扫描中…" : "重新扫描",
+                        title: appState.isReconcilingInPlace
+                            ? TroveL10n.t("inspector.scope.offline.scanning", fallback: "扫描中…")
+                            : TroveL10n.t("inspector.scope.offline.rescan", fallback: "重新扫描"),
                         style: .subtle,
                         isDisabled: appState.isReconcilingInPlace,
                         compact: true
@@ -850,16 +560,16 @@ struct InspectorScopeOverview: View {
                         }
                     }
                 }
-                Text("原始磁盘卷未挂载或路径离线，已完整保留本地缓存索引供只读浏览，绝不清空记录。")
+                Text(TroveL10n.t("inspector.scope.offline.desc", fallback: "原始磁盘卷未挂载或路径离线，已完整保留本地缓存索引供只读浏览，绝不清空记录。"))
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 10)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .troveRecessedWell(cornerRadius: TroveGlassTokens.cardRadius, tint: Color.orange.opacity(0.08))
-            .accessibilityLabel("原位目录离线只读提示")
+            .accessibilityLabel(TroveL10n.t("inspector.scope.offline.a11y", fallback: "原位目录离线只读提示"))
 
             TroveGlassDivider()
         } else if !appState.isWritable {
@@ -868,20 +578,20 @@ struct InspectorScopeOverview: View {
                     Image(systemName: "lock.fill").font(.caption).foregroundStyle(.orange)
                     Text(appState.readOnlyBannerShortTitle).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                     Spacer(minLength: 4)
-                    TroveGlassPillButton(title: "重新检测", style: .subtle, compact: true) {
+                    TroveGlassPillButton(title: TroveL10n.t("inspector.scope.readonly.recheck", fallback: "重新检测"), style: .subtle, compact: true) {
                         appState.refreshWritableStatus()
                     }
                 }
                 Text(appState.readOnlyReasonMessage)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 10)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .troveRecessedWell(cornerRadius: TroveGlassTokens.cardRadius, tint: Color.orange.opacity(0.08))
-            .accessibilityLabel("只读模式提示")
+            .accessibilityLabel(TroveL10n.t("inspector.scope.readonly.a11y", fallback: "只读模式提示"))
 
             TroveGlassDivider()
         }
@@ -911,9 +621,12 @@ struct InspectorScopeOverview: View {
                     } leading: {
                         Text(star == 0 ? TroveL10n.t("inspector.scope.unrated", fallback: "未评分") : String(repeating: "★", count: star))
                             .font(.caption)
-                            .foregroundStyle(star == 0 ? Color.secondary : Color.orange.opacity(0.90))
+                            .foregroundStyle(star == 0 ? TroveGlassTokens.secondaryText : Color.orange.opacity(0.90))
+                            .accessibilityLabel(star == 0
+                                ? TroveL10n.t("inspector.scope.unrated", fallback: "未评分")
+                                : TroveL10n.f("inspector.rating.star_n", fallback: "%d 星", star))
                             .lineLimit(1)
-                            .frame(width: 56, alignment: .leading)
+                            .frame(minWidth: 56, alignment: .leading)
                     }
                 }
             }
@@ -942,14 +655,14 @@ struct InspectorScopeOverview: View {
                         HStack(spacing: 6) {
                             Image(systemName: TroveFormat.sfSymbol(forFormatKey: fmt.key))
                                 .font(.caption)
-                                .foregroundStyle(isSel ? Color.accentColor : Color.secondary)
+                                .foregroundStyle(isSel ? Color.accentColor : TroveGlassTokens.secondaryText)
                                 .frame(width: 14)
                             Text(fmt.label)
                                 .font(.caption)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .frame(width: 42, alignment: .leading)
+                                .frame(minWidth: 42, maxWidth: 76, alignment: .leading)
+                                .help(fmt.label)
                         }
                     }
                 }
@@ -1024,7 +737,6 @@ struct InspectorScopeOverview: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-                .troveNoFocusRing()
                 .onHover { isManageTagsHovered = $0 }
                 .troveMotion(TroveMotion.hover, value: isManageTagsHovered, enabled: animationsEnabled)
             }
@@ -1039,7 +751,7 @@ struct InspectorScopeOverview: View {
         ) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 6) {
-                    Text(TroveL10n.t("inspector.scope.library_mode", fallback: "库模式")).font(.caption).foregroundStyle(.secondary)
+                    Text(TroveL10n.t("inspector.scope.library_mode", fallback: "库模式")).font(.caption).foregroundStyle(TroveGlassTokens.secondaryText)
                     Spacer(minLength: 4)
                     LibraryKindBadge(kind: appState.libraryKind, compact: false)
                 }
@@ -1048,7 +760,7 @@ struct InspectorScopeOverview: View {
                     VStack(alignment: .leading, spacing: 7) {
                         Text(TroveL10n.t("inspector.scope.eagle_migrate_desc", fallback: "可一键无损升级为 Trove 原生库（.trovelib），同卷 APFS 零占盘且保留全部审片与 AI 索引。"))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(TroveGlassTokens.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         TroveGlassPillButton(
                             title: TroveL10n.t("inspector.scope.eagle_migrate_btn", fallback: "一键迁移为原生库…"),
@@ -1066,16 +778,16 @@ struct InspectorScopeOverview: View {
                 } else if appState.libraryKind == .troveManaged {
                     Text(
                         appState.syncSafeMode
-                            ? TroveL10n.t("inspector.scope.managed_sync_safe", fallback: "Trove 原生托管库（.trovelib · Sync-Safe 安全模式）")
-                            : TroveL10n.t("inspector.scope.managed_wal", fallback: "Trove 原生托管库（.trovelib · SQLite WAL）")
+                            ? TroveL10n.t("inspector.scope.managed_sync_safe", fallback: "Trove 原生资源库 · 云同步安全模式")
+                            : TroveL10n.t("inspector.scope.managed_wal", fallback: "Trove 原生资源库 · 高性能日志模式")
                     )
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
                 } else {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(TroveL10n.t("inspector.scope.inplace_desc", fallback: "原位文件夹模式（零拷贝 · 零私有文件污染 · 实时监听）"))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(TroveGlassTokens.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         if appState.isInPlaceOfflineReadOnly {
                             Label(TroveL10n.t("inspector.scope.inplace_offline", fallback: "磁盘目录当前离线（只读预览）"), systemImage: "externaldrive.badge.xmark")
@@ -1085,23 +797,33 @@ struct InspectorScopeOverview: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
-                    if appState.isInPlaceLibrary {
-                        Text(TroveL10n.t("inspector.scope.disk_root", fallback: "磁盘根路径")).font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
+                let compactPathDisplay: String = {
+                    let raw = appState.libraryPath
+                    if raw.contains("/var/folders/") || raw.hasPrefix("/tmp/") || raw.hasPrefix("/private/tmp/") {
+                        let name = URL(fileURLWithPath: raw).lastPathComponent
+                        return name.isEmpty ? raw : name
                     }
-                    Text(appState.libraryPath)
+                    return (raw as NSString).abbreviatingWithTildeInPath
+                }()
+
+                VStack(alignment: .leading, spacing: 4) {
+                    if appState.isInPlaceLibrary {
+                        Text(TroveL10n.t("inspector.scope.disk_root", fallback: "磁盘根路径")).font(.caption2.weight(.medium)).foregroundStyle(TroveGlassTokens.secondaryText)
+                    }
+                    Text(compactPathDisplay)
                         .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
+                        .foregroundStyle(TroveGlassTokens.secondaryText)
+                        .lineLimit(2)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
+                        .help(appState.libraryPath)
                 }
 
-                if appState.isICloudLibrary || appState.isCloudSyncedPath {
+                if appState.isFileProviderCloudLibrary || appState.isICloudLibrary || appState.isCloudSyncedPath {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(spacing: 6) {
                             Image(systemName: appState.cloudSyncState.sfSymbol)
@@ -1113,7 +835,7 @@ struct InspectorScopeOverview: View {
                                 AIStatusBadge(TroveL10n.t("inspector.scope.safe_mode_badge", fallback: "安全模式"), style: .active)
                             }
                         }
-                        if appState.isICloudLibrary {
+                        if appState.supportsCloudHydration {
                             ICloudStorageUsageBar(summary: appState.cloudStorageSummary)
                         }
                         HStack(spacing: 6) {
@@ -1122,10 +844,10 @@ struct InspectorScopeOverview: View {
                             }
                             if appState.libraryKind == .troveManaged {
                                 TroveGlassPillButton(
-                                    title: appState.isICloudLibrary
+                                    title: appState.isFileProviderCloudLibrary
                                         ? TroveL10n.t("inspector.scope.move_local", fallback: "移回本地…")
                                         : TroveL10n.t("inspector.scope.move_icloud", fallback: "移至 iCloud…"),
-                                    systemImage: appState.isICloudLibrary ? "internaldrive" : "icloud.and.arrow.up",
+                                    systemImage: appState.isFileProviderCloudLibrary ? "internaldrive" : "icloud.and.arrow.up",
                                     style: .subtle,
                                     isDisabled: appState.hasSyncConflict || !appState.cloudConflictVersions.isEmpty,
                                     fillWidth: true,
@@ -1207,7 +929,7 @@ struct InspectorScopeOverview: View {
     }
 }
 
-private struct InspectorScopeHeaderView: View, Equatable {
+struct InspectorScopeHeaderView: View, Equatable {
     let symbol: String
     let title: String
     let subtitle: String
@@ -1217,18 +939,22 @@ private struct InspectorScopeHeaderView: View, Equatable {
             Image(systemName: symbol)
                 .font(.system(size: 20, weight: .regular))
                 .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(TroveGlassTokens.secondaryText)
                 .frame(width: 24, height: 24)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .help(title)
                 Text(subtitle)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -1272,7 +998,7 @@ private struct InspectorColorBucketChip: View, Equatable {
                     .foregroundStyle(.primary)
                 Text(TroveFormat.count(count))
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 3.5)
@@ -1285,9 +1011,9 @@ private struct InspectorColorBucketChip: View, Equatable {
             .contentShape(Capsule())
         }
         .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-        .troveNoFocusRing()
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.45 : 1.0)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { isHovered = $0 }
         .troveMotion(TroveMotion.hover, value: isHovered, enabled: animationsEnabled)
         .troveMotion(TroveMotion.subtleState, value: isSelected, enabled: animationsEnabled)

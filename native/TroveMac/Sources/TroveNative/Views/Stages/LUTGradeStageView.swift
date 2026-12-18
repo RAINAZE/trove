@@ -20,11 +20,11 @@ private struct LUTStageUniformsGPU {
     var interpMode: Int32                // 0 = tetrahedral, 1 = trilinear
     var inputSpace: Int32                // LUTInputColorSpace.rawValue
     var logDirection: Int32              // LUTLogPipelineDirection.rawValue
-    var _pad0: Int32 = 0
+    var elZoneEnabled: Int32 = 0
     var _pad1: Int32 = 0
 }
 
-private final class LUTGradePipelineCache: @unchecked Sendable {
+final class LUTGradePipelineCache: @unchecked Sendable {
     static let shared = LUTGradePipelineCache()
 
     final class DeviceBundle {
@@ -33,21 +33,36 @@ private final class LUTGradePipelineCache: @unchecked Sendable {
         let library: MTLLibrary?
         let pipelineState: MTLRenderPipelineState?
         let sampler: MTLSamplerState?
+        let compileError: String?
 
         init(device: MTLDevice, mslSource: String) {
             self.device = device
             self.commandQueue = device.makeCommandQueue()
             self.sampler = TroveStageMetalHelpers.makeLinearClampSampler(device: device, includeR: true)
-            if let lib = try? device.makeLibrary(source: mslSource, options: nil) {
+            do {
+                let lib = try device.makeLibrary(source: mslSource, options: nil)
                 self.library = lib
-                self.pipelineState = TroveStageMetalHelpers.makeRenderPipeline(
+                let pso = TroveStageMetalHelpers.makeRenderPipeline(
                     device: device,
                     library: lib,
                     fragmentName: "lut_fs"
                 )
-            } else {
+                self.pipelineState = pso
+                if pso == nil {
+                    let msg = "[LUTGradeStageView] Metal PSO creation returned nil for fragment 'lut_fs'"
+                    self.compileError = msg
+                    fputs("\(msg)\n", stderr)
+                    TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+                } else {
+                    self.compileError = nil
+                }
+            } catch {
+                let msg = "[LUTGradeStageView] Metal shader compile failed: \(error.localizedDescription)"
                 self.library = nil
                 self.pipelineState = nil
+                self.compileError = msg
+                fputs("\(msg)\n", stderr)
+                TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
             }
         }
     }
@@ -76,8 +91,8 @@ private final class LUTGradePipelineCache: @unchecked Sendable {
     }
 }
 
-private final class LUTGradeMetalNSView: NSView {
-    private static let mslSource = """
+final class LUTGradeMetalNSView: NSView {
+    nonisolated static let mslSource = """
     #include <metal_stdlib>
     using namespace metal;
 
@@ -92,12 +107,14 @@ private final class LUTGradeMetalNSView: NSView {
         int    interpMode;
         int    inputSpace;
         int    logDirection;
-        int    _pad0;
+        int    elZoneEnabled;
         int    _pad1;
     };
 
     \(TroveStageMetalHelpers.fullscreenQuadVertexMSL)
+    \(RenderColorSpace.mslColorScienceHelpers)
     \(LutWallRenderer.tetrahedralAndLogMSL)
+    \(MetalScopeEngine.elZoneMSL)
 
     fragment float4 lut_fs(
         TroveStageQuadVSOut in [[stage_in]],
@@ -122,19 +139,27 @@ private final class LUTGradeMetalNSView: NSView {
         float4 orig = srcTex.sample(samp, imgUV);
         bool showOriginal = (u.bypass != 0) || (u.splitEnabled != 0 && imgUV.x < u.splitPosition);
 
-        float3 color = orig.rgb;
+        float3 srgbColor = orig.rgb;
         if (!showOriginal && u.domainMaxSize.w >= 2.0) {
-            float3 lutIn = prepareLUTInput(orig.rgb, u.inputSpace, u.logDirection);
-            float3 graded = evaluateManagedLUT(
-                lutTex,
-                samp,
-                lutIn,
+            srgbColor = evalLUT3DManaged(
+                orig.rgb,
                 u.domainMinIntensity.xyz,
                 u.domainMaxSize.xyz,
                 u.domainMaxSize.w,
-                u.interpMode
+                u.domainMinIntensity.w,
+                u.inputSpace,
+                u.interpMode,
+                u.logDirection,
+                lutTex,
+                samp
             );
-            color = mix(orig.rgb, graded, clamp(u.domainMinIntensity.w, 0.0, 1.0));
+        }
+
+        // Convert sRGB/Rec.709 stage output accurately into Display P3 OETF for `.bgra8Unorm` Display P3 layer
+        // (eliminates ~25% oversaturation caused by writing sRGB code values directly to a Display P3 surface).
+        float3 color = troveSRGBEncodedToDisplayP3Encoded(srgbColor);
+        if (u.elZoneEnabled != 0) {
+            color = troveELZoneFalseColorEncodedP3(color);
         }
 
         // Crisp 2px split divider hairline aligned strictly to image-space splitPosition
@@ -168,6 +193,9 @@ private final class LUTGradeMetalNSView: NSView {
     private var interpMode: LUTInterpolationMode = .tetrahedral
     private var inputSpace: LUTInputColorSpace = .sRGB
     private var logDirection: LUTLogPipelineDirection = .encodeRefToLog
+    private var elZoneEnabled: Bool = false
+    private var lastScopeMode: MetalScopeMode = .off
+    weak var scopeController: MetalScopeSurfaceController? = nil
     private var needsRender: Bool = false
     private var renderScheduled: Bool = false
     private var lastReportedSourceSize: CGSize = .zero
@@ -255,9 +283,13 @@ private final class LUTGradeMetalNSView: NSView {
         bypass: Bool,
         interpMode: LUTInterpolationMode,
         inputSpace: LUTInputColorSpace,
-        logDirection: LUTLogPipelineDirection
+        logDirection: LUTLogPipelineDirection,
+        elZoneEnabled: Bool,
+        scopeMode: MetalScopeMode,
+        scopeController: MetalScopeSurfaceController?
     ) {
         var changed = false
+        self.scopeController = scopeController
 
         if abs(self.intensity - intensity) > 0.0001 {
             self.intensity = intensity
@@ -286,6 +318,14 @@ private final class LUTGradeMetalNSView: NSView {
         if self.logDirection != logDirection {
             self.logDirection = logDirection
             changed = true
+        }
+        if self.elZoneEnabled != elZoneEnabled {
+            self.elZoneEnabled = elZoneEnabled
+            changed = true
+        }
+        if self.lastScopeMode != scopeMode {
+            self.lastScopeMode = scopeMode
+            if scopeMode != .off { changed = true }
         }
 
         if let renderer {
@@ -455,7 +495,8 @@ private final class LUTGradeMetalNSView: NSView {
             bypass: bypass ? 1 : 0,
             interpMode: interpMode.rawValue,
             inputSpace: inputSpace.rawValue,
-            logDirection: logDirection.rawValue
+            logDirection: logDirection.rawValue,
+            elZoneEnabled: elZoneEnabled ? 1 : 0
         )
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<LUTStageUniformsGPU>.stride, index: 0)
         enc.setFragmentTexture(srcTex, index: 0)
@@ -466,6 +507,27 @@ private final class LUTGradeMetalNSView: NSView {
 
         cmdBuf.present(drawable)
         cmdBuf.commit()
+
+        if let sc = scopeController, sc.mode != .off {
+            let params = MetalScopeLUTParams(
+                lutA: lutEntry.texture3D,
+                domainMinA: dMin,
+                domainMaxA: dMax,
+                sizeA: Float(lutEntry.asset.size),
+                intensityA: intensity,
+                lutB: nil,
+                domainMinB: .zero,
+                domainMaxB: SIMD3<Float>(1, 1, 1),
+                sizeB: 0,
+                intensityB: 0,
+                isDualOverlay: false,
+                bypass: bypass,
+                interpMode: interpMode.rawValue,
+                inputSpace: inputSpace.rawValue,
+                logDirection: logDirection.rawValue
+            )
+            sc.updateFrameSource(texture: srcTex, encoding: .encodedSRGB, isHDR: false, lutParams: params)
+        }
     }
 
     deinit {
@@ -488,6 +550,9 @@ private struct LUTGradeMetalRepresentable: NSViewRepresentable {
     let interpMode: LUTInterpolationMode
     let inputSpace: LUTInputColorSpace
     let logDirection: LUTLogPipelineDirection
+    let elZoneEnabled: Bool
+    let scopeMode: MetalScopeMode
+    let scopeController: MetalScopeSurfaceController
     let onSourceSizeChanged: (CGSize) -> Void
 
     func makeNSView(context: Context) -> LUTGradeMetalNSView {
@@ -503,7 +568,10 @@ private struct LUTGradeMetalRepresentable: NSViewRepresentable {
             bypass: bypass,
             interpMode: interpMode,
             inputSpace: inputSpace,
-            logDirection: logDirection
+            logDirection: logDirection,
+            elZoneEnabled: elZoneEnabled,
+            scopeMode: scopeMode,
+            scopeController: scopeController
         )
         return v
     }
@@ -520,7 +588,10 @@ private struct LUTGradeMetalRepresentable: NSViewRepresentable {
             bypass: bypass,
             interpMode: interpMode,
             inputSpace: inputSpace,
-            logDirection: logDirection
+            logDirection: logDirection,
+            elZoneEnabled: elZoneEnabled,
+            scopeMode: scopeMode,
+            scopeController: scopeController
         )
     }
 
@@ -536,18 +607,26 @@ private final class LUTStageHostWindowRef: ObservableObject, @unchecked Sendable
 private struct LUTStageWindowAccessor: NSViewRepresentable {
     let windowRef: LUTStageHostWindowRef
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        DispatchQueue.main.async { [weak view] in
-            windowRef.window = view?.window
+    func makeNSView(context: Context) -> TroveSafeWindowObserverView {
+        let view = TroveSafeWindowObserverView(frame: .zero)
+        view.onWindowChanged = { [weak windowRef] win in
+            windowRef?.window = win
         }
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if windowRef.window !== nsView.window {
-            windowRef.window = nsView.window
+    func updateNSView(_ nsView: TroveSafeWindowObserverView, context: Context) {
+        nsView.onWindowChanged = { [weak windowRef] win in
+            windowRef?.window = win
         }
+        let liveWin = nsView.liveWindow
+        if windowRef.window !== liveWin {
+            windowRef.window = liveWin
+        }
+    }
+
+    static func dismantleNSView(_ nsView: TroveSafeWindowObserverView, coordinator: ()) {
+        nsView.teardownObserver()
     }
 }
 
@@ -619,6 +698,13 @@ private final class LUTBypassMonitorController: ObservableObject {
 // MARK: - Phase 3 Interactive 3D LUT Grade Stage View
 
 struct LUTGradeStageView: View {
+    /// P0-06 self-test hook for `TroveVerify` to assert non-nil Metal PSO compilation with explicit error diagnostics.
+    nonisolated static func verifyMetalPipeline(device: MTLDevice? = TroveMetalCapabilities.sharedDevice) -> (ok: Bool, error: String?) {
+        guard let dev = device else { return (false, "No MTLDevice available") }
+        let bundle = LUTGradePipelineCache.shared.bundle(for: dev, mslSource: LUTGradeMetalNSView.mslSource)
+        let ok = (bundle.pipelineState != nil && bundle.sampler != nil && bundle.commandQueue != nil)
+        return (ok, bundle.compileError ?? (ok ? nil : "LUTGradeStageView PSO bundle incomplete"))
+    }
     let lutURL: URL
     let title: String
     let lutLensState: LUTLensState?
@@ -627,6 +713,9 @@ struct LUTGradeStageView: View {
 
     @StateObject private var bypassMonitor = LUTBypassMonitorController()
     @StateObject private var hostWindowRef = LUTStageHostWindowRef()
+    @StateObject private var stageWindowRef = StageHostWindowRef()
+    @StateObject private var scopeController = MetalScopeSurfaceController()
+    @StateObject private var scopeShortcutMonitor = StageScopeShortcutMonitor()
 
     @ViewState private var lutAsset: LUT3DAsset? = nil
     @ViewState private var loadError: String? = nil
@@ -718,7 +807,15 @@ struct LUTGradeStageView: View {
         .frame(maxWidth: 960, maxHeight: 700)
         .troveDarkStageGlassCard(cornerRadius: 18, interactive: false)
         .shadow(color: TroveGlassTokens.panelShadow, radius: 24, y: 10)
-        .background(LUTStageWindowAccessor(windowRef: hostWindowRef))
+        .background(
+            ZStack {
+                LUTStageWindowAccessor(windowRef: hostWindowRef)
+                StageHostWindowAccessor(ref: stageWindowRef) { win in
+                    scopeShortcutMonitor.hostWindow = win
+                }
+            }
+            .allowsHitTesting(false)
+        )
         .onAppear {
             if let lens = lutLensState {
                 if referenceImagePath != lens.referenceSource.filePath {
@@ -732,6 +829,8 @@ struct LUTGradeStageView: View {
             bypassMonitor.install(hostWindowRef: hostWindowRef) { holding in
                 isHoldBypassing = holding
             }
+            scopeShortcutMonitor.hostWindow = stageWindowRef.window ?? hostWindowRef.window ?? NSApp.keyWindow
+            scopeShortcutMonitor.attach(scopeController: scopeController)
         }
         .onReceive(
             (lutLensState?.$intensity.eraseToAnyPublisher())
@@ -756,10 +855,23 @@ struct LUTGradeStageView: View {
             }
         }
         .troveOnChange(of: lutURL) { _, _ in loadLUT() }
+        .onReceive(NotificationCenter.default.publisher(for: .troveLightboxEscapePressed)) { note in
+            guard let box = note.object as? LightboxEscapeConsumeBox, !box.consumed else { return }
+            if scopeController.mode != .off || scopeController.elZoneEnabled {
+                scopeController.mode = .off
+                scopeController.elZoneEnabled = false
+                box.consumed = true
+            } else if bypass {
+                bypass = false
+                box.consumed = true
+            }
+        }
         .onDisappear {
             loadTask?.cancel()
             isHoldBypassing = false
             bypassMonitor.teardown()
+            scopeShortcutMonitor.detach()
+            scopeController.releaseGPU()
         }
     }
 
@@ -918,6 +1030,9 @@ struct LUTGradeStageView: View {
                             interpMode: interpMode,
                             inputSpace: inputSpace,
                             logDirection: logDirection,
+                            elZoneEnabled: scopeController.elZoneEnabled,
+                            scopeMode: scopeController.mode,
+                            scopeController: scopeController,
                             onSourceSizeChanged: { sourcePixelSize = $0 }
                         )
 
@@ -974,6 +1089,9 @@ struct LUTGradeStageView: View {
                             .padding(10)
                     }
                 }
+                .overlay {
+                    MetalScopeOverlayHUD(controller: scopeController, alignment: .bottomLeading)
+                }
             }
         }
         .frame(minHeight: 320, maxHeight: 540)
@@ -985,7 +1103,7 @@ struct LUTGradeStageView: View {
     }
 
     private var bottomControlsBar: some View {
-        HStack(spacing: 12) {
+        let controlsRow = HStack(spacing: 10) {
             Button { splitEnabled.toggle() } label: {
                 Label(
                     TroveL10n.t("lut.stage.split_compare", fallback: "卷帘对比"),
@@ -1009,7 +1127,7 @@ struct LUTGradeStageView: View {
                         .foregroundStyle(.secondary)
                     Slider(value: $splitPosition, in: 0.02...0.98)
                         .controlSize(.mini)
-                        .frame(width: 96)
+                        .frame(width: 88)
                 }
             }
 
@@ -1030,7 +1148,7 @@ struct LUTGradeStageView: View {
                 }
             }
             .pickerStyle(.menu)
-            .frame(width: 102)
+            .frame(width: 100)
             .help(TroveL10n.t("lut.color.input_space_help", fallback: "输入色彩管理：支持标准 sRGB 及 S-Log3 / C-Log2 / Apple Log / V-Log 转换"))
 
             if inputSpace != .sRGB {
@@ -1040,7 +1158,7 @@ struct LUTGradeStageView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .frame(width: 124)
+                .frame(width: 120)
             }
 
             Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
@@ -1051,14 +1169,59 @@ struct LUTGradeStageView: View {
                     .foregroundStyle(.secondary)
                 Slider(value: $intensity, in: 0...1)
                     .controlSize(.small)
-                    .frame(width: 110)
+                    .frame(width: 104)
                 Text("\(Int((intensity * 100).rounded()))%")
                     .font(.caption2.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.orange)
-                    .frame(width: 38, alignment: .trailing)
+                    .frame(minWidth: 36, alignment: .trailing)
             }
 
-            Spacer()
+            Menu {
+                Button {
+                    scopeController.mode = (scopeController.mode == .lumaWaveform) ? .off : .lumaWaveform
+                } label: {
+                    Label("\(TroveL10n.t("scope.mode.waveform", fallback: "Waveform")) (⌥W)", systemImage: scopeController.mode == .lumaWaveform ? "checkmark" : "waveform.path.ecg")
+                }
+                Button {
+                    scopeController.mode = (scopeController.mode == .rgbParade) ? .off : .rgbParade
+                } label: {
+                    Label("\(TroveL10n.t("scope.mode.parade", fallback: "RGB Parade")) (⌥P)", systemImage: scopeController.mode == .rgbParade ? "checkmark" : "chart.bar.xaxis")
+                }
+                Button {
+                    scopeController.mode = (scopeController.mode == .vectorscope) ? .off : .vectorscope
+                } label: {
+                    Label("\(TroveL10n.t("scope.mode.vectorscope", fallback: "Vectorscope")) (⌥D)", systemImage: scopeController.mode == .vectorscope ? "checkmark" : "circle.circle")
+                }
+                Button {
+                    scopeController.mode = (scopeController.mode == .cieChromaticity) ? .off : .cieChromaticity
+                } label: {
+                    Label("\(TroveL10n.t("scope.mode.cie", fallback: "CIE Chromaticity")) (⌥D)", systemImage: scopeController.mode == .cieChromaticity ? "checkmark" : "triangle")
+                }
+                if scopeController.mode != .off {
+                    Divider()
+                    Button(TroveL10n.t("lut.stage.scopes_off", fallback: "关闭示波器")) {
+                        scopeController.mode = .off
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.caption2.weight(.semibold))
+                    Text(scopeController.mode == .off ? TroveL10n.t("lut.stage.scopes_btn", fallback: "示波器") : scopeController.mode.shortLabel)
+                        .font(.caption2.weight(.medium))
+                }
+                .foregroundStyle(scopeController.mode != .off ? Color.white : Color.primary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(scopeController.mode != .off ? Color.cyan.opacity(0.84) : TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
+                .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(TroveL10n.t("lut.stage.scopes_help", fallback: "开启实时视频示波器：Waveform (⌥W) / RGB Parade (⌥P) / Vectorscope (⌥D)"))
+
+            Spacer(minLength: 4)
 
             Button { bypass.toggle() } label: {
                 Text(
@@ -1079,7 +1242,14 @@ struct LUTGradeStageView: View {
                 )
             }
             .buttonStyle(.plain)
-            .help(TroveL10n.t("lut.stage.bypass_hold_tip", fallback: "按住 Space 或 B 键临时预览原图，点击锁定切换"))
+            .help(TroveL10n.t("lut.stage.bypass_hold_tip", fallback: "按住 Space 或 B 键临时预览原图，点按锁定切换"))
+        }
+
+        return ViewThatFits(in: .horizontal) {
+            controlsRow
+            ScrollView(.horizontal, showsIndicators: false) {
+                controlsRow
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

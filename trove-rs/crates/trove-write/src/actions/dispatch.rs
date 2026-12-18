@@ -263,7 +263,7 @@ pub fn run_action_with_lib_ex(
             let mut out = json!({
                 "action": def.name,
                 "dry_run": true,
-                "needs_write": def.needs_write,
+                "needs_write": def.needs_write(),
                 "would_change": lines,
             });
             if let (Some(dst), Some(src)) = (out.as_object_mut(), extra.as_object()) {
@@ -278,7 +278,7 @@ pub fn run_action_with_lib_ex(
             let mut out = json!({
                 "action": def.name,
                 "dry_run": true,
-                "needs_write": def.needs_write,
+                "needs_write": def.needs_write(),
                 "would_change": lines,
             });
             if let (Some(dst), Some(src)) = (out.as_object_mut(), extra.as_object()) {
@@ -292,7 +292,7 @@ pub fn run_action_with_lib_ex(
         return Ok(json!({
             "action": def.name,
             "dry_run": true,
-            "needs_write": def.needs_write,
+            "needs_write": def.needs_write(),
             "would_change": lines,
         }));
     }
@@ -974,7 +974,8 @@ pub fn run_action_with_lib_ex(
                 kw.get("filename_template")
                     .and_then(|v| v.as_str())
                     .map(str::to_string),
-            )?;
+            )?
+            .with_sequence(kw.get("sequence"))?;
             crate::export::execute_export_transform(lib, effective_lib, &opts, mcp_context)
         }
         "virtual.create" => crate::virtual_ops::virtual_create(lib, effective_lib, &kw),

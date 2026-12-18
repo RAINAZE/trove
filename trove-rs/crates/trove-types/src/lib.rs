@@ -5,10 +5,11 @@ pub mod taxonomy;
 pub use taxonomy::{
     classify_ext_v3, classify_virtual_payload_kind, is_rejected_executable_ext, pack_domain_repr,
     pack_grammar_compound, taxonomy_manifest_json, trait_bit_from_name, trait_bits,
-    traits_to_names, unpack_domain_repr, unpack_grammar_compound, AssetDomain,
-    AssetRepresentation, AssetSubtype, CardGrammar, CompoundKind, ExtClassificationV3,
-    ASSET_DOMAIN_COUNT, ASSET_DOMAIN_ORDER, ASSET_REPRESENTATION_COUNT, REJECTED_EXECUTABLE_EXTS,
-    TAXONOMY_VERSION, TRAIT_NAMES,
+    trait_ext_bit_from_name, trait_ext_bits, traits_ext_to_names, traits_to_names,
+    unpack_domain_repr, unpack_grammar_compound, AssetDomain, AssetRepresentation, AssetSubtype,
+    AssetTraitsExt, CardGrammar, CompoundKind, ExtClassificationV3, ASSET_DOMAIN_COUNT,
+    ASSET_DOMAIN_ORDER, ASSET_REPRESENTATION_COUNT, REJECTED_EXECUTABLE_EXTS, TAXONOMY_VERSION,
+    TRAIT_EXT_NAMES, TRAIT_NAMES,
 };
 
 use chrono::{Local, NaiveDate, TimeZone};
@@ -22,7 +23,7 @@ pub const FORMAT_GROUPS: &[(&str, &str, &str)] = &[
     (
         "image",
         "图片",
-        "jpg jpeg png gif webp bmp tif tiff svg avif heic heif ico jxl apng exr hdr",
+        "jpg jpeg png gif webp bmp tif tiff svg avif heic heif heics hif ico jxl apng exr hdr jp2 j2k dpx",
     ),
     (
         "raw",
@@ -37,19 +38,23 @@ pub const FORMAT_GROUPS: &[(&str, &str, &str)] = &[
     (
         "video",
         "视频",
-        "mp4 mov avi mkv webm m4v wmv flv mpg mpeg 3gp mxf r3d braw",
+        "mp4 mov qt avi mkv webm m4v wmv flv mpg mpeg 3gp mxf r3d braw m2ts mts ogv ivf crm nev insv",
     ),
-    ("audio", "音频", "mp3 wav flac aac m4a ogg opus aiff wma"),
+    (
+        "audio",
+        "音频",
+        "mp3 wav flac aac m4a m4b m4r ogg oga opus aiff aifc wma",
+    ),
     (
         "doc",
         "文档",
-        "pdf doc docx xls xlsx ppt pptx txt md csv key numbers pages",
+        "pdf doc docx xls xlsx ppt pptx txt md csv tsv key numbers pages",
     ),
     ("font", "字体", "ttf otf ttc woff woff2 eot"),
     (
         "3d",
         "3D",
-        "glb gltf usdz usd obj fbx stl blend dae c4d",
+        "glb gltf usdz usd obj fbx stl blend dae c4d 3ds",
     ),
 ];
 
@@ -161,24 +166,30 @@ const FONT_EXT_INFO: ExtInfo = ExtInfo { key: "font", order_idx: 6, media_kind: 
 const MODEL3D_EXT_INFO: ExtInfo = ExtInfo { key: "3d", order_idx: 7, media_kind: 8 };
 const OTHER_EXT_INFO: ExtInfo = ExtInfo { key: "other", order_idx: 8, media_kind: 7 };
 
+pub const MEDIA_KIND_VIDEO: u8 = VIDEO_EXT_INFO.media_kind;
+pub const MEDIA_KIND_AUDIO: u8 = AUDIO_EXT_INFO.media_kind;
+pub const MEDIA_KIND_MODEL3D: u8 = MODEL3D_EXT_INFO.media_kind;
+
 #[inline]
 fn classify_ext_normalized(ext_lower: &str) -> ExtInfo {
     match ext_lower {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "tif" | "tiff" | "svg" | "avif"
-        | "heic" | "heif" | "ico" | "jxl" | "apng" | "exr" | "hdr" => IMAGE_EXT_INFO,
+        | "heic" | "heif" | "heics" | "hif" | "ico" | "jxl" | "apng" | "exr" | "hdr" | "jp2"
+        | "j2k" | "dpx" => IMAGE_EXT_INFO,
         "raw" | "cr2" | "cr3" | "nef" | "arw" | "dng" | "orf" | "rw2" | "raf" | "pef" | "iiq"
         | "3fr" | "srw" | "gpr" | "x3f" => RAW_EXT_INFO,
         "psd" | "psb" | "ai" | "eps" | "sketch" | "fig" | "xd" | "indd" | "afdesign"
         | "afphoto" | "afpub" | "procreate" | "clip" => DESIGN_EXT_INFO,
-        "mp4" | "mov" | "avi" | "mkv" | "webm" | "m4v" | "wmv" | "flv" | "mpg" | "mpeg"
-        | "3gp" | "mxf" | "r3d" | "braw" => VIDEO_EXT_INFO,
-        "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "aiff" | "wma" => AUDIO_EXT_INFO,
-        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "csv"
+        "mp4" | "mov" | "qt" | "avi" | "mkv" | "webm" | "m4v" | "wmv" | "flv" | "mpg" | "mpeg"
+        | "3gp" | "mxf" | "r3d" | "braw" | "m2ts" | "mts" | "ogv" | "ivf" | "crm" | "nev"
+        | "insv" => VIDEO_EXT_INFO,
+        "mp3" | "wav" | "flac" | "aac" | "m4a" | "m4b" | "m4r" | "ogg" | "oga" | "opus"
+        | "aiff" | "aifc" | "wma" => AUDIO_EXT_INFO,
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" | "csv" | "tsv"
         | "key" | "numbers" | "pages" => DOC_EXT_INFO,
         "ttf" | "otf" | "ttc" | "woff" | "woff2" | "eot" => FONT_EXT_INFO,
-        "glb" | "gltf" | "usdz" | "usd" | "obj" | "fbx" | "stl" | "blend" | "dae" | "c4d" => {
-            MODEL3D_EXT_INFO
-        }
+        "glb" | "gltf" | "usdz" | "usd" | "obj" | "fbx" | "stl" | "blend" | "dae" | "c4d"
+        | "3ds" => MODEL3D_EXT_INFO,
         _ => OTHER_EXT_INFO,
     }
 }
@@ -227,9 +238,16 @@ pub const KNOWN_EXT_TABLE: &[&str] = &[
     "ts", "py", "swift",
     // D8 web_archive extra (159..=167)
     "html", "htm", "webarchive", "mhtml", "url", "webloc", "zip", "7z", "rar",
-    // === v0.9.1 Swift-aligned extra extensions (168+) ===
+    // === v0.9.1 Swift-aligned extra extensions (168..=183) ===
     "scss", "jsx", "tsx", "rs", "go", "c", "h", "cpp", "hpp", "sql", "xml", "prompt", "frag",
     "scn", "eaglepack", "trovepack",
+    // === v1.0.1 Modern media, cinema, audio, 3D & shader extensions (184..=214) ===
+    "heics", "hif", "jp2", "j2k", "dpx",
+    "m2ts", "mts", "ogv", "qt", "ivf", "crm", "nev", "insv",
+    "m4b", "m4r", "aifc", "oga",
+    "3ds", "mtl", "spz",
+    "gpl", "vert", "fsh", "vsh", "msl", "fx", "pt", "pth",
+    "ssa", "tsv", "mht",
 ];
 
 /// Number of frozen v0.8.0 slots in `KNOWN_EXT_TABLE` (`0..=97`).
@@ -382,7 +400,7 @@ pub fn format_idx_lower(ext_lower: &str) -> usize {
     ext_info_lower(ext_lower).order_idx
 }
 
-/// Zero-allocation C-ABI `media_kind` code (`0=image, 1=video, 2=audio, 3=doc, 4=font, 5=design, 6=raw, 7=other`).
+/// Zero-allocation C-ABI `media_kind` code (`0=image, 1=video, 2=audio, 3=doc, 4=font, 5=design, 6=raw, 7=other, 8=3d`).
 #[inline]
 pub fn media_kind_code_lower(ext_lower: &str) -> u8 {
     ext_info_lower(ext_lower).media_kind
@@ -428,7 +446,9 @@ pub fn ext_to_mime(ext: &str) -> &'static str {
         b"ico" => "image/x-icon",
         b"tif" | b"tiff" => "image/tiff",
         b"avif" => "image/avif",
-        b"heic" | b"heif" => "image/heic",
+        b"heic" | b"heif" | b"hif" => "image/heic",
+        b"heics" => "image/heic-sequence",
+        b"jp2" | b"j2k" => "image/jp2",
         b"jxl" => "image/jxl",
         b"psd" | b"psb" => "image/vnd.adobe.photoshop",
         b"mp4" | b"m4v" => "video/mp4",
@@ -437,13 +457,19 @@ pub fn ext_to_mime(ext: &str) -> &'static str {
         b"mkv" => "video/x-matroska",
         b"avi" => "video/x-msvideo",
         b"3gp" => "video/3gpp",
+        b"m2ts" | b"mts" => "video/mp2t",
+        b"ogv" => "video/ogg",
+        b"mxf" => "application/mxf",
+        b"flv" => "video/x-flv",
+        b"mpg" | b"mpeg" => "video/mpeg",
+        b"wmv" => "video/x-ms-wmv",
         b"mp3" => "audio/mpeg",
         b"wav" => "audio/wav",
         b"flac" => "audio/flac",
         b"aac" => "audio/aac",
-        b"m4a" => "audio/mp4",
-        b"ogg" | b"opus" => "audio/ogg",
-        b"aif" | b"aiff" => "audio/aiff",
+        b"m4a" | b"m4b" | b"m4r" => "audio/mp4",
+        b"ogg" | b"oga" | b"opus" => "audio/ogg",
+        b"aif" | b"aiff" | b"aifc" => "audio/aiff",
         b"mid" | b"midi" => "audio/midi",
         b"pdf" => "application/pdf",
         b"epub" => "application/epub+zip",
@@ -456,7 +482,7 @@ pub fn ext_to_mime(ext: &str) -> &'static str {
         b"usdz" => "model/vnd.usdz+zip",
         b"html" | b"htm" => "text/html; charset=utf-8",
         b"xml" | b"mtlx" => "application/xml; charset=utf-8",
-        b"txt" | b"md" | b"srt" | b"vtt" | b"ass" | b"csv" | b"prompt" => {
+        b"txt" | b"md" | b"srt" | b"vtt" | b"ass" | b"ssa" | b"csv" | b"tsv" | b"prompt" => {
             "text/plain; charset=utf-8"
         }
         b"css" | b"scss" => "text/css; charset=utf-8",
@@ -530,8 +556,11 @@ pub fn color_bucket_label(k: &str) -> &'static str {
 /// Parse `#rgb` or `#rrggbb` string into `(r, g, b)`.
 pub fn hex_to_rgb(s: &str) -> Option<[u8; 3]> {
     let raw = s.trim().trim_start_matches('#');
-    if raw.len() == 3 {
-        let b = raw.as_bytes();
+    let b = raw.as_bytes();
+    if b.len() == 3 {
+        if !b.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
         let hex = [b[0], b[0], b[1], b[1], b[2], b[2]];
         let hex_str = std::str::from_utf8(&hex).ok()?;
         let r = u8::from_str_radix(&hex_str[0..2], 16).ok()?;
@@ -539,7 +568,7 @@ pub fn hex_to_rgb(s: &str) -> Option<[u8; 3]> {
         let bl = u8::from_str_radix(&hex_str[4..6], 16).ok()?;
         return Some([r, g, bl]);
     }
-    if raw.len() < 6 {
+    if b.len() < 6 || !b[..6].iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
     let r = u8::from_str_radix(&raw[0..2], 16).ok()?;

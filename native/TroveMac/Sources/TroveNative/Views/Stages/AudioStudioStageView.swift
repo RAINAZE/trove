@@ -23,6 +23,7 @@ struct AudioStudioStageView: View {
     var onTranscriptUpdated: (([TranscriptSegment], [String]) -> Void)? = nil
     var libHandle: TroveLibraryHandle? = nil
     var vaultFilter: StageVaultFilter = .none
+    var durationHint: Double = 0
     var onOpenABCompare: ((UInt32, UInt32) -> Void)? = nil
 
     private let audioEngine = AmbientAudioEngine.shared
@@ -95,11 +96,16 @@ struct AudioStudioStageView: View {
     @ViewState private var coarse: StageCoarseState = StageCoarseState.snapshot(from: AmbientAudioEngine.shared)
     @ViewState private var cachedInitialStems: [AudioStemTrack] = []
     @ViewState private var peaks144: [UInt8] = []
+    @ViewState private var localWindow: ClipTimeline?
+    @ViewState private var localPeaks: [UInt8] = []
+    @ViewState private var loadingWindow = false
     @ViewState private var isLoadingPeaks: Bool = true
     @ViewState private var audioDurationFallback: Double = 0
     @ViewState private var sampleRateLabel: String? = nil
     @ViewState private var channelLabel: String? = nil
     @ViewState private var measuredLufsFallback: Double? = nil
+    @ViewState private var measuredStereoCorrelation: Double? = nil
+    @ViewState private var detectedMIR: AudioMIRSummary? = nil
     @ViewState private var embeddedMeta: AudioEmbeddedMetadata = .empty
     @ViewState private var artworkNSImage: NSImage? = nil
 
@@ -152,7 +158,7 @@ struct AudioStudioStageView: View {
 
     private var effectiveDuration: Double {
         let engDur = isActiveInEngine ? coarse.duration : 0
-        return max(engDur, audioDurationFallback)
+        return max(engDur, max(audioDurationFallback, durationHint))
     }
 
     private var effectiveInOut: (Double, Double)? {
@@ -187,51 +193,64 @@ struct AudioStudioStageView: View {
         }
     }
 
-    var body: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: 16) {
-                headerSection
+    private var stageCardContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            headerSection
 
-                if isActiveInEngine, let err = coarse.lastError, !err.isEmpty {
-                    errorBanner(err)
-                }
-
-                waveformAndTransportSection
-
-                if libHandle != nil {
-                    HarmonicCompatibilityStripView(
-                        libHandle: libHandle,
-                        currentItemId: context.itemId,
-                        currentBPM: context.domainMeta?.audioBpm.map(Float.init),
-                        currentKey: context.domainMeta?.audioKey,
-                        currentUCS: context.domainMeta?.audioUcsCat,
-                        vaultFilter: vaultFilter,
-                        actionLabel: onOpenABCompare != nil
-                            ? TroveL10n.t("audio.harmonic.open_ab", fallback: "A/B 等响度比稿")
-                            : TroveL10n.t("audio.harmonic.audition", fallback: "试听"),
-                        onSelectTrack: { match in
-                            if let onOpenABCompare {
-                                onOpenABCompare(context.itemIdx, match.itemIdx)
-                            } else {
-                                AmbientAudioEngine.shared.play(
-                                    assetId: match.id,
-                                    title: match.title,
-                                    path: match.path
-                                )
-                            }
-                        }
-                    )
-                }
-
-                if !resolvedStems.isEmpty {
-                    stemMixerSection
-                }
-
-                onDeviceIntelligenceSection
+            if isActiveInEngine, let err = coarse.lastError, !err.isEmpty {
+                errorBanner(err)
             }
-            .padding(22)
+
+            waveformAndTransportSection
+
+            if libHandle != nil {
+                let resolvedBPM: Float? = context.domainMeta?.audioBpm.map(Float.init) ?? detectedMIR?.estimatedBPM
+                let resolvedKey: String? = {
+                    if let k = context.domainMeta?.audioKey, !k.isEmpty { return k }
+                    return detectedMIR?.camelotLabel
+                }()
+                HarmonicCompatibilityStripView(
+                    libHandle: libHandle,
+                    currentItemId: context.itemId,
+                    currentBPM: resolvedBPM,
+                    currentKey: resolvedKey,
+                    currentUCS: context.domainMeta?.audioUcsCat,
+                    vaultFilter: vaultFilter,
+                    actionLabel: onOpenABCompare != nil
+                        ? TroveL10n.t("audio.harmonic.open_ab", fallback: "A/B 等响度比稿")
+                        : TroveL10n.t("audio.harmonic.audition", fallback: "试听"),
+                    onSelectTrack: { match in
+                        if let onOpenABCompare {
+                            onOpenABCompare(context.itemIdx, match.itemIdx)
+                        } else {
+                            AmbientAudioEngine.shared.play(
+                                assetId: match.id,
+                                title: match.title,
+                                path: match.path
+                            )
+                        }
+                    }
+                )
+            }
+
+            if !resolvedStems.isEmpty {
+                stemMixerSection
+            }
+
+            onDeviceIntelligenceSection
         }
-        .frame(maxWidth: 920, maxHeight: 680)
+        .padding(22)
+    }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            stageCardContent
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView(.vertical, showsIndicators: true) {
+                stageCardContent
+            }
+        }
+        .frame(maxWidth: 880, maxHeight: 680)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(stageSurfaceFill)
@@ -244,13 +263,29 @@ struct AudioStudioStageView: View {
         .onAppear {
             let snap = StageCoarseState.snapshot(from: audioEngine)
             if snap != coarse { coarse = snap }
-            loadAudioStage()
+        }
+        .task(id: "\(assetKey)|\(primaryURL.path)") {
+            localWindow = nil
+            localPeaks = []
+            await runAudioStageLoad()
+        }
+        .troveOnChange(of: effectiveDuration) { _, _ in localWindow = nil }
+        .task(id: localWindow) {
+            localPeaks = []
+            guard let window = localWindow, window.zoomed else {
+                loadingWindow = false
+                return
+            }
+            loadingWindow = true
+            let url = primaryURL
+            let result = await window.peaks(url: url)
+            guard !Task.isCancelled, window == localWindow else { return }
+            localPeaks = result
+            loadingWindow = false
         }
         .onReceive(Self.coarsePatchPublisher) { patch in
             applyCoarsePatch(patch)
         }
-        .troveOnChange(of: primaryURL) { _, _ in loadAudioStage() }
-        .troveOnChange(of: context.itemId) { _, _ in loadAudioStage() }
         .troveOnChange(of: transcriptionManager.lastOutcomesByKey[assetKey]) { _, outcome in
             guard let outcome else { return }
             self.transcriptSegments = outcome.segments
@@ -259,6 +294,17 @@ struct AudioStudioStageView: View {
             self.hasRunTranscription = true
             if !outcome.segments.isEmpty || !outcome.soundTags.isEmpty {
                 self.onTranscriptUpdated?(outcome.segments, outcome.soundTags)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .troveLightboxEscapePressed)) { note in
+            guard let box = note.object as? LightboxEscapeConsumeBox, !box.consumed else { return }
+            if coarse.lastError != nil {
+                audioEngine.clearError()
+                box.consumed = true
+            } else if isActiveInEngine && (coarse.inPoint != nil || coarse.outPoint != nil) {
+                audioEngine.inPoint = nil
+                audioEngine.outPoint = nil
+                box.consumed = true
             }
         }
         .onDisappear {
@@ -310,8 +356,8 @@ struct AudioStudioStageView: View {
                     .frame(width: 20, height: 20)
             }
             .buttonStyle(.plain)
-            .help("关闭错误提示")
-            .accessibilityLabel("关闭错误提示")
+            .help(TroveL10n.t("audio.error.dismiss_help", fallback: "关闭错误提示"))
+            .accessibilityLabel(TroveL10n.t("audio.error.dismiss_help", fallback: "关闭错误提示"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -377,25 +423,30 @@ struct AudioStudioStageView: View {
                         .lineLimit(1)
                 }
 
-                // Technical & Acoustic Pro Badges
+                // Technical & Acoustic Pro Badges (neutral metadata; semantic red reserved for phase inversion)
                 FlowLayout(spacing: 6, lineSpacing: 5) {
                     metaPill(primaryURL.pathExtension.uppercased(), tint: .primary)
-                    if let bpm = context.domainMeta?.audioBpm, bpm > 0 {
-                        metaPill(String(format: "%.0f BPM", bpm.rounded()), tint: .orange)
+                    if let bpm = context.domainMeta?.audioBpm ?? detectedMIR?.estimatedBPM.map(Double.init), bpm > 0 {
+                        let isMIR = (context.domainMeta?.audioBpm == nil)
+                        metaPill(String(format: isMIR ? "~%.0f BPM" : "%.0f BPM", bpm.rounded()), tint: .secondary)
                     }
-                    if let key = context.domainMeta?.audioKey, !key.isEmpty {
-                        metaPill("Key \(key)", tint: .pink)
+                    if let key = (context.domainMeta?.audioKey?.isEmpty == false ? context.domainMeta?.audioKey : nil) ?? detectedMIR?.camelotLabel {
+                        let isMIR = (context.domainMeta?.audioKey?.isEmpty != false)
+                        metaPill(isMIR ? "MIR \(key)" : "Key \(key)", tint: .secondary)
                     }
                     if let lufs = context.domainMeta?.audioLufs ?? measuredLufsFallback {
-                        metaPill(String(format: "%.1f LUFS", lufs), tint: .mint)
+                        metaPill(String(format: "%.1f LUFS", lufs), tint: .secondary)
+                    }
+                    if let rho = measuredStereoCorrelation {
+                        metaPill(String(format: "ρ %+.2f", rho), tint: rho < 0 ? .red : .secondary)
                     }
                     if let ucs = context.domainMeta?.audioUcsCat, !ucs.isEmpty {
-                        metaPill("UCS \(ucs)", tint: .cyan)
+                        metaPill("UCS \(ucs)", tint: .secondary)
                     }
                     if context.compoundKind == .audioStems || resolvedStems.count >= 2 {
                         metaPill(
                             TroveL10n.f("audio.stage.stems_pill", fallback: "STEM·%d", max(resolvedStems.count, context.members.count)),
-                            tint: .purple
+                            tint: .secondary
                         )
                     }
                     if let sr = sampleRateLabel {
@@ -435,11 +486,12 @@ struct AudioStudioStageView: View {
 
     private var waveformAndTransportSection: some View {
         let dur = effectiveDuration
+        let timeline = localWindow ?? ClipTimeline(duration: dur)
         let rangeFracs: (Double, Double)? = {
-            guard dur > 0.05, let (s, e) = effectiveInOut else { return nil }
-            let iF = max(0, min(1, s / dur))
-            let oF = max(0, min(1, e / dur))
-            return oF > iF + 0.004 ? (iF, oF) : nil
+            guard let (s, e) = effectiveInOut else { return nil }
+            let iF = timeline.fraction(at: s)
+            let oF = timeline.fraction(at: e)
+            return oF > iF ? (iF, oF) : nil
         }()
         let hasInMark = isActiveInEngine && coarse.inPoint != nil
         let hasOutMark = isActiveInEngine && coarse.outPoint != nil
@@ -448,9 +500,9 @@ struct AudioStudioStageView: View {
             AudioStudioWaveformAndTimecodeLeafView(
                 isActiveInEngine: isActiveInEngine,
                 isDark: isDark,
-                isLoadingPeaks: isLoadingPeaks,
-                peaks144: peaks144,
-                duration: dur,
+                isLoadingPeaks: timeline.zoomed ? loadingWindow : isLoadingPeaks,
+                peaks144: timeline.zoomed ? localPeaks : peaks144,
+                timeline: timeline,
                 rangeFracs: rangeFracs,
                 waveformBackdropFill: waveformBackdropFill,
                 stageBorderColor: stageBorderColor,
@@ -468,6 +520,22 @@ struct AudioStudioStageView: View {
                 }
             )
 
+            AudioClipControls(
+                timeline: timeline,
+                start: effectiveInOut?.0 ?? 0,
+                end: effectiveInOut?.1 ?? dur,
+                selected: effectiveInOut != nil,
+                playhead: { isActiveInEngine ? audioEngine.currentTime : 0 },
+                onWindow: { localWindow = $0.zoomed ? $0 : nil },
+                onChange: { range in
+                    ensureActiveInEngine(autoPlay: false)
+                    audioEngine.inPoint = range.lowerBound
+                    audioEngine.outPoint = range.upperBound
+                    audioEngine.seek(to: range.lowerBound)
+                }
+            )
+            .id(assetKey)
+
             // Transport + Volume + I..O + WAV Drag Handle Bar
             HStack(spacing: 8) {
                 Button {
@@ -482,8 +550,8 @@ struct AudioStudioStageView: View {
                         .background(controlPillFill, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("后退 5 秒")
-                .accessibilityLabel("后退 5 秒")
+                .help(TroveL10n.t("audio.transport.back_5s", fallback: "后退 5 秒"))
+                .accessibilityLabel(TroveL10n.t("audio.transport.back_5s", fallback: "后退 5 秒"))
 
                 Button {
                     if isActiveInEngine {
@@ -514,8 +582,8 @@ struct AudioStudioStageView: View {
                         .background(controlPillFill, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("前进 5 秒")
-                .accessibilityLabel("前进 5 秒")
+                .help(TroveL10n.t("audio.transport.forward_5s", fallback: "前进 5 秒"))
+                .accessibilityLabel(TroveL10n.t("audio.transport.forward_5s", fallback: "前进 5 秒"))
 
                 Divider().frame(height: 18)
 
@@ -589,11 +657,7 @@ struct AudioStudioStageView: View {
                 // I / O Set + Direct WAV Drag-Out Handle
                 Button {
                     ensureActiveInEngine(autoPlay: false)
-                    let cur = audioEngine.currentAssetId == assetKey ? audioEngine.currentTime : 0
-                    audioEngine.inPoint = cur
-                    if let out = audioEngine.outPoint, out <= cur {
-                        audioEngine.outPoint = nil
-                    }
+                    audioEngine.markAudioBoundary(end: false)
                 } label: {
                     Text(TroveL10n.t("audio.stage.set_in", fallback: "设入点 I"))
                         .font(.caption2.weight(.semibold))
@@ -606,11 +670,7 @@ struct AudioStudioStageView: View {
 
                 Button {
                     ensureActiveInEngine(autoPlay: false)
-                    let cur = audioEngine.currentAssetId == assetKey ? audioEngine.currentTime : 0
-                    audioEngine.outPoint = cur
-                    if let inp = audioEngine.inPoint, inp >= cur {
-                        audioEngine.inPoint = 0
-                    }
+                    audioEngine.markAudioBoundary(end: true)
                 } label: {
                     Text(TroveL10n.t("audio.stage.set_out", fallback: "设出点 O"))
                         .font(.caption2.weight(.semibold))
@@ -884,9 +944,19 @@ struct AudioStudioStageView: View {
                     segments: transcriptSegments,
                     isActiveInEngine: isActiveInEngine,
                     rowFill: rowFill,
-                    onJumpToSegment: { startSec in
+                    onJumpToSegment: { segment in
+                        let full = ClipTimeline(duration: effectiveDuration)
+                        guard let range = full.transcriptRange(segment) else {
+                            onToast(ClipText.t("invalid"), .warning)
+                            return
+                        }
+                        ensureActiveInEngine(autoPlay: false)
+                        audioEngine.inPoint = range.lowerBound
+                        audioEngine.outPoint = range.upperBound
+                        localWindow = ClipTimeline(duration: effectiveDuration, center: (range.lowerBound + range.upperBound) / 2,
+                                                   span: max(2, (range.upperBound - range.lowerBound) * 1.6))
+                        audioEngine.seek(to: range.lowerBound)
                         ensureActiveInEngine(autoPlay: true)
-                        audioEngine.seek(to: startSec)
                     }
                 )
             } else if hasRunTranscription && !isTranscribing {
@@ -935,23 +1005,39 @@ struct AudioStudioStageView: View {
         }
     }
 
-    private func loadAudioStage() {
+    @MainActor
+    private func runAudioStageLoad() async {
         loadTask?.cancel()
-        isLoadingPeaks = true
-        peaks144 = []
+        loadTask = nil
+
+        let url = primaryURL
+        let key = assetKey
+        let writable = isWritable
+        let stageContext = context
+
+        // Seed instant cached peaks & duration hint at frame 0 so UI never flashes 0:00 or blank bars.
+        if let memFloats = AudioWaveformStore.shared.cachedMemoryPeaks(for: key), !memFloats.isEmpty {
+            let u8 = memFloats.map { UInt8(max(0, min(255, Int((max(0, min(1, $0)) * 255.0).rounded())))) }
+            peaks144 = AudioWaveformStore.resamplePeaks(u8, to: 144)
+        } else {
+            peaks144 = []
+        }
+        isLoadingPeaks = peaks144.isEmpty
         cachedInitialStems = []
         transcriptSegments = []
         soundTags = []
         hasRunTranscription = false
         transcriptionStatusMessage = nil
-        audioDurationFallback = 0
+        audioDurationFallback = max(0, durationHint)
         sampleRateLabel = nil
         channelLabel = nil
         measuredLufsFallback = nil
+        measuredStereoCorrelation = nil
+        detectedMIR = nil
         embeddedMeta = .empty
         artworkNSImage = nil
 
-        if let recent = transcriptionManager.latestOutcome(for: assetKey),
+        if let recent = transcriptionManager.latestOutcome(for: key),
            (!recent.segments.isEmpty || !recent.soundTags.isEmpty)
         {
             transcriptSegments = recent.segments
@@ -959,90 +1045,111 @@ struct AudioStudioStageView: View {
             hasRunTranscription = true
         }
 
-        let url = primaryURL
-        let key = assetKey
-        let writable = isWritable
-        let stageContext = context
+        // Run each asynchronous stage independently so fast duration/metadata & waveform peaks
+        // paint the instant they complete instead of waiting on a single 5-way barrier.
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask(priority: .userInitiated) {
+                let meta: (Double, String?, String?) = await Task.detached(priority: .userInitiated) {
+                    guard !ICloudPlatformService.isDataless(path: url.path) else {
+                        return (0, nil, nil)
+                    }
+                    let asset = AVURLAsset(url: url)
+                    let durCM = (try? await asset.load(.duration)) ?? .zero
+                    let durSec = CMTimeGetSeconds(durCM)
+                    var srText: String? = nil
+                    var chText: String? = nil
+                    if let track = try? await asset.loadTracks(withMediaType: .audio).first,
+                       let fmts = try? await track.load(.formatDescriptions),
+                       let desc = fmts.first,
+                       let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee
+                    {
+                        if asbd.mSampleRate > 0 {
+                            srText = String(format: "%.1f kHz", asbd.mSampleRate / 1000.0)
+                        }
+                        if asbd.mChannelsPerFrame == 1 {
+                            chText = "Mono"
+                        } else if asbd.mChannelsPerFrame == 2 {
+                            chText = "Stereo"
+                        } else if asbd.mChannelsPerFrame > 2 {
+                            chText = "\(asbd.mChannelsPerFrame) ch"
+                        }
+                    }
+                    return (durSec.isFinite && durSec > 0 ? durSec : 0, srText, chText)
+                }.value
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    if meta.0 > 0 {
+                        self.audioDurationFallback = max(self.audioDurationFallback, meta.0)
+                    }
+                    if let sr = meta.1 { self.sampleRateLabel = sr }
+                    if let ch = meta.2 { self.channelLabel = ch }
+                }
+            }
 
-        loadTask = Task {
-            async let stemsFuture: [AudioStemTrack] = Task.detached(priority: .userInitiated) {
-                AudioStemTrack.resolve(from: stageContext, primaryPath: url.path)
-            }.value
-            async let summaryFuture = AudioWaveformStore.shared.analyze(
-                assetId: key,
-                filePath: url.path,
-                barCount: 144,
-                isWritable: writable
-            )
-            async let embeddedFuture = AudioWaveformStore.extractEmbeddedMetadata(
-                filePath: url.path,
-                maxArtworkPixelSize: 384
-            )
-            async let cachedTranscriptFuture: AudioTranscriptionCacheRecord? = Task.detached(priority: .utility) {
-                AudioIntelligence.loadCachedAnalysis(assetId: key, filePath: url.path)
-            }.value
-            async let metaFuture: (Double, String?, String?) = Task.detached(priority: .utility) {
-                guard !ICloudPlatformService.isDataless(path: url.path) else {
-                    return (0, nil, nil)
-                }
-                let asset = AVURLAsset(url: url)
-                let durCM = (try? await asset.load(.duration)) ?? .zero
-                let durSec = CMTimeGetSeconds(durCM)
-                var srText: String? = nil
-                var chText: String? = nil
-                if let track = try? await asset.loadTracks(withMediaType: .audio).first,
-                   let fmts = try? await track.load(.formatDescriptions),
-                   let desc = fmts.first,
-                   let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee
-                {
-                    if asbd.mSampleRate > 0 {
-                        srText = String(format: "%.1f kHz", asbd.mSampleRate / 1000.0)
+            group.addTask(priority: .userInitiated) {
+                let summary = await AudioWaveformStore.shared.analyze(
+                    assetId: key,
+                    filePath: url.path,
+                    barCount: 144,
+                    isWritable: writable
+                )
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    if let summary {
+                        self.peaks144 = summary.peaks
+                        if summary.durationSec > 0 {
+                            self.audioDurationFallback = max(self.audioDurationFallback, summary.durationSec)
+                        }
+                        self.measuredLufsFallback = summary.approxLUFS
+                        self.measuredStereoCorrelation = summary.stereoCorrelation
+                        self.detectedMIR = summary.mir
+                        if self.sampleRateLabel == nil && summary.sampleRate > 0 {
+                            self.sampleRateLabel = String(format: "%.1f kHz", summary.sampleRate / 1000.0)
+                        }
+                        if self.channelLabel == nil && summary.channelCount > 0 {
+                            self.channelLabel = summary.channelCount == 1 ? "Mono" : (summary.channelCount == 2 ? "Stereo" : "\(summary.channelCount) ch")
+                        }
                     }
-                    if asbd.mChannelsPerFrame == 1 {
-                        chText = "Mono"
-                    } else if asbd.mChannelsPerFrame == 2 {
-                        chText = "Stereo"
-                    } else if asbd.mChannelsPerFrame > 2 {
-                        chText = "\(asbd.mChannelsPerFrame) ch"
-                    }
+                    self.isLoadingPeaks = false
                 }
-                return (durSec.isFinite && durSec > 0 ? durSec : 0, srText, chText)
-            }.value
+            }
 
-            let (stems, summary, embedded, cachedRec, meta) = await (stemsFuture, summaryFuture, embeddedFuture, cachedTranscriptFuture, metaFuture)
-            guard !Task.isCancelled else { return }
+            group.addTask(priority: .utility) {
+                let stems = await Task.detached(priority: .userInitiated) {
+                    AudioStemTrack.resolve(from: stageContext, primaryPath: url.path)
+                }.value
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.cachedInitialStems = stems
+                }
+            }
 
-            await MainActor.run {
-                self.cachedInitialStems = stems
-                if let summary {
-                    self.peaks144 = summary.peaks
-                    self.audioDurationFallback = max(meta.0, summary.durationSec)
-                    self.measuredLufsFallback = summary.approxLUFS
-                    if meta.1 == nil && summary.sampleRate > 0 {
-                        self.sampleRateLabel = String(format: "%.1f kHz", summary.sampleRate / 1000.0)
-                    } else {
-                        self.sampleRateLabel = meta.1
+            group.addTask(priority: .utility) {
+                let embedded = await AudioWaveformStore.extractEmbeddedMetadata(
+                    filePath: url.path,
+                    maxArtworkPixelSize: 384
+                )
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.embeddedMeta = embedded
+                    if let cg = embedded.artworkCGImage {
+                        self.artworkNSImage = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
                     }
-                    if meta.2 == nil && summary.channelCount > 0 {
-                        self.channelLabel = summary.channelCount == 1 ? "Mono" : (summary.channelCount == 2 ? "Stereo" : "\(summary.channelCount) ch")
-                    } else {
-                        self.channelLabel = meta.2
+                }
+            }
+
+            group.addTask(priority: .utility) {
+                let cachedRec = await Task.detached(priority: .utility) {
+                    AudioIntelligence.loadCachedAnalysis(assetId: key, filePath: url.path)
+                }.value
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    if let cachedRec, (!cachedRec.segments.isEmpty || !cachedRec.soundTags.isEmpty) {
+                        self.transcriptSegments = cachedRec.segments
+                        self.soundTags = cachedRec.soundTags
+                        self.hasRunTranscription = true
                     }
-                } else {
-                    self.audioDurationFallback = meta.0
-                    self.sampleRateLabel = meta.1
-                    self.channelLabel = meta.2
                 }
-                self.embeddedMeta = embedded
-                if let cg = embedded.artworkCGImage {
-                    self.artworkNSImage = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-                }
-                if let cachedRec, (!cachedRec.segments.isEmpty || !cachedRec.soundTags.isEmpty) {
-                    self.transcriptSegments = cachedRec.segments
-                    self.soundTags = cachedRec.soundTags
-                    self.hasRunTranscription = true
-                }
-                self.isLoadingPeaks = false
             }
         }
     }
@@ -1079,7 +1186,7 @@ private struct AudioStudioWaveformAndTimecodeLeafView: View {
     let isDark: Bool
     let isLoadingPeaks: Bool
     let peaks144: [UInt8]
-    let duration: Double
+    let timeline: ClipTimeline
     let rangeFracs: (Double, Double)?
     let waveformBackdropFill: Color
     let stageBorderColor: Color
@@ -1097,12 +1204,12 @@ private struct AudioStudioWaveformAndTimecodeLeafView: View {
     }
 
     private var effectiveProgress: Double {
-        guard duration > 0 else { return 0 }
-        return max(0, min(1, effectiveCurrentTime / duration))
+        timeline.fraction(at: effectiveCurrentTime)
     }
 
     var body: some View {
         let progress = effectiveProgress
+        let duration = timeline.duration
         VStack(spacing: 10) {
             GeometryReader { geo in
                 let barCount = peaks144.isEmpty ? 144 : peaks144.count
@@ -1156,6 +1263,7 @@ private struct AudioStudioWaveformAndTimecodeLeafView: View {
                             return frac >= iF && frac <= oF
                         }()
                         if peaks144.isEmpty {
+                            guard !timeline.zoomed else { continue }
                             placeholderPath.addRoundedRect(in: rect, cornerSize: CGSize(width: cr, height: cr))
                         } else if inSlice {
                             if frac <= progress {
@@ -1184,6 +1292,7 @@ private struct AudioStudioWaveformAndTimecodeLeafView: View {
                         ctx.fill(Path(CGRect(x: hx - 0.5, y: 2, width: 1, height: size.height - 4)), with: .color(guideColor))
                     }
 
+                    guard (timeline.start...timeline.end).contains(effectiveCurrentTime) else { return }
                     let headX = max(1, min(size.width - 1, CGFloat(progress) * size.width))
                     ctx.fill(
                         Path(roundedRect: CGRect(x: headX - 1, y: 2, width: 2, height: size.height - 4), cornerRadius: 1),
@@ -1206,25 +1315,25 @@ private struct AudioStudioWaveformAndTimecodeLeafView: View {
                             let startF = max(0, min(1, Double(val.startLocation.x / max(1, geo.size.width))))
                             let curF = max(0, min(1, Double(val.location.x / max(1, geo.size.width))))
                             hoverFraction = curF
-                            onEnsureActive(false)
                             guard duration > 0 else { return }
 
-                            if abs(val.translation.width) >= 6 {
+                            if abs(val.translation.width) >= 4 && abs(val.translation.width) >= abs(val.translation.height) {
+                                onEnsureActive(false)
                                 isDraggingRange = true
                                 let lo = min(startF, curF)
                                 let hi = max(startF, curF)
-                                onSetInOut(lo * duration, hi * duration)
-                            } else if !isDraggingRange {
-                                onSeek(curF * duration)
+                                if (hi - lo) * timeline.length > 0.02 {
+                                    onSetInOut(timeline.time(at: lo), timeline.time(at: hi))
+                                }
                             }
                         }
                         .onEnded { val in
                             let curF = max(0, min(1, Double(val.location.x / max(1, geo.size.width))))
                             if isDraggingRange {
                                 onCommitRange()
-                            } else if duration > 0 {
+                            } else if duration > 0, abs(val.translation.height) < 4, abs(val.translation.width) < 4 {
                                 onEnsureActive(true)
-                                onSeek(curF * duration)
+                                onSeek(timeline.time(at: curF))
                             }
                             isDraggingRange = false
                         }
@@ -1241,12 +1350,12 @@ private struct AudioStudioWaveformAndTimecodeLeafView: View {
 
             // Timecode & Hint Row
             HStack {
-                Text(TroveFormat.duration(effectiveCurrentTime))
+                Text(ClipTimeline.timecode(timeline.zoomed ? timeline.start : effectiveCurrentTime))
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer()
                 if let hf = hoverFraction, duration > 0 {
-                    Text(TroveL10n.f("audio.stage.hover_time", fallback: "光标 %@ · 拖动可框选 I..O 切片", TroveFormat.duration(hf * duration)))
+                    Text(TroveL10n.f("audio.stage.hover_time", fallback: "光标 %@ · 拖动可框选 I..O 切片", ClipTimeline.timecode(timeline.time(at: hf))))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else if isLoadingPeaks && peaks144.isEmpty {
@@ -1254,12 +1363,12 @@ private struct AudioStudioWaveformAndTimecodeLeafView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text(TroveL10n.t("audio.stage.wave_hint", fallback: "点击跳转 · 拖拽框选 I..O 选区并直接拖出无损 WAV"))
+                    Text(ClipText.t(timeline.zoomed && peaks144.isEmpty ? "noPeaks" : "hint"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text(TroveFormat.duration(duration))
+                Text(ClipTimeline.timecode(timeline.end))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -1319,7 +1428,7 @@ private struct AudioStudioTranscriptSegmentsView: View {
     let segments: [TranscriptSegment]
     let isActiveInEngine: Bool
     let rowFill: Color
-    let onJumpToSegment: (Double) -> Void
+    let onJumpToSegment: (TranscriptSegment) -> Void
 
     @ViewState private var activeSegmentIndex: Int? = nil
 
@@ -1329,7 +1438,7 @@ private struct AudioStudioTranscriptSegmentsView: View {
                 ForEach(Array(segments.enumerated()), id: \.offset) { offset, seg in
                     let isCurrentSeg = isActiveInEngine && activeSegmentIndex == offset
                     Button {
-                        onJumpToSegment(seg.startSec)
+                        onJumpToSegment(seg)
                     } label: {
                         HStack(spacing: 4) {
                             Text(TroveViewFormatters.preciseTime(seg.startSec))
@@ -1347,7 +1456,7 @@ private struct AudioStudioTranscriptSegmentsView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .help(TroveL10n.f("audio.ai.jump_to_seg", fallback: "点击跳转至 %@ 播放", TroveViewFormatters.preciseTime(seg.startSec)))
+                    .help(ClipText.t("selectTranscript"))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

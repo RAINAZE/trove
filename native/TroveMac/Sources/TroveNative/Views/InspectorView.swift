@@ -19,12 +19,28 @@ struct InspectorView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var inspector: InspectorState
     @ObservedObject private var selectionState: SelectionState
+    @ObservedObject private var searchDSL: SearchDSLStore
+    @ObservedObject private var cloudSync: CloudSyncStore
+    @ObservedObject private var cloudHydration: ICloudHydrationManager
+    @ObservedObject private var toastHud: ToastHudStore
+    @ObservedObject private var extendedMeta: ExtendedMetadataStore
+    @ObservedObject private var metadataClipboard = InspectorMetadataClipboard.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("trove.inspector.focusMode") private var focusModeRaw: String = InspectorFocusMode.all.rawValue
+
+    private var focusMode: InspectorFocusMode {
+        InspectorFocusMode(rawValue: focusModeRaw) ?? .all
+    }
 
     init(appState: AppState, inspector: InspectorState) {
         self.appState = appState
         self.inspector = inspector
         self._selectionState = ObservedObject(wrappedValue: appState.selectionState)
+        self._searchDSL = ObservedObject(wrappedValue: appState.searchDSL)
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
+        self._cloudHydration = ObservedObject(wrappedValue: appState.cloudHydration)
+        self._toastHud = ObservedObject(wrappedValue: appState.toastHud)
+        self._extendedMeta = ObservedObject(wrappedValue: appState.extendedMeta)
     }
 
     @ViewState private var copiedHex: String?
@@ -32,7 +48,6 @@ struct InspectorView: View {
     @ViewState private var isPreviewHovered: Bool = false
     @ViewState private var isMoreMenuHovered: Bool = false
     @ViewState private var isAddFolderHovered: Bool = false
-    @ViewState private var isBatchFolderHovered: Bool = false
     @ViewState private var knnRecs: [KNNRecommendation] = []
     @ViewState private var knnTargetIdx: UInt32?
     @ViewState private var isLoadingKNN: Bool = false
@@ -40,26 +55,24 @@ struct InspectorView: View {
     @ViewState private var knnTask: Task<Void, Never>?
     @ViewState private var singleOCRTask: Task<Void, Never>?
     @ViewState private var batchMetricsTask: Task<Void, Never>?
-    @ViewState private var batchTriage: TriageFlag = .none
     @ViewState private var batchAnnotationDraft: String = ""
     @ViewState private var batchAnnotationMode: BatchAnnotationMode = .append
     @ViewState private var expandedAIPromptMeta: ItemAIMetaInfo? = nil
-    @ViewState private var cachedBatchMetrics: BatchSelectionMetrics = BatchSelectionMetrics(
-        count: 0,
-        totalBytes: 0,
-        uniformStar: 0,
-        uniformTriage: TriageFlag.none,
-        unionTags: []
-    )
-    @ViewState private var cachedBatchCommonTags: [String] = []
-    @ViewState private var cachedBatchCommonFolders: [String] = []
-    @ViewState private var cachedBatchCloudOnlyIds: [String] = []
-    @ViewState private var cachedBatchDownloadedIds: [String] = []
+    @ViewState private var cachedBatchMetrics: SelectionSummary?
+    @ViewState private var batchMetricsProgress = 0
+    @ViewState private var batchMetricsError: String?
     @ViewState private var lastSubmittedURLKey: String? = nil
     @ViewState private var isCommittingURL: Bool = false
     @ViewState private var showVisualRadarPopover: Bool = false
     @ViewState private var selectedExtendedMeta: WallCardExtendedMeta? = nil
     @ViewState private var selectedExtendedMetaItemId: String = ""
+    @ViewState private var selectedC2PAInfo: AssetC2PAInfo? = nil
+    @ViewState private var selectedC2PAItemId: String = ""
+    @ViewState private var pendingClearBatchAnnotationsCount: Int? = nil
+    @ViewState private var showMetadataPastePopover: Bool = false
+    @ViewState private var isEditingInlineTitle: Bool = false
+    @ViewState private var inlineTitleDraft: String = ""
+    @ViewState private var inlineTitleItemIdx: UInt32? = nil
 
     private var animationsEnabled: Bool {
         appState.displayOptions.enableAnimations
@@ -81,6 +94,31 @@ struct InspectorView: View {
                 expandedAIPromptMeta = nil
             }
         }
+        .confirmationDialog(
+            TroveL10n.f("inspector.s2.batch_note.clear_alert.title", fallback: "确认清空已选 %lld 项素材的全部注释？", pendingClearBatchAnnotationsCount ?? 0),
+            isPresented: Binding(
+                get: { pendingClearBatchAnnotationsCount != nil },
+                set: { if !$0 { pendingClearBatchAnnotationsCount = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(TroveL10n.t("inspector.s2.batch_note.clear_alert.confirm", fallback: "确认清空"), role: .destructive) {
+                pendingClearBatchAnnotationsCount = nil
+                batchAnnotationDraft = ""
+                Task { @MainActor in
+                    _ = await appState.batchUpdateAnnotation("")
+                }
+            }
+            Button(TroveL10n.t("inspector.s2.common.cancel", fallback: "取消"), role: .cancel) {
+                pendingClearBatchAnnotationsCount = nil
+            }
+        } message: {
+            Text(TroveL10n.f(
+                "inspector.s2.batch_note.clear_alert.message",
+                fallback: "此操作将移除这 %lld 项现有的注释文本（可用 ⌘Z 撤销）。",
+                pendingClearBatchAnnotationsCount ?? 0
+            ))
+        }
         .onAppear {
             if selectionState.selectedItemIndices.count > 1 {
                 refreshBatchMetricsCache(debounce: false)
@@ -95,23 +133,28 @@ struct InspectorView: View {
             else {
                 selectedExtendedMeta = nil
                 selectedExtendedMetaItemId = ""
+                selectedC2PAInfo = nil
+                selectedC2PAItemId = ""
                 return
             }
-            let fetched: (id: String, meta: WallCardExtendedMeta?) = await Task.detached(priority: .utility) {
+            let fetched: (id: String, meta: WallCardExtendedMeta?, c2pa: AssetC2PAInfo?) = await Task.detached(priority: .utility) {
                 let iid = lib.itemId(itemIdx: idx) ?? ""
                 let slab = lib.itemsCardExtendedMetaSlab(
                     itemIndices: [idx],
                     fieldsMask: CardMetaSlabMask.sparseRAMMask
                 )
-                return (iid, slab.first ?? nil)
+                let c2pa = iid.isEmpty ? nil : lib.getC2PA(assetId: iid)
+                return (iid, slab.first ?? nil, c2pa)
             }.value
             guard !Task.isCancelled else { return }
             selectedExtendedMetaItemId = fetched.id
             selectedExtendedMeta = fetched.meta
+            selectedC2PAItemId = fetched.id
+            selectedC2PAInfo = fetched.c2pa
         }
         .troveOnChange(of: selectionState.selectedItemIndices) { _, nextSel in
-            batchTriage = .none
             batchAnnotationDraft = ""
+            cachedBatchMetrics = nil
             lastSubmittedURLKey = nil
             showVisualRadarPopover = false
             clearCopiedHex()
@@ -127,8 +170,16 @@ struct InspectorView: View {
             clearCopiedHex()
             resetIntelligenceTasks()
         }
+        .troveOnChange(of: appState.libraryPath) { _, _ in
+            clearBatchMetricsCache()
+            if selectionState.selectedItemIndices.count > 1 { refreshBatchMetricsCache() }
+        }
+        .troveOnChange(of: appState.privacyVault.stateRevision) { _, _ in
+            cachedBatchMetrics = nil
+            if selectionState.selectedItemIndices.count > 1 { refreshBatchMetricsCache() }
+        }
         .troveOnChange(of: appState.layoutRevision) { _, _ in
-            if selectionState.selectedItemIndices.count > 1 {
+            if selectionState.selectedItemIndices.count > 1, cachedBatchMetrics?.revision != appState.libHandle?.rev {
                 refreshBatchMetricsCache(debounce: true)
             }
         }
@@ -156,9 +207,12 @@ struct InspectorView: View {
         if #available(macOS 14.0, *) {
             view.inspectorColumnWidth(
                 min: TroveGlassTokens.inspectorMinWidth,
-                ideal: TroveGlassTokens.inspectorIdealWidth,
+                ideal: appState.workbench.inspectorWidth ?? TroveGlassTokens.inspectorIdealWidth,
                 max: TroveGlassTokens.inspectorMaxWidth
             )
+            .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width in
+                if width >= TroveGlassTokens.inspectorMinWidth { appState.workbench.inspectorWidth = min(width, TroveGlassTokens.inspectorMaxWidth) }
+            }
         } else {
             view
         }
@@ -171,7 +225,9 @@ struct InspectorView: View {
     }
 
     private func commitURLDraftIfNeeded(savedURL: String, itemId: String) {
-        guard appState.isWritable else { return }
+        guard appState.isWritable, !itemId.isEmpty else { return }
+        // Guard against stale focus-loss callbacks firing after selection already switched to another item.
+        guard (inspector.selectedDetail?["id"] as? String) == itemId else { return }
         let trimmed = inspector.urlDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != savedURL else { return }
         let dedupKey = "\(itemId)|\(trimmed)"
@@ -181,208 +237,56 @@ struct InspectorView: View {
         let val = inspector.urlDraft
         Task { @MainActor in
             defer { isCommittingURL = false }
-            _ = await appState.updateSelectedURL(val)
+            _ = await appState.updateItemURL(itemId: itemId, url: val)
         }
     }
 
     private func clearBatchMetricsCache() {
         batchMetricsTask?.cancel()
         batchMetricsTask = nil
-        cachedBatchMetrics = BatchSelectionMetrics(
-            count: 0,
-            totalBytes: 0,
-            uniformStar: 0,
-            uniformTriage: TriageFlag.none,
-            unionTags: []
-        )
-        cachedBatchCommonTags = []
-        cachedBatchCommonFolders = []
-        cachedBatchCloudOnlyIds = []
-        cachedBatchDownloadedIds = []
+        cachedBatchMetrics = nil
+        batchMetricsError = nil
+        batchMetricsProgress = 0
     }
 
-    private struct BatchMetricsAggregate: Sendable {
-        let metrics: BatchSelectionMetrics
-        let commonTags: [String]
-        let commonFolders: [String]
-        let cloudOnlyIds: [String]
-        let downloadedIds: [String]
-    }
-
-    private func refreshBatchMetricsCache(debounce: Bool = true) {
+    private func refreshBatchMetricsCache(debounce: Bool = true, reorder: Bool = false) {
         batchMetricsTask?.cancel()
-        batchMetricsTask = nil
-
-        let sel = selectionState.selectedItemIndices
-        guard sel.count > 1, let lib = appState.libHandle else {
+        let selection = selectionState.selectedItemIndices
+        guard selection.count > 1, let lib = appState.libHandle else {
             clearBatchMetricsCache()
             return
         }
-
-        let selVersion = selectionState.selectionVersion
-        let primaryIdx = selectionState.primarySelectedIndex
-        let triageFlagsMap = appState.extendedMeta.doc.triageFlags
-        let isICloud = appState.isICloudLibrary
-        let residencyMap = isICloud ? appState.cloudItemResidencyById : [:]
-
+        batchMetricsError = nil
+        batchMetricsProgress = 0
         batchMetricsTask = Task { @MainActor in
-            if debounce {
-                try? await Task.sleep(nanoseconds: 80_000_000)
-                guard !Task.isCancelled else { return }
+            if debounce { try? await Task.sleep(nanoseconds: 80_000_000) }
+            guard !Task.isCancelled, lib === appState.libHandle else { return }
+            let hidden = appState.privacyVault.hiddenFolderIds(
+                folderTree: appState.folderTree, libraryKey: appState.currentVaultLibraryKey
+            )
+            do {
+                let data = try await SelectionSummary.read(
+                    lib: lib, selection: selection, hidden: hidden,
+                    triage: extendedMeta.allTriageFlagsRaw,
+                    residency: appState.supportsCloudHydration ? cloudSync.cloudItemResidencyById : [:],
+                    folderNames: appState.summary.folderById.mapValues(\.name),
+                    previous: reorder ? nil : cachedBatchMetrics
+                ) { n in
+                    if !Task.isCancelled { batchMetricsProgress = n }
+                }
+                guard !Task.isCancelled, lib === appState.libHandle,
+                      selectionState.selectedItemIndices == selection else { return }
+                guard data.revision == lib.rev else {
+                    refreshBatchMetricsCache()
+                    return
+                }
+                cachedBatchMetrics = data
+            } catch {
+                guard !Task.isCancelled, lib === appState.libHandle else { return }
+                batchMetricsError = error.localizedDescription
+                cachedBatchMetrics = nil
             }
-
-            let agg = await Task.detached(priority: .userInitiated) { () -> BatchMetricsAggregate in
-                let sampleCap = 400
-                var bytes: Int64 = 0
-                var firstStar: Int? = nil
-                var starMixed = false
-                var firstTriage: TriageFlag? = nil
-                var triageMixed = false
-                var tagCounts: [String: (display: String, count: Int)] = [:]
-
-                var commonTagsInitialized = false
-                var commonTagOrder: [String] = []
-                var commonTagLowSet = Set<String>()
-
-                var commonFoldersInitialized = false
-                var commonFolderOrder: [String] = []
-                var commonFolderSet = Set<String>()
-
-                var cloudOnly: [String] = []
-                var downloaded: [String] = []
-
-                // Visit primary item first (if present) so common-tag ordering stays intuitive without sorting N items.
-                var orderedSample: [UInt32] = []
-                orderedSample.reserveCapacity(min(sel.count, sampleCap))
-                if let p = primaryIdx, sel.contains(p) {
-                    orderedSample.append(p)
-                }
-                for idx in sel {
-                    if orderedSample.count >= sampleCap { break }
-                    if idx != primaryIdx {
-                        orderedSample.append(idx)
-                    }
-                }
-
-                for idx in orderedSample {
-                    if Task.isCancelled { break }
-                    guard let b = lib.itemBrief(itemIdx: idx) else { continue }
-                    bytes += b.size ?? 0
-
-                    let s = b.star ?? 0
-                    if let fs = firstStar {
-                        if fs != s { starMixed = true }
-                    } else {
-                        firstStar = s
-                    }
-
-                    let rawTriage = triageFlagsMap[b.id] ?? 0
-                    let tri = TriageFlag(rawValue: rawTriage) ?? .none
-                    if let ft = firstTriage {
-                        if ft != tri { triageMixed = true }
-                    } else {
-                        firstTriage = tri
-                    }
-
-                    if !commonTagsInitialized {
-                        commonTagsInitialized = true
-                        for t in b.tags {
-                            let low = t.lowercased()
-                            if !low.isEmpty && commonTagLowSet.insert(low).inserted {
-                                commonTagOrder.append(t)
-                            }
-                        }
-                    } else if !commonTagLowSet.isEmpty {
-                        var itemLow = Set<String>()
-                        itemLow.reserveCapacity(b.tags.count)
-                        for t in b.tags {
-                            itemLow.insert(t.lowercased())
-                        }
-                        commonTagLowSet.formIntersection(itemLow)
-                    }
-
-                    for t in b.tags {
-                        let low = t.lowercased()
-                        if let cur = tagCounts[low] {
-                            tagCounts[low] = (cur.display, cur.count + 1)
-                        } else {
-                            tagCounts[low] = (t, 1)
-                        }
-                    }
-
-                    if !commonFoldersInitialized {
-                        commonFoldersInitialized = true
-                        for fid in b.folders where !fid.isEmpty {
-                            if commonFolderSet.insert(fid).inserted {
-                                commonFolderOrder.append(fid)
-                            }
-                        }
-                    } else if !commonFolderSet.isEmpty {
-                        commonFolderSet.formIntersection(b.folders)
-                    }
-
-                    if isICloud && !b.id.isEmpty {
-                        let res = residencyMap[b.id] ?? .localOnly
-                        if res.isCloudOnly {
-                            cloudOnly.append(b.id)
-                        } else if res == .downloadedSynced {
-                            downloaded.append(b.id)
-                        }
-                    }
-                }
-
-                // For iCloud selections larger than sampleCap, still collect residency IDs for the remaining items.
-                if isICloud && sel.count > sampleCap && !residencyMap.isEmpty && !Task.isCancelled {
-                    let sampledSet = Set(orderedSample)
-                    for idx in sel where !sampledSet.contains(idx) {
-                        if Task.isCancelled { break }
-                        guard let iid = lib.itemId(itemIdx: idx), !iid.isEmpty else { continue }
-                        let res = residencyMap[iid] ?? .localOnly
-                        if res.isCloudOnly {
-                            cloudOnly.append(iid)
-                        } else if res == .downloadedSynced {
-                            downloaded.append(iid)
-                        }
-                    }
-                }
-
-                let sortedUnion = tagCounts.values
-                    .sorted {
-                        $0.count != $1.count
-                            ? $0.count > $1.count
-                            : $0.display.localizedCaseInsensitiveCompare($1.display) == .orderedAscending
-                    }
-                    .map { (tag: $0.display, count: $0.count) }
-
-                let commonTags = commonTagOrder.filter { commonTagLowSet.contains($0.lowercased()) }
-                let commonFolders = commonFolderOrder.filter { commonFolderSet.contains($0) }
-
-                let metrics = BatchSelectionMetrics(
-                    count: sel.count,
-                    totalBytes: bytes,
-                    uniformStar: starMixed ? nil : (firstStar ?? 0),
-                    uniformTriage: triageMixed ? nil : (firstTriage ?? TriageFlag.none),
-                    unionTags: sortedUnion
-                )
-                return BatchMetricsAggregate(
-                    metrics: metrics,
-                    commonTags: commonTags,
-                    commonFolders: commonFolders,
-                    cloudOnlyIds: cloudOnly,
-                    downloadedIds: downloaded
-                )
-            }.value
-
-            guard !Task.isCancelled,
-                  selectionState.selectionVersion == selVersion,
-                  selectionState.selectedItemIndices.count > 1
-            else { return }
-
-            cachedBatchMetrics = agg.metrics
-            cachedBatchCommonTags = agg.commonTags
-            cachedBatchCommonFolders = agg.commonFolders
-            cachedBatchCloudOnlyIds = agg.cloudOnlyIds
-            cachedBatchDownloadedIds = agg.downloadedIds
+            batchMetricsTask = nil
         }
     }
 
@@ -426,6 +330,8 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 15) {
             if appState.libHandle == nil {
                 emptyLibraryOverview
+            } else if appState.isPeopleCanvas {
+                PeopleInspector(appState: appState, store: appState.peopleWorkspace, engine: appState.faceEngine)
             } else if selectionState.selectedItemIndices.count > 1 {
                 batchInspectorView
             } else if let detail = inspector.selectedDetail,
@@ -468,7 +374,7 @@ struct InspectorView: View {
                 appState: appState
             )
             guard !Task.isCancelled, appState.primarySelectedIndex == itemIdx else { return }
-            if text == nil || text?.isEmpty == true {
+            if text == "" {
                 appState.showToast(TroveL10n.t("inspector.s2.ocr.no_text", fallback: "未检测到图片文字"))
             }
         }
@@ -490,6 +396,11 @@ struct InspectorView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            Button(TroveL10n.t("menu.open_library", fallback: "打开资源库…")) {
+                appState.openLibraryPanel()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 36)
@@ -512,8 +423,23 @@ struct InspectorView: View {
         let origPath = inspector.selectedOriginalPath
         let detailPrivacy = appState.itemPrivacyFlags(from: detail)
         let hasOCR = (appState.extendedMeta.ocrCache[iid]?.isEmpty == false)
+        let isInLightboxStage = (appState.lightboxItemIdx == itemIdx)
+            || (WorkspaceWindowManager.shared.detachedLightboxItemIdx == itemIdx)
+        let activeFocus = focusMode
+        let showTechSections = (activeFocus != .essential)
+        let showFullSections = (activeFocus == .all)
 
-        previewAndIdentitySection(detail: detail, itemIdx: itemIdx, privacy: detailPrivacy)
+        let parsedPayload = TroveLibraryHandle.parsePayload(from: detail)
+        inspectorFocusAndClipboardBar(detail: detail, itemId: iid)
+        if !appState.searchText.isEmpty || appState.isSemanticOrSimilarityActive
+            || appState.filters.peopleQuery != nil || appState.filters.person != nil {
+            SemanticEvidenceRow(app: appState, index: itemIdx, id: iid)
+        }
+
+        previewAndIdentitySection(
+            detail: detail, itemIdx: itemIdx, privacy: detailPrivacy,
+            traits: traits, parsedPayload: parsedPayload
+        )
 
         InspectorPhase1OutboundBar(
             appState: appState,
@@ -527,6 +453,27 @@ struct InspectorView: View {
             domainMeta: domainMeta,
             originalPath: origPath
         )
+
+        if activeFocus == .colorAndTech {
+            colorSections(detail: detail, itemIdx: itemIdx)
+        }
+
+        TroveGlassDivider()
+        ratingAndTriageSection(
+            star: detail["star"] as? Int ?? 0,
+            triage: extendedMeta.triageFlag(for: iid),
+            itemID: iid
+        )
+
+        TroveGlassDivider()
+        tagsAndFoldersSection(detail: detail, iid: iid)
+
+        TroveGlassDivider()
+        annotationSection(detail: detail)
+
+        if showFullSections {
+            colorSections(detail: detail, itemIdx: itemIdx)
+        }
 
         if !members.isEmpty || compoundKind != .none {
             TroveGlassDivider()
@@ -588,7 +535,8 @@ struct InspectorView: View {
                 members: members,
                 domainMeta: domainMeta,
                 traits: traits,
-                animationsEnabled: animationsEnabled
+                animationsEnabled: animationsEnabled,
+                isInLightboxStage: isInLightboxStage
             )
         }
 
@@ -614,7 +562,8 @@ struct InspectorView: View {
                 compoundKind: compoundKind,
                 members: members,
                 traits: traits,
-                animationsEnabled: animationsEnabled
+                animationsEnabled: animationsEnabled,
+                isInLightboxStage: isInLightboxStage
             )
         }
 
@@ -637,11 +586,16 @@ struct InspectorView: View {
                 compoundKind: compoundKind,
                 domainMeta: domainMeta,
                 traits: traits,
-                animationsEnabled: animationsEnabled
+                animationsEnabled: animationsEnabled,
+                isInLightboxStage: isInLightboxStage
             )
         }
 
-        if domain == .creativeAi
+        let parsedLinks = TroveLibraryHandle.parseLinks(from: detail)
+        let isPureNonWorkflowVirtual = (parsedPayload != nil && parsedPayload?.typedKind != .comfyWorkflow)
+
+        if !isPureNonWorkflowVirtual && (
+            domain == .creativeAi
             || AssetTaxonomy.creativeToolExts.contains(normExt)
             || traits.contains(.lut3D)
             || traits.contains(.aigcModel)
@@ -649,7 +603,7 @@ struct InspectorView: View {
             || traits.contains(.workflowGraph)
             || traits.contains(.shaderLive)
             || domainMeta?.aigcArch != nil
-        {
+        ) {
             TroveGlassDivider()
             InspectorCreativeToolsSection(
                 appState: appState,
@@ -659,21 +613,16 @@ struct InspectorView: View {
                 originalPath: origPath,
                 domainMeta: domainMeta,
                 traits: traits,
-                animationsEnabled: animationsEnabled
+                animationsEnabled: animationsEnabled,
+                isInLightboxStage: isInLightboxStage
             )
         }
 
-        let parsedPayload = TroveLibraryHandle.parsePayload(from: detail)
-        let parsedLinks = TroveLibraryHandle.parseLinks(from: detail)
-
-        if domain == .textCode
-            || AssetTaxonomy.docExts.contains(normExt)
-            || AssetTaxonomy.codeExts.contains(normExt)
-            || domainMeta?.codeLang != nil
-            || domainMeta?.pageCount != nil
+        let hasTextDocContent = (domainMeta?.codeLang?.isEmpty == false)
+            || ((domainMeta?.pageCount ?? 0) > 0)
             || !(parsedPayload?.promptVariables.isEmpty ?? true)
-            || !parsedLinks.isEmpty
-        {
+
+        if showTechSections && hasTextDocContent {
             TroveGlassDivider()
             InspectorTextDocAndLinksSection(
                 appState: appState,
@@ -687,12 +636,12 @@ struct InspectorView: View {
             )
         }
 
-        if domain == .webArchive
+        if showFullSections && (domain == .webArchive
             || AssetTaxonomy.webArchiveExts.contains(normExt)
             || compoundKind == .archiveContainer
             || traits.contains(.archiveInspectable)
             || traits.contains(.webBookmark)
-            || traits.contains(.sandboxActive)
+            || traits.contains(.sandboxActive))
         {
             TroveGlassDivider()
             InspectorWebArchiveSection(
@@ -707,30 +656,15 @@ struct InspectorView: View {
             )
         }
 
-        if let payload = parsedPayload {
+        if showTechSections, let payload = parsedPayload {
             TroveGlassDivider()
             virtualPayloadSummarySection(itemIdx: itemIdx, itemId: iid, payload: payload)
         }
 
         TroveGlassDivider()
-        ratingAndTriageSection(detail: detail, iid: iid)
+        metadataSection(detail: detail, itemIdx: itemIdx)
 
-        TroveGlassDivider()
-        tagsAndFoldersSection(detail: detail, iid: iid)
-
-        TroveGlassDivider()
-        annotationSection(detail: detail)
-
-        let pals = (detail["palettes"] as? [[String: Any]]) ?? []
-        if !pals.isEmpty {
-            TroveGlassDivider()
-            palettesSection(pals: pals, itemIdx: itemIdx)
-        }
-
-        TroveGlassDivider()
-        metadataSection(detail: detail)
-
-        if let exif = TroveLibraryHandle.parseExif(from: detail), !exif.isEmpty {
+        if showTechSections, let exif = TroveLibraryHandle.parseExif(from: detail), !exif.isEmpty {
             TroveGlassDivider()
             exifMetadataSection(exif: exif)
         }
@@ -742,89 +676,191 @@ struct InspectorView: View {
             || ((detail["has_c2pa"] as? Bool) == true)
             || (activeSlabMeta?.c2pa != nil)
 
-        if let extSlab = activeSlabMeta, (extSlab.quality != nil || extSlab.aiEnrichment != nil) {
-            TroveGlassDivider()
-            InspectorExtendedMetaHighlightsSection(
-                appState: appState,
-                extendedMeta: extSlab,
-                animationsEnabled: animationsEnabled
-            )
-        }
-
         let parsedAIMeta = TroveLibraryHandle.parseAIMeta(from: detail)
-        if let aiMeta = parsedAIMeta, !aiMeta.isEmpty {
+        if showTechSections, let aiMeta = parsedAIMeta, !aiMeta.isEmpty {
             TroveGlassDivider()
             aiMetadataSection(aiMeta: aiMeta, hasC2PA: hasC2PAProvenance)
         }
 
-        InspectorC2PAProvenanceSection(
-            appState: appState,
-            itemId: iid,
-            hintHasC2PA: hasC2PAProvenance,
-            slabSummary: activeSlabMeta?.c2pa,
-            animationsEnabled: animationsEnabled
-        )
+        if showFullSections {
+            InspectorC2PAProvenanceSection(
+                appState: appState,
+                itemId: iid,
+                hintHasC2PA: hasC2PAProvenance,
+                slabSummary: activeSlabMeta?.c2pa,
+                preloadedC2PA: selectedC2PAInfo,
+                preloadedItemId: selectedC2PAItemId,
+                animationsEnabled: animationsEnabled
+            )
 
-        TroveGlassDivider()
-        InspectorRevisionChainSection(
-            appState: appState,
-            itemId: iid,
-            slabRevisionCount: activeSlabMeta?.revisionCount,
-            animationsEnabled: animationsEnabled
-        )
+            TroveGlassDivider()
+            InspectorRevisionChainSection(
+                appState: appState,
+                itemId: iid,
+                itemName: name,
+                masterPath: origPath,
+                slabRevisionCount: activeSlabMeta?.revisionCount,
+                animationsEnabled: animationsEnabled
+            )
 
-        TroveGlassDivider()
-        InspectorAssetLineageSection(
-            appState: appState,
-            itemId: iid,
-            normExt: normExt,
-            links: parsedLinks,
-            slabLinkCount: activeSlabMeta?.linkCount,
-            hasAIMeta: !(parsedAIMeta?.isEmpty ?? true),
-            animationsEnabled: animationsEnabled
-        )
+            TroveGlassDivider()
+            InspectorAssetLineageSection(
+                appState: appState,
+                itemId: iid,
+                normExt: normExt,
+                links: parsedLinks,
+                slabLinkCount: activeSlabMeta?.linkCount,
+                hasAIMeta: !(parsedAIMeta?.isEmpty ?? true),
+                animationsEnabled: animationsEnabled
+            )
 
-        TroveGlassDivider()
-        InspectorIntelligenceSection(
-            appState: appState,
-            faceEngine: appState.faceEngine,
-            aiModels: appState.aiModels,
-            semanticEngine: appState.semanticEngine,
-            vision: appState.vision,
-            itemIdx: itemIdx,
-            iid: iid,
-            hasOCR: hasOCR,
-            knnRecs: $knnRecs,
-            knnTargetIdx: knnTargetIdx,
-            isLoadingKNN: isLoadingKNN,
-            knnEmptyAfterRun: knnEmptyAfterRun,
-            onRunKNN: { runKNN(for: itemIdx) },
-            onRunSingleOCR: { runSingleOCR(for: itemIdx) }
-        )
+            TroveGlassDivider()
+            InspectorUniversalAppearancesSection(
+                appState: appState,
+                itemId: iid,
+                normExt: normExt,
+                hasC2PAHint: hasC2PAProvenance,
+                animationsEnabled: animationsEnabled
+            )
 
-        TroveGlassDivider()
-        InspectorVisualRadarSection(
-            appState: appState,
-            itemIdx: itemIdx,
-            aiAllowed: detailPrivacy.aiIndexingAllowed
-        ) { weights in
-            closeLightboxIfOpenForNavigation()
-            appState.findVisualRadarSimilar(itemIdx: itemIdx, weights: weights)
+            TroveGlassDivider()
+            InspectorIntelligenceSection(
+                appState: appState,
+                faceEngine: appState.faceEngine,
+                aiModels: appState.aiModels,
+                semanticEngine: appState.semanticEngine,
+                vision: appState.vision,
+                itemIdx: itemIdx,
+                iid: iid,
+                hasOCR: hasOCR,
+                knnRecs: $knnRecs,
+                knnTargetIdx: knnTargetIdx,
+                isLoadingKNN: isLoadingKNN,
+                knnEmptyAfterRun: knnEmptyAfterRun,
+                onRunKNN: { runKNN(for: itemIdx) },
+                onRunSingleOCR: { runSingleOCR(for: itemIdx) }
+            )
+
+            TroveGlassDivider()
+            InspectorVisualRadarSection(
+                appState: appState,
+                itemIdx: itemIdx,
+                aiAllowed: detailPrivacy.aiIndexingAllowed
+            ) { weights in
+                closeLightboxIfOpenForNavigation()
+                appState.findVisualRadarSimilar(itemIdx: itemIdx, weights: weights)
+            }
         }
 
-        TroveGlassDivider()
-        InspectorSmartCullingAndVLMCard(
-            appState: appState,
-            smartCulling: SmartCullingEngine.shared,
-            localVLM: LocalVLMHub.shared,
-            itemIdx: itemIdx,
-            itemId: iid,
-            aiAllowed: detailPrivacy.aiIndexingAllowed
-        )
+        if showTechSections {
+            TroveGlassDivider()
+            InspectorSmartCullingAndVLMCard(
+                appState: appState,
+                smartCulling: SmartCullingEngine.shared,
+                localVLM: LocalVLMHub.shared,
+                itemIdx: itemIdx,
+                itemId: iid,
+                aiAllowed: detailPrivacy.aiIndexingAllowed,
+                extendedMeta: activeSlabMeta
+            )
+        }
     }
 
     @ViewBuilder
-    private func previewAndIdentitySection(detail: [String: Any], itemIdx: UInt32, privacy: ItemPrivacyFlags) -> some View {
+    private func colorSections(detail: [String: Any], itemIdx: UInt32) -> some View {
+        if let image = inspector.selectedImage {
+            TroveGlassDivider()
+            InspectorHistogramView(image: image)
+        }
+        if let palettes = detail["palettes"] as? [[String: Any]], !palettes.isEmpty {
+            TroveGlassDivider()
+            palettesSection(pals: palettes, itemIdx: itemIdx)
+        }
+    }
+
+    private func inspectorFocusAndClipboardBar(detail: [String: Any], itemId iid: String) -> some View {
+        let selection = Binding(
+            get: { focusMode },
+            set: { focusModeRaw = $0.rawValue }
+        )
+        return HStack(spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                TroveGlassSegmentedControl(
+                    options: InspectorFocusMode.allCases,
+                    selection: selection,
+                    title: { $0.label },
+                    compact: true,
+                    darkStage: false,
+                    equalWidth: false,
+                    animationsEnabled: animationsEnabled
+                )
+                .fixedSize()
+                Picker(TroveL10n.t("inspector.focus.label", fallback: "检查器模式"), selection: selection) {
+                    ForEach(InspectorFocusMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+            }
+            .help(TroveL10n.t("inspector.focus.help", fallback: "切换检查器信息密度：精简 / 色彩技术 / 完整"))
+
+            Spacer(minLength: 0)
+            if !iid.isEmpty {
+                TroveGlassIconButton(
+                    systemImage: "doc.on.clipboard",
+                    size: 24,
+                    iconSize: 11
+                ) {
+                    let tri = appState.extendedMeta.triageFlag(for: iid)
+                    metadataClipboard.capture(from: detail, triage: tri)
+                    appState.showToast(
+                        TroveL10n.t("inspector.meta_copy.done_toast", fallback: "已复制元数据（标签、评分、审片、文件夹与注释）")
+                    )
+                }
+                .help(TroveL10n.t("inspector.meta_copy.help", fallback: "复制当前素材元数据，可选择性粘贴到其他素材"))
+                .accessibilityLabel(TroveL10n.t("inspector.meta_copy.a11y", fallback: "复制元数据"))
+            }
+            metadataPasteButton(targetCount: 1)
+        }
+    }
+
+    @ViewBuilder
+    private func metadataPasteButton(targetCount: Int) -> some View {
+        if let snap = metadataClipboard.snapshot {
+            TroveGlassIconButton(
+                systemImage: "clipboard.fill",
+                size: 24,
+                iconSize: 11,
+                isActive: showMetadataPastePopover,
+                isDisabled: !appState.isWritable
+            ) {
+                showMetadataPastePopover.toggle()
+            }
+            .help(
+                appState.isWritable
+                    ? TroveL10n.f("inspector.meta_paste.help", fallback: "粘贴来自「%@」的元数据…", snap.sourceName)
+                    : appState.readOnlyReasonMessage
+            )
+            .accessibilityLabel(TroveL10n.t("inspector.meta_paste.a11y", fallback: "粘贴元数据"))
+            .popover(isPresented: $showMetadataPastePopover, arrowEdge: .leading) {
+                InspectorMetadataPastePopover(
+                    appState: appState,
+                    snapshot: snap,
+                    targetCount: targetCount
+                ) {
+                    showMetadataPastePopover = false
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func previewAndIdentitySection(
+        detail: [String: Any], itemIdx: UInt32, privacy: ItemPrivacyFlags,
+        traits: AssetTraits, parsedPayload: AssetPayloadRecord?
+    ) -> some View {
         let iid = (detail["id"] as? String) ?? ""
         let name = (detail["name"] as? String) ?? TroveL10n.t("inspector.s2.untitled", fallback: "未命名")
         let ext = (detail["ext"] as? String)?.uppercased() ?? ""
@@ -833,6 +869,11 @@ struct InspectorView: View {
         let sz = (detail["size"] as? NSNumber)?.int64Value ?? 0
         let dur = (detail["duration"] as? NSNumber)?.doubleValue ?? 0
         let inShelf = appState.shelfItemIds.contains(iid)
+        let repWire = (detail["representation"] as? String) ?? ""
+        let isVirtualAsset = (AssetRepresentation(wireKey: repWire) == .virtual)
+            || traits.contains(.isVirtual)
+            || (parsedPayload != nil && (inspector.selectedOriginalPath?.isEmpty ?? true))
+        let isAlreadyInLightbox = (appState.lightboxItemIdx == itemIdx)
 
         let summaryText: String = {
             var parts: [String] = []
@@ -852,6 +893,40 @@ struct InspectorView: View {
                         Image(nsImage: img)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
+                    } else if let payload = parsedPayload, !payload.swatchHexColors.isEmpty {
+                        // Direct rich swatch preview for virtual palette / gradient assets ([V-P1-11])
+                        let swatches = Array(payload.swatchHexColors.prefix(8))
+                        HStack(spacing: 4) {
+                            ForEach(Array(swatches.enumerated()), id: \.offset) { _, hex in
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(TroveFormat.colorFromName(hex) ?? Color.secondary)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                                            .allowsHitTesting(false)
+                                    )
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let payload = parsedPayload,
+                              !(payload.previewText.isEmpty && payload.bodyText.isEmpty)
+                    {
+                        // Direct typographic preview for virtual Prompt / Markdown / Code / Easing assets ([V-P1-11])
+                        let snippet = payload.previewText.isEmpty ? payload.bodyText : payload.previewText
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(payload.typedKind?.displayName ?? ext)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                            Text(snippet)
+                                .font(payload.typedKind == .codeSnippet || payload.typedKind == .easingCurve ? .caption2.monospaced() : .caption)
+                                .foregroundStyle(.primary.opacity(0.86))
+                                .lineLimit(6)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     } else {
                         ZStack {
                             thumbShape.fill(TroveGlassTokens.recessedWellFill)
@@ -873,7 +948,7 @@ struct InspectorView: View {
                         .allowsHitTesting(false)
                 )
 
-                if inspector.selectedImage != nil {
+                if inspector.selectedImage != nil && !isAlreadyInLightbox {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white)
@@ -884,7 +959,7 @@ struct InspectorView: View {
                                 .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.6)
                                 .allowsHitTesting(false)
                         )
-                        .padding(7)
+                        .padding(8)
                         .opacity(isPreviewHovered ? 1 : 0)
                         .allowsHitTesting(false)
                 }
@@ -896,49 +971,102 @@ struct InspectorView: View {
             .onTapGesture(count: 2) {
                 appState.performAssetOpenTrigger(.doubleClick, targetItemIdx: itemIdx)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                appState.performAssetOpenTrigger(.doubleClick, targetItemIdx: itemIdx)
+            }
             .accessibilityLabel(TroveL10n.f("inspector.s2.preview.a11y_label", fallback: "预览图 %@", name))
             .accessibilityHint(TroveL10n.t("inspector.s2.preview.a11y_hint", fallback: "双击按设定方式打开素材"))
 
-            if inspector.selectedImage != nil {
-                InspectorHistogramView(
-                    image: inspector.selectedImage,
-                    identityKey: "\(iid)-\(appState.layoutRevision)"
-                )
-            }
+            VStack(alignment: .leading, spacing: 4) {
+                if isEditingInlineTitle && inlineTitleItemIdx == itemIdx && appState.isWritable {
+                    HStack(spacing: 6) {
+                        TroveGlassTextField(
+                            placeholder: TroveL10n.t("inspector.s2.rename_inline_placeholder", fallback: "输入新名称…"),
+                            text: $inlineTitleDraft,
+                            font: .system(size: 13, weight: .semibold),
+                            autoFocusOnAppear: true,
+                            paddingH: 7,
+                            paddingV: 4,
+                            accessibilityLabelText: TroveL10n.t("inspector.s2.rename_item_a11y", fallback: "重命名素材"),
+                            onSubmit: {
+                                commitInlineTitleRename(itemIdx: itemIdx, originalName: name)
+                            }
+                        )
+                        .onExitCommand {
+                            isEditingInlineTitle = false
+                            inlineTitleItemIdx = nil
+                        }
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .top, spacing: 6) {
-                    Text(name)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .textSelection(.enabled)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    TroveGlassIconButton(
-                        systemImage: "pencil",
-                        size: 22,
-                        iconSize: 10.5,
-                        isDisabled: !appState.isWritable
-                    ) {
-                        appState.promptRenamePrimaryItem()
+                        TroveGlassIconButton(
+                            systemImage: "checkmark",
+                            size: 22,
+                            iconSize: 10.5,
+                            isActive: true
+                        ) {
+                            commitInlineTitleRename(itemIdx: itemIdx, originalName: name)
+                        }
+                        .help(TroveL10n.t("inspector.s2.common.save", fallback: "保存"))
+                        .accessibilityLabel(TroveL10n.t("inspector.s2.common.save", fallback: "保存"))
+
+                        TroveGlassIconButton(
+                            systemImage: "xmark",
+                            size: 22,
+                            iconSize: 10.5
+                        ) {
+                            isEditingInlineTitle = false
+                            inlineTitleItemIdx = nil
+                        }
+                        .help(TroveL10n.t("common.cancel", fallback: "取消"))
+                        .accessibilityLabel(TroveL10n.t("common.cancel", fallback: "取消"))
                     }
-                    .help(appState.isWritable ? TroveL10n.t("inspector.s2.rename_item_tip", fallback: "重命名条目") : appState.readOnlyReasonMessage)
-                    .accessibilityLabel(TroveL10n.t("inspector.s2.rename_item_a11y", fallback: "重命名素材"))
+                } else {
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(name)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onTapGesture(count: 2) {
+                                guard appState.isWritable else { return }
+                                inlineTitleDraft = name
+                                inlineTitleItemIdx = itemIdx
+                                isEditingInlineTitle = true
+                            }
+                        Spacer(minLength: 4)
+                        TroveGlassIconButton(
+                            systemImage: "pencil",
+                            size: 24,
+                            iconSize: 10.5,
+                            isDisabled: !appState.isWritable
+                        ) {
+                            inlineTitleDraft = name
+                            inlineTitleItemIdx = itemIdx
+                            isEditingInlineTitle = true
+                        }
+                        .help(appState.isWritable ? TroveL10n.t("inspector.s2.rename_item_tip", fallback: "重命名条目（回车确认，Esc 取消）") : appState.readOnlyReasonMessage)
+                        .accessibilityLabel(TroveL10n.t("inspector.s2.rename_item_a11y", fallback: "重命名素材"))
+                    }
                 }
 
                 Text(summaryText)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
 
-                if selectedExtendedMetaItemId == iid, let c2paSlab = selectedExtendedMeta?.c2pa {
+                let activeC2PA = (selectedC2PAItemId == iid) ? selectedC2PAInfo : nil
+                let activeC2PASlab = (selectedExtendedMetaItemId == iid) ? selectedExtendedMeta?.c2pa : nil
+                if activeC2PA?.hasC2PA == true || activeC2PASlab != nil {
                     InspectorC2PABadgePill(
-                        sourceType: c2paSlab.digitalSourceType,
-                        verifiedChain: false,
-                        issuer: c2paSlab.issuer
+                        sourceType: activeC2PA?.digitalSourceType ?? activeC2PASlab?.digitalSourceType ?? .unknown,
+                        verifiedChain: activeC2PA?.verifiedChain ?? false,
+                        issuer: activeC2PA?.issuer ?? activeC2PASlab?.issuer,
+                        trustStatus: activeC2PA?.trustStatus
                     )
                     .equatable()
                     .padding(.top, 2)
@@ -963,19 +1091,23 @@ struct InspectorView: View {
 
             ICloudItemResidencyCard(appState: appState, itemId: iid, itemIdx: itemIdx)
 
-            // Balanced 4-slot action bar engineered to fit cleanly at min 272pt inspector width without clipping.
-            HStack(spacing: 5) {
-                InspectorHeroActionPill(itemIdx: itemIdx, title: TroveL10n.t("inspector.s2.hero.lightbox", fallback: "大图"), systemImage: "arrow.up.left.and.arrow.down.right") {
-                    appState.openLightbox(itemIdx: itemIdx)
+            // Balanced action bar engineered to fit cleanly at min 272pt inspector width without clipping.
+            HStack(spacing: 6) {
+                if !isAlreadyInLightbox {
+                    InspectorHeroActionPill(itemIdx: itemIdx, title: TroveL10n.t("inspector.s2.hero.lightbox", fallback: "大图"), systemImage: "arrow.up.left.and.arrow.down.right") {
+                        appState.openLightbox(itemIdx: itemIdx)
+                    }
                 }
 
-                InspectorHeroActionPill(itemIdx: itemIdx, title: TroveL10n.t("inspector.s2.hero.quicklook", fallback: "预览"), systemImage: "eye") {
+                InspectorHeroActionPill(itemIdx: itemIdx, title: TroveL10n.t("inspector.s2.hero.quicklook", fallback: "预览"), systemImage: "eye", isDisabled: isVirtualAsset) {
                     appState.toggleQuickLook(itemIndices: [itemIdx])
                 }
+                .help(isVirtualAsset ? TroveL10n.t("virtual.materialize.help", fallback: "轻量内联资产无独立磁盘文件，可导出为实体文件") : "\(TroveL10n.termQuickLook) (⌥Space / ⌘Y)")
 
-                InspectorHeroActionPill(itemIdx: itemIdx, title: "Finder", systemImage: "folder") {
+                InspectorHeroActionPill(itemIdx: itemIdx, title: "Finder", systemImage: "folder", isDisabled: isVirtualAsset) {
                     appState.libHandle?.revealItem(itemIdx: itemIdx)
                 }
+                .help(isVirtualAsset ? TroveL10n.t("virtual.materialize.help", fallback: "轻量内联资产无独立磁盘文件，可导出为实体文件") : TroveL10n.t("inspector.scope.reveal_finder", fallback: "Finder 显示"))
 
                 Menu {
                     Button {
@@ -1023,7 +1155,7 @@ struct InspectorView: View {
                         Label(TroveL10n.t("inspector.s2.menu.export", fallback: "导出素材…"), systemImage: "square.and.arrow.up")
                     }
                     .disabled(appState.isInPlaceOfflineReadOnly)
-                    if appState.isICloudLibrary {
+                    if appState.supportsCloudHydration {
                         let res = appState.cloudResidency(forItemId: iid)
                         Divider()
                         if res.isCloudOnly {
@@ -1032,7 +1164,7 @@ struct InspectorView: View {
                             } label: {
                                 Label(TroveL10n.t("icloud.action.download_original", fallback: "下载原文件"), systemImage: "icloud.and.arrow.down")
                             }
-                        } else if res == .downloadedSynced {
+                        } else if res == .downloadedSynced && appState.supportsCloudEviction {
                             Button {
                                 Task { @MainActor in _ = await appState.evictItems(ids: [iid]) }
                             } label: {
@@ -1058,13 +1190,20 @@ struct InspectorView: View {
                             appState.moveSelectedToTrash()
                         } label: {
                             Label(
-                                appState.isInPlaceLibrary
-                                    ? TroveL10n.t("inspector.s2.action.remove_or_hide", fallback: "移除 / 隐藏…")
-                                    : TroveL10n.t("inspector.s2.action.move_to_trash", fallback: "移到废纸篓"),
+                                appState.moveToTrashActionTitle,
                                 systemImage: appState.isInPlaceLibrary ? "eye.slash" : "trash"
                             )
                         }
                         .disabled(!appState.isWritable)
+
+                        if appState.canMoveInPlaceToSystemTrash && appState.skipInPlaceHideConfirm {
+                            Button(role: .destructive) {
+                                appState.promptMoveSelectedToSystemTrash()
+                            } label: {
+                                Label(appState.moveToSystemTrashActionTitle, systemImage: "trash")
+                            }
+                            .disabled(!appState.isWritable)
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -1079,7 +1218,6 @@ struct InspectorView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .troveNoFocusRing()
                 .fixedSize()
                 .onHover { isMoreMenuHovered = $0 }
                 .troveMotion(TroveMotion.hover, value: isMoreMenuHovered, enabled: animationsEnabled)
@@ -1107,48 +1245,43 @@ struct InspectorView: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
-    private func ratingAndTriageSection(detail: [String: Any], iid: String) -> some View {
-        let star = (detail["star"] as? Int) ?? 0
-        let triage = appState.extendedMeta.triageFlag(for: iid)
+    private func ratingAndTriageSection(star: Int?, triage: TriageFlag?, itemID: String? = nil) -> some View {
+        let isBatch = itemID == nil
+        let ratingTip = isBatch
+            ? TroveL10n.t("inspector.s2.batch.rating_tip", fallback: "批量设置或清零所选素材评分")
+            : TroveL10n.t("inspector.s2.rating.tip", fallback: "点按设置或清除评分")
+        let triageTip = isBatch
+            ? TroveL10n.t("inspector.s2.batch.triage_tip", fallback: "批量设置审片标记")
+            : TroveL10n.t("inspector.s2.triage.tip", fallback: "设置审片状态 (P 精选 / X 淘汰 / U 清除)")
 
-        VStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Text(TroveL10n.t("inspector.s2.rating.label", fallback: "评分"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
+        return VStack(spacing: 10) {
+            InspectorReviewRow(title: TroveL10n.t("inspector.s2.rating.label", fallback: "评分"), mixed: star == nil) {
                 InspectorStarRow(
-                    rating: star,
+                    rating: star ?? 0,
                     showClearButton: true,
-                    allowClearWhenZero: false,
+                    allowClearWhenZero: star == nil,
                     isDisabled: !appState.isWritable,
                     animationsEnabled: animationsEnabled
                 ) { next in
                     appState.updateSelectedItems(spec: ["star": next])
                 }
-                .help(appState.isWritable ? TroveL10n.t("inspector.s2.rating.tip", fallback: "点按设置或清除评分") : appState.readOnlyReasonMessage)
+                .help(appState.isWritable ? ratingTip : appState.readOnlyReasonMessage)
             }
-
-            HStack(spacing: 6) {
-                Text(TroveL10n.t("inspector.s2.triage.label", fallback: "审片"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
+            InspectorReviewRow(title: TroveL10n.t("inspector.s2.triage.label", fallback: "审片"), mixed: triage == nil) {
                 InspectorTriagePicker(
                     selection: triage,
                     isDisabled: !appState.isWritable,
                     animationsEnabled: animationsEnabled
                 ) { next in
-                    guard appState.isWritable else { return }
-                    appState.setTriage(next, forItemIds: [iid])
+                    if let itemID {
+                        appState.setTriage(next, forItemIds: [itemID])
+                    } else {
+                        appState.setTriageForSelection(next)
+                    }
                 }
-                .help(appState.isWritable ? TroveL10n.t("inspector.s2.triage.tip", fallback: "设置审片状态 (P 精选 / X 淘汰 / U 清除)") : appState.readOnlyReasonMessage)
+                .help(appState.isWritable ? triageTip : appState.readOnlyReasonMessage)
             }
         }
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -1158,7 +1291,12 @@ struct InspectorView: View {
         let folderIdSet = Set(folderIds)
         let stack = appState.extendedMeta.stack(containing: iid)
 
-        InspectorDisclosureSection(TroveL10n.t("inspector.s2.tags.section", fallback: "标签与分类"), count: itemTags.count, animationsEnabled: animationsEnabled) {
+        InspectorDisclosureSection(
+            TroveL10n.t("inspector.s2.tags.section", fallback: "标签与分类"),
+            count: itemTags.count,
+            animationsEnabled: animationsEnabled,
+            storageKey: "tags_and_folders"
+        ) {
             VStack(alignment: .leading, spacing: 10) {
                 if !itemTags.isEmpty {
                     FlowLayout(spacing: 5, lineSpacing: 5) {
@@ -1237,7 +1375,6 @@ struct InspectorView: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .troveNoFocusRing()
                             .fixedSize()
                             .onHover { isAddFolderHovered = $0 }
                             .troveMotion(TroveMotion.hover, value: isAddFolderHovered, enabled: animationsEnabled)
@@ -1302,6 +1439,14 @@ struct InspectorView: View {
         }
     }
 
+    private func commitInlineTitleRename(itemIdx: UInt32, originalName: String) {
+        let trimmed = inlineTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        isEditingInlineTitle = false
+        inlineTitleItemIdx = nil
+        guard appState.isWritable, !trimmed.isEmpty, trimmed != originalName else { return }
+        appState.renameItem(itemIdx: itemIdx, newName: trimmed, renameDiskFile: false)
+    }
+
     private func commitNewTag() {
         let parts = TroveFormat.parseTags(inspector.newTagText)
         commitTags(parts)
@@ -1309,45 +1454,92 @@ struct InspectorView: View {
 
     private func commitTags(_ parts: [String]) {
         guard appState.isWritable, !parts.isEmpty else { return }
-        appState.updateSelectedItems(spec: ["addTags": parts])
+        appState.appendTags(parts, toItemIds: appState.selectedItemIds())
         inspector.newTagText = ""
+    }
+
+    private func commitAnnotationDraft(forItemId itemId: String, saved: String) {
+        guard appState.isWritable, !itemId.isEmpty else { return }
+        guard (inspector.selectedDetail?["id"] as? String) == itemId else { return }
+        let draft = inspector.annotationDraft
+        guard draft != saved else { return }
+        if var det = inspector.selectedDetail {
+            det["annotation"] = draft
+            inspector.selectedDetail = det
+        }
+        appState.updateItems(
+            ids: [itemId],
+            spec: ["annotation": draft],
+            successToast: TroveL10n.t("inspector.s2.note.saved_toast", fallback: "已保存注释")
+        )
     }
 
     @ViewBuilder
     private func annotationSection(detail: [String: Any]) -> some View {
+        let iid = (detail["id"] as? String) ?? ""
         let saved = (detail["annotation"] as? String) ?? ""
         let isDirty = inspector.annotationDraft != saved
 
-        InspectorDisclosureSection(TroveL10n.t("inspector.s2.note.section", fallback: "注释"), animationsEnabled: animationsEnabled) {
+        InspectorDisclosureSection(
+            TroveL10n.t("inspector.s2.note.section", fallback: "注释"),
+            animationsEnabled: animationsEnabled,
+            storageKey: "annotation"
+        ) {
             if isDirty && appState.isWritable {
-                TroveGlassPillButton(title: TroveL10n.t("inspector.s2.common.save", fallback: "保存"), style: .accent, compact: true) {
-                    appState.updateSelectedItems(spec: ["annotation": inspector.annotationDraft])
+                HStack(spacing: 4) {
+                    Button(TroveL10n.t("common.cancel", fallback: "取消")) {
+                        inspector.annotationDraft = saved
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    TroveGlassPillButton(title: TroveL10n.t("inspector.s2.common.save", fallback: "保存"), style: .accent, compact: true) {
+                        commitAnnotationDraft(forItemId: iid, saved: saved)
+                    }
+                    .keyboardShortcut(.return, modifiers: .command)
                 }
             }
         } content: {
-            TroveGlassTextField(
-                placeholder: TroveL10n.t("inspector.s2.note.placeholder", fallback: "添加注释…"),
-                text: $inspector.annotationDraft,
-                axis: .vertical,
-                lineLimit: 2...5,
-                font: .caption,
-                isDisabled: !appState.isWritable,
-                paddingH: 8,
-                paddingV: 6,
-                accessibilityLabelText: TroveL10n.t("inspector.s2.note.a11y", fallback: "素材注释"),
-                onFocusChanged: { focused in
-                    if !focused && inspector.annotationDraft != saved && appState.isWritable {
-                        appState.updateSelectedItems(spec: ["annotation": inspector.annotationDraft])
+            VStack(alignment: .leading, spacing: 4) {
+                TroveGlassTextField(
+                    placeholder: TroveL10n.t("inspector.s2.note.placeholder", fallback: "添加注释…"),
+                    text: $inspector.annotationDraft,
+                    axis: .vertical,
+                    lineLimit: 2...5,
+                    font: .caption,
+                    isDisabled: !appState.isWritable,
+                    paddingH: 8,
+                    paddingV: 6,
+                    accessibilityLabelText: TroveL10n.t("inspector.s2.note.a11y", fallback: "素材注释"),
+                    onFocusChanged: { focused in
+                        if !focused {
+                            commitAnnotationDraft(forItemId: iid, saved: saved)
+                        }
+                    }
+                )
+                .onExitCommand {
+                    if inspector.annotationDraft != saved {
+                        inspector.annotationDraft = saved
                     }
                 }
-            )
-            .help(appState.isWritable ? TroveL10n.t("inspector.s2.note.help", fallback: "编辑素材注释，失焦或点按保存按钮写入") : appState.readOnlyReasonMessage)
+                .help(appState.isWritable ? TroveL10n.t("inspector.s2.note.help", fallback: "编辑素材注释，⌘↩ 保存，Esc 还原") : appState.readOnlyReasonMessage)
+
+                if isDirty && appState.isWritable {
+                    Text(TroveL10n.t("inspector.s2.inline_edit_hint", fallback: "未保存 · ⌘↩ 保存 · Esc 还原"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
     @ViewBuilder
     private func palettesSection(pals: [[String: Any]], itemIdx: UInt32) -> some View {
-        InspectorDisclosureSection(TroveL10n.t("inspector.s2.palette.section", fallback: "主色调"), animationsEnabled: animationsEnabled) {
+        InspectorDisclosureSection(
+            TroveL10n.t("inspector.s2.palette.section", fallback: "主色调"),
+            animationsEnabled: animationsEnabled,
+            storageKey: "palettes"
+        ) {
             if let copiedHex {
                 HStack(spacing: 3) {
                     Image(systemName: "checkmark")
@@ -1364,46 +1556,54 @@ struct InspectorView: View {
                 .transition(.opacity)
             }
         } content: {
-            HStack(spacing: 5) {
-                ForEach(Array(pals.prefix(6).enumerated()), id: \.offset) { _, p in
-                    if let arr = p["color"] as? [Any], arr.count >= 3 {
-                        let r = (arr[0] as? NSNumber)?.intValue ?? 0
-                        let g = (arr[1] as? NSNumber)?.intValue ?? 0
-                        let b = (arr[2] as? NSNumber)?.intValue ?? 0
-                        let hex = TroveFormat.hexColor(r, g, b)
-                        let swatchColor = Color(
-                            red: Double(r) / 255.0,
-                            green: Double(g) / 255.0,
-                            blue: Double(b) / 255.0
-                        )
-                        InspectorColorWell(
-                            color: swatchColor,
-                            hex: hex,
-                            isCopied: copiedHex == hex,
-                            onCopy: {
-                                TrovePasteboard.copy(hex)
-                                markCopiedHex(hex)
-                                appState.showToast(TroveL10n.f("inspector.s2.palette.copied_hex", fallback: "已复制色值 %@", hex))
-                            },
-                            onCopyFormat: { label, text in
-                                TrovePasteboard.copy(text)
-                                markCopiedHex(text)
-                                appState.showToast(TroveL10n.f("inspector.s2.palette.copied_format", fallback: "已复制 %@", label))
-                            },
-                            onFilterSimilar: {
-                                closeLightboxIfOpenForNavigation()
-                                appState.filters.colorHex = hex
-                                appState.showFilterBar = true
-                                appState.runQueryAndLayout()
-                            },
-                            onFindColorSimilar: {
-                                closeLightboxIfOpenForNavigation()
-                                appState.findColorSimilar(itemIdx: itemIdx)
-                            }
-                        )
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 5) {
+                    ForEach(Array(pals.prefix(6).enumerated()), id: \.offset) { _, p in
+                        if let arr = p["color"] as? [Any], arr.count >= 3 {
+                            let r = (arr[0] as? NSNumber)?.intValue ?? 0
+                            let g = (arr[1] as? NSNumber)?.intValue ?? 0
+                            let b = (arr[2] as? NSNumber)?.intValue ?? 0
+                            let hex = TroveFormat.hexColor(r, g, b)
+                            let swatchColor = Color(
+                                red: Double(r) / 255.0,
+                                green: Double(g) / 255.0,
+                                blue: Double(b) / 255.0
+                            )
+                            InspectorColorWell(
+                                color: swatchColor,
+                                hex: hex,
+                                isCopied: copiedHex == hex,
+                                onCopy: {
+                                    TrovePasteboard.copy(hex)
+                                    markCopiedHex(hex)
+                                    appState.showToast(TroveL10n.f("inspector.s2.palette.copied_hex", fallback: "已复制色值 %@", hex))
+                                },
+                                onCopyFormat: { label, text in
+                                    TrovePasteboard.copy(text)
+                                    markCopiedHex(text)
+                                    appState.showToast(TroveL10n.f("inspector.s2.palette.copied_format", fallback: "已复制 %@", label))
+                                },
+                                onFilterSimilar: {
+                                    closeLightboxIfOpenForNavigation()
+                                    appState.filters.colorHex = hex
+                                    appState.showFilterBar = true
+                                    appState.runQueryAndLayout()
+                                },
+                                onFindColorSimilar: {
+                                    closeLightboxIfOpenForNavigation()
+                                    appState.findColorSimilar(itemIdx: itemIdx)
+                                }
+                            )
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+
+                InspectorToneDiagnosisStrip(
+                    appState: appState,
+                    itemIdx: itemIdx,
+                    onNavigate: { closeLightboxIfOpenForNavigation() }
+                )
             }
         }
     }
@@ -1464,7 +1664,6 @@ struct InspectorView: View {
                                 appState.setCompoundPrimaryMember(parentId: parentId, memberId: member.id)
                             }
                             .buttonStyle(.plain)
-                            .troveNoFocusRing()
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(appState.isWritable ? Color.accentColor : Color.secondary.opacity(0.5))
                             .disabled(!appState.isWritable)
@@ -1525,6 +1724,11 @@ struct InspectorView: View {
                         ForEach(Array(swatches.prefix(6).enumerated()), id: \.offset) { _, hex in
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .fill(TroveFormat.colorFromName(hex) ?? Color.gray)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                                        .allowsHitTesting(false)
+                                )
                                 .frame(height: 24)
                         }
                     }
@@ -1590,22 +1794,13 @@ struct InspectorView: View {
                         }
                     }
                     .help(appState.isInPlaceOfflineReadOnly ? appState.readOnlyReasonMessage : TroveL10n.t("virtual.materialize.help", fallback: "将此内联虚拟资产实体化输出为磁盘文件"))
-
-                    TroveGlassPillButton(
-                        title: TroveL10n.t("virtual.open_stage", fallback: "检视舞台"),
-                        systemImage: "arrow.up.left.and.arrow.down.right",
-                        style: .accent,
-                        compact: true
-                    ) {
-                        appState.openLightbox(itemIdx: itemIdx)
-                    }
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func metadataSection(detail: [String: Any]) -> some View {
+    private func metadataSection(detail: [String: Any], itemIdx: UInt32) -> some View {
         let ext = (detail["ext"] as? String)?.uppercased() ?? "—"
         let w = (detail["width"] as? Int) ?? Int((detail["width"] as? Double) ?? 0)
         let h = (detail["height"] as? Int) ?? Int((detail["height"] as? Double) ?? 0)
@@ -1614,8 +1809,14 @@ struct InspectorView: View {
         let btime = (detail["btime"] as? NSNumber)?.int64Value
         let mtime = (detail["mtime"] as? NSNumber)?.int64Value
         let urlStr = (detail["url"] as? String) ?? ""
+        let origPath = inspector.selectedOriginalPath ?? ""
 
         let iid = (detail["id"] as? String) ?? ""
+        let canonicalURI: String? = {
+            guard !iid.isEmpty else { return nil }
+            let libId = TroveAutomationPrivacyGuard.resolvedLibraryId(for: appState)
+            return TroveCanonicalURI.buildString(libraryId: libId, assetId: iid, sha256Hex: nil)
+        }()
         let trimmedURL = inspector.urlDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let savedURL = urlStr.trimmingCharacters(in: .whitespacesAndNewlines)
         let urlDirty = trimmedURL != savedURL
@@ -1627,14 +1828,71 @@ struct InspectorView: View {
             return u
         }()
 
-        InspectorDisclosureSection(TroveL10n.t("inspector.s2.info.section", fallback: "信息"), animationsEnabled: animationsEnabled) {
+        InspectorDisclosureSection(
+            TroveL10n.t("inspector.s2.info.section", fallback: "信息"),
+            animationsEnabled: animationsEnabled,
+            storageKey: "metadata_info"
+        ) {
             if urlDirty && appState.isWritable {
-                TroveGlassPillButton(title: TroveL10n.t("inspector.s2.info.save_url", fallback: "保存链接"), style: .accent, compact: true) {
-                    commitURLDraftIfNeeded(savedURL: savedURL, itemId: iid)
+                HStack(spacing: 4) {
+                    Button(TroveL10n.t("common.cancel", fallback: "取消")) {
+                        inspector.urlDraft = savedURL
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    TroveGlassPillButton(title: TroveL10n.t("inspector.s2.info.save_url", fallback: "保存链接"), style: .accent, compact: true) {
+                        commitURLDraftIfNeeded(savedURL: savedURL, itemId: iid)
+                    }
                 }
             }
         } content: {
             VStack(spacing: 4) {
+                if !origPath.isEmpty || canonicalURI != nil {
+                    HStack(spacing: 6) {
+                        if !origPath.isEmpty {
+                            TroveGlassPillButton(
+                                title: TroveL10n.t("inspector.quick_copy.path_btn", fallback: "路径"),
+                                systemImage: "doc.on.doc",
+                                style: .subtle,
+                                fillWidth: true,
+                                compact: true
+                            ) {
+                                TrovePasteboard.copy(origPath)
+                                appState.showToast(TroveL10n.t("inspector.quick_copy.path_toast", fallback: "已复制文件路径"))
+                            }
+                            .help(origPath)
+                        }
+                        if let uri = canonicalURI {
+                            TroveGlassPillButton(
+                                title: "trove://",
+                                systemImage: "link",
+                                style: .subtle,
+                                fillWidth: true,
+                                compact: true
+                            ) {
+                                TrovePasteboard.copy(uri)
+                                appState.showToast(TroveL10n.t("inspector.quick_copy.uri_toast", fallback: "已复制永久链接 (trove://)"))
+                            }
+                            .help(uri)
+                        }
+                        if w > 0 && h > 0 {
+                            let specsSummary = "\(ext) · \(w)×\(h) · \(TroveFormat.bytes(sz))"
+                            TroveGlassPillButton(
+                                title: TroveL10n.t("inspector.quick_copy.specs_btn", fallback: "规格"),
+                                systemImage: "info.circle",
+                                style: .subtle,
+                                compact: true
+                            ) {
+                                TrovePasteboard.copy(specsSummary)
+                                appState.showToast(TroveL10n.t("inspector.quick_copy.specs_toast", fallback: "已复制规格摘要"))
+                            }
+                            .help(specsSummary)
+                        }
+                    }
+                    .padding(.bottom, 4)
+                }
+
                 InspectorInfoRow(label: TroveL10n.t("inspector.s2.info.format", fallback: "格式"), value: ext, monospaced: true)
                 if w > 0 && h > 0 {
                     let mp = Double(w * h) / 1_000_000.0
@@ -1645,13 +1903,25 @@ struct InspectorView: View {
                 if dur > 0.5 {
                     InspectorInfoRow(label: TroveL10n.t("inspector.s2.info.duration", fallback: "时长"), value: TroveFormat.duration(dur), monospaced: true)
                 }
+                if !origPath.isEmpty {
+                    let displayPath = (origPath as NSString).abbreviatingWithTildeInPath
+                    InspectorInfoRow(
+                        label: TroveL10n.t("inspector.s2.info.path", fallback: "路径"),
+                        value: displayPath,
+                        monospaced: true,
+                        copyValue: origPath
+                    )
+                }
                 InspectorInfoRow(label: TroveL10n.t("inspector.s2.info.imported", fallback: "导入"), value: TroveFormat.dateMs(btime), monospaced: true)
                 InspectorInfoRow(label: TroveL10n.t("inspector.s2.info.modified", fallback: "修改"), value: TroveFormat.dateMs(mtime), monospaced: true)
-                if appState.isICloudLibrary, !iid.isEmpty {
-                    let iCloudVal = appState.needsApplePhotosAuthorization
+                if appState.supportsCloudHydration, !iid.isEmpty {
+                    let cloudVal = appState.needsApplePhotosAuthorization
                         ? TroveL10n.t("apple_photos.inspector.auth_required", fallback: "需要「照片」访问权限")
                         : appState.cloudResidency(forItemId: iid).label
-                    InspectorInfoRow(label: "iCloud", value: iCloudVal)
+                    InspectorInfoRow(
+                        label: appState.isICloudLibrary ? "iCloud" : appState.cloudProviderName,
+                        value: cloudVal
+                    )
                 }
 
                 HStack(alignment: .center, spacing: 6) {
@@ -1659,7 +1929,7 @@ struct InspectorView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .frame(width: 44, alignment: .leading)
+                        .frame(minWidth: 44, alignment: .leading)
 
                     TroveGlassTextField(
                         placeholder: TroveL10n.t("inspector.s2.info.url_placeholder", fallback: "添加来源链接…"),
@@ -1678,7 +1948,12 @@ struct InspectorView: View {
                             commitURLDraftIfNeeded(savedURL: savedURL, itemId: iid)
                         }
                     )
-                    .help(appState.isWritable ? TroveL10n.t("inspector.s2.info.url_help", fallback: "输入来源 URL，按回车或失焦保存") : appState.readOnlyReasonMessage)
+                    .onExitCommand {
+                        if inspector.urlDraft != savedURL {
+                            inspector.urlDraft = savedURL
+                        }
+                    }
+                    .help(appState.isWritable ? TroveL10n.t("inspector.s2.info.url_help", fallback: "输入来源 URL，按回车保存，Esc 还原") : appState.readOnlyReasonMessage)
 
                     // Fixed 24x24 trailing slot prevents TextField width shift as URL validity changes.
                     TroveGlassIconButton(
@@ -1729,7 +2004,12 @@ struct InspectorView: View {
             exif.formattedISO,
         ].compactMap { $0 }
 
-        InspectorDisclosureSection(TroveL10n.t("inspector.s2.exif.section", fallback: "相机与拍摄参数"), initiallyExpanded: true, animationsEnabled: animationsEnabled) {
+        InspectorDisclosureSection(
+            TroveL10n.t("inspector.s2.exif.section", fallback: "相机与拍摄参数"),
+            initiallyExpanded: true,
+            animationsEnabled: animationsEnabled,
+            storageKey: "exif_metadata"
+        ) {
             VStack(alignment: .leading, spacing: 7) {
                 if !triadParts.isEmpty {
                     Text(triadParts.joined(separator: " · "))
@@ -1748,7 +2028,7 @@ struct InspectorView: View {
                         InspectorClickableInfoRow(
                             label: TroveL10n.t("inspector.s2.exif.camera", fallback: "相机"),
                             value: cam,
-                            tooltip: TroveL10n.f("inspector.s2.exif.filter_camera_tip", fallback: "点击按相机「%@」快速筛选", cam),
+                            tooltip: TroveL10n.f("inspector.s2.exif.filter_camera_tip", fallback: "点按按相机「%@」快速筛选", cam),
                             animationsEnabled: animationsEnabled
                         ) {
                             closeLightboxIfOpenForNavigation()
@@ -1763,7 +2043,7 @@ struct InspectorView: View {
                         InspectorClickableInfoRow(
                             label: TroveL10n.t("inspector.s2.exif.lens", fallback: "镜头"),
                             value: lens,
-                            tooltip: TroveL10n.f("inspector.s2.exif.filter_lens_tip", fallback: "点击按镜头「%@」快速筛选", lens),
+                            tooltip: TroveL10n.f("inspector.s2.exif.filter_lens_tip", fallback: "点按按镜头「%@」快速筛选", lens),
                             animationsEnabled: animationsEnabled
                         ) {
                             closeLightboxIfOpenForNavigation()
@@ -1799,7 +2079,7 @@ struct InspectorView: View {
                             value: coordStr,
                             systemImage: "map",
                             monospaced: true,
-                            tooltip: TroveL10n.t("inspector.s2.exif.gps_tip", fallback: "点击在 Apple Maps 中查看拍摄位置"),
+                            tooltip: TroveL10n.t("inspector.s2.exif.gps_tip", fallback: "点按在 Apple Maps 中查看拍摄位置"),
                             animationsEnabled: animationsEnabled,
                             actionKey: String(format: "%.6f,%.6f", lat, lon)
                         ) {
@@ -1875,7 +2155,8 @@ struct InspectorView: View {
         InspectorDisclosureSection(
             TroveL10n.t("inspector.ai.title", fallback: "AI 生成配方"),
             initiallyExpanded: true,
-            animationsEnabled: animationsEnabled
+            animationsEnabled: animationsEnabled,
+            storageKey: "ai_gen_recipe"
         ) {
             if hasC2PA {
                 HStack(spacing: 3.5) {
@@ -1897,7 +2178,7 @@ struct InspectorView: View {
                         InspectorClickableInfoRow(
                             label: TroveL10n.t("inspector.ai.generator", fallback: "生成器"),
                             value: Self.friendlyGeneratorLabel(gen),
-                            tooltip: TroveL10n.f("inspector.ai.filter_generator_tip", fallback: "点击筛选全部 %@ 作品", Self.friendlyGeneratorLabel(gen)),
+                            tooltip: TroveL10n.f("inspector.ai.filter_generator_tip", fallback: "点按筛选全部 %@ 作品", Self.friendlyGeneratorLabel(gen)),
                             animationsEnabled: animationsEnabled,
                             actionKey: gen
                         ) {
@@ -1912,7 +2193,7 @@ struct InspectorView: View {
                         InspectorClickableInfoRow(
                             label: TroveL10n.t("inspector.ai.model", fallback: "模型"),
                             value: model,
-                            tooltip: TroveL10n.f("inspector.ai.filter_model_tip", fallback: "点击按模型「%@」快筛", model),
+                            tooltip: TroveL10n.f("inspector.ai.filter_model_tip", fallback: "点按按模型「%@」快筛", model),
                             animationsEnabled: animationsEnabled
                         ) {
                             closeLightboxIfOpenForNavigation()
@@ -1930,7 +2211,7 @@ struct InspectorView: View {
                             label: "Seed",
                             value: seed,
                             monospaced: true,
-                            tooltip: TroveL10n.f("inspector.ai.search_seed_tip", fallback: "点击搜索相同种子 %@", seed),
+                            tooltip: TroveL10n.f("inspector.ai.search_seed_tip", fallback: "点按搜索相同种子 %@", seed),
                             animationsEnabled: animationsEnabled
                         ) {
                             closeLightboxIfOpenForNavigation()
@@ -1986,7 +2267,6 @@ struct InspectorView: View {
                                 expandedAIPromptMeta = aiMeta
                             }
                             .buttonStyle(.plain)
-                            .troveNoFocusRing()
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.secondary)
 
@@ -2091,33 +2371,16 @@ struct InspectorView: View {
 
     // MARK: - >=2 Selected: Batch Inspector 2.0 (Total Bytes, Mixed States, Union Tag Counts, Safe Append Notes)
 
-    private struct BatchSelectionMetrics: Sendable {
-        let count: Int
-        let totalBytes: Int64
-        let uniformStar: Int? // nil = mixed
-        let uniformTriage: TriageFlag? // nil = mixed
-        let unionTags: [(tag: String, count: Int)]
-    }
-
     private var batchInspectorView: some View {
         let selCount = selectionState.selectedItemIndices.count
-        let metrics = cachedBatchMetrics.count == selCount
-            ? cachedBatchMetrics
-            : BatchSelectionMetrics(
-                count: selCount,
-                totalBytes: cachedBatchMetrics.totalBytes,
-                uniformStar: cachedBatchMetrics.uniformStar,
-                uniformTriage: cachedBatchMetrics.uniformTriage,
-                unionTags: cachedBatchMetrics.unionTags
-            )
+        let metrics = cachedBatchMetrics
         let roReason = appState.readOnlyReasonMessage
         let isAppendMode = batchAnnotationMode == .append
-        let cloudOnlyIds = cachedBatchCloudOnlyIds
-        let downloadedIds = cachedBatchDownloadedIds
+        let cloudOnlyIds = metrics?.cloudOnlyIds ?? []
+        let downloadedIds = metrics?.downloadedIds ?? []
 
         return VStack(alignment: .leading, spacing: 15) {
-            // Selection Summary Header (frameless native macOS 26 style)
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Image(systemName: "square.stack.3d.up")
                     .font(.system(size: 20, weight: .regular))
                     .symbolRenderingMode(.hierarchical)
@@ -2125,36 +2388,63 @@ struct InspectorView: View {
                     .frame(width: 24, height: 24)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(TroveL10n.f("inspector.s2.batch.selected_count", fallback: "已选中 %@ 项", TroveFormat.count(metrics.count)))
+                    Text(TroveL10n.f("inspector.s2.batch.selected_count", fallback: "已选中 %@ 项", TroveFormat.count(selCount)))
                         .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(1)
-                    Text(metrics.count > 400
-                        ? TroveL10n.f("inspector.s2.batch.total_bytes_sampled", fallback: "总体积 %@（前 400 项）", TroveFormat.bytes(metrics.totalBytes))
-                        : TroveL10n.f("inspector.s2.batch.total_bytes", fallback: "总体积 %@", TroveFormat.bytes(metrics.totalBytes)))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    if batchMetricsTask != nil {
+                        Text(TroveL10n.f("organize.progress", fallback: "正在统计 %1$lld / %2$lld", batchMetricsProgress, selCount))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        ProgressView(value: Double(batchMetricsProgress), total: Double(selCount))
+                    } else if let metrics {
+                        Text(TroveL10n.f("inspector.s2.batch.total_bytes", fallback: "总体积 %@", TroveFormat.bytes(metrics.totalBytes)))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        if metrics.unknownSizes > 0 {
+                            Text(TroveL10n.f("organize.unknown", fallback: "另有 %lld 项大小未知", metrics.unknownSizes)).font(.caption)
+                        }
+                    } else if let batchMetricsError {
+                        Text(batchMetricsError).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
+                metadataPasteButton(targetCount: selCount)
+                if let task = batchMetricsTask {
+                    TroveGlassIconButton(
+                        systemImage: "xmark.circle",
+                        accessibilityTitle: TroveL10n.t("organize.stop", fallback: "停止统计")
+                    ) {
+                        task.cancel()
+                        batchMetricsTask = nil
+                        cachedBatchMetrics = nil
+                        batchMetricsError = TroveL10n.t("organize.cancelled", fallback: "已停止统计")
+                    }
+                } else {
+                    TroveGlassIconButton(
+                        systemImage: "arrow.clockwise",
+                        accessibilityTitle: TroveL10n.t("organize.refresh", fallback: "刷新统计并重新排序")
+                    ) {
+                        refreshBatchMetricsCache(debounce: false, reorder: true)
+                    }
+                }
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
             TroveGlassDivider()
 
-            if appState.isICloudLibrary {
+            if appState.supportsCloudHydration, metrics != nil, batchMetricsTask == nil {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 6) {
-                        Image(systemName: "icloud")
+                        Image(systemName: appState.isICloudLibrary ? "icloud" : appState.cloudStorageKind.sfSymbol)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Text(TroveL10n.t("inspector.s2.batch.icloud_residency", fallback: "iCloud 驻留状态"))
                             .font(.caption.weight(.semibold))
-                        Spacer()
-                        Text(TroveL10n.f("inspector.s2.batch.icloud_counts", fallback: "本地 %lld · 云端 %lld", downloadedIds.count, cloudOnlyIds.count))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
                     }
-                    HStack(spacing: 6) {
+                    Text(TroveL10n.f("inspector.s2.batch.icloud_counts", fallback: "本地 %lld · 云端 %lld", downloadedIds.count, cloudOnlyIds.count))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    let actions = Group {
                         TroveGlassPillButton(
                             title: TroveL10n.f("inspector.s2.batch.icloud_download", fallback: "下载本地 (%lld)", cloudOnlyIds.count),
                             systemImage: "icloud.and.arrow.down",
@@ -2167,18 +2457,24 @@ struct InspectorView: View {
                                 _ = await appState.hydrateItems(ids: cloudOnlyIds)
                             }
                         }
-                        TroveGlassPillButton(
-                            title: TroveL10n.f("inspector.s2.batch.icloud_evict", fallback: "释放空间 (%lld)", downloadedIds.count),
-                            systemImage: "icloud.slash",
-                            style: .subtle,
-                            isDisabled: downloadedIds.isEmpty,
-                            fillWidth: true,
-                            compact: true
-                        ) {
-                            Task { @MainActor in
-                                _ = await appState.evictItems(ids: downloadedIds)
+                        if appState.supportsCloudEviction {
+                            TroveGlassPillButton(
+                                title: TroveL10n.f("inspector.s2.batch.icloud_evict", fallback: "释放空间 (%lld)", downloadedIds.count),
+                                systemImage: "icloud.slash",
+                                style: .subtle,
+                                isDisabled: downloadedIds.isEmpty,
+                                fillWidth: true,
+                                compact: true
+                            ) {
+                                Task { @MainActor in
+                                    _ = await appState.evictItems(ids: downloadedIds)
+                                }
                             }
                         }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { actions }
+                        VStack(spacing: 6) { actions }
                     }
                 }
                 .padding(.horizontal, 10)
@@ -2189,204 +2485,33 @@ struct InspectorView: View {
                 TroveGlassDivider()
             }
 
-            // Batch Rating & Triage (frameless)
-            VStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        Text(TroveL10n.t("inspector.s2.rating.label", fallback: "评分"))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        if metrics.uniformStar == nil {
-                            Text(TroveL10n.t("inspector.s2.batch.mixed_badge", fallback: "混合"))
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Color.orange.opacity(0.14), in: Capsule())
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    InspectorStarRow(
-                        rating: metrics.uniformStar ?? 0,
-                        showClearButton: true,
-                        allowClearWhenZero: true,
-                        isDisabled: !appState.isWritable,
-                        animationsEnabled: animationsEnabled
-                    ) { star in
-                        appState.updateSelectedItems(spec: ["star": star])
-                    }
-                    .help(appState.isWritable ? TroveL10n.t("inspector.s2.batch.rating_tip", fallback: "批量设置或清零所选素材评分") : roReason)
+            if let metrics {
+                VStack(spacing: 10) {
+                    ratingAndTriageSection(star: metrics.uniformStar, triage: metrics.uniformTriage)
+                    BatchDistributionView(appState: appState, summary: metrics)
                 }
+                .disabled(batchMetricsTask != nil)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        Text(TroveL10n.t("inspector.s2.triage.label", fallback: "审片"))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        if metrics.uniformTriage == nil {
-                            Text(TroveL10n.t("inspector.s2.batch.mixed_badge", fallback: "混合"))
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(Color.orange.opacity(0.14), in: Capsule())
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    InspectorTriagePicker(
-                        selection: metrics.uniformTriage ?? batchTriage,
-                        isDisabled: !appState.isWritable,
-                        animationsEnabled: animationsEnabled
-                    ) { next in
-                        guard appState.isWritable else { return }
-                        batchTriage = next
-                        appState.setTriageForSelection(next)
-                    }
-                    .help(appState.isWritable ? TroveL10n.t("inspector.s2.batch.triage_tip", fallback: "批量设置审片标记") : roReason)
+                TroveGlassDivider()
+
+                InspectorDisclosureSection(
+                    TroveL10n.t("inspector.s2.batch.tags_folders_section", fallback: "批量标签与文件夹"),
+                    count: metrics.order.count, animationsEnabled: animationsEnabled,
+                    storageKey: "batch_tags_folders"
+                ) {
+                    BatchMembershipEditor(appState: appState, summary: metrics, draft: $inspector.newTagText)
+                        .id(metrics.orderID)
+                        .disabled(batchMetricsTask != nil)
                 }
             }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-
-            TroveGlassDivider()
-
-            // Batch Tags & Folders Glass Card
-            InspectorDisclosureSection(TroveL10n.t("inspector.s2.batch.tags_folders_section", fallback: "批量标签与文件夹"), count: metrics.unionTags.count, animationsEnabled: animationsEnabled) {
-                let commonTags = cachedBatchCommonTags
-                let commonFolders = cachedBatchCommonFolders
-                let totalSampled = min(metrics.count, 400)
-
-                VStack(alignment: .leading, spacing: 10) {
-                    if !metrics.unionTags.isEmpty {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(TroveL10n.t("inspector.s2.batch.union_tags_hint", fallback: "并集标签（部分共有显示计数）"))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            FlowLayout(spacing: 5, lineSpacing: 5) {
-                                ForEach(metrics.unionTags.prefix(24), id: \.tag) { entry in
-                                    let isPartial = entry.count < totalSampled
-                                    InspectorTokenPill(
-                                        title: isPartial ? "#\(entry.tag) \(entry.count)/\(totalSampled)" : "#\(entry.tag)",
-                                        onTap: {
-                                            if isPartial && appState.isWritable {
-                                                appState.updateSelectedItems(spec: ["addTags": [entry.tag]])
-                                            } else {
-                                                closeLightboxIfOpenForNavigation()
-                                                appState.setScope(.tag(entry.tag))
-                                            }
-                                        },
-                                        onRemove: appState.isWritable ? {
-                                            Task { @MainActor in
-                                                _ = await appState.batchRemoveTags([entry.tag])
-                                            }
-                                        } : nil
-                                    )
-                                    .help(
-                                        !appState.isWritable
-                                            ? TroveL10n.t("inspector.s2.batch.tag_filter_tip", fallback: "点按按此标签筛选")
-                                            : (isPartial
-                                                ? TroveL10n.t("inspector.s2.batch.tag_partial_tip", fallback: "点按补全给全部选中项，点 × 从全部选中项移除")
-                                                : TroveL10n.t("inspector.s2.batch.tag_full_tip", fallback: "点按按此标签筛选，点 × 批量移除"))
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Text(TroveL10n.t("inspector.s2.batch.no_tags", fallback: "所选素材暂无标签"))
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-
-                    InspectorTagAutocompleteInput(
-                        appState: appState,
-                        text: $inspector.newTagText,
-                        excludingTags: Set(commonTags),
-                        placeholder: TroveL10n.t("inspector.s2.batch.add_tags_placeholder", fallback: "批量添加标签（回车确认）…"),
-                        isDisabled: !appState.isWritable,
-                        helpText: appState.isWritable
-                            ? TroveL10n.t("inspector.s2.batch.add_tags_help", fallback: "输入标签后按回车批量添加（支持自动补全）")
-                            : roReason
-                    ) { tagsToAdd in
-                        commitTags(tagsToAdd)
-                    }
-
-                    if !commonFolders.isEmpty {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(TroveL10n.f("inspector.s2.batch.common_folders", fallback: "共同文件夹 (%lld)", commonFolders.count))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            FlowLayout(spacing: 5, lineSpacing: 5) {
-                                ForEach(commonFolders, id: \.self) { fid in
-                                    let folderObj = appState.summary.folderById[fid]
-                                    let fname = folderObj?.name ?? fid
-                                    let isReadOnlyPhysicalFolder = appState.isInPlaceLibrary && (folderObj?.isPhysicalFS == true)
-                                    let canRemoveFromFolder = appState.isWritable && !isReadOnlyPhysicalFolder
-                                    InspectorTokenPill(
-                                        title: fname,
-                                        systemImage: isReadOnlyPhysicalFolder ? "folder" : "folder.fill",
-                                        onTap: {
-                                            closeLightboxIfOpenForNavigation()
-                                            appState.setScope(.folder(fid))
-                                        },
-                                        onRemove: canRemoveFromFolder ? {
-                                            Task { @MainActor in
-                                                _ = await appState.batchRemoveFromFolders([fid])
-                                            }
-                                        } : nil
-                                    )
-                                }
-                            }
-                        }
-                        .padding(.top, 2)
-                    }
-
-                    if !appState.writableFolders.isEmpty {
-                        let pickerShape = RoundedRectangle(cornerRadius: TroveGlassTokens.controlRadius, style: .continuous)
-                        FolderPickerMenu(
-                            folders: appState.writableFolders,
-                            checkedFolderIds: Set(commonFolders),
-                            isDisabled: !appState.isWritable
-                        ) { f in
-                            appState.addSelectedToFolder(folderId: f.id)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "folder.badge.plus")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                Text(appState.isInPlaceLibrary
-                                    ? TroveL10n.t("inspector.s2.batch.archive_virtual", fallback: "归档到虚拟合集…")
-                                    : TroveL10n.t("inspector.s2.batch.archive_folder", fallback: "归档到文件夹…"))
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .frame(maxWidth: .infinity)
-                            .background(
-                                isBatchFolderHovered ? TroveGlassTokens.controlSurfaceHoverFill : TroveGlassTokens.controlSurfaceFill,
-                                in: pickerShape
-                            )
-                            .contentShape(pickerShape)
-                        }
-                        .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-                        .troveNoFocusRing()
-                        .opacity(appState.isWritable ? 1.0 : 0.48)
-                        .onHover { isBatchFolderHovered = $0 }
-                        .troveMotion(TroveMotion.hover, value: isBatchFolderHovered, enabled: animationsEnabled)
-                        .help(appState.isWritable ? TroveL10n.t("inspector.s2.batch.archive_tip", fallback: "批量归档所选素材") : roReason)
-                    }
-                }
-            }
-
-            TroveGlassDivider()
 
             // Batch Annotation
-            InspectorDisclosureSection(TroveL10n.t("inspector.s2.batch_note.section", fallback: "批量注释"), animationsEnabled: animationsEnabled) {
+            InspectorDisclosureSection(
+                TroveL10n.t("inspector.s2.batch_note.section", fallback: "批量注释"),
+                animationsEnabled: animationsEnabled,
+                storageKey: "batch_annotation"
+            ) {
                 TroveGlassSegmentedControl(
                     options: BatchAnnotationMode.allCases,
                     selection: $batchAnnotationMode,
@@ -2419,11 +2544,10 @@ struct InspectorView: View {
                         : roReason)
 
                     HStack(spacing: 8) {
-                        Button(TroveL10n.t("inspector.s2.batch_note.clear_btn", fallback: "清空注释…")) {
-                            confirmAndClearBatchAnnotations(count: metrics.count)
+                        Button(TroveL10n.t("inspector.s2.batch_note.clear_btn", fallback: "清空注释…"), role: .destructive) {
+                            confirmAndClearBatchAnnotations(count: selCount)
                         }
                         .buttonStyle(.plain)
-                        .troveNoFocusRing()
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.red.opacity(appState.isWritable ? 0.88 : 0.40))
                         .disabled(!appState.isWritable)
@@ -2455,12 +2579,65 @@ struct InspectorView: View {
             TroveGlassDivider()
 
             // Batch Actions
-            InspectorDisclosureSection(TroveL10n.t("inspector.s2.batch.actions_section", fallback: "操作"), animationsEnabled: animationsEnabled) {
+            InspectorDisclosureSection(
+                TroveL10n.t("inspector.s2.batch.actions_section", fallback: "批量操作"),
+                animationsEnabled: animationsEnabled,
+                storageKey: "batch_actions"
+            ) {
                 VStack(alignment: .leading, spacing: 8) {
                     LazyVGrid(
                         columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)],
                         spacing: 6
                     ) {
+                        TroveGlassPillButton(
+                            title: TroveL10n.t("inspector.s2.batch.act.compare", fallback: "对比"),
+                            systemImage: "rectangle.split.2x1",
+                            style: .subtle,
+                            isDisabled: appState.compareItemIndices != nil,
+                            fillWidth: true,
+                            compact: true
+                        ) {
+                            appState.openCompare()
+                        }
+                        .help("\(TroveL10n.termCompare) (C)")
+
+                        TroveGlassPillButton(
+                            title: TroveL10n.t("inspector.s2.batch.act.survey", fallback: "集中审视"),
+                            systemImage: "square.grid.3x2",
+                            style: .subtle,
+                            fillWidth: true,
+                            compact: true
+                        ) {
+                            appState.openSurvey()
+                        }
+                        .help("\(TroveL10n.termSurvey) (N)")
+
+                        TroveGlassPillButton(
+                            title: TroveL10n.t("inspector.s2.batch.act.stack", fallback: "成叠"),
+                            systemImage: "square.stack.3d.up",
+                            style: .subtle,
+                            isDisabled: !appState.isWritable,
+                            fillWidth: true,
+                            compact: true
+                        ) {
+                            guard appState.isWritable else { return }
+                            appState.createStackFromSelection()
+                        }
+                        .help(appState.isWritable ? TroveL10n.t("inspector.s2.batch.act.stack_tip", fallback: "合并为叠放组 (⌘G)") : roReason)
+
+                        TroveGlassPillButton(
+                            title: TroveL10n.termMoodboard,
+                            systemImage: "rectangle.3.group",
+                            style: .subtle,
+                            isDisabled: !appState.isWritable,
+                            fillWidth: true,
+                            compact: true
+                        ) {
+                            guard appState.isWritable else { return }
+                            _ = appState.addSelectedToMoodboard(boardId: appState.activeMoodboardId)
+                        }
+                        .help(appState.isWritable ? TroveL10n.t("inspector.s2.batch.act.moodboard_tip", fallback: "加入当前情绪板") : roReason)
+
                         TroveGlassPillButton(
                             title: TroveL10n.t("inspector.s2.batch.act.rename", fallback: "批量重命名…"),
                             systemImage: "pencil.and.list.clipboard",
@@ -2486,41 +2663,6 @@ struct InspectorView: View {
                         .help(appState.isInPlaceOfflineReadOnly ? roReason : TroveL10n.t("inspector.s2.batch.act.export_tip", fallback: "导出或转码缩放所选素材 (⇧⌘E)"))
 
                         TroveGlassPillButton(
-                            title: TroveL10n.t("inspector.s2.batch.act.stack", fallback: "成叠"),
-                            systemImage: "square.stack.3d.up",
-                            style: .subtle,
-                            isDisabled: !appState.isWritable,
-                            fillWidth: true,
-                            compact: true
-                        ) {
-                            guard appState.isWritable else { return }
-                            appState.createStackFromSelection()
-                        }
-                        .help(appState.isWritable ? TroveL10n.t("inspector.s2.batch.act.stack_tip", fallback: "合并为叠放组 (⌘G)") : roReason)
-
-                        TroveGlassPillButton(
-                            title: TroveL10n.t("inspector.s2.batch.act.compare", fallback: "对比"),
-                            systemImage: "rectangle.split.2x1",
-                            style: .subtle,
-                            fillWidth: true,
-                            compact: true
-                        ) {
-                            appState.openCompare()
-                        }
-                        .help("\(TroveL10n.termCompare) (C)")
-
-                        TroveGlassPillButton(
-                            title: TroveL10n.termSurvey,
-                            systemImage: "square.grid.3x2",
-                            style: .subtle,
-                            fillWidth: true,
-                            compact: true
-                        ) {
-                            appState.openSurvey()
-                        }
-                        .help("\(TroveL10n.termSurvey) (N)")
-
-                        TroveGlassPillButton(
                             title: TroveL10n.t("inspector.s2.batch.act.shelf", fallback: "暂存"),
                             systemImage: "tray",
                             style: .subtle,
@@ -2532,19 +2674,6 @@ struct InspectorView: View {
                         .help(TroveL10n.t("inspector.s2.batch.act.shelf_tip", fallback: "加入暂存架 (B)"))
 
                         TroveGlassPillButton(
-                            title: TroveL10n.termMoodboard,
-                            systemImage: "rectangle.3.group",
-                            style: .subtle,
-                            isDisabled: !appState.isWritable,
-                            fillWidth: true,
-                            compact: true
-                        ) {
-                            guard appState.isWritable else { return }
-                            _ = appState.addSelectedToMoodboard(boardId: appState.activeMoodboardId)
-                        }
-                        .help(appState.isWritable ? TroveL10n.t("inspector.s2.batch.act.moodboard_tip", fallback: "加入当前情绪板") : roReason)
-
-                        TroveGlassPillButton(
                             title: TroveL10n.termQuickLook,
                             systemImage: "eye",
                             style: .subtle,
@@ -2554,7 +2683,11 @@ struct InspectorView: View {
                             appState.toggleQuickLook()
                         }
                         .help("\(TroveL10n.termQuickLook) (⌥Space / ⌘Y)")
+                    }
 
+                    TroveGlassDivider()
+
+                    HStack(spacing: 12) {
                         if appState.scope == .trash {
                             TroveGlassPillButton(
                                 title: appState.isInPlaceLibrary
@@ -2563,7 +2696,6 @@ struct InspectorView: View {
                                 systemImage: "arrow.uturn.backward",
                                 style: .subtle,
                                 isDisabled: !appState.isWritable,
-                                fillWidth: true,
                                 compact: true
                             ) {
                                 appState.restoreSelectedFromTrash()
@@ -2572,45 +2704,34 @@ struct InspectorView: View {
                         } else {
                             TroveGlassPillButton(
                                 title: appState.isInPlaceLibrary
-                                    ? TroveL10n.t("inspector.s2.batch.act.hide_remove", fallback: "隐藏/移除")
+                                    ? (
+                                        appState.skipInPlaceHideConfirm
+                                            ? TroveL10n.t("inspector.s2.batch.act.hide", fallback: "隐藏")
+                                            : TroveL10n.t("inspector.s2.batch.act.hide_remove", fallback: "隐藏/移除")
+                                    )
                                     : TroveL10n.t("inspector.s2.action.move_to_trash", fallback: "移到废纸篓"),
                                 systemImage: appState.isInPlaceLibrary ? "eye.slash" : "trash",
                                 style: .destructive,
                                 isDisabled: !appState.isWritable,
-                                fillWidth: true,
                                 compact: true
                             ) {
                                 appState.moveSelectedToTrash()
                             }
                             .help(appState.isWritable ? "\(appState.moveToTrashActionTitle) (⌘⌫)" : roReason)
                         }
-                    }
-
-                    HStack {
-                        Spacer()
+                        Spacer(minLength: 0)
                         TroveGlassPillButton(title: TroveL10n.t("inspector.s2.batch.act.deselect", fallback: "取消选择"), style: .subtle, compact: true) {
                             appState.clearSelection()
                         }
                     }
-                    .padding(.top, 2)
+
                 }
             }
         }
     }
 
     private func confirmAndClearBatchAnnotations(count: Int) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = TroveL10n.f("inspector.s2.batch_note.clear_alert.title", fallback: "确认清空已选 %lld 项素材的全部注释？", count)
-        alert.informativeText = TroveL10n.f("inspector.s2.batch_note.clear_alert.message", fallback: "此操作将移除这 %lld 项现有的注释文本（可用 ⌘Z 撤销）。", count)
-        alert.addButton(withTitle: TroveL10n.t("inspector.s2.batch_note.clear_alert.confirm", fallback: "确认清空"))
-        alert.addButton(withTitle: TroveL10n.t("inspector.s2.common.cancel", fallback: "取消"))
-        if alert.runModal() == .alertFirstButtonReturn {
-            batchAnnotationDraft = ""
-            Task { @MainActor in
-                _ = await appState.batchUpdateAnnotation("")
-            }
-        }
+        pendingClearBatchAnnotationsCount = count
     }
 
     private func applyBatchAppendAnnotation(_ appendix: String) {
@@ -2665,675 +2786,3 @@ struct InspectorView: View {
         }
     }
 }
-
-// MARK: - Inspector Hero Action Pill & Clickable Info Row
-
-private struct InspectorHeroActionPill: View, Equatable {
-    let itemIdx: UInt32
-    let title: String
-    let systemImage: String
-    let action: () -> Void
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.itemIdx == rhs.itemIdx
-            && lhs.title == rhs.title
-            && lhs.systemImage == rhs.systemImage
-    }
-
-    @ViewState private var isHovered: Bool = false
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-        Button(action: action) {
-            HStack(spacing: 3.5) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 10, weight: .medium))
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-            }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 5)
-            .frame(maxWidth: .infinity)
-            .frame(height: 24)
-            .background(
-                isHovered ? TroveGlassTokens.controlSurfaceHoverFill : TroveGlassTokens.controlSurfaceFill,
-                in: shape
-            )
-            .contentShape(shape)
-        }
-        .buttonStyle(TroveRestrainedPressButtonStyle())
-        .troveNoFocusRing()
-        .onHover { isHovered = $0 }
-        .troveMotion(TroveMotion.hover, value: isHovered)
-    }
-}
-
-private struct InspectorClickableInfoRow: View, Equatable {
-    let label: String
-    let value: String
-    var systemImage: String = "line.3.horizontal.decrease.circle"
-    var monospaced: Bool = false
-    let tooltip: String
-    var animationsEnabled: Bool = true
-    var actionKey: String = ""
-    let action: () -> Void
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.label == rhs.label
-            && lhs.value == rhs.value
-            && lhs.systemImage == rhs.systemImage
-            && lhs.monospaced == rhs.monospaced
-            && lhs.tooltip == rhs.tooltip
-            && lhs.animationsEnabled == rhs.animationsEnabled
-            && lhs.actionKey == rhs.actionKey
-    }
-
-    @ViewState private var isHovered: Bool = false
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous)
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .frame(width: 58, alignment: .leading)
-            Spacer(minLength: 4)
-            Button(action: action) {
-                HStack(spacing: 4) {
-                    Text(value)
-                        .font(monospaced ? .caption.monospacedDigit() : .caption)
-                        .foregroundStyle(Color.accentColor)
-                        .multilineTextAlignment(.trailing)
-                        .lineLimit(2)
-                    Image(systemName: systemImage)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.accentColor.opacity(isHovered ? 1.0 : 0.78))
-                }
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(isHovered ? TroveGlassTokens.rowHoverFill : Color.clear, in: shape)
-                .contentShape(shape)
-            }
-            .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-            .troveNoFocusRing()
-            .onHover { isHovered = $0 }
-            .troveMotion(TroveMotion.hover, value: isHovered, enabled: animationsEnabled)
-            .help(tooltip)
-            .accessibilityLabel("\(label) \(value)")
-            .accessibilityHint(tooltip)
-        }
-        .padding(.vertical, 1)
-    }
-}
-
-private struct ExpandedPromptWrapper: Identifiable {
-    let id = UUID()
-    let meta: ItemAIMetaInfo
-}
-
-private struct AIGCFullPromptSheet: View {
-    let aiMeta: ItemAIMetaInfo
-    @ObservedObject var appState: AppState
-    let onClose: () -> Void
-
-    @ViewState private var hoveredTokenIdx: Int? = nil
-
-    private var promptTokens: [String] {
-        aiMeta.prompt
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label(TroveL10n.t("inspector.s2.aigc_sheet.title", fallback: "AI 生成配方全文"), systemImage: "wand.and.stars")
-                    .font(.headline)
-                Spacer()
-                if let gen = aiMeta.generator {
-                    Text(gen)
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(TroveGlassTokens.rowSelectedFill, in: Capsule())
-                }
-                TroveGlassPillButton(title: TroveL10n.t("inspector.s2.common.done", fallback: "完成"), style: .subtle, compact: true, action: onClose)
-                    .keyboardShortcut(.cancelAction)
-            }
-
-            TroveGlassDivider()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if !aiMeta.prompt.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(TroveL10n.t("inspector.s2.aigc_sheet.positive_prompt", fallback: "Positive Prompt（点按词元单条复制）"))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                TroveGlassPillButton(title: TroveL10n.t("inspector.s2.aigc_sheet.copy_full_prompt", fallback: "复制完整 Prompt"), systemImage: "doc.on.doc", style: .subtle, compact: true) {
-                                    TrovePasteboard.copy(aiMeta.prompt)
-                                    appState.showToast(TroveL10n.t("inspector.s2.aigc_sheet.copied_full_prompt", fallback: "已复制完整 Prompt"))
-                                }
-                            }
-
-                            Text(aiMeta.prompt)
-                                .font(.callout)
-                                .textSelection(.enabled)
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
-
-                            if promptTokens.count > 1 {
-                                FlowLayout(spacing: 5, lineSpacing: 5) {
-                                    ForEach(Array(promptTokens.prefix(60).enumerated()), id: \.offset) { idx, tok in
-                                        let isWeighted = tok.contains(":") || tok.hasPrefix("(")
-                                        let isHov = hoveredTokenIdx == idx
-                                        Button {
-                                            TrovePasteboard.copy(tok)
-                                            appState.showToast(TroveL10n.f("inspector.s2.aigc_sheet.copied_token", fallback: "已复制词元：%@", tok))
-                                        } label: {
-                                            Text(tok)
-                                                .font(.caption2)
-                                                .foregroundStyle(isWeighted ? Color.accentColor : Color.primary)
-                                                .padding(.horizontal, 7.5)
-                                                .padding(.vertical, 3)
-                                                .background(
-                                                    isWeighted
-                                                        ? Color.accentColor.opacity(isHov ? 0.22 : 0.14)
-                                                        : (isHov ? TroveGlassTokens.recessedWellHoverFill : TroveGlassTokens.recessedWellFill),
-                                                    in: Capsule()
-                                                )
-                                        }
-                                        .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-                                        .troveNoFocusRing()
-                                        .onHover { hovering in
-                                            hoveredTokenIdx = hovering ? idx : (hoveredTokenIdx == idx ? nil : hoveredTokenIdx)
-                                        }
-                                    }
-                                }
-                                .troveMotion(TroveMotion.hover, value: hoveredTokenIdx)
-                            }
-                        }
-                    }
-
-                    if !aiMeta.negativePrompt.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Negative Prompt")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                TroveGlassPillButton(title: TroveL10n.t("inspector.s2.common.copy", fallback: "复制"), systemImage: "doc.on.doc", style: .subtle, compact: true) {
-                                    TrovePasteboard.copy(aiMeta.negativePrompt)
-                                    appState.showToast(TroveL10n.t("inspector.s2.ai.copied_neg_prompt", fallback: "已复制 Negative Prompt"))
-                                }
-                            }
-                            Text(aiMeta.negativePrompt)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
-                        }
-                    }
-
-                    if let raw = aiMeta.rawParamsText, !raw.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(TroveL10n.t("inspector.s2.aigc_sheet.raw_params", fallback: "原始生成参数"))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                TroveGlassPillButton(title: TroveL10n.t("inspector.s2.aigc_sheet.copy_raw", fallback: "复制原文"), systemImage: "doc.on.doc", style: .subtle, compact: true) {
-                                    TrovePasteboard.copy(raw)
-                                    appState.showToast(TroveL10n.t("inspector.s2.aigc_sheet.copied_raw", fallback: "已复制原始生成参数"))
-                                }
-                            }
-                            Text(raw)
-                                .font(.caption.monospaced())
-                                .textSelection(.enabled)
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(18)
-        .frame(width: 620, height: 520)
-    }
-}
-
-// MARK: - Tag Autocomplete Dropdown Input (Single & Batch Inspector, Borderless Liquid Glass)
-
-private struct InspectorTagAutocompleteInput: View {
-    @ObservedObject var appState: AppState
-    @Binding var text: String
-    let excludingTags: Set<String>
-    let placeholder: String
-    let isDisabled: Bool
-    let helpText: String
-    let onCommitTags: ([String]) -> Void
-
-    @FocusState private var isFocused: Bool
-    @ViewState private var isHovered: Bool = false
-    @ViewState private var highlightedIndex: Int = -1
-    @ViewState private var dismissedForText: String? = nil
-
-    private var activeToken: String {
-        let separators = CharacterSet(charactersIn: ",，\n")
-        if let range = text.rangeOfCharacter(from: separators, options: .backwards) {
-            return String(text[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var precedingTags: [String] {
-        let separators = CharacterSet(charactersIn: ",，\n")
-        guard let range = text.rangeOfCharacter(from: separators, options: .backwards) else {
-            return []
-        }
-        return TroveFormat.parseTags(String(text[..<range.lowerBound]))
-    }
-
-    private var suggestions: [TagCount] {
-        guard isFocused, !isDisabled, dismissedForText != text else { return [] }
-        let q = activeToken
-        guard !q.isEmpty else { return [] }
-        let combinedExclude = excludingTags.union(precedingTags)
-        return appState.tagAutocompleteSuggestions(for: q, excluding: combinedExclude, limit: 8)
-    }
-
-    var body: some View {
-        let currentSuggestions = suggestions
-        let showDropdown = !currentSuggestions.isEmpty
-        let inputShape = RoundedRectangle(cornerRadius: TroveGlassTokens.controlRadius, style: .continuous)
-
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Image(systemName: "number")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(isFocused ? Color.accentColor : Color.secondary.opacity(0.75))
-                    .frame(width: 12)
-
-                TextField(placeholder, text: $text)
-                    .textFieldStyle(.plain)
-                    .font(.caption)
-                    .focused($isFocused)
-                    .disabled(isDisabled)
-                    .troveNoFocusRing()
-                    .troveOnChange(of: text) { _, _ in
-                        dismissedForText = nil
-                        highlightedIndex = -1
-                    }
-                    .troveOnChange(of: isFocused) { _, focused in
-                        if !focused {
-                            highlightedIndex = -1
-                        }
-                    }
-                    .troveOnKeyPress(.downArrow) {
-                        guard showDropdown else { return .ignored }
-                        if highlightedIndex < currentSuggestions.count - 1 {
-                            highlightedIndex += 1
-                        } else {
-                            highlightedIndex = 0
-                        }
-                        return .handled
-                    }
-                    .troveOnKeyPress(.upArrow) {
-                        guard showDropdown else { return .ignored }
-                        if highlightedIndex > 0 {
-                            highlightedIndex -= 1
-                        } else {
-                            highlightedIndex = currentSuggestions.count - 1
-                        }
-                        return .handled
-                    }
-                    .troveOnKeyPress(.escape) {
-                        guard showDropdown else { return .ignored }
-                        dismissedForText = text
-                        highlightedIndex = -1
-                        return .handled
-                    }
-                    .onSubmit {
-                        if showDropdown, highlightedIndex >= 0, highlightedIndex < currentSuggestions.count {
-                            selectSuggestion(currentSuggestions[highlightedIndex].name)
-                        } else {
-                            let parsed = TroveFormat.parseTags(text)
-                            if !parsed.isEmpty {
-                                onCommitTags(parsed)
-                                highlightedIndex = -1
-                            }
-                        }
-                    }
-
-                // Fixed 16x16 clear slot avoids horizontal jitter while typing.
-                ZStack {
-                    if !text.isEmpty && !isDisabled {
-                        Button {
-                            text = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 16, height: 16)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .troveNoFocusRing()
-                        .accessibilityLabel(TroveL10n.t("inspector.s2.tags.clear_input_a11y", fallback: "清空标签输入"))
-                    }
-                }
-                .frame(width: 16, height: 16)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                isFocused
-                    ? TroveGlassTokens.inputWellFocusedFill
-                    : (isHovered ? TroveGlassTokens.recessedWellHoverFill : TroveGlassTokens.inputWellFill),
-                in: inputShape
-            )
-            .troveFocusHairline(
-                isFocused: isFocused,
-                cornerRadius: TroveGlassTokens.controlRadius
-            )
-            .opacity(isDisabled ? 0.55 : 1.0)
-            .onHover { isHovered = $0 }
-            .troveMotion(TroveMotion.hover, value: isFocused, enabled: appState.displayOptions.enableAnimations)
-            .troveMotion(TroveMotion.hover, value: isHovered, enabled: appState.displayOptions.enableAnimations)
-            .help(helpText)
-
-            if showDropdown {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(currentSuggestions.enumerated()), id: \.element.id) { idx, tag in
-                        let isHighlighted = idx == highlightedIndex
-                        Button {
-                            selectSuggestion(tag.name)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "number")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(isHighlighted ? Color.accentColor : Color.secondary)
-                                Text(tag.name)
-                                    .font(.caption)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
-                                Text("\(tag.count)")
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                isHighlighted ? TroveGlassTokens.rowSelectedFill : Color.clear,
-                                in: RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous)
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .troveNoFocusRing()
-                        .onHover { hovering in
-                            if hovering {
-                                highlightedIndex = idx
-                            }
-                        }
-                    }
-                }
-                .padding(4)
-                .troveGlassRoundedRect(cornerRadius: TroveGlassTokens.cardRadius, interactive: false)
-                .troveMotion(TroveMotion.hover, value: highlightedIndex, enabled: appState.displayOptions.enableAnimations)
-            }
-        }
-    }
-
-    private func selectSuggestion(_ tagName: String) {
-        var all = precedingTags
-        if !all.contains(where: { $0.lowercased() == tagName.lowercased() }) {
-            all.append(tagName)
-        }
-        onCommitTags(all)
-        highlightedIndex = -1
-        dismissedForText = nil
-    }
-}
-
-// MARK: - Smart Culling & Local VLM Structured Understanding Card (v0.8.0)
-
-private struct InspectorSmartCullingAndVLMCard: View {
-    @ObservedObject var appState: AppState
-    @ObservedObject var smartCulling: SmartCullingEngine
-    @ObservedObject var localVLM: LocalVLMHub
-    let itemIdx: UInt32
-    let itemId: String
-    let aiAllowed: Bool
-
-    @ViewState private var isRunningSingleCulling: Bool = false
-    @ViewState private var isRunningSingleVLM: Bool = false
-
-    var body: some View {
-        let metrics = smartCulling.metrics(for: itemId)
-        let isBest = smartCulling.isBestShot(itemId)
-        let vlmRec = localVLM.record(for: itemId)
-
-        InspectorDisclosureSection(TroveL10n.t("inspector.s2.culling.section", fallback: "AI 审片与画面理解"), animationsEnabled: appState.displayOptions.enableAnimations) {
-            VStack(alignment: .leading, spacing: 12) {
-                // 1. Smart Culling (0 MB Apple Vision Aesthetics + Sharpness + Blink + Best Shot)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Label(TroveL10n.t("inspector.s2.culling.quality_label", fallback: "AI 审片质量"), systemImage: "wand.and.stars")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if isBest {
-                            Label("Best Shot", systemImage: "crown.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.yellow)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.yellow.opacity(0.16), in: Capsule())
-                        }
-                    }
-
-                    if let m = metrics {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(TroveL10n.t("inspector.s2.culling.aesthetics", fallback: "美学评分"))
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                                    .lineLimit(1)
-                                Text("\(Int((m.aestheticNormalized * 100).rounded()))%")
-                                    .font(.callout.monospacedDigit().weight(.semibold))
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(TroveL10n.t("inspector.s2.culling.sharpness", fallback: "清晰度"))
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                                    .lineLimit(1)
-                                Text("\(Int((m.sharpnessScore * 100).rounded()))%")
-                                    .font(.callout.monospacedDigit().weight(.semibold))
-                                    .foregroundStyle(m.isBlurry ? .orange : .primary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(TroveL10n.t("inspector.s2.culling.composite", fallback: "综合"))
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                                    .lineLimit(1)
-                                Text("\(Int((m.compositeScore * 100).rounded()))")
-                                    .font(.callout.monospacedDigit().weight(.semibold))
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(8)
-                        .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
-
-                        if !m.alertBadges.isEmpty {
-                            FlowLayout(spacing: 5, lineSpacing: 4) {
-                                ForEach(m.alertBadges, id: \.self) { badge in
-                                    let displayBadge: String = {
-                                        switch badge {
-                                        case "闭眼":
-                                            return TroveL10n.t("inspector.s2.culling.badge_eyes_closed", fallback: "闭眼")
-                                        case "模糊":
-                                            return TroveL10n.t("inspector.s2.culling.badge_blurry", fallback: "模糊")
-                                        case "截图/实用图":
-                                            return TroveL10n.t("inspector.s2.culling.badge_utility", fallback: "截图/实用图")
-                                        default:
-                                            return badge
-                                        }
-                                    }()
-                                    Label(displayBadge, systemImage: badge == "闭眼" ? "eye.slash" : (badge == "模糊" ? "aqi.medium" : "rectangle.dashed"))
-                                        .font(.caption2.weight(.medium))
-                                        .foregroundStyle(.orange)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2.5)
-                                        .background(Color.orange.opacity(0.14), in: Capsule())
-                                }
-                            }
-                        }
-                    } else {
-                        HStack(spacing: 8) {
-                            Text(TroveL10n.t("inspector.s2.culling.not_analyzed", fallback: "尚未分析美学与清晰度"))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                            Spacer(minLength: 4)
-                            if isRunningSingleCulling {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                    .frame(width: 44, height: 22)
-                            } else {
-                                TroveGlassPillButton(
-                                    title: TroveL10n.t("inspector.s2.culling.evaluate_btn", fallback: "评估"),
-                                    style: .subtle,
-                                    isDisabled: !aiAllowed || isRunningSingleCulling,
-                                    compact: true
-                                ) {
-                                    guard !isRunningSingleCulling else { return }
-                                    isRunningSingleCulling = true
-                                    Task { @MainActor in
-                                        _ = await smartCulling.analyzeSingleItem(itemIdx: itemIdx, appState: appState)
-                                        isRunningSingleCulling = false
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 2. Local VLM Structured Understanding (Caption / Style / Lighting / Mood / Shadow Tags)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Label(TroveL10n.t("inspector.s2.vlm.title", fallback: "Local VLM 摘要"), systemImage: "brain.head.profile")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        if isRunningSingleVLM {
-                            HStack(spacing: 4) {
-                                ProgressView().controlSize(.mini)
-                                Text(TroveL10n.t("inspector.s2.vlm.analyzing", fallback: "分析中…"))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            TroveGlassPillButton(
-                                title: vlmRec == nil
-                                    ? TroveL10n.t("inspector.s2.vlm.analyze_btn", fallback: "VLM 分析")
-                                    : TroveL10n.t("inspector.s2.vlm.reanalyze_btn", fallback: "重新分析"),
-                                systemImage: "sparkles",
-                                style: .subtle,
-                                isDisabled: !aiAllowed || isRunningSingleVLM,
-                                compact: true
-                            ) {
-                                guard !isRunningSingleVLM else { return }
-                                isRunningSingleVLM = true
-                                Task { @MainActor in
-                                    defer { isRunningSingleVLM = false }
-                                    do {
-                                        _ = try await localVLM.enrichItem(itemIdx: itemIdx, appState: appState)
-                                        appState.showToast(TroveL10n.t("inspector.s2.vlm.done_toast", fallback: "已完成 Local VLM 画面理解"))
-                                    } catch {
-                                        appState.showToast(
-                                            TroveL10n.f("inspector.s2.vlm.failed_toast", fallback: "VLM 分析失败：%@", error.localizedDescription),
-                                            severity: .warning
-                                        )
-                                    }
-                                }
-                            }
-                            .help(aiAllowed
-                                ? TroveL10n.f("inspector.s2.vlm.analyze_tip", fallback: "调用本机 %@ 生成画面描述、风格与光影摘要（零外传）", localVLM.backend.shortLabel)
-                                : TroveL10n.t("inspector.s2.vlm.privacy_blocked_tip", fallback: "受文件夹隐私边界限制，已禁止 AI 分析"))
-                        }
-                    }
-
-                    if let rec = vlmRec {
-                        if !rec.caption.isEmpty {
-                            Text(rec.caption)
-                                .font(.caption)
-                                .foregroundStyle(.primary)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(8)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .troveRecessedWell(cornerRadius: TroveGlassTokens.controlRadius)
-                        }
-
-                        let metaChips: [(String, String)] = [
-                            (TroveL10n.t("inspector.s2.vlm.chip_style", fallback: "风格"), rec.style),
-                            (TroveL10n.t("inspector.s2.vlm.chip_lighting", fallback: "光影"), rec.lighting),
-                            (TroveL10n.t("inspector.s2.vlm.chip_mood", fallback: "氛围"), rec.mood),
-                        ].filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-                        if !metaChips.isEmpty {
-                            FlowLayout(spacing: 5, lineSpacing: 4) {
-                                ForEach(metaChips, id: \.0) { label, val in
-                                    Text(TroveL10n.f("inspector.s2.vlm.chip_kv", fallback: "%@：%@", label, val))
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2.5)
-                                        .background(TroveGlassTokens.rowSelectedFill, in: Capsule())
-                                }
-                            }
-                        }
-
-                        if !rec.shadowTags.isEmpty {
-                            FlowLayout(spacing: 5, lineSpacing: 4) {
-                                ForEach(rec.shadowTags.prefix(10), id: \.self) { tag in
-                                    Text("#\(tag)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 6.5)
-                                        .padding(.vertical, 2)
-                                        .background(TroveGlassTokens.recessedWellFill, in: Capsule())
-                                }
-                            }
-                        }
-                    } else {
-                        Text(TroveL10n.t("inspector.s2.vlm.empty_hint", fallback: "点按「VLM 分析」调用本机模型生成非侵入式画面描述与风格/光影标签。"))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-        }
-    }
-}
-

@@ -1,0 +1,318 @@
+{
+  "filingInbox.group": {
+    "en": "Group by",
+    "zh-Hans": "分组方式"
+  },
+  "filingInbox.batch": {
+    "en": "Import batches",
+    "zh-Hans": "导入批次"
+  },
+  "filingInbox.source": {
+    "en": "Sources",
+    "zh-Hans": "素材来源"
+  },
+  "filingInbox.similar": {
+    "en": "Color & shape",
+    "zh-Hans": "色调与构图"
+  },
+  "filingInbox.reload": {
+    "en": "Refresh inbox",
+    "zh-Hans": "刷新收件箱"
+  },
+  "filingInbox.why": {
+    "en": "Unfiled, unrated and unflagged. Suggestions use prior filings and confirmations.",
+    "zh-Hans": "未归档、未评分且未标记。建议基于已有归属和人工确认记录。"
+  },
+  "filingInbox.pending": {
+    "en": "Pending",
+    "zh-Hans": "待处理"
+  },
+  "filingInbox.suggested": {
+    "en": "With suggestions",
+    "zh-Hans": "有归档建议"
+  },
+  "filingInbox.empty": {
+    "en": "Inbox clear",
+    "zh-Hans": "收件箱已清空"
+  },
+  "filingInbox.summary": {
+    "en": "Filed this session",
+    "zh-Hans": "本次已归档"
+  },
+  "filingInbox.skipped": {
+    "en": "Not filed",
+    "zh-Hans": "未归档"
+  },
+  "filingInbox.stale": {
+    "en": "The library changed. Refresh before continuing.",
+    "zh-Hans": "资源库已变化，请刷新后继续。"
+  },
+  "filingInbox.byDate": {
+    "en": "Added",
+    "zh-Hans": "入库日期"
+  },
+  "filingInbox.other": {
+    "en": "Other",
+    "zh-Hans": "其他"
+  },
+  "filingInbox.view": {
+    "en": "View",
+    "zh-Hans": "查看"
+  },
+  "filingInbox.file": {
+    "en": "File…",
+    "zh-Hans": "归档…"
+  },
+  "filingInbox.examples": {
+    "en": "Matching filings",
+    "zh-Hans": "符合该依据的归档占比"
+  },
+  "filingInbox.manual": {
+    "en": "No clear destination from prior filings. Choose a folder to continue.",
+    "zh-Hans": "历史归档没有明确指向，请手动选择目标文件夹。"
+  },
+  "filingInbox.confirmText": {
+    "en": "Add the checked items to this folder. You can undo in the library.",
+    "zh-Hans": "将勾选的素材加入所选文件夹。可在图库中撤销操作。"
+  },
+  "filingInbox.folder": {
+    "en": "Destination",
+    "zh-Hans": "目标文件夹"
+  },
+  "filingInbox.choose": {
+    "en": "Choose a folder",
+    "zh-Hans": "选择文件夹"
+  },
+  "filingInbox.defaults": {
+    "en": "Folder defaults will apply",
+    "zh-Hans": "将使用文件夹预设"
+  },
+  "filingInbox.save": {
+    "en": "Save as list",
+    "zh-Hans": "存为名单"
+  },
+  "filingInbox.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "filingInbox.confirm": {
+    "en": "Confirm filing",
+    "zh-Hans": "确认归档"
+  },
+  "filingInbox.failed": {
+    "en": "Could not file this group. Check the library’s write status.",
+    "zh-Hans": "归档失败，请检查资源库的写入状态。"
+  },
+  "filingInbox.tag": {
+    "en": "Matching tag",
+    "zh-Hans": "相同标签"
+  },
+  "filingInbox.format": {
+    "en": "Matching format",
+    "zh-Hans": "相同格式"
+  },
+  "filingInbox.landscape": {
+    "en": "Landscape",
+    "zh-Hans": "横构图"
+  },
+  "filingInbox.portrait": {
+    "en": "Portrait",
+    "zh-Hans": "竖构图"
+  },
+  "filingInbox.square": {
+    "en": "Square",
+    "zh-Hans": "近方形"
+  },
+  "filingInbox.black": {
+    "en": "Black",
+    "zh-Hans": "黑色"
+  },
+  "filingInbox.white": {
+    "en": "White",
+    "zh-Hans": "白色"
+  },
+  "filingInbox.gray": {
+    "en": "Gray",
+    "zh-Hans": "灰色"
+  },
+  "filingInbox.red": {
+    "en": "Red",
+    "zh-Hans": "红色"
+  },
+  "filingInbox.orange": {
+    "en": "Orange",
+    "zh-Hans": "橙色"
+  },
+  "filingInbox.yellow": {
+    "en": "Yellow",
+    "zh-Hans": "黄色"
+  },
+  "filingInbox.green": {
+    "en": "Green",
+    "zh-Hans": "绿色"
+  },
+  "filingInbox.cyan": {
+    "en": "Cyan",
+    "zh-Hans": "青色"
+  },
+  "filingInbox.blue": {
+    "en": "Blue",
+    "zh-Hans": "蓝色"
+  },
+  "filingInbox.purple": {
+    "en": "Purple",
+    "zh-Hans": "紫色"
+  },
+  "filingInbox.magenta": {
+    "en": "Magenta",
+    "zh-Hans": "洋红"
+  },
+  "filingInbox.none": {
+    "en": "No palette",
+    "zh-Hans": "暂无色板"
+  },
+  "filingInbox.tagHint": {
+    "en": "Frequent destination tags · select to add",
+    "zh-Hans": "目标文件夹常用标签，点按添加"
+  },
+  "filingInbox.extraTags": {
+    "en": "Additional tags, separated by commas",
+    "zh-Hans": "附加标签，以逗号分隔"
+  },
+  "filingInbox.reason": {
+    "en": "Needs attention",
+    "zh-Hans": "待处理原因"
+  },
+  "filingInbox.inbox": {
+    "en": "Unfiled and unrated",
+    "zh-Hans": "待归档与评分"
+  },
+  "filingInbox.untagged": {
+    "en": "Missing tags",
+    "zh-Hans": "缺少标签"
+  },
+  "filingInbox.duplicates": {
+    "en": "Duplicate groups",
+    "zh-Hans": "重复组"
+  },
+  "filingInbox.people": {
+    "en": "Possible people matches",
+    "zh-Hans": "人物待核对"
+  },
+  "filingInbox.indexing": {
+    "en": "Index failures and cloud-only items",
+    "zh-Hans": "索引失败与云端待下载"
+  },
+  "filingInbox.tagReason": {
+    "en": "Visible assets missing tags, including filed or rated items. Vault items are excluded.",
+    "zh-Hans": "所有缺少标签的可见素材，含已归档或评分项，排除私密空间。"
+  },
+  "filingInbox.tagSummary": {
+    "en": "Tagged",
+    "zh-Hans": "已添加标签"
+  },
+  "filingInbox.noTags": {
+    "en": "Skipped",
+    "zh-Hans": "已跳过"
+  },
+  "filingInbox.editTags": {
+    "en": "Add tags…",
+    "zh-Hans": "添加标签…"
+  },
+  "filingInbox.tagManual": {
+    "en": "Enter tags for this group.",
+    "zh-Hans": "可为此组手动添加标签。"
+  },
+  "filingInbox.tagConfirm": {
+    "en": "Tag only the checked items. Keep folders and ratings.",
+    "zh-Hans": "仅为勾选的素材添加标签，保留原文件夹与评分。"
+  },
+  "filingInbox.applyTags": {
+    "en": "Apply tags",
+    "zh-Hans": "确认添加"
+  },
+  "filingInbox.scanFirst": {
+    "en": "Open the duplicate center to get a current scan.",
+    "zh-Hans": "请打开重复中心获取当前扫描结果。"
+  },
+  "filingInbox.openDuplicates": {
+    "en": "Open duplicate center",
+    "zh-Hans": "打开重复中心"
+  },
+  "filingInbox.offline": {
+    "en": "The source volume is offline. Reconnect before retrying.",
+    "zh-Hans": "原位目录离线，请重新连接后重试。"
+  },
+  "filingInbox.semantic": {
+    "en": "Semantic index",
+    "zh-Hans": "语义索引"
+  },
+  "filingInbox.face": {
+    "en": "Face index",
+    "zh-Hans": "人脸索引"
+  },
+  "filingInbox.download": {
+    "en": "Cloud only · download original",
+    "zh-Hans": "仅在云端 · 下载原件"
+  },
+  "filingInbox.retrySearch": {
+    "en": "Retry semantic index",
+    "zh-Hans": "重试语义索引"
+  },
+  "filingInbox.retryFaces": {
+    "en": "Retry faces",
+    "zh-Hans": "重试人脸索引"
+  },
+  "filingInbox.time": {
+    "en": "Date",
+    "zh-Hans": "时间"
+  },
+  "filingInbox.taken": {
+    "en": "Shot or created",
+    "zh-Hans": "拍摄或创建"
+  },
+  "filingInbox.filename": {
+    "en": "Filename series",
+    "zh-Hans": "同系列文件名"
+  },
+  "filingInbox.person": {
+    "en": "Same person",
+    "zh-Hans": "同一人物"
+  },
+  "filingInbox.visual": {
+    "en": "Similar color and shape",
+    "zh-Hans": "相似色调和构图"
+  },
+  "filingInbox.confirmed": {
+    "en": "Previously confirmed",
+    "zh-Hans": "其中已人工确认"
+  },
+  "filingInbox.choiceFailed": {
+    "en": "Could not save your filing preference.",
+    "zh-Hans": "无法保存本次归档偏好。"
+  },
+  "filingInbox.ignore": {
+    "en": "Ignore suggestion",
+    "zh-Hans": "忽略建议"
+  },
+  "filingInbox.ignored": {
+    "en": "Suggestion ignored. Assets remain in the inbox.",
+    "zh-Hans": "已忽略建议，素材仍在收件箱中。"
+  },
+  "filingInbox.restore": {
+    "en": "Restore suggestion",
+    "zh-Hans": "恢复建议"
+  },
+  "filingInbox.members": {
+    "en": "Included items",
+    "zh-Hans": "已选素材"
+  },
+  "filingInbox.all": {
+    "en": "All",
+    "zh-Hans": "全选"
+  },
+  "filingInbox.noneSelected": {
+    "en": "Deselect all",
+    "zh-Hans": "取消全选"
+  }
+}

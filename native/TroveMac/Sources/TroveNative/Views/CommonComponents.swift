@@ -160,7 +160,7 @@ struct TroveGlassTextField: View {
                 }
 
             if showsClearButton {
-                // Fixed 16x16 slot prevents horizontal layout shift when text becomes non-empty.
+                // Fixed 24x24 slot prevents horizontal layout shift and meets >=24pt hit target floor.
                 ZStack {
                     if !text.isEmpty && !isDisabled {
                         Button {
@@ -169,16 +169,15 @@ struct TroveGlassTextField: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.tertiary)
-                                .frame(width: 16, height: 16)
+                                .frame(width: 24, height: 24)
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
-                        .troveNoFocusRing()
                         .help(TroveL10n.t("search.clear", fallback: "清空搜索"))
                         .accessibilityLabel(TroveL10n.t("search.clear", fallback: "清空搜索"))
                     }
                 }
-                .frame(width: 16, height: 16)
+                .frame(width: 24, height: 24)
             }
         }
         .padding(.horizontal, paddingH)
@@ -235,10 +234,121 @@ struct TroveBorderlessSearchInput: NSViewRepresentable {
     var onSubmit: () -> Void
     var onEscape: (() -> Void)? = nil
 
+    final class VerticallyCenteredTextFieldCell: NSTextFieldCell {
+        private func centeredRect(forBounds rect: NSRect) -> NSRect {
+            let base = super.drawingRect(forBounds: rect)
+            let textHeight = ceil(super.cellSize(forBounds: NSRect(
+                x: 0,
+                y: 0,
+                width: CGFloat.greatestFiniteMagnitude,
+                height: CGFloat.greatestFiniteMagnitude
+            )).height)
+            let delta = max(0, (base.height - textHeight) * 0.5)
+            // Snap to half-point (1px @2x Retina) so text and caret sit on an exact pixel horizon.
+            let offsetY = (delta * 2.0).rounded() / 2.0
+            return NSRect(
+                x: base.origin.x,
+                y: base.origin.y + offsetY,
+                width: base.width,
+                height: min(base.height, textHeight)
+            )
+        }
+
+        override func drawingRect(forBounds rect: NSRect) -> NSRect {
+            centeredRect(forBounds: rect)
+        }
+
+        override func titleRect(forBounds rect: NSRect) -> NSRect {
+            centeredRect(forBounds: rect)
+        }
+
+        override func edit(
+            withFrame rect: NSRect,
+            in controlView: NSView,
+            editor textObj: NSText,
+            delegate: Any?,
+            event: NSEvent?
+        ) {
+            super.edit(
+                withFrame: centeredRect(forBounds: rect),
+                in: controlView,
+                editor: textObj,
+                delegate: delegate,
+                event: event
+            )
+        }
+
+        override func select(
+            withFrame rect: NSRect,
+            in controlView: NSView,
+            editor textObj: NSText,
+            delegate: Any?,
+            start selStart: Int,
+            length selLength: Int
+        ) {
+            super.select(
+                withFrame: centeredRect(forBounds: rect),
+                in: controlView,
+                editor: textObj,
+                delegate: delegate,
+                start: selStart,
+                length: selLength
+            )
+        }
+    }
+
     final class BorderlessField: NSTextField {
+        var onDidBecomeFirstResponder: (() -> Void)?
+        var onWindowChanged: ((NSWindow?) -> Void)?
+        var isExplicitFocusRequest: Bool = false
+
+        override class var cellClass: AnyClass? {
+            get { VerticallyCenteredTextFieldCell.self }
+            set {}
+        }
+
         override var intrinsicContentSize: NSSize {
             let base = super.intrinsicContentSize
-            return NSSize(width: NSView.noIntrinsicMetric, height: max(18, base.height))
+            return NSSize(width: NSView.noIntrinsicMetric, height: ceil(base.height))
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                onWindowChanged?(nil)
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindowChanged?(self.window)
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            if !isExplicitFocusRequest, let ev = NSApp.currentEvent {
+                switch ev.type {
+                case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp:
+                    // Refuse unsolicited AppKit focus-bounce (e.g. closing a filter popover by clicking `排除`
+                    // or clicking a control inside a popover) whenever the click did not target this search field.
+                    guard ev.window === self.window else { return false }
+                    let localPt = convert(ev.locationInWindow, from: nil)
+                    if !bounds.insetBy(dx: -28, dy: -8).contains(localPt) {
+                        return false
+                    }
+                case .keyDown:
+                    // Esc dismissing a popover or sheet must never bounce focus into the toolbar search box.
+                    if ev.keyCode == 53 {
+                        return false
+                    }
+                default:
+                    break
+                }
+            }
+            let ok = super.becomeFirstResponder()
+            if ok {
+                onDidBecomeFirstResponder?()
+            }
+            return ok
         }
     }
 
@@ -246,11 +356,17 @@ struct TroveBorderlessSearchInput: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: TroveBorderlessSearchInput
         weak var field: BorderlessField?
+        weak var observedWindow: NSWindow?
         nonisolated(unsafe) private var focusObserver: NSObjectProtocol?
+        nonisolated(unsafe) private var windowCloseObserver: NSObjectProtocol?
+        nonisolated(unsafe) private var firstResponderObservation: NSKeyValueObservation?
         var isSyncingFromSwiftUI = false
+        var lastSyncedText: String
+        private var isCurrentlyFocused = false
 
         init(parent: TroveBorderlessSearchInput) {
             self.parent = parent
+            self.lastSyncedText = parent.text
             super.init()
             focusObserver = NotificationCenter.default.addObserver(
                 forName: .troveFocusSearchField,
@@ -259,14 +375,68 @@ struct TroveBorderlessSearchInput: NSViewRepresentable {
             ) { [weak self] note in
                 let targetWin = note.object as? NSWindow
                 MainActor.assumeIsolated {
-                    guard let self, let tf = self.field, let win = tf.window else { return }
+                    guard let self, let tf = self.field, let win = self.observedWindow else { return }
                     if let targetWin, targetWin !== win {
                         return
                     }
                     guard win.isKeyWindow || targetWin != nil else { return }
+                    tf.isExplicitFocusRequest = true
+                    defer { tf.isExplicitFocusRequest = false }
                     win.makeFirstResponder(tf)
                     tf.currentEditor()?.selectAll(nil)
                 }
+            }
+        }
+
+        func attach(to win: NSWindow?) {
+            guard let win else {
+                detachWindowObservers()
+                notifyFocus(false)
+                return
+            }
+            if observedWindow === win && firstResponderObservation != nil {
+                return
+            }
+            detachWindowObservers()
+            observedWindow = win
+            windowCloseObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: win,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.detachWindowObservers()
+                    self?.notifyFocus(false)
+                }
+            }
+            firstResponderObservation = win.observe(\.firstResponder, options: [.new]) { [weak self] observedWin, _ in
+                MainActor.assumeIsolated {
+                    guard let self, let tf = self.field else { return }
+                    let fr = observedWin.firstResponder
+                    let isSelfFocused = (fr === tf) || ((fr as? NSTextView)?.delegate as? NSTextField === tf)
+                    if !isSelfFocused && self.isCurrentlyFocused {
+                        self.notifyFocus(false)
+                    }
+                }
+            }
+        }
+
+        func detachWindowObservers() {
+            firstResponderObservation?.invalidate()
+            firstResponderObservation = nil
+            if let obs = windowCloseObserver {
+                NotificationCenter.default.removeObserver(obs)
+                windowCloseObserver = nil
+            }
+            observedWindow = nil
+        }
+
+        func notifyFocus(_ focused: Bool) {
+            guard isCurrentlyFocused != focused else { return }
+            isCurrentlyFocused = focused
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isCurrentlyFocused == focused else { return }
+                self.parent.onFocusChange?(focused)
             }
         }
 
@@ -275,34 +445,52 @@ struct TroveBorderlessSearchInput: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(obs)
                 focusObserver = nil
             }
+            detachWindowObservers()
         }
 
         deinit {
             if let obs = focusObserver {
                 NotificationCenter.default.removeObserver(obs)
             }
+            if let obs = windowCloseObserver {
+                NotificationCenter.default.removeObserver(obs)
+            }
+            firstResponderObservation?.invalidate()
         }
 
         func controlTextDidBeginEditing(_ obj: Notification) {
-            if let tf = field {
-                TroveWindowFocusHygiene.suppressFocusRingIfNeeded(on: tf)
-            }
-            parent.onFocusChange?(true)
+            notifyFocus(true)
         }
 
         func controlTextDidEndEditing(_ obj: Notification) {
-            parent.onFocusChange?(false)
+            if !isSyncingFromSwiftUI, let tf = field {
+                let val = tf.stringValue
+                if lastSyncedText != val {
+                    lastSyncedText = val
+                    if parent.text != val {
+                        parent.text = val
+                    }
+                }
+            }
+            notifyFocus(false)
         }
 
         func controlTextDidChange(_ obj: Notification) {
             guard !isSyncingFromSwiftUI, let tf = obj.object as? NSTextField else { return }
+            if let editor = tf.currentEditor() as? NSTextView, editor.hasMarkedText() {
+                return
+            }
             let val = tf.stringValue
+            lastSyncedText = val
             if parent.text != val {
                 parent.text = val
             }
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if textView.hasMarkedText() {
+                return false
+            }
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 parent.onSubmit()
                 return true
@@ -336,33 +524,77 @@ struct TroveBorderlessSearchInput: NSViewRepresentable {
         tf.font = font
         tf.textColor = .labelColor
         tf.placeholderString = placeholder
-        tf.cell?.isScrollable = true
+        tf.cell?.isScrollable = false
         tf.cell?.wraps = false
         tf.delegate = context.coordinator
         tf.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         tf.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        tf.setContentHuggingPriority(.defaultLow, for: .vertical)
         tf.setAccessibilityLabel(accessibilityLabelText)
-        context.coordinator.field = tf
+        let coordinator = context.coordinator
+        coordinator.field = tf
+        coordinator.lastSyncedText = text
+        tf.onWindowChanged = { [weak coordinator] win in
+            coordinator?.attach(to: win)
+        }
+        tf.onDidBecomeFirstResponder = { [weak coordinator] in
+            coordinator?.notifyFocus(true)
+        }
         return tf
     }
 
     func updateNSView(_ nsView: BorderlessField, context: Context) {
-        context.coordinator.parent = self
-        context.coordinator.field = nsView
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        coordinator.field = nsView
+        nsView.onWindowChanged = { [weak coordinator] win in
+            coordinator?.attach(to: win)
+        }
+        nsView.onDidBecomeFirstResponder = { [weak coordinator] in
+            coordinator?.notifyFocus(true)
+        }
         if nsView.focusRingType != .none {
             nsView.focusRingType = .none
+        }
+        if nsView.font != font {
+            nsView.font = font
         }
         if nsView.placeholderString != placeholder {
             nsView.placeholderString = placeholder
         }
-        if nsView.stringValue != text {
-            context.coordinator.isSyncingFromSwiftUI = true
+        if nsView.accessibilityLabel() != accessibilityLabelText {
+            nsView.setAccessibilityLabel(accessibilityLabelText)
+        }
+        let editor = nsView.currentEditor() as? NSTextView
+        let hasMarkedText = editor?.hasMarkedText() ?? false
+        let isExternalChange = (text != coordinator.lastSyncedText)
+
+        if isExternalChange {
+            coordinator.isSyncingFromSwiftUI = true
+            defer { coordinator.isSyncingFromSwiftUI = false }
+            if hasMarkedText {
+                editor?.inputContext?.discardMarkedText()
+                editor?.unmarkText()
+            }
             nsView.stringValue = text
-            context.coordinator.isSyncingFromSwiftUI = false
+            coordinator.lastSyncedText = text
+            if let activeEditor = nsView.currentEditor() {
+                if activeEditor.string != text {
+                    activeEditor.string = text
+                }
+                let endLoc = (text as NSString).length
+                activeEditor.selectedRange = NSRange(location: endLoc, length: 0)
+            }
+        } else if editor == nil && !hasMarkedText && nsView.stringValue != text {
+            coordinator.isSyncingFromSwiftUI = true
+            defer { coordinator.isSyncingFromSwiftUI = false }
+            nsView.stringValue = text
         }
     }
 
     static func dismantleNSView(_ nsView: BorderlessField, coordinator: Coordinator) {
+        nsView.onWindowChanged = nil
+        nsView.onDidBecomeFirstResponder = nil
         coordinator.detach()
     }
 }
@@ -437,10 +669,12 @@ struct TroveGlassSegmentedControl<Option: Hashable & Identifiable>: View {
                                 .fill(useDarkStageInk ? TroveGlassTokens.darkStageSurfaceFill : TroveGlassTokens.rowHoverFill)
                         }
                     }
+                    .overlay {
+                        TroveControlOutline(radius: compact ? 5.5 : 6.5, selected: isSelected)
+                    }
                     .contentShape(innerShape)
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .onHover { hovering in
                     hoveredId = hovering ? opt.id : (hoveredId == opt.id ? nil : hoveredId)
                 }
@@ -480,25 +714,20 @@ struct TroveGlassIconButton: View {
         darkStage && colorScheme == .dark
     }
 
-    private static func defaultAccessibilityLabel(for symbol: String) -> String {
-        switch symbol {
-        case "xmark", "xmark.circle", "xmark.circle.fill": return "关闭"
-        case "plus", "plus.circle", "plus.circle.fill": return "添加"
-        case "minus", "minus.circle", "minus.circle.fill": return "移除"
-        case "arrow.clockwise": return "刷新"
-        case "chevron.left": return "上一个"
-        case "chevron.right": return "下一个"
-        case "eye": return "显示"
-        case "eye.slash": return "隐藏"
-        case "eyedropper": return "吸色"
-        case "trash": return "删除"
-        default: return symbol
+    @ViewBuilder
+    private var icon: some View {
+        let image = Image(systemName: systemImage)
+        if let label = accessibilityTitle ?? helpText {
+            image.accessibilityLabel(label)
+        } else {
+            image
         }
     }
 
     var body: some View {
-        let baseButton = Button(action: action) {
-            Image(systemName: systemImage)
+        let hitSize = max(24, size)
+        Button(action: action) {
+            icon
                 .font(.system(size: iconSize, weight: iconWeight))
                 .foregroundStyle(foregroundColor)
                 .frame(width: size, height: size)
@@ -510,23 +739,21 @@ struct TroveGlassIconButton: View {
                             .fill(backgroundColor)
                     }
                 }
+                .overlay {
+                    TroveControlOutline(radius: isCircular ? size / 2 : cornerRadius, selected: isActive)
+                }
+                .frame(minWidth: hitSize, minHeight: hitSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: enablePressScale && !darkStage))
-        .troveNoFocusRing()
-        .accessibilityLabel(accessibilityTitle ?? Self.defaultAccessibilityLabel(for: systemImage))
+        .help(helpText ?? accessibilityTitle ?? "")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.42 : 1.0)
         .onHover { hovering in
             isHovered = hovering
         }
         .troveMotion(TroveMotion.hover, value: isHovered)
-
-        if let helpText, !helpText.isEmpty {
-            baseButton.help(helpText)
-        } else {
-            baseButton
-        }
     }
 
     private var foregroundColor: Color {
@@ -571,7 +798,7 @@ struct TroveGlassPillButton: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: compact ? 6.5 : TroveGlassTokens.controlRadius, style: .continuous)
 
-        Button(action: action) {
+        Button(role: style == .destructive ? .destructive : nil, action: action) {
             HStack(spacing: compact ? 4 : 5) {
                 if let systemImage {
                     Image(systemName: systemImage)
@@ -588,15 +815,16 @@ struct TroveGlassPillButton: View {
             .padding(.vertical, compact ? 4 : 5.5)
             .frame(maxWidth: fillWidth ? .infinity : nil)
             .background(fillColor, in: shape)
-            .overlay(
-                shape
-                    .strokeBorder(borderColor, lineWidth: 0.6)
-                    .allowsHitTesting(false)
-            )
+            .overlay {
+                TroveControlOutline(
+                    radius: compact ? 6.5 : TroveGlassTokens.controlRadius,
+                    selected: isActive, idleColor: borderColor
+                )
+            }
             .contentShape(shape)
         }
         .buttonStyle(TroveRestrainedPressButtonStyle())
-        .troveNoFocusRing()
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .disabled(isDisabled)
         .opacity(isDisabled ? 0.45 : 1.0)
         .onHover { hovering in
@@ -627,7 +855,7 @@ struct TroveGlassPillButton: View {
             }
             return isHovered ? TroveGlassTokens.controlSurfaceHoverFill : TroveGlassTokens.controlSurfaceFill
         case .accent:
-            return Color.accentColor.opacity(isHovered ? 0.92 : 0.84)
+            return isHovered ? TroveGlassTokens.accentPillHoverFill : TroveGlassTokens.accentPillFill
         case .destructive:
             return Color.red.opacity(isHovered ? 0.18 : 0.11)
         case .darkStage:
@@ -693,18 +921,21 @@ struct TroveGlassSectionHeader<Trailing: View>: View {
                             .frame(width: TroveGlassTokens.sidebarChevronSlot, height: 16)
                         titleStack
                     }
+                    .frame(maxWidth: .infinity, minHeight: TroveGlassTokens.sidebarActionSlot, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .accessibilityLabel(title)
-                .accessibilityValue(exp.wrappedValue ? "已展开" : "已折叠")
-                .help(exp.wrappedValue ? "折叠 \(title)" : "展开 \(title)")
+                .accessibilityValue(exp.wrappedValue
+                    ? TroveL10n.t("a11y.section.expanded", fallback: "已展开")
+                    : TroveL10n.t("a11y.section.collapsed", fallback: "已折叠"))
+                .help(exp.wrappedValue
+                    ? TroveL10n.f("a11y.section.collapse", fallback: "折叠%@", title)
+                    : TroveL10n.f("a11y.section.expand", fallback: "展开%@", title))
             } else {
                 titleStack
+                Spacer(minLength: 4)
             }
-
-            Spacer(minLength: 4)
 
             trailing()
                 .frame(minWidth: TroveGlassTokens.sidebarActionSlot, minHeight: TroveGlassTokens.sidebarActionSlot, alignment: .trailing)
@@ -720,12 +951,13 @@ struct TroveGlassSectionHeader<Trailing: View>: View {
         HStack(spacing: 4) {
             Text(title)
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .foregroundStyle(TroveGlassTokens.secondaryText)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             if let count, count > 0 {
                 Text("\(count)")
                     .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(TroveGlassTokens.secondaryText)
                     .lineLimit(1)
             }
         }
@@ -806,7 +1038,6 @@ struct SearchableFolderPicker<Label: View>: View {
         } label: {
             label()
         }
-        .troveNoFocusRing()
         .disabled(isDisabled)
         .popover(isPresented: $isPresented, arrowEdge: arrowEdge) {
             popoverBody
@@ -883,7 +1114,6 @@ struct SearchableFolderPicker<Label: View>: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .troveNoFocusRing()
                             .onHover { hoveredRowId = $0 ? "__none__" : (hoveredRowId == "__none__" ? nil : hoveredRowId) }
 
                             if !matches.isEmpty {
@@ -937,7 +1167,6 @@ struct SearchableFolderPicker<Label: View>: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .troveNoFocusRing()
                             .onHover { hoveredRowId = $0 ? f.id : (hoveredRowId == f.id ? nil : hoveredRowId) }
                         }
                     }
@@ -1026,10 +1255,12 @@ struct AsyncItemThumbnailView: View {
     let path: String?
     var maxPixel: Int = 256
     var placeholderIcon: String? = "photo"
-    @ViewState private var loadedImage: NSImage? = nil
+    @ViewState private var loaded: (key: AsyncThumbnailCache.Key, image: NSImage)?
 
     var body: some View {
-        let displayImage = loadedImage ?? AsyncThumbnailCache.shared.cachedImage(itemId: itemId, maxPixel: maxPixel)
+        let key = AsyncThumbnailCache.Key.image(itemId: itemId, path: path ?? "", maxPixel: maxPixel, fileIcon: false)
+        let displayImage = loaded?.key == key ? loaded?.image
+            : AsyncThumbnailCache.shared.cachedImage(itemId: itemId, path: path, maxPixel: maxPixel)
         Group {
             if let img = displayImage {
                 Image(nsImage: img)
@@ -1046,22 +1277,15 @@ struct AsyncItemThumbnailView: View {
                 }
             }
         }
-        .task(id: "\(itemId)|\(path ?? "")|\(maxPixel)") {
-            if let hit = AsyncThumbnailCache.shared.cachedImage(itemId: itemId, maxPixel: maxPixel) {
-                loadedImage = hit
+        .task(id: key) {
+            if let displayImage {
+                loaded = (key, displayImage)
                 return
             }
-            guard let path, !path.isEmpty else {
-                loadedImage = nil
-                return
-            }
-            let img = await AsyncThumbnailCache.shared.loadThumbnail(
-                itemId: itemId,
-                path: path,
-                maxPixel: maxPixel
-            )
-            if !Task.isCancelled {
-                loadedImage = img
+            loaded = nil
+            let image = await AsyncThumbnailCache.shared.loadThumbnail(itemId: itemId, path: path, maxPixel: maxPixel)
+            if !Task.isCancelled, let image {
+                loaded = (key, image)
             }
         }
     }
@@ -1076,27 +1300,28 @@ struct TagAutocompleteSuggestionBar: View {
     var maxSuggestions: Int = 8
     let onSelect: (String) -> Void
 
-    @ViewState private var hoveredTag: String? = nil
-
-    private var activeFragment: String {
-        let parts = query.split(whereSeparator: { $0 == "," || $0 == "，" })
-        return parts.last.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-    }
-
-    private var suggestions: [SidebarTag] {
-        let frag = activeFragment.lowercased()
-        let lowerExcluded = Set(excludedTags.map { $0.lowercased() })
-        let candidates = allTags.filter { !lowerExcluded.contains($0.name.lowercased()) }
-        if frag.isEmpty {
-            return Array(candidates.sorted { $0.count > $1.count }.prefix(maxSuggestions))
+    var suggestions: [SidebarTag] {
+        let fragment = query.suffix(from: query.lastIndex(where: { $0 == "," || $0 == "，" })
+            .map { query.index(after: $0) } ?? query.startIndex)
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let excluded = Set(excludedTags.map { $0.lowercased() })
+        // Only 6–8 chips fit. Keep ties in source order, without sorting the entire tag list.
+        var best: [(rank: (Int, Int), tag: SidebarTag)] = []
+        best.reserveCapacity(maxSuggestions)
+        for tag in allTags {
+            let name = fragment.isEmpty && excluded.isEmpty ? "" : tag.name.lowercased()
+            if excluded.contains(name) { continue }
+            let prefix = fragment.isEmpty || name.hasPrefix(fragment)
+            if !prefix && !name.contains(fragment) { continue }
+            let rank = (prefix ? 1 : 0, tag.count)
+            if best.count == maxSuggestions, let last = best.last {
+                if rank <= last.rank { continue }
+                best.removeLast()
+            }
+            let index = best.firstIndex { rank > $0.rank } ?? best.endIndex
+            best.insert((rank, tag), at: index)
         }
-        let prefixHits = candidates.filter { $0.name.lowercased().hasPrefix(frag) }
-            .sorted { $0.count > $1.count }
-        let containHits = candidates.filter {
-            let low = $0.name.lowercased()
-            return !low.hasPrefix(frag) && low.contains(frag)
-        }.sorted { $0.count > $1.count }
-        return Array((prefixHits + containHits).prefix(maxSuggestions))
+        return best.map(\.tag)
     }
 
     var body: some View {
@@ -1105,35 +1330,38 @@ struct TagAutocompleteSuggestionBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
                     ForEach(items) { tag in
-                        let isHov = hoveredTag == tag.name
-                        Button {
-                            onSelect(tag.name)
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text("#\(tag.name)")
-                                    .font(.caption2.weight(.medium))
-                                Text("\(tag.count)")
-                                    .font(.system(size: 9).monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 7.5)
-                            .padding(.vertical, 3)
-                            .background(
-                                isHov ? TroveGlassTokens.rowSelectedFill : TroveGlassTokens.recessedWellFill,
-                                in: Capsule()
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .troveNoFocusRing()
-                        .onHover { hovering in
-                            hoveredTag = hovering ? tag.name : (hoveredTag == tag.name ? nil : hoveredTag)
-                        }
-                        .accessibilityLabel("选择建议标签 \(tag.name)")
+                        TagSuggestionButton(tag: tag, onSelect: onSelect)
                     }
                 }
             }
-            .troveMotion(TroveMotion.hover, value: hoveredTag)
         }
+    }
+}
+
+private struct TagSuggestionButton: View {
+    let tag: SidebarTag
+    let onSelect: (String) -> Void
+    @ViewState private var hovered = false
+
+    var body: some View {
+        Button {
+            onSelect(tag.name)
+        } label: {
+            HStack(spacing: 3) {
+                Text("#\(tag.name)")
+                    .font(.caption2.weight(.medium))
+                Text("\(tag.count)")
+                    .font(.system(size: 9).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 7.5)
+            .padding(.vertical, 3)
+            .background(hovered ? TroveGlassTokens.rowSelectedFill : TroveGlassTokens.recessedWellFill, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .troveMotion(TroveMotion.hover, value: hovered)
+        .accessibilityLabel(TroveL10n.f("a11y.tag.choose", fallback: "选择建议标签%@", tag.name))
     }
 }
 
@@ -1419,13 +1647,17 @@ struct TroveFeedbackBanner: View, Equatable {
                 .font(.caption.weight(.medium))
                 .lineLimit(lineLimit)
             Spacer()
+            let dismissLabel = dismissAccessibilityLabel ?? TroveL10n.t("dup.ui.dismiss_notice", fallback: "关闭提示条")
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(minWidth: 24, minHeight: 24)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(dismissAccessibilityLabel ?? TroveL10n.t("dup.ui.dismiss_notice", fallback: "关闭提示条"))
+            .help(dismissLabel)
+            .accessibilityLabel(dismissLabel)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, verticalPadding)

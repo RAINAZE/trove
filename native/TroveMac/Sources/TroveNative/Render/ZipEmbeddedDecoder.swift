@@ -51,7 +51,7 @@ enum ZipDecoderError: Error, LocalizedError, Sendable {
         case .unsupportedMethod(let method):
             return TroveL10n.f("zip.err.unsupported_method", fallback: "不支持的 ZIP 压缩算法（method=%u）", UInt32(method))
         case .entryTooLarge(_, let limit):
-            return TroveL10n.f("zip.err.entry_too_large", fallback: "条目体积超出安全上限（%@）", TroveFormat.bytes(Int64(limit)))
+            return TroveL10n.f("zip.err.entry_too_large", fallback: "条目体积超出安全上限（%@）", ZipEmbeddedDecoder.formatByteLimit(Int64(limit)))
         case .decompressionBomb:
             return TroveL10n.t("zip.err.bomb", fallback: "触发解压炸弹防护阈值，已中止读取")
         case .crcMismatch:
@@ -76,10 +76,11 @@ final class ZipArchiveReader: @unchecked Sendable {
     private let exactLookup: [String: ZipCentralEntry]
     private let lowerLookup: [String: ZipCentralEntry]
 
-    init(url: URL, maxEntries: Int = 50_000) throws {
+    init(url: URL, maxEntries: Int = 50_000, isDataless: ((String) -> Bool)? = nil) throws {
         let path = url.path
         guard !path.isEmpty else { throw ZipDecoderError.cannotOpenFile }
-        if ICloudPlatformService.isDataless(path: path) {
+        let datalessCheck = isDataless ?? ZipEmbeddedDecoder.isDatalessPath
+        if datalessCheck(path) {
             throw ZipDecoderError.datalessCloudFile
         }
         guard FileManager.default.fileExists(atPath: path),
@@ -202,6 +203,43 @@ enum ZipEmbeddedDecoder {
         let totalEntries: Int
         let truncated: Bool
         let fileLength: UInt64
+    }
+
+    // MARK: - Decoupled Platform Hooks (Zero ICloudPlatformService / TroveFormat Coupling)
+
+    private static let sfDatalessFlag: UInt32 = 0x4000_0000
+
+    /// Injectable dataless-path predicate (defaults to `< 1 µs` POSIX `lstat` + `.icloud` sibling check).
+    nonisolated(unsafe) static var isDatalessPath: (String) -> Bool = defaultIsDatalessPath
+
+    static func defaultIsDatalessPath(_ path: String) -> Bool {
+        guard !path.isEmpty else { return false }
+        var st = stat()
+        if lstat(path, &st) == 0 {
+            return (st.st_flags & sfDatalessFlag) != 0
+        }
+        let url = URL(fileURLWithPath: path)
+        let name = url.lastPathComponent
+        let placeholder = (name.hasPrefix(".") && name.hasSuffix(".icloud"))
+            ? url
+            : url.deletingLastPathComponent().appendingPathComponent(".\(name).icloud")
+        var phSt = stat()
+        return lstat(placeholder.path, &phSt) == 0
+    }
+
+    static func formatByteLimit(_ bytes: Int64) -> String {
+        guard bytes > 0 else { return "0 B" }
+        if bytes < 1_000 { return "\(bytes) B" }
+        if bytes < 999_500 {
+            let kb = Double(bytes) / 1_000.0
+            return kb < 9.95 ? String(format: "%.1f KB", kb) : String(format: "%.0f KB", kb)
+        }
+        if bytes < 999_500_000 {
+            let mb = Double(bytes) / 1_000_000.0
+            return mb < 99.95 ? String(format: "%.1f MB", mb) : String(format: "%.0f MB", mb)
+        }
+        let gb = Double(bytes) / 1_000_000_000.0
+        return gb < 9.995 ? String(format: "%.2f GB", gb) : String(format: "%.1f GB", gb)
     }
 
     // MARK: - Pure-Swift IEEE 802.3 CRC32 (Zero Extra Linker Flags)
@@ -336,7 +374,7 @@ enum ZipEmbeddedDecoder {
     static func hasZipMagic(url: URL) -> Bool {
         let path = url.path
         guard !path.isEmpty,
-              !ICloudPlatformService.isDataless(path: path),
+              !ZipEmbeddedDecoder.isDatalessPath(path),
               let fh = try? FileHandle(forReadingFrom: url)
         else { return false }
         defer { try? fh.close() }
@@ -351,7 +389,7 @@ enum ZipEmbeddedDecoder {
     static func listEntries(url: URL, maxEntries: Int = 50_000) throws -> [ZipCentralEntry] {
         let path = url.path
         guard !path.isEmpty else { throw ZipDecoderError.cannotOpenFile }
-        if ICloudPlatformService.isDataless(path: path) {
+        if ZipEmbeddedDecoder.isDatalessPath(path) {
             throw ZipDecoderError.datalessCloudFile
         }
         guard FileManager.default.fileExists(atPath: path),
@@ -375,7 +413,7 @@ enum ZipEmbeddedDecoder {
     ) throws -> Data {
         let path = url.path
         guard !path.isEmpty else { throw ZipDecoderError.cannotOpenFile }
-        if ICloudPlatformService.isDataless(path: path) {
+        if ZipEmbeddedDecoder.isDatalessPath(path) {
             throw ZipDecoderError.datalessCloudFile
         }
         guard FileManager.default.fileExists(atPath: path),
@@ -393,7 +431,7 @@ enum ZipEmbeddedDecoder {
     /// Lists validated safe entries from a ZIP / ZIP64 archive on disk without reading compressed payloads.
     static func listEntries(atPath path: String, maxEntries: Int = maxZipEntries) -> [ZipEntryInfo] {
         guard !path.isEmpty,
-              !ICloudPlatformService.isDataless(path: path),
+              !ZipEmbeddedDecoder.isDatalessPath(path),
               FileManager.default.fileExists(atPath: path),
               let fh = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path))
         else { return [] }
@@ -410,7 +448,7 @@ enum ZipEmbeddedDecoder {
         guard !path.isEmpty,
               !entryName.isEmpty,
               maxBytes > 0,
-              !ICloudPlatformService.isDataless(path: path),
+              !ZipEmbeddedDecoder.isDatalessPath(path),
               let safeWanted = normalizeSafeZipPath(entryName)?.name,
               let fh = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path))
         else { return nil }
@@ -447,7 +485,7 @@ enum ZipEmbeddedDecoder {
     ) -> Data? {
         guard pageIndex >= 0,
               !path.isEmpty,
-              !ICloudPlatformService.isDataless(path: path),
+              !ZipEmbeddedDecoder.isDatalessPath(path),
               let fh = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path))
         else { return nil }
         defer { try? fh.close() }
@@ -465,7 +503,7 @@ enum ZipEmbeddedDecoder {
         maxBytes: Int = maxPreviewBytes
     ) -> Data? {
         guard !path.isEmpty,
-              !ICloudPlatformService.isDataless(path: path),
+              !ZipEmbeddedDecoder.isDatalessPath(path),
               let fh = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path))
         else { return nil }
         defer { try? fh.close() }
@@ -568,7 +606,7 @@ enum ZipEmbeddedDecoder {
     static func extractBrushsetThumbnails(atPath path: String, limit: Int = 4) -> [Data] {
         guard limit > 0,
               !path.isEmpty,
-              !ICloudPlatformService.isDataless(path: path),
+              !ZipEmbeddedDecoder.isDatalessPath(path),
               let fh = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path))
         else { return [] }
         defer { try? fh.close() }

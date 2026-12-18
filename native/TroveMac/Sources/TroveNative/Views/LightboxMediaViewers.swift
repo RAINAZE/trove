@@ -2,10 +2,7 @@ import AppKit
 import CoreText
 import Foundation
 import ImageIO
-import ModelIO
 import PDFKit
-import SceneKit
-import SceneKit.ModelIO
 import SwiftUI
 
 // MARK: - 1. Streaming Animated Image Player (GIF / APNG / WebP / AVIF / HEICS)
@@ -23,6 +20,11 @@ final class LightboxAnimatedController: ObservableObject {
     @Published var isLoading: Bool = false
     @Published var loadError: String? = nil
 
+    /// Invoked if an asset routed to the animated player turns out to have only 1 frame
+    /// (e.g. static WebP / single-frame GIF / unprobed APNG), allowing Lightbox to switch
+    /// seamlessly back to the 2D static Metal stage instead of showing a decode error.
+    var onSingleFrameStaticFallback: ((String) -> Void)? = nil
+
     private var currentPath: String? = nil
     private var decoder: StreamingAnimatedImageDecoder? = nil
     private var loadTask: Task<Void, Never>? = nil
@@ -35,7 +37,7 @@ final class LightboxAnimatedController: ObservableObject {
     }
 
     func load(path: String) {
-        if currentPath == path, decoder != nil {
+        if currentPath == path, decoder != nil || isLoading {
             if isPlaying && playbackTask == nil {
                 startPlaybackLoop()
             }
@@ -43,35 +45,29 @@ final class LightboxAnimatedController: ObservableObject {
         }
         teardown()
         currentPath = path
-        if ICloudPlatformService.isDataless(path: path) {
-            isLoading = false
-            loadError = "原文件尚未下载到本地（iCloud 云端占位）"
-            return
-        }
         isLoading = true
-        loadError = nil
 
-        // Open streaming 4-frame ring-buffer decoder (< 15 ms first frame, strictly < 12 MiB RAM).
-        loadTask = Task.detached(priority: .userInitiated) {
-            let dec = StreamingAnimatedImageDecoder(
-                path: path,
-                maxPixelSize: 2048,
-                maxRingMemoryBytes: 12 * 1024 * 1024,
-                ringCapacity: 4
-            )
+        // The streaming decoder reads the frame count when opening the source. Only probe
+        // a rejected file to distinguish a static candidate from an unreadable image.
+        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard !Task.isCancelled else { return }
+            let dataless = ICloudPlatformService.isDataless(path: path)
+            let dec = dataless ? nil : StreamingAnimatedImageDecoder(path: path)
+            let isStatic = !dataless && dec == nil && MediaImageDecoder.imageFrameCount(atPath: path) == 1
+            guard !Task.isCancelled else { return }
             let firstImg = dec?.nsImage(at: 0)
             let firstDur = dec?.frameDuration(at: 0) ?? 0.10
-            guard !Task.isCancelled else {
-                dec?.invalidate()
-                return
-            }
             await MainActor.run { [weak self] in
-                guard let self, self.currentPath == path else {
+                guard !Task.isCancelled, let self, self.currentPath == path else {
                     dec?.invalidate()
                     return
                 }
                 self.isLoading = false
-                if let dec, let firstImg, dec.frameCount > 0 {
+                if dataless {
+                    self.loadError = TroveL10n.t("spatial.icloud.dataless_title", fallback: "原文件尚未下载到本地（iCloud 云端占位）")
+                } else if isStatic {
+                    self.onSingleFrameStaticFallback?(path)
+                } else if let dec, let firstImg {
                     self.decoder = dec
                     self.totalFrameCount = dec.frameCount
                     self.pixelSize = dec.pixelSize
@@ -83,7 +79,7 @@ final class LightboxAnimatedController: ObservableObject {
                     self.startPlaybackLoop()
                 } else {
                     dec?.invalidate()
-                    self.loadError = "无法解码该动图序列"
+                    self.loadError = TroveL10n.t("animated.decode_failed", fallback: "无法解码该动图序列")
                 }
             }
         }
@@ -127,6 +123,7 @@ final class LightboxAnimatedController: ObservableObject {
     }
 
     func teardown() {
+        guard currentPath != nil else { return }
         loadTask?.cancel()
         loadTask = nil
         playbackTask?.cancel()
@@ -187,6 +184,290 @@ final class LightboxAnimatedController: ObservableObject {
     }
 }
 
+// MARK: - Pointer-Anchored Zoom & Pan AppKit Bridge (Animated Images, Synced Video & Fallback Panes)
+
+final class StagePointerZoomBridgeNSView: NSView {
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { false }
+
+    var fittedPointSize: CGSize = .zero
+    var oneToOneZoomScale: CGFloat = 1.0
+    var minZoom: CGFloat = 0.25
+    var maxZoom: CGFloat = 12.0
+
+    var liveZoom: CGFloat = 1.0
+    var livePan: CGSize = .zero
+    var liveIsOneToOne: Bool = false
+
+    var onZoomPanChanged: ((CGFloat, CGSize, Bool, Bool) -> Void)?
+    var onFocus: (() -> Void)?
+    var contextMenuBuilder: ((NSEvent, NSView) -> NSMenu?)?
+
+    private var isPinching = false
+    private var rawPinchLogZoom: Double = 0.0
+    private var lastFitDetentSign: Int = 0
+    private var lastOneToOneDetentSign: Int = 0
+    private var isDragging = false
+    private var dragStartPt: CGPoint = .zero
+    private var dragStartPan: CGSize = .zero
+
+    func syncExternal(
+        fittedPointSize: CGSize,
+        oneToOneZoomScale: CGFloat,
+        minZoom: CGFloat,
+        maxZoom: CGFloat,
+        zoom: CGFloat,
+        pan: CGSize,
+        isOneToOne: Bool
+    ) {
+        self.fittedPointSize = fittedPointSize
+        self.oneToOneZoomScale = oneToOneZoomScale
+        self.minZoom = minZoom
+        self.maxZoom = maxZoom
+        if !isPinching && !isDragging {
+            self.liveZoom = zoom
+            self.livePan = pan
+            self.liveIsOneToOne = isOneToOne
+        }
+    }
+
+    private func clampedPan(_ raw: CGSize, forZoom z: CGFloat) -> CGSize {
+        let vw = max(1.0, bounds.width)
+        let vh = max(1.0, bounds.height)
+        let baseW = fittedPointSize.width > 1.0 ? fittedPointSize.width : vw
+        let baseH = fittedPointSize.height > 1.0 ? fittedPointSize.height : vh
+        let visW = max(1.0, baseW * z)
+        let visH = max(1.0, baseH * z)
+        let maxX = max(0.0, (visW - vw) * 0.5)
+        let maxY = max(0.0, (visH - vh) * 0.5)
+        return CGSize(
+            width: min(maxX, max(-maxX, raw.width)),
+            height: min(maxY, max(-maxY, raw.height))
+        )
+    }
+
+    private func applyMagneticDetent(rawZoom: Double) -> Double {
+        let fitBand = 0.022
+        let fitDiff = rawZoom - 1.0
+        let fitSign = fitDiff > fitBand ? 1 : (fitDiff < -fitBand ? -1 : 0)
+        if fitSign == 0 {
+            if lastFitDetentSign != 0 {
+                TroveHaptics.perform(.zoomDetent)
+                lastFitDetentSign = 0
+            }
+            return 1.0 + fitDiff * 0.18
+        }
+        lastFitDetentSign = fitSign
+
+        let one = Double(oneToOneZoomScale)
+        if abs(one - 1.0) > 0.08 {
+            let oneBand = one * 0.022
+            let oneDiff = rawZoom - one
+            let oneSign = oneDiff > oneBand ? 1 : (oneDiff < -oneBand ? -1 : 0)
+            if oneSign == 0 {
+                if lastOneToOneDetentSign != 0 {
+                    TroveHaptics.perform(.zoomDetent)
+                    lastOneToOneDetentSign = 0
+                }
+                return one + oneDiff * 0.18
+            }
+            lastOneToOneDetentSign = oneSign
+        }
+        return rawZoom
+    }
+
+    private func commitZoom(_ nextZ: CGFloat, anchor pt: CGPoint, animated: Bool, markOneToOne: Bool? = nil) {
+        let clampedZ = min(maxZoom, max(minZoom, nextZ))
+        let oldZ = max(0.001, liveZoom)
+        let ratio = clampedZ / oldZ
+        let cx = pt.x - bounds.width * 0.5
+        let cy = pt.y - bounds.height * 0.5
+        let rawPan = CGSize(
+            width: cx - (cx - livePan.width) * ratio,
+            height: cy - (cy - livePan.height) * ratio
+        )
+        let nextPan = clampedPan(rawPan, forZoom: clampedZ)
+        let is1to1 = markOneToOne ?? (abs(clampedZ - oneToOneZoomScale) <= 0.02)
+        liveZoom = clampedZ
+        livePan = nextPan
+        liveIsOneToOne = is1to1
+        onZoomPanChanged?(clampedZ, nextPan, is1to1, animated)
+    }
+
+    override func magnify(with event: NSEvent) {
+        onFocus?()
+        let pt = convert(event.locationInWindow, from: nil)
+        if event.phase == .began || !isPinching {
+            isPinching = true
+            rawPinchLogZoom = log(max(0.05, Double(liveZoom)))
+            lastFitDetentSign = liveZoom > 1.022 ? 1 : (liveZoom < 0.978 ? -1 : 0)
+            let one = Double(oneToOneZoomScale)
+            lastOneToOneDetentSign = Double(liveZoom) > one * 1.022 ? 1 : (Double(liveZoom) < one * 0.978 ? -1 : 0)
+        }
+        let deltaLog = max(-0.35, min(0.35, Double(event.magnification)))
+        if abs(deltaLog) > 1e-6 {
+            rawPinchLogZoom = max(log(Double(minZoom)), min(log(Double(maxZoom)), rawPinchLogZoom + deltaLog))
+            let targetZ = applyMagneticDetent(rawZoom: exp(rawPinchLogZoom))
+            commitZoom(CGFloat(targetZ), anchor: pt, animated: false)
+        }
+        if event.phase == .ended || event.phase == .cancelled {
+            isPinching = false
+            if abs(liveZoom - 1.0) <= 0.035 {
+                liveZoom = 1.0
+                livePan = .zero
+                liveIsOneToOne = false
+                onZoomPanChanged?(1.0, .zero, false, true)
+            }
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let mods = event.modifierFlags
+        if mods.contains(.command) || mods.contains(.option) {
+            onFocus?()
+            let pt = convert(event.locationInWindow, from: nil)
+            if !event.hasPreciseScrollingDeltas {
+                guard abs(event.scrollingDeltaY) > 0.001 else { return }
+                let step = CGFloat(pow(2.0, 1.0 / 3.0))
+                let nextZ = event.scrollingDeltaY > 0 ? liveZoom * step : liveZoom / step
+                commitZoom(nextZ, anchor: pt, animated: true)
+            } else {
+                let deltaLog = max(-0.25, min(0.25, Double(event.scrollingDeltaY) * 0.0085))
+                if abs(deltaLog) > 1e-6 {
+                    let nextZ = applyMagneticDetent(rawZoom: Double(liveZoom) * exp(deltaLog))
+                    commitZoom(CGFloat(nextZ), anchor: pt, animated: false)
+                }
+                if event.phase == .ended || event.momentumPhase == .ended {
+                    if abs(liveZoom - 1.0) <= 0.035 {
+                        liveZoom = 1.0
+                        livePan = .zero
+                        liveIsOneToOne = false
+                        onZoomPanChanged?(1.0, .zero, false, true)
+                    }
+                }
+            }
+            return
+        }
+
+        if liveZoom > 1.01 {
+            let raw = CGSize(
+                width: livePan.width + event.scrollingDeltaX,
+                height: livePan.height + event.scrollingDeltaY
+            )
+            let nextPan = clampedPan(raw, forZoom: liveZoom)
+            if nextPan != livePan {
+                livePan = nextPan
+                onZoomPanChanged?(liveZoom, nextPan, liveIsOneToOne, false)
+            }
+            return
+        }
+        super.scrollWheel(with: event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        contextMenuBuilder?(event, self)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onFocus?()
+        super.rightMouseDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onFocus?()
+        let coreMods = event.modifierFlags.intersection([.control, .command, .option, .shift])
+        if coreMods == .control && event.clickCount == 1 {
+            if let contextMenu = menu(for: event) {
+                NSMenu.popUpContextMenu(contextMenu, with: event, for: self)
+            }
+            return
+        }
+        let pt = convert(event.locationInWindow, from: nil)
+        if event.clickCount == 2 {
+            if liveIsOneToOne || liveZoom > 1.04 {
+                liveZoom = 1.0
+                livePan = .zero
+                liveIsOneToOne = false
+                onZoomPanChanged?(1.0, .zero, false, true)
+            } else {
+                let targetZ: CGFloat = (oneToOneZoomScale > 1.15)
+                    ? min(maxZoom, oneToOneZoomScale)
+                    : min(maxZoom, max(2.0, oneToOneZoomScale))
+                commitZoom(targetZ, anchor: pt, animated: true, markOneToOne: abs(targetZ - oneToOneZoomScale) <= 0.02)
+            }
+            return
+        }
+        if liveZoom > 1.01 {
+            isDragging = true
+            dragStartPt = pt
+            dragStartPan = livePan
+        } else {
+            isDragging = false
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDragging, liveZoom > 1.01 else { return }
+        let pt = convert(event.locationInWindow, from: nil)
+        let raw = CGSize(
+            width: dragStartPan.width + (pt.x - dragStartPt.x),
+            height: dragStartPan.height + (pt.y - dragStartPt.y)
+        )
+        let nextPan = clampedPan(raw, forZoom: liveZoom)
+        livePan = nextPan
+        onZoomPanChanged?(liveZoom, nextPan, liveIsOneToOne, false)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        isDragging = false
+    }
+}
+
+struct StagePointerZoomBridgeView: NSViewRepresentable {
+    let fittedPointSize: CGSize
+    let oneToOneZoomScale: CGFloat
+    let minZoom: CGFloat
+    let maxZoom: CGFloat
+    let zoom: CGFloat
+    let pan: CGSize
+    let isOneToOne: Bool
+    var onFocus: (() -> Void)? = nil
+    var contextMenuBuilder: ((NSEvent, NSView) -> NSMenu?)? = nil
+    let onZoomPanChanged: (CGFloat, CGSize, Bool, Bool) -> Void
+
+    func makeNSView(context: Context) -> StagePointerZoomBridgeNSView {
+        let v = StagePointerZoomBridgeNSView()
+        v.onFocus = onFocus
+        v.contextMenuBuilder = contextMenuBuilder
+        v.onZoomPanChanged = onZoomPanChanged
+        v.syncExternal(
+            fittedPointSize: fittedPointSize,
+            oneToOneZoomScale: oneToOneZoomScale,
+            minZoom: minZoom,
+            maxZoom: maxZoom,
+            zoom: zoom,
+            pan: pan,
+            isOneToOne: isOneToOne
+        )
+        return v
+    }
+
+    func updateNSView(_ nsView: StagePointerZoomBridgeNSView, context: Context) {
+        nsView.onFocus = onFocus
+        nsView.contextMenuBuilder = contextMenuBuilder
+        nsView.onZoomPanChanged = onZoomPanChanged
+        nsView.syncExternal(
+            fittedPointSize: fittedPointSize,
+            oneToOneZoomScale: oneToOneZoomScale,
+            minZoom: minZoom,
+            maxZoom: maxZoom,
+            zoom: zoom,
+            pan: pan,
+            isOneToOne: isOneToOne
+        )
+    }
+}
+
 struct LightboxAnimatedImageView: View {
     let path: String
     @ObservedObject var controller: LightboxAnimatedController
@@ -198,6 +479,7 @@ struct LightboxAnimatedImageView: View {
     let rotationDegrees: Double
     let showCheckerboard: Bool
     let backingScaleFactor: CGFloat
+    var contextMenuBuilder: ((NSEvent, NSView) -> NSMenu?)? = nil
     let onViewportMetricsChanged: (CGSize, CGSize) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -220,8 +502,6 @@ struct LightboxAnimatedImageView: View {
                     if let frameImg = controller.currentFrameImage {
                         let drawW = max(1, metrics.unrotatedFittedPointSize.width * zoomScale)
                         let drawH = max(1, metrics.unrotatedFittedPointSize.height * zoomScale)
-                        let visW = max(1, metrics.fittedPointSize.width * zoomScale)
-                        let visH = max(1, metrics.fittedPointSize.height * zoomScale)
 
                         Image(nsImage: frameImg)
                             .resizable()
@@ -236,59 +516,33 @@ struct LightboxAnimatedImageView: View {
                             .offset(panOffset)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
-                            .contentShape(Rectangle())
-                            .troveMagnifyGesture(
-                                onChanged: { mag in
-                                    isOneToOneMode = false
-                                    zoomScale = min(maxZoom, max(minZoom, baseZoomScale * mag))
-                                },
-                                onEnded: { _ in
-                                    baseZoomScale = zoomScale
-                                    if abs(zoomScale - 1.0) <= 0.03 {
-                                        withAnimation(reduceMotion ? nil : .spring(duration: 0.22)) {
-                                            zoomScale = 1.0
-                                            baseZoomScale = 1.0
-                                            panOffset = .zero
-                                            dragStartOffset = .zero
-                                        }
-                                    }
-                                }
-                            )
-                            .simultaneousGesture(
-                                DragGesture()
-                                    .onChanged { val in
-                                        let canPan = visW > geo.size.width + 2 || visH > geo.size.height + 2 || zoomScale > 1.01
-                                        guard canPan else { return }
-                                        let rawW = dragStartOffset.width + val.translation.width
-                                        let rawH = dragStartOffset.height + val.translation.height
-                                        let maxX = max(24.0, (visW - geo.size.width) * 0.5 + 48.0)
-                                        let maxY = max(24.0, (visH - geo.size.height) * 0.5 + 48.0)
-                                        panOffset = CGSize(
-                                            width: min(maxX, max(-maxX, rawW)),
-                                            height: min(maxY, max(-maxY, rawH))
-                                        )
-                                    }
-                                    .onEnded { _ in
-                                        dragStartOffset = panOffset
-                                    }
-                            )
-                            .onTapGesture(count: 2) {
-                                withAnimation(reduceMotion ? nil : .spring(duration: 0.24)) {
-                                    if isOneToOneMode || zoomScale > 1.05 {
-                                        isOneToOneMode = false
-                                        zoomScale = 1.0
-                                        baseZoomScale = 1.0
-                                        panOffset = .zero
-                                        dragStartOffset = .zero
-                                    } else {
-                                        isOneToOneMode = true
-                                        zoomScale = metrics.oneToOneZoomScale
-                                        baseZoomScale = metrics.oneToOneZoomScale
-                                        panOffset = .zero
-                                        dragStartOffset = .zero
-                                    }
-                                }
+
+                        StagePointerZoomBridgeView(
+                            fittedPointSize: metrics.fittedPointSize,
+                            oneToOneZoomScale: metrics.oneToOneZoomScale,
+                            minZoom: minZoom,
+                            maxZoom: maxZoom,
+                            zoom: zoomScale,
+                            pan: panOffset,
+                            isOneToOne: isOneToOneMode,
+                            contextMenuBuilder: contextMenuBuilder
+                        ) { nextZ, nextPan, nextOneToOne, animated in
+                            let apply = {
+                                zoomScale = nextZ
+                                baseZoomScale = nextZ
+                                panOffset = nextPan
+                                dragStartOffset = nextPan
+                                isOneToOneMode = nextOneToOne
                             }
+                            if animated && !reduceMotion {
+                                withAnimation(.spring(duration: 0.24, bounce: 0.0)) {
+                                    apply()
+                                }
+                            } else {
+                                apply()
+                            }
+                        }
+                        .frame(width: geo.size.width, height: geo.size.height)
                     } else if controller.isLoading {
                         ProgressView()
                             .controlSize(.large)
@@ -297,7 +551,7 @@ struct LightboxAnimatedImageView: View {
                             Image(systemName: "play.square.stack")
                                 .font(.system(size: 44))
                                 .foregroundStyle(.secondary)
-                            Text(controller.loadError ?? "无法预览动图")
+                            Text(controller.loadError ?? TroveL10n.t("animated.preview_failed", fallback: "无法预览动图"))
                                 .font(.callout)
                                 .foregroundStyle(.primary)
                         }
@@ -344,6 +598,9 @@ struct LightboxAnimatedImageView: View {
 
     private var animatedControlRow: some View {
         let count = controller.totalFrameCount
+        let playbackTitle = controller.isPlaying
+            ? TroveL10n.t("animated.pause", fallback: "暂停动图")
+            : TroveL10n.t("animated.play", fallback: "播放动图")
         let delayMs = Int((controller.currentFrameDuration * 1000.0).rounded())
 
         return HStack(spacing: 8) {
@@ -357,8 +614,8 @@ struct LightboxAnimatedImageView: View {
             ) {
                 controller.togglePlayPause()
             }
-            .help(controller.isPlaying ? "暂停动图 (Space)" : "播放动图 (Space)")
-            .accessibilityLabel(controller.isPlaying ? "暂停动图" : "播放动图")
+            .help(playbackTitle + " (Space)")
+            .accessibilityLabel(playbackTitle)
 
             TroveGlassIconButton(
                 systemImage: "backward.frame.fill",
@@ -369,8 +626,8 @@ struct LightboxAnimatedImageView: View {
             ) {
                 controller.stepFrame(-1)
             }
-            .help("上一帧 (,)")
-            .accessibilityLabel("上一帧")
+            .help(TroveL10n.t("video.transport.step_back_1", fallback: "上一帧 (,)"))
+            .accessibilityLabel(TroveL10n.t("motion.seq.prev_frame", fallback: "上一帧"))
 
             TroveGlassIconButton(
                 systemImage: "forward.frame.fill",
@@ -381,8 +638,8 @@ struct LightboxAnimatedImageView: View {
             ) {
                 controller.stepFrame(1)
             }
-            .help("下一帧 (.)")
-            .accessibilityLabel("下一帧")
+            .help(TroveL10n.t("video.transport.step_fwd_1", fallback: "下一帧 (.)"))
+            .accessibilityLabel(TroveL10n.t("motion.seq.next_frame", fallback: "下一帧"))
 
             if count > 1 {
                 Slider(
@@ -395,7 +652,6 @@ struct LightboxAnimatedImageView: View {
                 )
                 .controlSize(.small)
                 .frame(width: 180)
-                .troveNoFocusRing()
             }
 
             Text("\(controller.currentFrameIndex + 1) / \(count)")
@@ -468,7 +724,7 @@ struct LightboxAnimatedImageView: View {
             .help(TroveL10n.t("animated.copy_frame_help", fallback: "将当前帧图像复制到剪贴板"))
 
             if controller.isSubsampled {
-                Text("内存保护缩放")
+                Text(TroveL10n.t("animated.subsampled", fallback: "内存保护缩放"))
                     .font(.caption2)
                     .foregroundStyle(.orange.opacity(0.9))
                     .lineLimit(1)
@@ -496,9 +752,9 @@ enum LightboxPDFDisplayMode: String, CaseIterable, Sendable {
 
     var label: String {
         switch self {
-        case .singleContinuous: return "单页连续"
-        case .singlePage: return "单页翻页"
-        case .twoUpContinuous: return "双页跨页 (2-Up)"
+        case .singleContinuous: return TroveL10n.t("pdf.layout.continuous", fallback: "单页连续")
+        case .singlePage: return TroveL10n.t("book.spread_one_up", fallback: "单页视图")
+        case .twoUpContinuous: return TroveL10n.t("book.spread_two_up", fallback: "双页跨页")
         }
     }
 
@@ -586,18 +842,9 @@ final class LightboxPDFController: ObservableObject {
         loadTask?.cancel()
         currentURL = url
         failedURL = nil
-        if ICloudPlatformService.isDataless(path: url.path) {
-            pdfView?.document = nil
-            isLoading = false
-            loadFailed = true
-            failedURL = url
-            pageCount = 0
-            currentPageNumber = 1
-            hasTextSelection = false
-            outlineItems = []
-            clearSearch()
-            return
-        }
+        // The toolbar already refers to the new file. The previous PDF must no longer
+        // be visible, searchable or selectable while the new one opens.
+        pdfView?.document = nil
         isLoading = true
         loadFailed = false
         pageCount = 0
@@ -606,22 +853,13 @@ final class LightboxPDFController: ObservableObject {
         outlineItems = []
         clearSearch()
 
-        loadTask = Task.detached(priority: .userInitiated) {
-            guard !ICloudPlatformService.isDataless(path: url.path) else {
-                await MainActor.run { [weak self] in
-                    guard let self, self.currentURL == url else { return }
-                    self.isLoading = false
-                    self.pdfView?.document = nil
-                    self.failedURL = url
-                    self.loadFailed = true
-                }
-                return
-            }
-            let doc = PDFDocument(url: url)
-            let flatOutline = doc.map { Self.flattenOutline(doc: $0) } ?? []
+        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard !Task.isCancelled else { return }
+            let doc = ICloudPlatformService.isDataless(path: url.path) ? nil : PDFDocument(url: url)
+            guard !Task.isCancelled else { return }
+            let flatOutline = doc.map { Self.flattenOutline(doc: $0) } ?? []
             await MainActor.run { [weak self] in
-                guard let self, self.currentURL == url else { return }
+                guard !Task.isCancelled, let self, self.currentURL == url else { return }
                 self.isLoading = false
                 if let doc {
                     self.failedURL = nil
@@ -633,7 +871,6 @@ final class LightboxPDFController: ObservableObject {
                     self.outlineItems = flatOutline
                     self.syncFromPDFView()
                 } else {
-                    self.pdfView?.document = nil
                     self.failedURL = url
                     self.loadFailed = true
                 }
@@ -908,8 +1145,6 @@ private final class LightboxPDFHostContainerView: NSView {
         pdfView.backgroundColor = NSColor(white: 0.12, alpha: 1.0)
         pdfView.focusRingType = .none
         self.focusRingType = .none
-        TroveWindowFocusHygiene.sanitizeFocusRings(in: pdfView)
-        TroveWindowFocusHygiene.sanitizeFocusRings(in: thumbnailView)
 
         addSubview(thumbnailView)
         addSubview(pdfView)
@@ -1020,7 +1255,7 @@ private struct LightboxPDFViewerBody: View {
                             .foregroundStyle(.secondary)
 
                         TextField(
-                            "页内搜索…",
+                            TroveL10n.t("pdf.search.placeholder", fallback: "页内搜索…"),
                             text: Binding(
                                 get: { controller.searchQuery },
                                 set: { controller.performSearch($0) }
@@ -1030,7 +1265,6 @@ private struct LightboxPDFViewerBody: View {
                         .font(.callout)
                         .foregroundStyle(.primary)
                         .frame(width: 170)
-                        .troveNoFocusRing()
                         .onSubmit {
                             controller.nextSearchMatch()
                         }
@@ -1058,7 +1292,8 @@ private struct LightboxPDFViewerBody: View {
                             iconSize: 10.5,
                             isCircular: true,
                             isDisabled: controller.searchMatchCount == 0,
-                            darkStage: true
+                            darkStage: true,
+                            accessibilityTitle: TroveL10n.t("pdf.search.previous", fallback: "上一个匹配项")
                         ) {
                             controller.previousSearchMatch()
                         }
@@ -1069,7 +1304,8 @@ private struct LightboxPDFViewerBody: View {
                             iconSize: 10.5,
                             isCircular: true,
                             isDisabled: controller.searchMatchCount == 0,
-                            darkStage: true
+                            darkStage: true,
+                            accessibilityTitle: TroveL10n.t("pdf.search.next", fallback: "下一个匹配项")
                         ) {
                             controller.nextSearchMatch()
                         }
@@ -1079,7 +1315,8 @@ private struct LightboxPDFViewerBody: View {
                             size: 20,
                             iconSize: 10,
                             isCircular: true,
-                            darkStage: true
+                            darkStage: true,
+                            accessibilityTitle: TroveL10n.t("common.close", fallback: "关闭")
                         ) {
                             controller.toggleSearchBar()
                         }
@@ -1092,7 +1329,7 @@ private struct LightboxPDFViewerBody: View {
                 }
 
                 if controller.isLoading {
-                    ProgressView("正在加载 PDF…")
+                    ProgressView(TroveL10n.t("pdf.loading", fallback: "正在加载 PDF…"))
                         .controlSize(.regular)
                         .foregroundStyle(.primary)
                         .padding(16)
@@ -1103,7 +1340,7 @@ private struct LightboxPDFViewerBody: View {
                         Image(systemName: "doc.richtext")
                             .font(.system(size: 44))
                             .foregroundStyle(.secondary)
-                        Text("无法解析该 PDF 文件")
+                        Text(TroveL10n.t("book.pdf.parse_failed", fallback: "无法打开或解析 PDF 文档"))
                             .foregroundStyle(.primary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1146,8 +1383,8 @@ private struct LightboxPDFViewerBody: View {
             ) {
                 controller.toggleThumbnails()
             }
-            .help("显示/隐藏左侧缩略图页栏")
-            .accessibilityLabel("缩略图页栏")
+            .help(TroveL10n.t("pdf.thumbnails.toggle", fallback: "显示/隐藏左侧缩略图页栏"))
+            .accessibilityLabel(TroveL10n.t("pdf.thumbnails.title", fallback: "缩略图页栏"))
 
             TroveGlassIconButton(
                 systemImage: "list.bullet.indent",
@@ -1160,8 +1397,10 @@ private struct LightboxPDFViewerBody: View {
             ) {
                 controller.toggleOutlineSidebar()
             }
-            .help(controller.outlineItems.isEmpty ? "该 PDF 无目录大纲" : "显示/隐藏目录大纲侧栏")
-            .accessibilityLabel("目录大纲")
+            .help(controller.outlineItems.isEmpty
+                ? TroveL10n.t("pdf.outline.empty", fallback: "该 PDF 无目录大纲")
+                : TroveL10n.t("pdf.outline.toggle", fallback: "显示/隐藏目录大纲侧栏"))
+            .accessibilityLabel(TroveL10n.t("pdf.outline.title", fallback: "目录大纲"))
 
             TroveGlassIconButton(
                 systemImage: controller.displayMode.sfSymbol,
@@ -1173,8 +1412,9 @@ private struct LightboxPDFViewerBody: View {
             ) {
                 controller.cycleDisplayMode()
             }
-            .help("页面布局：\(controller.displayMode.label)（点按切换单页/连续/双页 2-Up）")
-            .accessibilityLabel("切换 PDF 页面布局")
+            .help(TroveL10n.f("pdf.layout.help", fallback: "当前布局为%@，点按切换页面布局", controller.displayMode.label))
+            .accessibilityLabel(TroveL10n.t("pdf.layout.toggle", fallback: "切换 PDF 页面布局"))
+            .accessibilityValue(controller.displayMode.label)
 
             TroveGlassIconButton(
                 systemImage: "magnifyingglass",
@@ -1187,8 +1427,8 @@ private struct LightboxPDFViewerBody: View {
                 controller.toggleSearchBar()
             }
             .keyboardShortcut("f", modifiers: .command)
-            .help("页内搜索 (⌘F)")
-            .accessibilityLabel("页内搜索")
+            .help(TroveL10n.t("pdf.search.title", fallback: "页内搜索") + " (⌘F)")
+            .accessibilityLabel(TroveL10n.t("pdf.search.title", fallback: "页内搜索"))
 
             Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
 
@@ -1202,8 +1442,8 @@ private struct LightboxPDFViewerBody: View {
             ) {
                 controller.previousPage()
             }
-            .help("上一页")
-            .accessibilityLabel("上一页")
+            .help(TroveL10n.t("book.prev_page", fallback: "上一页"))
+            .accessibilityLabel(TroveL10n.t("book.prev_page", fallback: "上一页"))
 
             Button {
                 jumpDraft = "\(controller.currentPageNumber)"
@@ -1219,15 +1459,16 @@ private struct LightboxPDFViewerBody: View {
                     .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
             }
             .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-            .troveNoFocusRing()
             .disabled(controller.pageCount <= 0)
-            .help("点按跳转到指定页码")
+            .help(TroveL10n.t("pdf.jump.help", fallback: "点按跳转到指定页码"))
+            .accessibilityLabel(TroveL10n.t("pdf.jump.page", fallback: "页码"))
+            .accessibilityValue("\(controller.currentPageNumber) / \(controller.pageCount)")
             .popover(isPresented: $showJumpPopover, arrowEdge: .top) {
                 HStack(spacing: 8) {
-                    Text("跳转至第")
+                    Text(TroveL10n.t("pdf.jump.prompt", fallback: "跳转至第"))
                         .font(.caption)
                     TroveGlassTextField(
-                        placeholder: "页码",
+                        placeholder: TroveL10n.t("pdf.jump.page", fallback: "页码"),
                         text: $jumpDraft,
                         font: .caption.monospacedDigit(),
                         autoFocusOnAppear: true,
@@ -1236,13 +1477,14 @@ private struct LightboxPDFViewerBody: View {
                         onSubmit: { commitPageJump() }
                     )
                     .frame(width: 66)
-                    Text("/ \(controller.pageCount) 页")
+                    Text(TroveL10n.f("pdf.jump.total", fallback: "/ %d 页", controller.pageCount))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-                    TroveGlassPillButton(title: "跳转", style: .accent, compact: true) {
+                    TroveGlassPillButton(title: TroveL10n.t("pdf.jump.go", fallback: "跳转"), style: .accent, compact: true) {
                         commitPageJump()
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(12)
                 .troveGlassPanel(edge: .floating)
             }
@@ -1257,8 +1499,8 @@ private struct LightboxPDFViewerBody: View {
             ) {
                 controller.nextPage()
             }
-            .help("下一页")
-            .accessibilityLabel("下一页")
+            .help(TroveL10n.t("book.next_page", fallback: "下一页"))
+            .accessibilityLabel(TroveL10n.t("book.next_page", fallback: "下一页"))
 
             Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
 
@@ -1271,8 +1513,8 @@ private struct LightboxPDFViewerBody: View {
             ) {
                 controller.zoomOut()
             }
-            .help("缩小 PDF")
-            .accessibilityLabel("缩小 PDF")
+            .help(TroveL10n.t("common.zoom_out", fallback: "缩小"))
+            .accessibilityLabel(TroveL10n.t("common.zoom_out", fallback: "缩小"))
 
             Button {
                 controller.zoomToFit()
@@ -1285,8 +1527,9 @@ private struct LightboxPDFViewerBody: View {
                     .frame(height: 24)
             }
             .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-            .troveNoFocusRing()
-            .help("适应窗口宽度")
+            .help(TroveL10n.t("lightbox.ctx.fit_window", fallback: "适应窗口"))
+            .accessibilityLabel(TroveL10n.t("lightbox.ctx.fit_window", fallback: "适应窗口"))
+            .accessibilityValue("\(controller.scalePercent)%")
 
             TroveGlassIconButton(
                 systemImage: "plus.magnifyingglass",
@@ -1297,13 +1540,13 @@ private struct LightboxPDFViewerBody: View {
             ) {
                 controller.zoomIn()
             }
-            .help("放大 PDF")
-            .accessibilityLabel("放大 PDF")
+            .help(TroveL10n.t("common.zoom_in", fallback: "放大"))
+            .accessibilityLabel(TroveL10n.t("common.zoom_in", fallback: "放大"))
 
             if controller.hasTextSelection {
                 Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
                 TroveGlassPillButton(
-                    title: "复制选中文字",
+                    title: TroveL10n.t("common.copy", fallback: "复制"),
                     systemImage: "doc.on.doc",
                     style: .accent,
                     compact: true
@@ -1311,7 +1554,7 @@ private struct LightboxPDFViewerBody: View {
                     controller.copySelectedText()
                 }
                 .fixedSize(horizontal: true, vertical: false)
-                .help("复制 PDF 选中文本 (⌘C)")
+                .help(TroveL10n.t("pdf.copy.help", fallback: "复制 PDF 选中文本 (⌘C)"))
             }
         }
         .foregroundStyle(.primary)
@@ -1322,7 +1565,7 @@ private struct LightboxPDFViewerBody: View {
         let isDark = (colorScheme == .dark)
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Label("目录大纲", systemImage: "list.bullet.indent")
+                Label(TroveL10n.t("pdf.outline.title", fallback: "目录大纲"), systemImage: "list.bullet.indent")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer()
@@ -1370,7 +1613,6 @@ private struct LightboxPDFViewerBody: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .troveNoFocusRing()
                     }
                 }
                 .padding(.vertical, 6)
@@ -1603,306 +1845,6 @@ enum LightboxFontInspector {
             ? descriptor
             : CTFontDescriptorCreateCopyWithAttributes(descriptor, attrs as CFDictionary)
         return CTFontCreateWithFontDescriptor(effectiveDesc, size, nil) as NSFont
-    }
-}
-
-// MARK: - 5. 3D Model Interactive Viewer (SceneKit + ModelIO + GlbModelLoader + HDR Studio IBL + Skeletal Animation)
-
-struct Loaded3DSceneResult: @unchecked Sendable {
-    let scene: SCNScene
-    let modelContainer: SCNNode
-    let initialCameraPosition: SCNVector3
-    let meshNodeCount: Int
-    let vertexEstimate: Int
-    let boundingRadius: CGFloat
-    let animationPlayers: [SCNAnimationPlayer]
-    let maxAnimationDuration: Double
-
-    var hasAnimations: Bool { !animationPlayers.isEmpty && maxAnimationDuration > 0.01 }
-}
-
-enum Lightbox3DSceneLoader {
-    /// Cached procedural 16-bit HDR Studio Softbox Equirectangular IBL Environment Map for physically-based materials.
-    private static let studioIBLEnvironmentImage: CGImage? = generateProceduralHDRStudioIBL(width: 256, height: 128)
-
-    /// Safely loads supported 3D assets off the main thread via `GlbModelLoader` (`.glb`/`.gltf`),
-    /// ModelIO (`MDLAsset` → `SCNScene`), or native SceneKit, with automatic centering,
-    /// procedural HDR Studio PBR IBL environment lighting, three-point soft studio rig,
-    /// and skeletal/keyframe animation discovery.
-    static func loadScene(from url: URL) -> Loaded3DSceneResult? {
-        guard !ICloudPlatformService.isDataless(path: url.path) else { return nil }
-        let ext = url.pathExtension.lowercased()
-        guard LightboxMediaKind.isInteractiveModel3DExt(ext) else { return nil }
-
-        var rawScene: SCNScene? = nil
-
-        if LightboxMediaKind.isGlbModel3DExt(ext) {
-            rawScene = GlbModelLoader.load(from: url)?.scene
-        } else {
-            if ext == "scn" || ext == "dae" {
-                rawScene = try? SCNScene(url: url, options: [
-                    .checkConsistency: false,
-                    .flattenScene: false,
-                ])
-            }
-
-            if rawScene == nil {
-                if MDLAsset.canImportFileExtension(ext) || ext == "obj" || ext == "stl" || ext == "usdz" || ext == "usdc" || ext == "usda" || ext == "ply" || ext == "abc" {
-                    let asset = MDLAsset(url: url)
-                    asset.loadTextures()
-                    if asset.count > 0 {
-                        rawScene = SCNScene(mdlAsset: asset)
-                    }
-                }
-            }
-
-            if rawScene == nil {
-                rawScene = try? SCNScene(url: url, options: [.checkConsistency: false])
-            }
-        }
-
-        guard let importedScene = rawScene else { return nil }
-
-        var meshCount = 0
-        var vertexCount = 0
-        var collectedPlayers: [SCNAnimationPlayer] = []
-        var maxAnimDur: Double = 0
-
-        importedScene.rootNode.enumerateChildNodes { node, _ in
-            if let geom = node.geometry {
-                meshCount += 1
-                if let vSrc = geom.sources(for: .vertex).first {
-                    vertexCount += vSrc.vectorCount
-                }
-                applyStudioFallbackMaterialIfNeeded(to: geom, ext: ext)
-            }
-            for key in node.animationKeys {
-                if let player = node.animationPlayer(forKey: key) {
-                    collectedPlayers.append(player)
-                    let dur = player.animation.duration
-                    if dur.isFinite && dur > maxAnimDur {
-                        maxAnimDur = dur
-                    }
-                }
-            }
-        }
-        guard meshCount > 0 else { return nil }
-
-        let scene = SCNScene()
-        scene.background.contents = NSColor(red: 0.085, green: 0.09, blue: 0.105, alpha: 1.0)
-
-        // Procedural HDR Studio PBR IBL environment reflections for metallic/glossy surfaces
-        if let ibl = studioIBLEnvironmentImage {
-            scene.lightingEnvironment.contents = ibl
-            scene.lightingEnvironment.intensity = 1.15
-        }
-
-        let pivotContainer = SCNNode()
-        pivotContainer.name = "trove_model_container"
-        let innerHolder = SCNNode()
-        for child in importedScene.rootNode.childNodes {
-            child.removeFromParentNode()
-            innerHolder.addChildNode(child)
-        }
-
-        let (minV, maxV) = innerHolder.boundingBox
-        let cx = (minV.x + maxV.x) * 0.5
-        let cy = (minV.y + maxV.y) * 0.5
-        let cz = (minV.z + maxV.z) * 0.5
-        let dx = maxV.x - minV.x
-        let dy = maxV.y - minV.y
-        let dz = maxV.z - minV.z
-        let radius = max(0.05, sqrt(dx * dx + dy * dy + dz * dz) * 0.5)
-
-        innerHolder.position = SCNVector3(-cx, -cy, -cz)
-        pivotContainer.addChildNode(innerHolder)
-        scene.rootNode.addChildNode(pivotContainer)
-
-        // Three-point studio soft lighting + subtle ambient fill complementing HDR IBL
-        let keyLightNode = SCNNode()
-        keyLightNode.light = SCNLight()
-        keyLightNode.light?.type = .directional
-        keyLightNode.light?.intensity = 900
-        keyLightNode.light?.color = NSColor(calibratedRed: 1.0, green: 0.98, blue: 0.94, alpha: 1.0)
-        keyLightNode.position = SCNVector3(radius * 2.2, radius * 2.4, radius * 2.6)
-        keyLightNode.look(at: SCNVector3Zero)
-        scene.rootNode.addChildNode(keyLightNode)
-
-        let fillLightNode = SCNNode()
-        fillLightNode.light = SCNLight()
-        fillLightNode.light?.type = .directional
-        fillLightNode.light?.intensity = 420
-        fillLightNode.light?.color = NSColor(calibratedRed: 0.84, green: 0.91, blue: 1.0, alpha: 1.0)
-        fillLightNode.position = SCNVector3(-radius * 2.4, radius * 0.9, radius * 1.8)
-        fillLightNode.look(at: SCNVector3Zero)
-        scene.rootNode.addChildNode(fillLightNode)
-
-        let rimLightNode = SCNNode()
-        rimLightNode.light = SCNLight()
-        rimLightNode.light?.type = .directional
-        rimLightNode.light?.intensity = 560
-        rimLightNode.light?.color = NSColor(calibratedRed: 0.92, green: 0.95, blue: 1.0, alpha: 1.0)
-        rimLightNode.position = SCNVector3(0, radius * 1.8, -radius * 2.6)
-        rimLightNode.look(at: SCNVector3Zero)
-        scene.rootNode.addChildNode(rimLightNode)
-
-        let ambientNode = SCNNode()
-        ambientNode.light = SCNLight()
-        ambientNode.light?.type = .ambient
-        ambientNode.light?.intensity = 180
-        ambientNode.light?.color = NSColor(white: 0.78, alpha: 1.0)
-        scene.rootNode.addChildNode(ambientNode)
-
-        // Framed Studio Camera
-        let cameraNode = SCNNode()
-        cameraNode.name = "trove_studio_camera"
-        let cam = SCNCamera()
-        cam.fieldOfView = 42
-        cam.zNear = max(0.001, Double(radius) * 0.01)
-        cam.zFar = max(1000.0, Double(radius) * 50.0)
-        cam.automaticallyAdjustsZRange = true
-        cam.wantsHDR = true
-        cam.exposureOffset = 0.0
-        cameraNode.camera = cam
-        let camPos = SCNVector3(0, radius * 0.35, radius * 2.75)
-        cameraNode.position = camPos
-        cameraNode.look(at: SCNVector3Zero)
-        scene.rootNode.addChildNode(cameraNode)
-
-        return Loaded3DSceneResult(
-            scene: scene,
-            modelContainer: pivotContainer,
-            initialCameraPosition: camPos,
-            meshNodeCount: meshCount,
-            vertexEstimate: vertexCount,
-            boundingRadius: radius,
-            animationPlayers: collectedPlayers,
-            maxAnimationDuration: maxAnimDur
-        )
-    }
-
-    /// Generates an equirectangular 16-bit half-float Extended Linear Display P3 HDR Studio Softbox IBL map.
-    private static func generateProceduralHDRStudioIBL(width: Int, height: Int) -> CGImage? {
-        let count = width * height * 4
-        var halfPixels = [UInt16](repeating: 0, count: count)
-
-        @inline(__always)
-        func toHalf(_ f: Float) -> UInt16 {
-            TroveFloat16.toBits(max(0.0, min(65000.0, f)))
-        }
-
-        let oneHalf = toHalf(1.0)
-
-        for y in 0..<height {
-            // Equirectangular latitude: v = 0 (zenith, +Y), v = 1 (nadir, -Y)
-            let v = (Float(y) + 0.5) / Float(height)
-            let elev = (0.5 - v) * Float.pi // +pi/2 .. -pi/2
-
-            for x in 0..<width {
-                let u = (Float(x) + 0.5) / Float(width)
-                let azim = (u - 0.5) * 2.0 * Float.pi // -pi .. +pi
-
-                // Base studio dome gradient (cool charcoal floor -> soft neutral horizon -> bright ceiling)
-                let skyT = max(0.0, min(1.0, elev / (Float.pi * 0.5) * 0.5 + 0.5))
-                var r: Float = 0.08 + 0.24 * pow(skyT, 1.5)
-                var g: Float = 0.085 + 0.25 * pow(skyT, 1.5)
-                var b: Float = 0.10 + 0.28 * pow(skyT, 1.5)
-
-                // Overhead rectangular HDR softbox (zenith key light, luminance ~3.2)
-                if elev > 0.72 {
-                    let soft = min(1.0, (elev - 0.72) / 0.22)
-                    let box = soft * soft * 2.8
-                    r += box * 1.02
-                    g += box * 0.99
-                    b += box * 0.94
-                }
-
-                // Warm right-side studio strip softbox
-                let dWarmAz = abs(azim - 0.85)
-                let dWarmEl = abs(elev - 0.22)
-                if dWarmAz < 0.42 && dWarmEl < 0.35 {
-                    let fx = 1.0 - (dWarmAz / 0.42)
-                    let fy = 1.0 - (dWarmEl / 0.35)
-                    let strip = fx * fx * fy * fy * 2.6
-                    r += strip * 1.08
-                    g += strip * 0.96
-                    b += strip * 0.82
-                }
-
-                // Cool left-side fill reflector
-                let dCoolAz = abs(azim + 1.15)
-                let dCoolEl = abs(elev - 0.15)
-                if dCoolAz < 0.50 && dCoolEl < 0.38 {
-                    let fx = 1.0 - (dCoolAz / 0.50)
-                    let fy = 1.0 - (dCoolEl / 0.38)
-                    let fill = fx * fx * fy * fy * 1.8
-                    r += fill * 0.78
-                    g += fill * 0.92
-                    b += fill * 1.12
-                }
-
-                // Subtle back rim accent strip
-                let dRimAz = min(abs(azim - Float.pi), abs(azim + Float.pi))
-                let dRimEl = abs(elev - 0.35)
-                if dRimAz < 0.55 && dRimEl < 0.24 {
-                    let fx = 1.0 - (dRimAz / 0.55)
-                    let fy = 1.0 - (dRimEl / 0.24)
-                    let rim = fx * fy * 2.1
-                    r += rim * 0.95
-                    g += rim * 0.98
-                    b += rim * 1.05
-                }
-
-                let idx = (y * width + x) * 4
-                halfPixels[idx] = toHalf(r)
-                halfPixels[idx + 1] = toHalf(g)
-                halfPixels[idx + 2] = toHalf(b)
-                halfPixels[idx + 3] = oneHalf
-            }
-        }
-
-        let cs = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
-            ?? CGColorSpace(name: CGColorSpace.displayP3)
-            ?? CGColorSpaceCreateDeviceRGB()
-        let data = halfPixels.withUnsafeBytes { Data($0) }
-        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-        let bitmapInfo = CGBitmapInfo(rawValue:
-            CGBitmapInfo.floatComponents.rawValue
-            | CGBitmapInfo.byteOrder16Little.rawValue
-            | CGImageAlphaInfo.premultipliedLast.rawValue
-        )
-        return CGImage(
-            width: width,
-            height: height,
-            bitsPerComponent: 16,
-            bitsPerPixel: 64,
-            bytesPerRow: width * 8,
-            space: cs,
-            bitmapInfo: bitmapInfo,
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: true,
-            intent: .defaultIntent
-        )
-    }
-
-    private static func applyStudioFallbackMaterialIfNeeded(to geometry: SCNGeometry, ext: String) {
-        if geometry.materials.isEmpty {
-            let mat = SCNMaterial()
-            mat.lightingModel = .physicallyBased
-            mat.diffuse.contents = NSColor(calibratedWhite: 0.78, alpha: 1.0)
-            mat.roughness.contents = 0.42
-            mat.metalness.contents = 0.08
-            geometry.materials = [mat]
-            return
-        }
-        if ext == "stl" || ext == "ply" {
-            for mat in geometry.materials where mat.diffuse.contents == nil {
-                mat.lightingModel = .physicallyBased
-                mat.diffuse.contents = NSColor(calibratedWhite: 0.78, alpha: 1.0)
-                mat.roughness.contents = 0.42
-            }
-        }
     }
 }
 

@@ -28,11 +28,29 @@ fn w_params() -> Vec<ParamSpec> {
     ]
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ActionEffect {
+    NoWriteRequired,
+    ExternalWrite,
+    LibraryWrite,
+}
+
+impl ActionDef {
+    pub(crate) fn needs_write(&self) -> bool {
+        self.effect != ActionEffect::NoWriteRequired
+    }
+}
+
+/// Unknown actions keep the exclusive path until validation rejects them.
+pub fn action_mutates_library(name: &str) -> bool {
+    find_action(name).is_none_or(|def| def.effect == ActionEffect::LibraryWrite)
+}
+
 pub(crate) struct ActionDef {
     pub name: &'static str,
     pub doc: &'static str,
     pub category: &'static str,
-    pub needs_write: bool,
+    effect: ActionEffect,
     pub returns: &'static str,
     pub params: Vec<ParamSpec>,
 }
@@ -49,7 +67,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "folder.create",
                 doc: "在库根或某个文件夹下新建文件夹。",
                 category: "folder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("name", "str", true, Value::Null, "新文件夹名"),
@@ -60,7 +78,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "folder.rename",
                 doc: "给文件夹改名。",
                 category: "folder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("fid", "str", true, Value::Null, "文件夹 id"),
@@ -71,7 +89,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "folder.delete",
                 doc: "删除文件夹。",
                 category: "folder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("fid", "str", true, Value::Null, "文件夹 id"),
@@ -83,7 +101,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "folder.move",
                 doc: "移动文件夹。",
                 category: "folder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("fid", "str", true, Value::Null, "文件夹 id"),
@@ -95,7 +113,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "folder.sort",
                 doc: "按给定 id 顺序重排文件夹。",
                 category: "folder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("parent_id", "str|None", false, Value::Null, "父文件夹 id"),
@@ -106,7 +124,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "folder.set_order_by",
                 doc: "设置文件夹自动排序方式。",
                 category: "folder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("fid", "str", true, Value::Null, "文件夹 id"),
@@ -118,7 +136,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "folder.set_privacy",
                 doc: "设置文件夹级 AI 索引 / MCP 可见性 / 云端 AI 隐私边界（向下继承，fail-closed）。",
                 category: "folder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("fid", "str", true, Value::Null, "文件夹 id"),
@@ -131,7 +149,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "smartfolder.create",
                 doc: "新建智能文件夹。",
                 category: "smartfolder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("name", "str", true, Value::Null, "智能文件夹名"),
@@ -144,7 +162,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "smartfolder.update",
                 doc: "更新智能文件夹。",
                 category: "smartfolder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("sfid", "str", true, Value::Null, "智能文件夹 id"),
@@ -155,7 +173,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "smartfolder.delete",
                 doc: "删除智能文件夹。",
                 category: "smartfolder",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![p("sfid", "str", true, Value::Null, "智能文件夹 id")], w_params()].concat(),
             },
@@ -163,7 +181,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "tag.set",
                 doc: "覆盖条目标签。",
                 category: "tag",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("iid", "str", true, Value::Null, "条目 id"),
@@ -174,7 +192,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "tag.rename",
                 doc: "全库重命名标签。",
                 category: "tag",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("old", "str", true, Value::Null, "旧标签名"),
@@ -185,7 +203,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "tag.merge",
                 doc: "合并一个或多个源标签到目标标签。",
                 category: "tag",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("src", "str|None", false, Value::Null, "单个源标签名（与 sources 二选一）"),
@@ -197,7 +215,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "tag.delete",
                 doc: "全库删除标签。",
                 category: "tag",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![p("name", "str", true, Value::Null, "标签名")], w_cand].concat(),
             },
@@ -205,7 +223,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "taggroup.create",
                 doc: "新建标签分组（支持 .trovelib / In-Place / EagleLegacy 三模）。",
                 category: "taggroup",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("name", "str", true, Value::Null, "分组名（最多 60 字）"),
@@ -218,7 +236,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "taggroup.update",
                 doc: "更新标签分组的名称、颜色、说明或成员标签（支持扁平字段或 patch 对象）。",
                 category: "taggroup",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("id", "str", true, Value::Null, "标签分组 id"),
@@ -233,7 +251,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "taggroup.delete",
                 doc: "删除标签分组（不删除条目上的标签本身）。",
                 category: "taggroup",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("id", "str", true, Value::Null, "标签分组 id"),
@@ -243,7 +261,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "import.files",
                 doc: "导入外部文件到库。",
                 category: "import",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{imported, ids, skipped, journal, folder, notes}",
                 params: [vec![
                     p("paths", "list[str]", true, Value::Null, "外部文件路径列表"),
@@ -256,7 +274,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "import.tree",
                 doc: "导入目录树并保留目录结构。",
                 category: "import",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{imported, ids, skipped, folders, dirs, tree, folder, notes}",
                 params: [vec![
                     p("root", "str", true, Value::Null, "源目录"),
@@ -269,7 +287,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "rename.item",
                 doc: "重命名单条条目（In-Place 默认仅改显示标题，传 rename_disk=true 才改磁盘文件名）。",
                 category: "files",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{id, old, new, journal, touched}",
                 params: [vec![
                     p("iid", "str", true, Value::Null, "条目 id"),
@@ -281,12 +299,15 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "rename.batch",
                 doc: "批量重命名条目（支持显式 pairs 或模板 {name}/{date}/{camera}/{w}/{h}/{folder}/{seq} + 大小写转换；In-Place 默认仅改显示标题，传 rename_disk=true 才改磁盘文件名）。",
                 category: "files",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{renamed, failed, touched, items, journal}",
                 params: vec![
                     p("pairs", "list[list]|None", false, Value::Null, "[(iid, new_name), ...]（与 template+ids 二选一）"),
                     p("ids", "list[str]|None", false, Value::Null, "模板重命名的目标条目 id 列表"),
-                    p("template", "str|None", false, Value::Null, "文件名模板，支持 {name}/{date}/{camera}/{w}/{h}/{folder}/{seq}/{ext}"),
+                    p("template", "str|None", false, Value::Null, "文件名模板，支持 {name}/{date}/{camera}/{w}/{h}/{folder}/{seq}/{ext}，{n} 与 {seq} 等价"),
+                    p("prefix", "str", false, json!(""), "名称前缀，支持元数据变量"),
+                    p("suffix", "str", false, json!(""), "名称后缀，支持元数据变量"),
+                    p("base_names", "list[str]|None", false, Value::Null, "按 ids 顺序提供查找替换后的名称，先加前后缀再代入 {name}"),
                     p("case", "str", false, json!("preserve"), "大小写模式：preserve / lower / upper / title"),
                     p("seq_start", "int", false, json!(1), "模板 {seq} 起始编号"),
                     p("seq_pad", "int", false, json!(3), "模板 {seq} 零填充位数"),
@@ -299,7 +320,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "trash.move",
                 doc: "将条目移至回收站（In-Place 模式下仅从 Trove 索引隐藏 is_deleted=1，不碰磁盘文件，支持撤销）。",
                 category: "trash",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, ids, journal, touched}",
                 params: [vec![
                     p("ids", "list[str]", true, Value::Null, "条目 id 列表"),
@@ -309,7 +330,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "trash.restore",
                 doc: "从回收站或原位已隐藏列表恢复条目。",
                 category: "trash",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, ids, journal, touched}",
                 params: [vec![
                     p("ids", "list[str]", true, Value::Null, "条目 id 列表"),
@@ -319,7 +340,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "trash.remove_catalog",
                 doc: "仅从 SQLite 目录移除已移至系统废纸篓的条目记录（不动磁盘文件）。",
                 category: "trash",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{removed, ids, history}",
                 params: [vec![
                     p("ids", "list[str]", true, Value::Null, "条目 id 列表"),
@@ -329,7 +350,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "trash.empty",
                 doc: "清空回收站到库外隔离区（In-Place 模式禁止）。",
                 category: "trash",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{removed, ids, quarantine, journal, manifest, notes}",
                 params: vec![
                     p("ids", "list[str]|None", false, Value::Null, "条目 id"),
@@ -341,7 +362,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "trash.list",
                 doc: "列出回收站条目。",
                 category: "trash",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{items, count}",
                 params: vec![],
             },
@@ -349,7 +370,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "undo",
                 doc: "撤销最近一份尚未消费的日志。",
                 category: "undo",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{journal, restored, removed, moved_back, unadopted, unrenamed, rmdirs, op, time}",
                 params: vec![
                     p("journal_path", "path|None", false, Value::Null, "指定日志"),
@@ -360,7 +381,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "condition.filter",
                 doc: "按条件树筛选条目（只读）。",
                 category: "query",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{total, count, ids, items, notes}",
                 params: vec![
                     p("conditions", "list", true, Value::Null, "条件树"),
@@ -378,7 +399,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "folder.list",
                 doc: "列出全部文件夹。",
                 category: "query",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{folders, count}",
                 params: vec![],
             },
@@ -386,7 +407,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "tag.list",
                 doc: "列出全部标签与计数。",
                 category: "query",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{tags, count}",
                 params: vec![],
             },
@@ -394,7 +415,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "dup.find",
                 doc: "扫描内容重复（exact）或视觉相似（similar，64-bit dHash）的条目组。",
                 category: "query",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{mode, groups, dup_items, wasted, scanned, hashed, min_size}",
                 params: vec![
                     p("mode", "str", false, json!("exact"), "查重模式：exact（精确字节）| similar（dHash 视觉相似）"),
@@ -407,7 +428,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "dup.merge",
                 doc: "把重复条目合并进保留项（可选是否合并标签/文件夹，其余移入回收站）。",
                 category: "files",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, journal, touched, notes, ids, result}",
                 params: [vec![
                     p("keep", "str", true, Value::Null, "保留条目 id"),
@@ -420,7 +441,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "export.transform",
                 doc: "把选中条目导出到库外目录（支持 original 复制及 jpeg/png/webp/heic/heic10/avif/heics 16-bit/float 真保真转码、HDR Gain Map 保留、GIF/APNG/HEICS 多帧动图保留、max_size 等比缩放、quality、元数据剥离、色彩空间转换、原格式缩放、文件名模板与保留文件夹层级，禁止覆盖同名文件）。",
                 category: "files",
-                needs_write: true,
+                effect: ActionEffect::ExternalWrite,
                 returns: "{exported, failed, skipped, bytes, out_dir, files, items, errors, notes}",
                 params: vec![
                     p("out_dir", "path", true, Value::Null, "库外目标目录"),
@@ -433,6 +454,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                     p("color_profile", "str", false, json!("preserve"), "输出色彩配置：preserve / srgb / p3"),
                     p("keep_original_format_on_resize", "bool", false, json!(true), "True = 缩放时保持原图格式（jpeg/png/heic/webp）"),
                     p("filename_template", "str|None", false, Value::Null, "导出文件名模板，如 {name}_{date}_{camera}_{seq}"),
+                    p("sequence", "list[int]|None", false, Value::Null, "与 ids 逐项对应的原始序号（从 1 开始，供部分重试使用）"),
                     p("force", "bool", false, json!(false), "True = 显式确认写库外文件"),
                     p("journal_dir", "path|None", false, Value::Null, "撤销日志目录"),
                     p("emulate_backup", "bool", false, json!(true), "兼容参数"),
@@ -442,7 +464,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "missing.relink",
                 doc: "重新定位缺失原文件的条目到新的库内或原位路径（清 is_missing 并更新文件指纹）。",
                 category: "files",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{id, path, updated, history}",
                 params: [vec![
                     p("iid", "str", true, Value::Null, "缺失条目 id"),
@@ -453,7 +475,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "snapshot.create",
                 doc: "使用 SQLite VACUUM INTO 在库外创建一致性热快照（省略 path 时自动写入 STATE_DIR/snapshots/<library_id>/）。",
                 category: "files",
-                needs_write: true,
+                effect: ActionEffect::ExternalWrite,
                 returns: "{path, name, bytes, libraryId, mode}",
                 params: vec![
                     p("path", "path|None", false, Value::Null, "库外目标 .sqlite 快照路径（可选，默认写入 STATE_DIR/snapshots）"),
@@ -465,7 +487,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "snapshot.list",
                 doc: "列出 STATE_DIR/snapshots/<library_id>/（或指定目录）下的历史 SQLite 快照。",
                 category: "files",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{dir, libraryId, snapshots, count}",
                 params: vec![
                     p("dir", "path|None", false, Value::Null, "可选快照目录路径"),
@@ -475,7 +497,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "snapshot.restore",
                 doc: "从历史 SQLite 快照安全恢复目录数据库（恢复前强制校验完整性并自动创建回退热备）。",
                 category: "files",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{restoredFrom, backupPath, assetCount, libraryId}",
                 params: vec![
                     p("path", "path", true, Value::Null, "待恢复的 .sqlite 快照绝对路径"),
@@ -486,7 +508,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "item.update",
                 doc: "更新单条素材元数据（标题/星级/审片状态/备注/链接/标签/文件夹/回收站；原位模式自动拒绝向物理目录添加虚映射）。",
                 category: "item",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, ids, touched, skipped, journal, history}",
                 params: [vec![
                     p("iid", "str", true, Value::Null, "条目 id"),
@@ -509,7 +531,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "item.batch_update",
                 doc: "单事务批量更新多条素材元数据（原位模式自动拒绝向物理目录添加虚映射）。",
                 category: "item",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{updated, ids, touched, skipped, journal, history}",
                 params: [vec![
                     p("ids", "list[str]", true, Value::Null, "条目 id 列表"),
@@ -532,7 +554,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "redo",
                 doc: "重做最近一次已撤销的原生事务操作（仅 .trovelib / 原位库）。",
                 category: "undo",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{performed, op, label, restored, ids, history}",
                 params: vec![
                     p("force", "bool", false, json!(false), "跳过占用守卫"),
@@ -542,7 +564,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "library.health_check",
                 doc: "执行数据库完整性、外键约束、缺失资产、托管孤儿文件、云同步冲突及可选增量 SHA-256 位翻转（bit-rot）体检（只读）。",
                 category: "maintenance",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{ok, quickCheckOk, foreignKeyViolations, schemaVersion, assetCount, missingAssets, orphanMediaCount, syncConflictFiles, bitRot?}",
                 params: vec![
                     p("verify_sha256", "bool", false, json!(false), "开启增量 SHA-256 静默位翻转（bit-rot）校验，自动跳过云端占位文件"),
@@ -555,7 +577,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "library.compact",
                 doc: "裁剪撤销历史并执行 PRAGMA optimize + WAL TRUNCATE + VACUUM 紧缩目录库。",
                 category: "maintenance",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{beforeBytes, afterBytes, freedBytes, prunedUndoEntries}",
                 params: vec![
                     p("force", "bool", false, json!(false), "跳过占用守卫"),
@@ -565,7 +587,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "xmp.sync",
                 doc: "按指定方向批量同步 Adobe XMP Sidecar（import / export / both）。",
                 category: "maintenance",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{direction, scanned, imported, exported, touchedAssetIds, errors}",
                 params: vec![
                     p("direction", "str", false, json!("both"), "同步方向：import / export / both"),
@@ -577,7 +599,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "conflict.inspect",
                 doc: "检测云同步冲突副本并对冲突 SQLite 执行三方语义差异对比（只读）。",
                 category: "maintenance",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{hasConflict, conflictFiles, sqliteDiffs}",
                 params: vec![],
             },
@@ -585,7 +607,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "conflict.resolve",
                 doc: "安全化解云同步冲突（keep_primary / keep_conflict / merge_latest），所有被替代文件自动归档至库外备份目录。",
                 category: "maintenance",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{strategy, archivedFiles, archiveDir, mergedInserted, mergedUpdated, remainingConflicts}",
                 params: vec![
                     p("strategy", "str", true, Value::Null, "化解策略：keep_primary / keep_conflict / merge_latest"),
@@ -598,7 +620,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "virtual.create",
                 doc: "新建轻量内联虚拟资产（色板/渐变/缓动曲线/Design Tokens/Prompt 模板/短文案/代码片段/可视化书签），存于 SQLite 零目录污染。",
                 category: "virtual",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, id, payloadKind, seq, touchedAssetIds, history}",
                 params: vec![
                     p("payload_kind", "str", true, Value::Null, "虚拟载荷类型（palette/gradient/easing_curve/design_tokens/prompt_template/markdown_note/code_snippet/web_bookmark/cloud_ref/comfy_workflow/archive_manifest）"),
@@ -620,7 +642,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "virtual.update",
                 doc: "更新已有轻量内联虚拟资产的标题、正文或结构化 JSON 载荷（支持真撤销/重做）。",
                 category: "virtual",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, id, seq, touchedAssetIds, history}",
                 params: vec![
                     p("iid", "str", true, Value::Null, "虚拟资产 id"),
@@ -638,7 +660,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "virtual.materialize",
                 doc: "将虚拟资产按开放标准文件（.prompt.md/.md/.<lang>/.tokens.json/.webloc+.url/.workflow.json）反锁死物化到库外目录。",
                 category: "virtual",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{action, id, payloadKind, files}",
                 params: vec![
                     p("iid", "str", true, Value::Null, "虚拟资产 id"),
@@ -649,7 +671,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "compound.group",
                 doc: "将多条原子资产手动合并为 1 个复合资产包（锁定 bundle_policy=1 与 COMPOUND_LOCKED，支持真撤销）。",
                 category: "compound",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, primaryId, compoundKind, seq, touchedAssetIds, history}",
                 params: vec![
                     p("primary_id", "str|None", false, Value::Null, "作为主资产保留的条目 id（缺省取 ids[0]）"),
@@ -664,7 +686,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "compound.dissolve",
                 doc: "拆散复合资产为独立原子资产，清除 COMPOUND_LOCKED、标记 split_exempt 并写入拆散豁免表防止自动重合并。",
                 category: "compound",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, id, restoredIds, seq, touchedAssetIds, history}",
                 params: vec![
                     p("iid", "str", true, Value::Null, "复合资产主条目 id"),
@@ -675,7 +697,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "compound.set_primary",
                 doc: "切换复合资产包的主展示成员（保留资产 id、标签、文件夹与星级，支持真撤销）。",
                 category: "compound",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, id, member, seq, touchedAssetIds, history}",
                 params: vec![
                     p("iid", "str", true, Value::Null, "复合资产主条目 id"),
@@ -687,7 +709,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "compound.edit_members",
                 doc: "增删复合资产成员或修改成员角色（自动锁定复合策略，删主自动提拔，支持真撤销）。",
                 category: "compound",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, id, seq, touchedAssetIds, history}",
                 params: vec![
                     p("iid", "str", true, Value::Null, "复合资产主条目 id"),
@@ -701,7 +723,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "compound.reconcile",
                 doc: "对指定目录或全库显式触发复合资产安全重对账（P1–P7 规则；严守 bundle_suppressions 拆散豁免与 bundle_policy 锁定/豁免策略；原位库 100% 零目录污染）。",
                 category: "compound",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, rootIds, dirsScanned, bundlesFormed, membersAbsorbed, primariesPromoted, touchedAssetIds, history}",
                 params: vec![
                     p("root_id", "str|None", false, Value::Null, "可选：限定对账的库根 ID（缺省为全库非虚拟根）"),
@@ -714,7 +736,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "asset.set_traits",
                 doc: "批量增删资产能力特征位（AssetTraits，如 pixel_art / tileable / cmyk_print 等，支持真撤销）。",
                 category: "item",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, addMask, removeMask, seq, touchedAssetIds, history}",
                 params: vec![
                     p("ids", "list[str]|None", false, Value::Null, "目标条目 id 列表"),
@@ -728,7 +750,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "asset.link",
                 doc: "建立或解除跨资产双向关联（Prompt↔成图、Workflow↔成图、LoRA↔样例图、画册摘页↔原书等）。",
                 category: "item",
-                needs_write: true,
+                effect: ActionEffect::LibraryWrite,
                 returns: "{action, srcId, dstId, linkKind, removed, seq, touchedAssetIds, history}",
                 params: vec![
                     p("src_id", "str", true, Value::Null, "源资产 id"),
@@ -744,7 +766,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "archive.list",
                 doc: "只读扫描 ZIP/CBZ/EPUB 归档中央目录，返回条目树、扩展名分布、体积统计与内嵌预览路径（零磁盘写入，四级 zip-slip/symlink 熔断）。",
                 category: "archive",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{action, id, entryCount, fileCount, dirCount, totalUncompressedBytes, totalCompressedBytes, previewEntry, isAppPackage, truncated, extHistogram, entries, treeEntries}",
                 params: vec![
                     p("id", "str|None", false, Value::Null, "归档资产 id"),
@@ -756,7 +778,7 @@ pub(crate) fn action_catalog() -> &'static [ActionDef] {
                 name: "archive.extract_entry",
                 doc: "将归档内单个条目安全流式提取到库外已有目录（四级 zip-slip/符号链接/100x 炸弹/256 MiB 上限熔断；默认冲突自动重命名不静默覆盖；严禁写入任一原位或托管库目录内；MCP 上下文禁止）。",
                 category: "archive",
-                needs_write: false,
+                effect: ActionEffect::NoWriteRequired,
                 returns: "{action, id, entryPath, extractedPath, bytes, crc32, renamed}",
                 params: vec![
                     p("id", "str|None", false, Value::Null, "归档资产 id"),
@@ -802,7 +824,7 @@ pub fn list_actions() -> Vec<Value> {
                 "name": a.name,
                 "doc": a.doc,
                 "params": pmap,
-                "needs_write": a.needs_write,
+                "needs_write": a.needs_write(),
                 "dry_run": true,
                 "category": a.category,
                 "returns": a.returns,
@@ -994,4 +1016,20 @@ pub(crate) fn str_list_opt(kw: &Map<String, Value>, key: &str) -> Option<Vec<Str
     kw.get(key)
         .and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_outputs_require_write_permission_but_not_a_library_mutation() {
+        for name in ["snapshot.create", "export.transform"] {
+            assert!(find_action(name).unwrap().needs_write());
+            assert!(!action_mutates_library(name));
+        }
+        assert!(action_mutates_library("folder.create"));
+        assert!(!action_mutates_library("folder.list"));
+        assert!(action_mutates_library("unknown.action"));
+    }
 }

@@ -31,7 +31,11 @@ pub use ai::{
     parse_midjourney_prompt, parse_novelai_comment,
 };
 pub use audio::{lookup_ucs_v82_cat_id, parse_ucs_from_filename, ucs_v82_category_label};
-pub use c2pa::parse_c2pa_jumbf;
+pub use c2pa::{
+    c2pa_meta_to_json_value, extract_c2pa_verification_material,
+    finalize_c2pa_trust_with_verifier, parse_c2pa_jumbf, verify_c2pa_in_bytes, C2paCryptoOutcome,
+    C2paCryptoVerifier, C2paTrustStatus, C2paVerificationMaterial,
+};
 pub use image::parse_icc_profile_name;
 pub use v3::{
     attach_nfo_from_source_path, attach_nfo_to_probe, probe_ai_bytes, probe_ai_file, probe_bytes,
@@ -284,6 +288,51 @@ pub struct VideoStreamMeta {
     pub reel_name: Option<String>,
 }
 
+/// Ingredient lineage record extracted from `c2pa.ingredient` / `v2` / `v3` assertions.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct C2paIngredient {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    /// Canonical relationship: `"parentOf" | "componentOf" | "inputTo"`.
+    pub relationship: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_generator: Option<String>,
+}
+
+/// Compact COSE_Sign1 + X.509 certificate summary preserved for upper-layer
+/// macOS `Security.framework` / `CryptoKit` cryptographic signature & trust-anchor verification.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct C2paCoseSummary {
+    pub alg_id: i64,
+    pub alg_name: String,
+    pub sig_len: usize,
+    pub cert_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sig_structure_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_cert_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_cert_sha256: Option<String>,
+    pub root_is_self_signed: bool,
+    pub chain_structurally_valid: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_not_before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaf_not_after: Option<String>,
+}
+
 /// Structured C2PA Content Credentials metadata parsed from JUMBF + CBOR + COSE_Sign1.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -299,7 +348,22 @@ pub struct C2paProbeMeta {
     pub actions: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signed_at: Option<String>,
+    /// Strictly `true` ONLY when Hard Binding + real cryptographic COSE/X.509 signature +
+    /// trusted C2PA root anchor have all been verified (`trust_status == "verified"`).
     pub verified_chain: bool,
+    /// Honest 5-state trust indicator:
+    /// `"verified" | "valid_untrusted_root" | "tampered" | "unverified" | "none"`.
+    #[serde(default)]
+    pub trust_status: String,
+    /// Streaming Hard Binding result: `"matched" | "mismatch" | "missing" | "unchecked"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hard_binding_status: Option<String>,
+    /// Extracted C2PA Ingredient provenance lineage (`c2pa.ingredient` / `v2` / `v3`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ingredients: Vec<C2paIngredient>,
+    /// COSE_Sign1 + X.509 digest summary for upper-layer `Security`/`CryptoKit` verification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cose_summary: Option<C2paCoseSummary>,
 }
 
 /// Combined EXIF + AI + v0.8.0/v0.9.0 universal media probe result for a single media file.

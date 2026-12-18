@@ -7,6 +7,145 @@ import QuickLookThumbnailing
 
 // MARK: - Cloud Domain Models (Zero @Observable, Pure Swift + Foundation)
 
+enum CloudStorageProviderKind: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
+    case local
+    case iCloudDrive
+    case iCloudPhotos
+    case dropbox
+    case oneDrive
+    case googleDrive
+    case box
+    case nextcloud
+    case pCloud
+    case genericFileProvider
+    case smbNAS
+    case remoteWebDAV
+    case remoteS3
+
+    var isFileProvider: Bool {
+        switch self {
+        case .iCloudDrive, .dropbox, .oneDrive, .googleDrive, .box, .nextcloud, .pCloud, .genericFileProvider:
+            return true
+        case .local, .iCloudPhotos, .smbNAS, .remoteWebDAV, .remoteS3:
+            return false
+        }
+    }
+
+    var defaultDisplayName: String {
+        switch self {
+        case .local: return "Local"
+        case .iCloudDrive: return "iCloud Drive"
+        case .iCloudPhotos: return "iCloud Photos"
+        case .dropbox: return "Dropbox"
+        case .oneDrive: return "OneDrive"
+        case .googleDrive: return "Google Drive"
+        case .box: return "Box"
+        case .nextcloud: return "Nextcloud"
+        case .pCloud: return "pCloud"
+        case .genericFileProvider: return "CloudStorage"
+        case .smbNAS: return "NAS / SMB"
+        case .remoteWebDAV: return "WebDAV"
+        case .remoteS3: return "S3"
+        }
+    }
+
+    var sfSymbol: String {
+        switch self {
+        case .local: return "internaldrive"
+        case .iCloudDrive, .iCloudPhotos: return "icloud"
+        case .dropbox, .oneDrive, .googleDrive, .box, .nextcloud, .pCloud, .genericFileProvider:
+            return "cloud"
+        case .smbNAS: return "externaldrive.connected.to.line.below"
+        case .remoteWebDAV, .remoteS3: return "server.rack"
+        }
+    }
+
+    static func fromProviderName(_ raw: String?) -> CloudStorageProviderKind {
+        guard let raw else { return .local }
+        let low = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if low.isEmpty || low == "local" { return .local }
+        if low.contains("icloud photos") || low.contains("apple photos") || low == "apple_photos" {
+            return .iCloudPhotos
+        }
+        if low.contains("icloud") { return .iCloudDrive }
+        if low.contains("dropbox") { return .dropbox }
+        if low.contains("onedrive") { return .oneDrive }
+        if low.contains("google drive") || low.contains("googledrive") { return .googleDrive }
+        if low == "box" || low.hasPrefix("box-") || low.hasPrefix("box ") { return .box }
+        if low.contains("nextcloud") { return .nextcloud }
+        if low.contains("pcloud") { return .pCloud }
+        if low.contains("cloudstorage") { return .genericFileProvider }
+        if low.contains("smb") || low.contains("nas") || low.contains("nfs") { return .smbNAS }
+        if low.contains("webdav") { return .remoteWebDAV }
+        if low == "s3" || low.contains(" s3") || low.hasPrefix("s3:") { return .remoteS3 }
+        return .local
+    }
+}
+
+struct CloudProviderCapabilities: OptionSet, Codable, Equatable, Hashable, Sendable {
+    let rawValue: UInt32
+
+    init(rawValue: UInt32) {
+        self.rawValue = rawValue
+    }
+
+    static let datalessHydration      = CloudProviderCapabilities(rawValue: 1 << 0)
+    static let eviction               = CloudProviderCapabilities(rawValue: 1 << 1)
+    static let nsFileVersionConflicts = CloudProviderCapabilities(rawValue: 1 << 2)
+    static let softLease              = CloudProviderCapabilities(rawValue: 1 << 3)
+    static let lightweightPreviews    = CloudProviderCapabilities(rawValue: 1 << 4)
+    static let filePresenter          = CloudProviderCapabilities(rawValue: 1 << 5)
+    static let autoSyncSafe           = CloudProviderCapabilities(rawValue: 1 << 6)
+
+    static let iCloudDriveDefaults: CloudProviderCapabilities = [
+        .datalessHydration,
+        .eviction,
+        .nsFileVersionConflicts,
+        .softLease,
+        .lightweightPreviews,
+        .filePresenter,
+        .autoSyncSafe,
+    ]
+
+    static let thirdPartyFileProviderDefaults: CloudProviderCapabilities = [
+        .datalessHydration,
+        .eviction,
+        .softLease,
+        .lightweightPreviews,
+        .filePresenter,
+        .autoSyncSafe,
+    ]
+
+    static let iCloudPhotosDefaults: CloudProviderCapabilities = [
+        .datalessHydration,
+    ]
+
+    static func defaults(for kind: CloudStorageProviderKind) -> CloudProviderCapabilities {
+        switch kind {
+        case .iCloudDrive:
+            return .iCloudDriveDefaults
+        case .dropbox, .oneDrive, .googleDrive, .box, .nextcloud, .pCloud, .genericFileProvider:
+            return .thirdPartyFileProviderDefaults
+        case .iCloudPhotos:
+            return .iCloudPhotosDefaults
+        case .local, .smbNAS, .remoteWebDAV, .remoteS3:
+            return []
+        }
+    }
+}
+
+struct DiscoveredCloudRoot: Identifiable, Equatable, Hashable, Sendable {
+    let kind: CloudStorageProviderKind
+    let name: String
+    let rootURL: URL
+
+    var id: String { rootURL.standardizedFileURL.path }
+
+    var defaultTroveFolderURL: URL {
+        rootURL.standardizedFileURL.appendingPathComponent("Trove", isDirectory: true)
+    }
+}
+
 enum CloudItemResidency: Equatable, Hashable, Sendable {
     case localOnly
     case downloadedSynced
@@ -80,7 +219,7 @@ enum CloudItemResidency: Equatable, Hashable, Sendable {
     }
 }
 
-enum CloudFilterMode: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable {
+enum CloudFilterMode: String, CaseIterable, Identifiable, Equatable, Hashable, Sendable, Codable {
     case all = "all"
     case localOnly = "local_only"
     case cloudOnly = "cloud_only"
@@ -311,7 +450,7 @@ struct ICloudSyncPolicy: Codable, Equatable, Sendable {
     var skipCloudOnlyInNeighborPreload: Bool = true
     var syncLightweightPreviews: Bool = false
 
-    static let defaultsKey = "trove.v08.icloudSyncPolicy"
+    static let defaultsKey = "trove.icloud.syncPolicy"
 
     static func load() -> ICloudSyncPolicy {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
@@ -377,19 +516,36 @@ protocol CloudStorageProvider: AnyObject, Sendable {
     func unresolvedConflictVersions(at url: URL) -> [CloudVersionDescriptor]
     func stageConflictVersion(_ version: CloudVersionDescriptor, to destinationURL: URL) throws
     func markConflictVersionsResolved(at url: URL, keepURL: URL?) throws
+
+    func detectProvider(for url: URL) -> (kind: CloudStorageProviderKind, displayName: String, capabilities: CloudProviderCapabilities)
+    func isCloudManagedPath(_ url: URL) -> Bool
+    func discoveredCloudRoots() -> [(kind: CloudStorageProviderKind, name: String, rootURL: URL)]
 }
 
 extension CloudStorageProvider {
-    /// Returns `true` when `dirURL` is `defaultTroveCloudFolderURL` (e.g. `CloudDocs/Trove`, which
-    /// may not exist yet on Day-0) or any subdirectory inside an existing iCloud Drive root,
-    /// provided no non-directory file already occupies `dirURL`.
-    func canAutoCreateCloudParentDirectory(_ dirURL: URL) -> Bool {
-        guard let root = cloudDriveRootURL else { return false }
-        let fm = FileManager.default
-        var rootIsDir: ObjCBool = false
-        guard fm.fileExists(atPath: root.path, isDirectory: &rootIsDir), rootIsDir.boolValue else {
-            return false
+    func detectProvider(for url: URL) -> (kind: CloudStorageProviderKind, displayName: String, capabilities: CloudProviderCapabilities) {
+        if isUbiquitousPath(url) {
+            return (.iCloudDrive, "iCloud Drive", .iCloudDriveDefaults)
         }
+        return (.local, "Local", [])
+    }
+
+    func isCloudManagedPath(_ url: URL) -> Bool {
+        detectProvider(for: url).kind.isFileProvider || isUbiquitousPath(url)
+    }
+
+    func discoveredCloudRoots() -> [(kind: CloudStorageProviderKind, name: String, rootURL: URL)] {
+        if let root = cloudDriveRootURL {
+            return [(.iCloudDrive, "iCloud Drive", root)]
+        }
+        return []
+    }
+
+    /// Returns `true` when `dirURL` is `defaultTroveCloudFolderURL` (e.g. `CloudDocs/Trove`, which
+    /// may not exist yet on Day-0) or any subdirectory inside an existing iCloud Drive or
+    /// `~/Library/CloudStorage/*` File Provider root, provided no non-directory file already occupies `dirURL`.
+    func canAutoCreateCloudParentDirectory(_ dirURL: URL) -> Bool {
+        let fm = FileManager.default
         var targetIsDir: ObjCBool = false
         if fm.fileExists(atPath: dirURL.path, isDirectory: &targetIsDir), !targetIsDir.boolValue {
             return false
@@ -400,19 +556,43 @@ extension CloudStorageProvider {
         }
         let targetStd = clean(dirURL.standardizedFileURL.path)
         let targetCanon = ImportPipelineController.canonicalNormalizedPath(dirURL)
-        let rootStd = clean(root.standardizedFileURL.path)
-        let rootCanon = ImportPipelineController.canonicalNormalizedPath(root)
-        if let defDir = defaultTroveCloudFolderURL {
-            let defStd = clean(defDir.standardizedFileURL.path)
-            let defCanon = ImportPipelineController.canonicalNormalizedPath(defDir)
-            if targetStd == defStd || targetCanon == defCanon {
+
+        var candidateRoots: [URL] = []
+        if let icloudRoot = cloudDriveRootURL {
+            candidateRoots.append(icloudRoot)
+        }
+        for root in discoveredCloudRoots() {
+            candidateRoots.append(root.rootURL)
+        }
+        guard !candidateRoots.isEmpty else { return false }
+
+        if let defDir = defaultTroveCloudFolderURL, let icloudRoot = cloudDriveRootURL {
+            var rootIsDir: ObjCBool = false
+            if fm.fileExists(atPath: icloudRoot.path, isDirectory: &rootIsDir), rootIsDir.boolValue {
+                let defStd = clean(defDir.standardizedFileURL.path)
+                let defCanon = ImportPipelineController.canonicalNormalizedPath(defDir)
+                if targetStd == defStd || targetCanon == defCanon {
+                    return true
+                }
+            }
+        }
+
+        for root in candidateRoots {
+            var rootIsDir: ObjCBool = false
+            guard fm.fileExists(atPath: root.path, isDirectory: &rootIsDir), rootIsDir.boolValue else {
+                continue
+            }
+            let rootStd = clean(root.standardizedFileURL.path)
+            let rootCanon = ImportPipelineController.canonicalNormalizedPath(root)
+            if targetStd == rootStd
+                || targetStd.hasPrefix(rootStd + "/")
+                || targetCanon == rootCanon
+                || targetCanon.hasPrefix(rootCanon + "/")
+            {
                 return true
             }
         }
-        return targetStd == rootStd
-            || targetStd.hasPrefix(rootStd + "/")
-            || targetCanon == rootCanon
-            || targetCanon.hasPrefix(rootCanon + "/")
+        return false
     }
 }
 
@@ -819,10 +999,520 @@ final class SystemICloudDriveProvider: CloudStorageProvider, @unchecked Sendable
     }
 }
 
+// MARK: - Generalized macOS File Provider Storage Adapter (iCloud Drive + ~/Library/CloudStorage/*)
+
+/// Unified production `CloudStorageProvider` supporting both Apple iCloud Drive
+/// (`~/Library/Mobile Documents/com~apple~CloudDocs`) and every macOS File Provider domain
+/// under `~/Library/CloudStorage/*` (Dropbox, OneDrive, Google Drive, Box, Nextcloud, pCloud,
+/// and generic FPFS domains).
+final class FileProviderStorageAdapter: CloudStorageProvider, @unchecked Sendable {
+    static let shared = FileProviderStorageAdapter()
+
+    private let cloudDocsRootOverride: URL?
+    private let cloudStorageParentOverride: URL?
+
+    private let activeDownloadLock = NSLock()
+    private var cancelledDownloadPaths: Set<String> = []
+    private var fallbackDownloadErrorsByPath: [String: String] = [:]
+    private let fallbackHydrationQueue = DispatchQueue(
+        label: "com.trove.fileprovider.fallback.hydration",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+
+    init(cloudDocsRootURL: URL? = nil, cloudStorageParentURL: URL? = nil) {
+        self.cloudDocsRootOverride = cloudDocsRootURL?.standardizedFileURL
+        self.cloudStorageParentOverride = cloudStorageParentURL?.standardizedFileURL
+    }
+
+    var cloudDriveRootURL: URL? {
+        let root = cloudDocsRootOverride
+            ?? FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+                .standardizedFileURL
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue {
+            return root
+        }
+        return nil
+    }
+
+    var defaultTroveCloudFolderURL: URL? {
+        cloudDriveRootURL?.appendingPathComponent("Trove", isDirectory: true)
+    }
+
+    var cloudStorageParentURL: URL? {
+        let root = cloudStorageParentOverride
+            ?? FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/CloudStorage", isDirectory: true)
+                .standardizedFileURL
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue {
+            return root
+        }
+        return nil
+    }
+
+    var isAccountAvailable: Bool {
+        if cloudDocsRootOverride != nil {
+            return cloudDriveRootURL != nil
+        }
+        if FileManager.default.ubiquityIdentityToken != nil {
+            return true
+        }
+        if let root = cloudDriveRootURL, FileManager.default.isUbiquitousItem(at: root) {
+            return true
+        }
+        return false
+    }
+
+    static func classifyCloudStorageDomain(_ domainName: String) -> (kind: CloudStorageProviderKind, displayName: String) {
+        let trimmed = domainName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let low = trimmed.lowercased()
+        if low.hasPrefix("dropbox") {
+            return (.dropbox, "Dropbox")
+        }
+        if low.hasPrefix("onedrive") {
+            return (.oneDrive, "OneDrive")
+        }
+        if low.hasPrefix("googledrive") || low.hasPrefix("google drive") {
+            return (.googleDrive, "Google Drive")
+        }
+        if low.hasPrefix("box-box") || low == "box" || low.hasPrefix("box-") || low.hasPrefix("box ") {
+            return (.box, "Box")
+        }
+        if low.hasPrefix("nextcloud") {
+            return (.nextcloud, "Nextcloud")
+        }
+        if low.hasPrefix("pcloud") {
+            return (.pCloud, "pCloud")
+        }
+        let fallbackName = trimmed.isEmpty ? "CloudStorage" : trimmed
+        return (.genericFileProvider, fallbackName)
+    }
+
+    private static func normalizedPathKey(_ url: URL) -> String {
+        let std = url.standardizedFileURL.path.precomposedStringWithCanonicalMapping
+        if std.count > 1 && std.hasSuffix("/") {
+            return String(std.dropLast())
+        }
+        return std
+    }
+
+    private static func resolvedPathKey(_ url: URL) -> String {
+        let res = ImportPipelineController.canonicalNormalizedPath(url)
+        if res.count > 1 && res.hasSuffix("/") {
+            return String(res.dropLast())
+        }
+        return res
+    }
+
+    private static func extractCloudStorageDomain(from path: String, cloudStorageParent: URL?) -> String? {
+        let normPath = path.precomposedStringWithCanonicalMapping
+        if let parent = cloudStorageParent {
+            let parentKeys = [normalizedPathKey(parent), resolvedPathKey(parent)]
+            for pk in parentKeys where !pk.isEmpty {
+                let prefix = pk + "/"
+                if normPath.hasPrefix(prefix) {
+                    let rest = normPath.dropFirst(prefix.count)
+                    if let first = rest.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true).first {
+                        return String(first)
+                    }
+                }
+            }
+        }
+        let lower = normPath.lowercased()
+        let marker = "/library/cloudstorage/"
+        if let range = lower.range(of: marker) {
+            let offset = lower.distance(from: lower.startIndex, to: range.upperBound)
+            if let idx = normPath.index(normPath.startIndex, offsetBy: offset, limitedBy: normPath.endIndex) {
+                let rest = normPath[idx...]
+                if let first = rest.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true).first {
+                    return String(first)
+                }
+            }
+        }
+        return nil
+    }
+
+    func detectProvider(for url: URL) -> (kind: CloudStorageProviderKind, displayName: String, capabilities: CloudProviderCapabilities) {
+        let std = url.standardizedFileURL
+        let stdPath = Self.normalizedPathKey(std)
+        let canonPath = Self.resolvedPathKey(std)
+
+        // 1. Check ~/Library/CloudStorage/<Domain> FIRST because macOS 13+ reports
+        // `FileManager.isUbiquitousItem == true` for third-party FPFS domains too.
+        let csParent = cloudStorageParentURL
+        if let domain = Self.extractCloudStorageDomain(from: stdPath, cloudStorageParent: csParent)
+            ?? Self.extractCloudStorageDomain(from: canonPath, cloudStorageParent: csParent)
+        {
+            let (kind, displayName) = Self.classifyCloudStorageDomain(domain)
+            return (kind, displayName, .thirdPartyFileProviderDefaults)
+        }
+
+        // 2. Check custom iCloud Docs override (used by tests) or standard Mobile Documents paths.
+        if let docsOverride = cloudDocsRootOverride {
+            let oStd = Self.normalizedPathKey(docsOverride)
+            let oCanon = Self.resolvedPathKey(docsOverride)
+            if stdPath == oStd || stdPath.hasPrefix(oStd + "/")
+                || canonPath == oCanon || canonPath.hasPrefix(oCanon + "/")
+            {
+                return (.iCloudDrive, "iCloud Drive", .iCloudDriveDefaults)
+            }
+        }
+        let low = stdPath.lowercased()
+        if low.contains("/library/mobile documents/com~apple~clouddocs")
+            || low.contains("/library/mobile documents/icloud~")
+        {
+            return (.iCloudDrive, "iCloud Drive", .iCloudDriveDefaults)
+        }
+
+        // 3. Fallback to FileManager ubiquity check (handles iCloud aliases / containers).
+        let fm = FileManager.default
+        if fm.isUbiquitousItem(at: std) {
+            return (.iCloudDrive, "iCloud Drive", .iCloudDriveDefaults)
+        }
+        var probe = std
+        for _ in 0..<4 {
+            let parent = probe.deletingLastPathComponent()
+            if parent.path == probe.path { break }
+            probe = parent
+            if fm.fileExists(atPath: probe.path) {
+                if fm.isUbiquitousItem(at: probe) {
+                    return (.iCloudDrive, "iCloud Drive", .iCloudDriveDefaults)
+                }
+                break
+            }
+        }
+        return (.local, "Local", [])
+    }
+
+    func isUbiquitousPath(_ url: URL) -> Bool {
+        detectProvider(for: url).kind == .iCloudDrive
+    }
+
+    func isCloudManagedPath(_ url: URL) -> Bool {
+        detectProvider(for: url).kind.isFileProvider
+    }
+
+    func discoveredCloudRoots() -> [(kind: CloudStorageProviderKind, name: String, rootURL: URL)] {
+        var roots: [(kind: CloudStorageProviderKind, name: String, rootURL: URL)] = []
+        if let icloudRoot = cloudDriveRootURL {
+            roots.append((.iCloudDrive, "iCloud Drive", icloudRoot))
+        }
+        if let csParent = cloudStorageParentURL,
+           let children = try? FileManager.default.contentsOfDirectory(
+            at: csParent,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+           )
+        {
+            var rawEntries: [(kind: CloudStorageProviderKind, baseName: String, domainName: String, url: URL)] = []
+            var countByKind: [CloudStorageProviderKind: Int] = [:]
+            for child in children {
+                let vals = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                guard vals?.isDirectory == true else { continue }
+                let std = child.standardizedFileURL
+                let domainName = std.lastPathComponent
+                let (kind, baseName) = Self.classifyCloudStorageDomain(domainName)
+                rawEntries.append((kind, baseName, domainName, std))
+                countByKind[kind, default: 0] += 1
+            }
+
+            let thirdParty = rawEntries.map { entry -> (kind: CloudStorageProviderKind, name: String, rootURL: URL) in
+                let label: String
+                if (countByKind[entry.kind] ?? 0) > 1, entry.kind != .genericFileProvider {
+                    let parts = entry.domainName.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: true)
+                    if parts.count == 2 {
+                        label = "\(entry.baseName) (\(parts[1]))"
+                    } else {
+                        label = entry.domainName
+                    }
+                } else {
+                    label = entry.baseName
+                }
+                return (entry.kind, label, entry.url)
+            }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+
+            roots.append(contentsOf: thirdParty)
+        }
+        return roots
+    }
+
+    func discoverCloudLibraries() -> [URL] {
+        let fm = FileManager.default
+        var found: [URL] = []
+        var seen = Set<String>()
+        let maxDirsPerRoot = 256
+
+        func scanDirectory(_ dir: URL, depth: Int, visitedDirs: inout Int) {
+            guard depth <= 2, visitedDirs < maxDirsPerRoot else { return }
+            visitedDirs += 1
+            guard let items = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey],
+                options: [.skipsHiddenFiles]
+            ) else { return }
+
+            for item in items {
+                let ext = item.pathExtension.lowercased()
+                let std = item.standardizedFileURL
+                if ext == "trovelib" || ext == "library" {
+                    let key = Self.resolvedPathKey(std)
+                    if seen.insert(key).inserted {
+                        found.append(std)
+                    }
+                    continue
+                }
+                if depth < 2, visitedDirs < maxDirsPerRoot {
+                    let vals = try? item.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+                    if vals?.isDirectory == true && vals?.isPackage != true {
+                        scanDirectory(std, depth: depth + 1, visitedDirs: &visitedDirs)
+                    }
+                }
+            }
+        }
+
+        // 1. iCloud Drive (`CloudDocs/Trove` first, then `CloudDocs` depth <= 2)
+        if let icloudRoot = cloudDriveRootURL {
+            var visited = 0
+            if let troveDir = defaultTroveCloudFolderURL, fm.fileExists(atPath: troveDir.path) {
+                scanDirectory(troveDir, depth: 0, visitedDirs: &visited)
+            }
+            scanDirectory(icloudRoot, depth: 1, visitedDirs: &visited)
+        }
+
+        // 2. Every discovered ~/Library/CloudStorage/<Provider> root (depth <= 2, zero hydration)
+        for root in discoveredCloudRoots() where root.kind != .iCloudDrive {
+            var visited = 0
+            let troveSubdir = root.rootURL.appendingPathComponent("Trove", isDirectory: true)
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: troveSubdir.path, isDirectory: &isDir), isDir.boolValue {
+                scanDirectory(troveSubdir, depth: 0, visitedDirs: &visited)
+            }
+            scanDirectory(root.rootURL, depth: 1, visitedDirs: &visited)
+        }
+
+        return found.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    func isDataless(path: String) -> Bool {
+        SystemICloudDriveProvider.fastIsDataless(path: path)
+    }
+
+    func residency(for path: String) -> CloudItemResidency {
+        guard !path.isEmpty else { return .localOnly }
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+
+        if let fallbackErr = activeDownloadLock.withLock({ fallbackDownloadErrorsByPath[url.path] }) {
+            return .error(fallbackErr)
+        }
+
+        var st = stat()
+        let existsDirect = (lstat(url.path, &st) == 0)
+        let datalessDirect = existsDirect && ((st.st_flags & SystemICloudDriveProvider.sfDatalessFlag) != 0)
+        let targetURL: URL
+        if existsDirect {
+            targetURL = url
+        } else {
+            let ph = SystemICloudDriveProvider.icloudPlaceholderURL(for: url)
+            var phSt = stat()
+            if lstat(ph.path, &phSt) == 0 {
+                targetURL = ph
+            } else {
+                return .localOnly
+            }
+        }
+
+        let keys: Set<URLResourceKey> = [
+            .isUbiquitousItemKey,
+            .ubiquitousItemDownloadingStatusKey,
+            .ubiquitousItemIsDownloadingKey,
+            .ubiquitousItemIsUploadedKey,
+            .ubiquitousItemIsUploadingKey,
+            .ubiquitousItemHasUnresolvedConflictsKey,
+            .ubiquitousItemDownloadingErrorKey,
+            .ubiquitousItemUploadingErrorKey,
+            .fileSizeKey,
+        ]
+        guard let vals = try? targetURL.resourceValues(forKeys: keys) else {
+            if datalessDirect || targetURL != url {
+                return .cloudOnly(bytes: existsDirect ? Int64(st.st_size) : 0)
+            }
+            return isCloudManagedPath(targetURL) ? .downloadedSynced : .localOnly
+        }
+
+        if vals.ubiquitousItemHasUnresolvedConflicts == true {
+            return .conflicted
+        }
+        if let dlErr = vals.ubiquitousItemDownloadingError {
+            return .error(dlErr.localizedDescription)
+        }
+        if let ulErr = vals.ubiquitousItemUploadingError {
+            return .error(ulErr.localizedDescription)
+        }
+        if vals.ubiquitousItemIsDownloading == true {
+            return .downloading(progress: 0.0)
+        }
+
+        let isCloud = (vals.isUbiquitousItem == true) || isCloudManagedPath(targetURL)
+        let dlStatus = vals.ubiquitousItemDownloadingStatus
+        if datalessDirect || targetURL != url || dlStatus == .notDownloaded {
+            let logicalSize = Int64(vals.fileSize ?? (existsDirect ? Int(st.st_size) : 0))
+            return .cloudOnly(bytes: max(0, logicalSize))
+        }
+        if !isCloud {
+            return .localOnly
+        }
+        if vals.ubiquitousItemIsUploading == true || vals.ubiquitousItemIsUploaded == false {
+            return .uploading
+        }
+        return .downloadedSynced
+    }
+
+    private static func isFeatureUnsupportedError(_ error: NSError) -> Bool {
+        if error.domain == NSCocoaErrorDomain && error.code == NSFeatureUnsupportedError {
+            return true
+        }
+        if error.domain == NSPOSIXErrorDomain && (error.code == Int(ENOTSUP) || error.code == Int(EOPNOTSUPP)) {
+            return true
+        }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return isFeatureUnsupportedError(underlying)
+        }
+        return false
+    }
+
+    func startDownloading(url: URL) throws {
+        let std = url.standardizedFileURL
+        activeDownloadLock.withLock {
+            _ = cancelledDownloadPaths.remove(std.path)
+            _ = fallbackDownloadErrorsByPath.removeValue(forKey: std.path)
+        }
+        let target: URL
+        if FileManager.default.fileExists(atPath: std.path) {
+            target = std
+        } else {
+            let ph = SystemICloudDriveProvider.icloudPlaceholderURL(for: std)
+            target = FileManager.default.fileExists(atPath: ph.path) ? ph : std
+        }
+        do {
+            try FileManager.default.startDownloadingUbiquitousItem(at: target)
+        } catch let nsErr as NSError {
+            if Self.isFeatureUnsupportedError(nsErr) && isCloudManagedPath(std) {
+                // Third-party FPFS domains that decline `startDownloadingUbiquitousItem` materialize
+                // gracefully on a background coordinated read without blocking the caller.
+                let stdPath = std.path
+                fallbackHydrationQueue.async { [weak self] in
+                    guard let self, !self.isDownloadCancelled(url: std) else { return }
+                    var coordErr: NSError?
+                    var readErr: Error?
+                    let coordinator = NSFileCoordinator(filePresenter: nil)
+                    coordinator.coordinate(readingItemAt: target, options: [], error: &coordErr) { readURL in
+                        if self.isDownloadCancelled(url: std) { return }
+                        do {
+                            let fh = try FileHandle(forReadingFrom: readURL)
+                            _ = try? fh.read(upToCount: 1)
+                            try? fh.close()
+                        } catch {
+                            readErr = error
+                        }
+                    }
+                    if let err = readErr ?? coordErr {
+                        self.activeDownloadLock.withLock {
+                            if !self.cancelledDownloadPaths.contains(stdPath) {
+                                self.fallbackDownloadErrorsByPath[stdPath] = err.localizedDescription
+                            }
+                        }
+                    }
+                }
+                return
+            }
+            throw ICloudPlatformError.downloadFailed(nsErr.localizedDescription)
+        }
+    }
+
+    func cancelDownload(url: URL) {
+        let std = url.standardizedFileURL
+        activeDownloadLock.withLock {
+            _ = cancelledDownloadPaths.insert(std.path)
+            _ = fallbackDownloadErrorsByPath.removeValue(forKey: std.path)
+        }
+    }
+
+    func isDownloadCancelled(url: URL) -> Bool {
+        let std = url.standardizedFileURL
+        return activeDownloadLock.withLock {
+            cancelledDownloadPaths.contains(std.path)
+        }
+    }
+
+    func evictLocalCopy(url: URL) throws {
+        let std = url.standardizedFileURL
+        let name = std.lastPathComponent
+        if SystemICloudDriveProvider.isProtectedCatalogPath(std) {
+            throw ICloudPlatformError.catalogEvictionForbidden(name)
+        }
+        let detected = detectProvider(for: std)
+        guard detected.capabilities.contains(.eviction) else {
+            throw ICloudPlatformError.cloudUnavailable(
+                TroveL10n.f("icloud.svc.s2.err.not_in_cloud_provider", fallback: "「%@」不在支持按需释放的云盘同步目录中", name)
+            )
+        }
+
+        let vals = try? std.resourceValues(forKeys: [
+            .isUbiquitousItemKey,
+            .ubiquitousItemIsUploadedKey,
+            .ubiquitousItemIsUploadingKey,
+            .ubiquitousItemDownloadingStatusKey,
+        ])
+        guard vals?.ubiquitousItemIsUploaded == true, vals?.ubiquitousItemIsUploading != true else {
+            throw ICloudPlatformError.notUploadedYet(name)
+        }
+        if vals?.ubiquitousItemDownloadingStatus == .notDownloaded || SystemICloudDriveProvider.fastIsDataless(path: std.path) {
+            return
+        }
+
+        do {
+            // Apple NSFileManager.h:817: NEVER wrap `evictUbiquitousItem` in a coordinated write.
+            try FileManager.default.evictUbiquitousItem(at: std)
+        } catch let nsErr as NSError {
+            let isInTrovelib = std.path.lowercased().contains(".trovelib/")
+            if isInTrovelib && (
+                nsErr.code == NSFileWriteNoPermissionError
+                || nsErr.code == Int(EPERM)
+                || nsErr.code == Int(ENOTSUP)
+                || nsErr.domain == NSCocoaErrorDomain
+            ) {
+                throw ICloudPlatformError.packageEvictionRestricted(name)
+            }
+            throw ICloudPlatformError.downloadFailed(
+                TroveL10n.f("icloud.svc.s2.err.evict_failed", fallback: "释放本地副本失败（%@）：%@", name, nsErr.localizedDescription)
+            )
+        }
+    }
+
+    func unresolvedConflictVersions(at url: URL) -> [CloudVersionDescriptor] {
+        guard detectProvider(for: url).capabilities.contains(.nsFileVersionConflicts) else {
+            return []
+        }
+        return SystemICloudDriveProvider.shared.unresolvedConflictVersions(at: url)
+    }
+
+    func stageConflictVersion(_ version: CloudVersionDescriptor, to destinationURL: URL) throws {
+        try SystemICloudDriveProvider.shared.stageConflictVersion(version, to: destinationURL)
+    }
+
+    func markConflictVersionsResolved(at url: URL, keepURL: URL?) throws {
+        try SystemICloudDriveProvider.shared.markConflictVersionsResolved(at: url, keepURL: keepURL)
+    }
+}
+
 // MARK: - Fast Static Utility Namespace
 
 enum ICloudPlatformService {
-    private static let deviceIdDefaultsKey = "trove.v08.deviceId"
+    private static let deviceIdDefaultsKey = "trove.icloud.deviceId"
 
     /// Fast zero-I/O dataless gate safe to call on decode, AI, and background threads (`< 1 µs`).
     @inline(__always)
@@ -846,7 +1536,17 @@ enum ICloudPlatformService {
 
     static func isICloudPath(_ path: String) -> Bool {
         guard !path.isEmpty else { return false }
-        return SystemICloudDriveProvider.shared.isUbiquitousPath(URL(fileURLWithPath: path))
+        return FileProviderStorageAdapter.shared.isUbiquitousPath(URL(fileURLWithPath: path))
+    }
+
+    static func isCloudManagedPath(_ path: String) -> Bool {
+        guard !path.isEmpty else { return false }
+        return FileProviderStorageAdapter.shared.isCloudManagedPath(URL(fileURLWithPath: path))
+    }
+
+    static func detectProvider(forPath path: String) -> (kind: CloudStorageProviderKind, displayName: String, capabilities: CloudProviderCapabilities) {
+        guard !path.isEmpty else { return (.local, "Local", []) }
+        return FileProviderStorageAdapter.shared.detectProvider(for: URL(fileURLWithPath: path))
     }
 
     static func currentDeviceId() -> String {
@@ -1017,8 +1717,22 @@ final class ICloudHydrationManager: ObservableObject {
         return max(0.0, min(1.0, (Double(completedCount) + activePartial) / Double(totalQueuedCount)))
     }
 
-    private var tasksByItemId: [String: Task<Bool, Never>] = [:]
-    private var pathByItemId: [String: URL] = [:]
+    struct Target: Equatable, Sendable {
+        let library: ObjectIdentifier
+        let itemId: String
+        // URL standardization may drop /private only after a placeholder materializes.
+        // The catalog path stays stable throughout the transfer.
+        let path: String
+        var url: URL { URL(fileURLWithPath: path, isDirectory: false) }
+    }
+
+    private struct Transfer {
+        let target: Target
+        let provider: CloudStorageProvider
+        let task: Task<Bool, Never>
+        let update: @MainActor (Target, CloudItemResidency) -> Void
+    }
+    private var transfers: [String: Transfer] = [:]
     private let maxConcurrentDownloads = 4
     private var schedulerTaskId: String {
         "cloud.hydrate.\(ObjectIdentifier(self).hashValue)"
@@ -1056,36 +1770,40 @@ final class ICloudHydrationManager: ObservableObject {
     }
 
     func hydrate(
-        itemId: String,
-        url: URL,
+        target: Target,
         provider: CloudStorageProvider,
         timeoutSeconds: TimeInterval = 180.0,
-        onResidencyUpdate: (@MainActor (String, CloudItemResidency) -> Void)? = nil
+        onStart: () -> Void = {},
+        onFinish: @escaping @MainActor (Target, Bool) -> Void,
+        onResidencyUpdate: @escaping @MainActor (Target, CloudItemResidency) -> Void
     ) async -> Bool {
-        if let existing = tasksByItemId[itemId] {
-            return await existing.value
+        let itemId = target.itemId
+        if let existing = transfers[itemId] {
+            if existing.target == target { return await existing.task.value }
+            cancel(itemIds: [itemId], provider: existing.provider)
         }
 
-        let stdURL = url.standardizedFileURL
+        let stdURL = target.url
         if !provider.isDataless(path: stdURL.path) {
-            onResidencyUpdate?(itemId, provider.residency(for: stdURL.path))
+            onResidencyUpdate(target, provider.residency(for: stdURL.path))
             return true
         }
 
+        onStart()
         if activeItemIds.isEmpty {
             completedCount = 0
             totalQueuedCount = 0
         }
         totalQueuedCount += 1
         activeItemIds.insert(itemId)
-        pathByItemId[itemId] = stdURL
         // 0.0 represents honest indeterminate downloading until macOS reports real NSMetadata progress.
         progressByItemId[itemId] = 0.0
         currentFileName = stdURL.lastPathComponent
-        onResidencyUpdate?(itemId, .downloading(progress: 0.0))
+        onResidencyUpdate(target, .downloading(progress: 0.0))
         syncSchedulerProgress(provider: provider)
 
         let task = Task<Bool, Never> { @MainActor [weak self] in
+            guard !Task.isCancelled else { return false }
             let worker = Task.detached(priority: .userInitiated) { () -> Bool in
                 if Task.isCancelled { return false }
                 do {
@@ -1125,7 +1843,7 @@ final class ICloudHydrationManager: ObservableObject {
                             await MainActor.run { [weak self] in
                                 guard let self, !Task.isCancelled, self.activeItemIds.contains(itemId) else { return }
                                 self.progressByItemId[itemId] = metaPct
-                                onResidencyUpdate?(itemId, .downloading(progress: metaPct))
+                                onResidencyUpdate(target, .downloading(progress: metaPct))
                             }
                         }
                     default:
@@ -1134,7 +1852,7 @@ final class ICloudHydrationManager: ObservableObject {
                             await MainActor.run { [weak self] in
                                 guard let self, !Task.isCancelled, self.activeItemIds.contains(itemId) else { return }
                                 self.progressByItemId[itemId] = 0.0
-                                onResidencyUpdate?(itemId, .downloading(progress: 0.0))
+                                onResidencyUpdate(target, .downloading(progress: 0.0))
                             }
                         }
                     }
@@ -1152,34 +1870,35 @@ final class ICloudHydrationManager: ObservableObject {
                 await worker.value
             } onCancel: {
                 worker.cancel()
-                provider.cancelDownload(url: stdURL)
             }
 
-            guard let self else { return ok }
-            let wasCancelled = Task.isCancelled
-            self.tasksByItemId.removeValue(forKey: itemId)
+            // Cancellation already retired this transfer. A replacement can own the same ID.
+            guard !Task.isCancelled, let self else { return false }
+            self.transfers.removeValue(forKey: itemId)
             self.activeItemIds.remove(itemId)
-            self.pathByItemId.removeValue(forKey: itemId)
             self.progressByItemId.removeValue(forKey: itemId)
-            if ok && !wasCancelled {
+            if ok {
                 self.completedCount += 1
             }
-            onResidencyUpdate?(itemId, provider.residency(for: stdURL.path))
+            onResidencyUpdate(target, provider.residency(for: stdURL.path))
             if self.activeItemIds.isEmpty {
                 self.currentFileName = ""
             }
             self.syncSchedulerProgress(provider: provider)
-            return ok && !wasCancelled
+            onFinish(target, ok)
+            return ok
         }
 
-        tasksByItemId[itemId] = task
+        transfers[itemId] = Transfer(target: target, provider: provider, task: task, update: onResidencyUpdate)
         return await task.value
     }
 
     func hydrateBatch(
-        items: [(itemId: String, url: URL)],
+        items: [Target],
         provider: CloudStorageProvider,
-        onResidencyUpdate: (@MainActor (String, CloudItemResidency) -> Void)? = nil
+        isCurrent: @escaping @MainActor (Target) -> Bool,
+        onFinish: @escaping @MainActor (Target, Bool) -> Void,
+        onResidencyUpdate: @escaping @MainActor (Target, CloudItemResidency) -> Void
     ) async -> (succeeded: Int, failed: Int) {
         guard !items.isEmpty else { return (0, 0) }
         var succeeded = 0
@@ -1194,13 +1913,14 @@ final class ICloudHydrationManager: ObservableObject {
             await withTaskGroup(of: Bool.self) { group in
                 for entry in chunk {
                     group.addTask { @MainActor [weak self] in
-                        guard let self else { return false }
-                        return await self.hydrate(
-                            itemId: entry.itemId,
-                            url: entry.url,
+                        guard let self, isCurrent(entry) else { return false }
+                        let ok = await self.hydrate(
+                            target: entry,
                             provider: provider,
+                            onFinish: onFinish,
                             onResidencyUpdate: onResidencyUpdate
                         )
+                        return ok && isCurrent(entry)
                     }
                 }
                 for await ok in group {
@@ -1213,14 +1933,12 @@ final class ICloudHydrationManager: ObservableObject {
 
     func cancel(itemIds: [String], provider: CloudStorageProvider) {
         for iid in itemIds {
-            if let url = pathByItemId[iid] {
-                provider.cancelDownload(url: url)
-            }
-            tasksByItemId[iid]?.cancel()
-            tasksByItemId.removeValue(forKey: iid)
+            guard let transfer = transfers.removeValue(forKey: iid) else { continue }
+            transfer.task.cancel()
+            transfer.provider.cancelDownload(url: transfer.target.url)
             activeItemIds.remove(iid)
             progressByItemId.removeValue(forKey: iid)
-            pathByItemId.removeValue(forKey: iid)
+            transfer.update(transfer.target, transfer.provider.residency(for: transfer.target.path))
         }
         if activeItemIds.isEmpty {
             currentFileName = ""
@@ -1233,7 +1951,7 @@ final class ICloudHydrationManager: ObservableObject {
     }
 
     func cancelAll(provider: CloudStorageProvider) {
-        cancel(itemIds: Array(tasksByItemId.keys), provider: provider)
+        cancel(itemIds: Array(transfers.keys), provider: provider)
     }
 }
 

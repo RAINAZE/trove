@@ -72,7 +72,14 @@ final class L0AstcAtlasStore {
         let thumbPath: String
         let origPath: String
         let mtimeNs: Int64
-        let priority: Float
+        var priority: Float
+        var isUrgent: Bool { priority < L0AstcAtlasStore.urgentBakeLimit }
+    }
+
+    private static let urgentBakeLimit: Float = 1.5
+    private enum BakeState {
+        case background(Int)
+        case urgentOrRunning
     }
 
     private struct GpuSlotRecord {
@@ -124,6 +131,38 @@ final class L0AstcAtlasStore {
     private var pendingMmapItemIds: Set<String> = []
     private var activeMmapRegion: MmapRegion?
     var onTilesReady: (() -> Void)?
+    /// Leaf lock protecting vault callback & library path snapshot (NEVER held across external calls or `self.lock`).
+    private let vaultMetaLock = NSLock()
+    private var _isVaultAsset: ((String) -> Bool)? = { itemId in
+        VaultCacheGate.shared.isVaultAsset(itemId: itemId)
+    }
+    private var _vaultLibraryPath: String = ""
+    private var _onApplePhotosImageDecoded: ((String, CGImage) -> Void)?
+
+    /// P0-03 Private Vault gate: returns `true` for any asset belonging to a Private Vault folder.
+    /// Vault assets are strictly forbidden from L0 disk atlas baking, mmap page-in, and `.bin`/`.idx` persistence.
+    var isVaultAsset: ((String) -> Bool)? {
+        get { vaultMetaLock.withLock { _isVaultAsset } }
+        set { vaultMetaLock.withLock { _isVaultAsset = newValue } }
+    }
+
+    /// Optional zero-extra-decode piggyback hook invoked off-main whenever `bakeSingleTile`
+    /// decodes a local `CGImage` for an Apple Photos asset (used for palette extraction & deferred AI retry).
+    var onApplePhotosImageDecoded: ((String, CGImage) -> Void)? {
+        get { vaultMetaLock.withLock { _onApplePhotosImageDecoded } }
+        set { vaultMetaLock.withLock { _onApplePhotosImageDecoded = newValue } }
+    }
+
+    /// Always invoked OUTSIDE `self.lock` so callbacks can never trigger lock-order inversions.
+    private func isBlockedVaultItem(_ itemId: String) -> Bool {
+        let (check, libPath): (((String) -> Bool)?, String) = vaultMetaLock.withLock {
+            (_isVaultAsset, _vaultLibraryPath)
+        }
+        if let check, check(itemId) {
+            return true
+        }
+        return VaultCacheGate.shared.isVaultAsset(itemId: itemId, libraryPath: libPath)
+    }
 
     // Staging ring for blit copies (`storageMode = .shared`)
     private var stagingBuffers: [MTLBuffer?] = [nil, nil, nil]
@@ -146,9 +185,12 @@ final class L0AstcAtlasStore {
     // Cursor-based thermal-aware background baker
     private let bakeQueue: OperationQueue
     private var bakeCursorQueue: [BakeCandidate] = []
+    private var urgentBakes: [BakeCandidate] = []
+    private var urgentBakesNeedSort = false
+    private var capacityWaiter: AsyncStream<Void>.Continuation?
     private var bakeCursorNeedsSort: Bool = false
     private var activeBakeOps: Int = 0
-    private var enqueuedItemIds: Set<String> = []
+    private var bakeStates: [String: BakeState] = [:]
     /// Bounded negative backoff for failed L0 tile bakes so non-ImageIO/corrupt items never spin in a 120Hz re-enqueue loop.
     private var failedBakeBackoff: [String: (mtimeNs: Int64, retryAfter: CFTimeInterval)] = [:]
     private static let bakeFailureBackoffSeconds: CFTimeInterval = 60.0
@@ -470,7 +512,15 @@ final class L0AstcAtlasStore {
     /// Requests a zero-allocation mmap→GPU page-in for a visible item whose tile already lives on disk.
     /// Returns `true` if the item exists in disk catalog (resident or queued for page-in), `false` if needs bake.
     @discardableResult
-    func requestMmapPageIn(itemId: String, priority: Float = 0.0, currentFrame: UInt64 = 0) -> Bool {
+    func requestMmapPageIn(
+        itemId: String,
+        priority: Float = 0.0,
+        currentFrame: UInt64 = 0,
+        knownNonVault: Bool = false
+    ) -> Bool {
+        if !knownNonVault && isBlockedVaultItem(itemId) {
+            return false
+        }
         lock.lock()
         defer { lock.unlock() }
         if let gSlot = gpuSlotByItemId[itemId], gSlot < gpuSlots.count {
@@ -484,6 +534,147 @@ final class L0AstcAtlasStore {
             pendingMmapSlots.append((itemId: itemId, info: diskInfo, priority: priority))
         }
         return true
+    }
+
+    /// Batched mmap→GPU page-in request acquiring `self.lock` ONCE per frame (strictly called outside
+    /// `MediaDecodePipeline.lock` to guarantee acyclic lock ordering and zero main-thread contention).
+    func requestMmapPageInBatch(
+        _ requests: [(itemId: String, priority: Float)],
+        currentFrame: UInt64,
+        knownNonVault: Bool = false
+    ) -> (pagedInAny: Bool, missingIndices: [Int]) {
+        guard !requests.isEmpty else { return (false, []) }
+        var allowedIndices: [Int] = []
+        allowedIndices.reserveCapacity(requests.count)
+        if knownNonVault {
+            allowedIndices.append(contentsOf: 0..<requests.count)
+        } else {
+            for i in 0..<requests.count {
+                if !isBlockedVaultItem(requests[i].itemId) {
+                    allowedIndices.append(i)
+                }
+            }
+        }
+        guard !allowedIndices.isEmpty else { return (false, []) }
+
+        var pagedInAny = false
+        var promoted = false
+        var missingIndices: [Int] = []
+        missingIndices.reserveCapacity(min(64, allowedIndices.count))
+
+        lock.lock()
+        for i in allowedIndices {
+            let req = requests[i]
+            if let gSlot = gpuSlotByItemId[req.itemId], gSlot < gpuSlots.count {
+                gpuSlots[gSlot].lastUsedFrame = max(gpuSlots[gSlot].lastUsedFrame, currentFrame)
+                pagedInAny = true
+                continue
+            }
+            guard let diskInfo = slotsByItemId[req.itemId] else {
+                // Only unresolved items need a round trip through the library for paths.
+                if let state = bakeStates[req.itemId] {
+                    if promoteBakeLocked(state, priority: req.priority) { promoted = true }
+                } else {
+                    missingIndices.append(i)
+                }
+                continue
+            }
+            if pendingMmapItemIds.insert(req.itemId).inserted {
+                pendingMmapSlots.append((itemId: req.itemId, info: diskInfo, priority: req.priority))
+            }
+            pagedInAny = true
+        }
+        if promoted { pumpBakeCursorLocked() }
+        lock.unlock()
+        return (pagedInAny, missingIndices)
+    }
+
+    /// P0-03: Immediately purges Private Vault items from L0 GPU slots, pending queues, bake cursors,
+    /// and compacts `.idx` on disk so locked vault thumbnails never linger in VRAM or mmap catalogs.
+    func purgeVaultItems(_ itemIds: Set<String>) {
+        guard !itemIds.isEmpty else { return }
+
+        var removedFromDiskCatalog = false
+        var hadResidentGpuSlot = false
+        lock.lock()
+        for iid in itemIds {
+            if slotsByItemId.removeValue(forKey: iid) != nil {
+                removedFromDiskCatalog = true
+            }
+            if let gSlot = gpuSlotByItemId.removeValue(forKey: iid), gSlot < gpuSlots.count {
+                gpuSlots[gSlot].itemId = nil
+                gpuSlots[gSlot].diskSlot = 0
+                gpuSlots[gSlot].lastUsedFrame = 0
+                freeGpuSlots.append(gSlot)
+                evictedItemIdsBuffer.append(iid)
+                hadResidentGpuSlot = true
+            }
+            bakeStates.removeValue(forKey: iid)
+            pendingMmapItemIds.remove(iid)
+            failedBakeBackoff.removeValue(forKey: iid)
+        }
+        if !pendingUploads.isEmpty {
+            pendingUploads.removeAll { itemIds.contains($0.itemId) }
+        }
+        if !pendingMmapSlots.isEmpty {
+            pendingMmapSlots.removeAll { itemIds.contains($0.itemId) }
+        }
+        if !bakeCursorQueue.isEmpty {
+            bakeCursorQueue.removeAll { itemIds.contains($0.itemId) }
+            reindexBakeQueueLocked()
+        }
+        urgentBakes.removeAll { itemIds.contains($0.itemId) }
+        resumeScanIfNeededLocked()
+        if hadResidentGpuSlot, let old = arrayTexture {
+            // Reallocate clean GPU backing texture so purged vault pixels are immediately scrubbed from VRAM.
+            retiredTextures.append((tex: old, expireAfterFrame: 0))
+            let targetSlices = max(4, sliceCapacity)
+            if let fresh = makeArrayTexture(slices: targetSlices) {
+                arrayTexture = fresh
+                for (iid, _) in gpuSlotByItemId {
+                    evictedItemIdsBuffer.append(iid)
+                }
+                gpuSlots = Array(repeating: GpuSlotRecord(), count: targetSlices * tilesPerSlice)
+                resetGpuSlotTableLocked()
+            }
+        }
+        let capturedEpoch = diskEpoch
+        lock.unlock()
+
+        if removedFromDiskCatalog {
+            diskQueue.async { [weak self] in
+                guard let self else { return }
+                let curEpoch = self.lock.withLock { self.diskEpoch }
+                guard curEpoch == capturedEpoch else { return }
+                self.rewriteIndexExcludingPurgedOnDiskQueue()
+            }
+        }
+    }
+
+    private func rewriteIndexExcludingPurgedOnDiskQueue() {
+        guard idxFd >= 0, let iURL = idxURL else { return }
+        let liveSnapshot = lock.withLock { slotsByItemId }
+        var compacted = Data(capacity: 4 + liveSnapshot.count * 44)
+        var magic = activeIdxMagic
+        withUnsafeBytes(of: &magic) { compacted.append(contentsOf: $0) }
+        for (iid, info) in liveSnapshot {
+            appendIndexRecordBytes(itemId: iid, info: info, into: &compacted)
+        }
+        let tmpURL = iURL.appendingPathExtension("tmp")
+        do {
+            try compacted.write(to: tmpURL, options: .atomic)
+            close(idxFd)
+            idxFd = -1
+            if rename(tmpURL.path, iURL.path) == 0 {
+                idxFd = open(iURL.path, O_RDWR | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP)
+                idxTotalWrittenRecords = liveSnapshot.count
+            } else {
+                try? FileManager.default.removeItem(at: tmpURL)
+                idxFd = open(iURL.path, O_RDWR | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: tmpURL)
+        }
     }
 
     /// Drains itemIds evicted from GPU VRAM since last check (disk copy remains valid for future page-in).
@@ -668,17 +859,20 @@ final class L0AstcAtlasStore {
     // MARK: - Disk Persistence (`mmap` + Coalesced 64KB Writes + `.idx` Compaction GC)
 
     func openLibraryCache(libraryPath: String, clearExisting: Bool = false) {
+        vaultMetaLock.withLock { _vaultLibraryPath = libraryPath }
         lock.lock()
         isResetting = true
         currentLibraryPath = libraryPath
         bakeQueue.cancelAllOperations()
         bakeCursorQueue.removeAll(keepingCapacity: false)
+        urgentBakes.removeAll()
         activeBakeOps = 0
         pendingUploads.removeAll()
+        resumeScanIfNeededLocked()
         pendingMmapSlots.removeAll()
         pendingMmapItemIds.removeAll()
         activeMmapRegion = nil
-        enqueuedItemIds.removeAll()
+        bakeStates.removeAll()
         failedBakeBackoff.removeAll(keepingCapacity: false)
         slotsByItemId.removeAll()
         resetGpuSlotTableLocked()
@@ -973,10 +1167,11 @@ final class L0AstcAtlasStore {
     }
 
     func enqueueDiskRecords(_ entries: [(String, L0SlotInfo, Data)], synchronous: Bool = false) {
-        guard !entries.isEmpty else { return }
+        let filtered = entries.filter { !isBlockedVaultItem($0.0) }
+        guard !filtered.isEmpty else { return }
         if synchronous {
             diskQueue.sync { [weak self] in
-                self?.appendDiskRecordsOnDiskQueue(entries)
+                self?.appendDiskRecordsOnDiskQueue(filtered)
             }
         } else {
             let capturedEpoch = lock.withLock { diskEpoch }
@@ -984,7 +1179,7 @@ final class L0AstcAtlasStore {
                 guard let self else { return }
                 let curEpoch = self.lock.withLock { self.diskEpoch }
                 guard curEpoch == capturedEpoch else { return }
-                self.appendDiskRecordsOnDiskQueue(entries)
+                self.appendDiskRecordsOnDiskQueue(filtered)
             }
         }
     }
@@ -1183,6 +1378,7 @@ final class L0AstcAtlasStore {
     /// Feeds an already-decoded slow-channel `CGImage` (video poster, PDF, SVG, 3D, font specimen)
     /// directly into L0 ASTC so non-ImageIO items are immediately resident in L0 and persisted on disk.
     func ingestExternalCGImage(itemId: String, cgImage: CGImage, mtimeNs: Int64) {
+        guard !isBlockedVaultItem(itemId) else { return }
         lock.lock()
         if isResetting {
             lock.unlock()
@@ -1245,20 +1441,61 @@ final class L0AstcAtlasStore {
         lock.unlock()
     }
 
+    static let initialBakeBatchSize = 512
+
+    // A hidden window may stop consuming uploads while the CPU baker is still running.
+    private var hasScanCapacityLocked: Bool {
+        bakeCursorQueue.count + urgentBakes.count + pendingUploads.count < Self.initialBakeBatchSize
+    }
+
+    /// The initial scan has one producer. Suspend it while the baker has a full batch,
+    /// without blocking a worker or delaying requests from the viewport.
+    func waitForBakeCapacity() async {
+        let room = AsyncStream<Void> { continuation in
+            lock.withLock {
+                if Task.isCancelled || hasScanCapacityLocked {
+                    continuation.finish()
+                } else {
+                    capacityWaiter = continuation
+                }
+            }
+        }
+        for await _ in room {}
+    }
+
+    private func resumeScanIfNeededLocked() {
+        if capacityWaiter != nil && hasScanCapacityLocked {
+            capacityWaiter?.finish()
+            capacityWaiter = nil
+        }
+    }
+
     /// Enqueue missing or stale (`mtimeNs` mismatch) items into the cursor-based streaming baker
     /// (viewport priority first, bounded concurrency, thermal/low-power/scroll aware — NEVER queues 31k operations).
     func scheduleStreamingBake(candidates: [BakeCandidate]) {
         guard !candidates.isEmpty else { return }
+
+        // Filter Private Vault items strictly OUTSIDE `self.lock` so `isVaultAsset` never runs under `self.lock`.
+        var safeCandidates: [BakeCandidate] = []
+        safeCandidates.reserveCapacity(candidates.count)
+        for c in candidates {
+            if !isBlockedVaultItem(c.itemId) {
+                safeCandidates.append(c)
+            }
+        }
+        guard !safeCandidates.isEmpty else { return }
 
         lock.lock()
         guard !isResetting else {
             lock.unlock()
             return
         }
-        var added = 0
         let now = CFAbsoluteTimeGetCurrent()
-        for c in candidates {
-            if enqueuedItemIds.contains(c.itemId) { continue }
+        for c in safeCandidates {
+            if let state = bakeStates[c.itemId] {
+                _ = promoteBakeLocked(state, priority: c.priority)
+                continue
+            }
             if let backoff = failedBakeBackoff[c.itemId],
                backoff.mtimeNs == c.mtimeNs,
                now < backoff.retryAfter
@@ -1274,12 +1511,13 @@ final class L0AstcAtlasStore {
                 }
                 continue
             }
-            enqueuedItemIds.insert(c.itemId)
-            bakeCursorQueue.append(c)
-            added += 1
-        }
-        if added > 0 {
-            bakeCursorNeedsSort = true
+            if c.isUrgent {
+                enqueueUrgentLocked(c)
+            } else {
+                bakeStates[c.itemId] = .background(bakeCursorQueue.count)
+                bakeCursorQueue.append(c)
+                bakeCursorNeedsSort = true
+            }
         }
         let hadMmapPageIn = !pendingMmapSlots.isEmpty
         let readyCb = hadMmapPageIn ? onTilesReady : nil
@@ -1291,39 +1529,73 @@ final class L0AstcAtlasStore {
         }
     }
 
+    private func enqueueUrgentLocked(_ candidate: BakeCandidate) {
+        bakeStates[candidate.itemId] = .urgentOrRunning
+        urgentBakes.append(candidate)
+        urgentBakesNeedSort = true
+    }
+
+    // Swap out one background candidate in O(1). Restore background order only after interaction.
+    private func promoteBakeLocked(_ state: BakeState, priority: Float) -> Bool {
+        guard priority < Self.urgentBakeLimit, case .background(let index) = state else { return false }
+        let last = bakeCursorQueue.count - 1
+        bakeCursorQueue.swapAt(index, last)
+        var candidate = bakeCursorQueue.removeLast()
+        if index < last { bakeStates[bakeCursorQueue[index].itemId] = .background(index) }
+        candidate.priority = priority
+        enqueueUrgentLocked(candidate)
+        bakeCursorNeedsSort = true
+        return true
+    }
+
+    private func reindexBakeQueueLocked() {
+        for (index, candidate) in bakeCursorQueue.enumerated() {
+            bakeStates[candidate.itemId] = .background(index)
+        }
+    }
+
     private func pumpBakeCursorLocked() {
-        guard !isResetting, !bakeCursorQueue.isEmpty else { return }
+        guard !isResetting, !urgentBakes.isEmpty || (!isInteractionActive && !bakeCursorQueue.isEmpty) else { return }
         let maxWorkers = computeEffectiveBakeConcurrencyLocked()
-        guard maxWorkers > 0 else { return }
+        guard activeBakeOps < maxWorkers else { return }
         bakeQueue.maxConcurrentOperationCount = maxWorkers
 
-        if bakeCursorNeedsSort {
-            // Sort descending so `removeLast()` pops highest-priority (lowest float) viewport items in O(1)!
-            bakeCursorQueue.sort { $0.priority > $1.priority }
-            bakeCursorNeedsSort = false
+        if urgentBakesNeedSort {
+            urgentBakes.sort { $0.priority > $1.priority }
+            urgentBakesNeedSort = false
         }
 
         let batchSize = isInteractionActive ? 8 : 16
-        while activeBakeOps < maxWorkers && !bakeCursorQueue.isEmpty {
-            // During active scroll/zoom, only process viewport-urgent items (priority < 1.5)
-            if isInteractionActive, let top = bakeCursorQueue.last, top.priority >= 1.5 {
-                break
-            }
-            let take = min(batchSize, bakeCursorQueue.count)
+        while activeBakeOps < maxWorkers {
+            let isUrgent = !urgentBakes.isEmpty
             var batch: [BakeCandidate] = []
-            batch.reserveCapacity(take)
-            for _ in 0..<take {
-                batch.append(bakeCursorQueue.removeLast())
+            if isUrgent {
+                batch.reserveCapacity(batchSize)
+                while batch.count < batchSize, let candidate = urgentBakes.popLast() {
+                    batch.append(candidate)
+                }
+            } else {
+                if isInteractionActive || bakeCursorQueue.isEmpty { break }
+                if bakeCursorNeedsSort {
+                    bakeCursorQueue.sort { $0.priority > $1.priority }
+                    reindexBakeQueueLocked()
+                    bakeCursorNeedsSort = false
+                }
+                batch.reserveCapacity(batchSize)
+                while batch.count < batchSize, let candidate = bakeCursorQueue.popLast() {
+                    bakeStates[candidate.itemId] = .urgentOrRunning
+                    batch.append(candidate)
+                }
             }
             let capturedBatch = batch
             activeBakeOps += 1
-            let isUrgent = (capturedBatch.first?.priority ?? 10.0) < 1.5
             let op = BlockOperation { [weak self] in
                 self?.runBakeBatch(capturedBatch)
             }
             op.queuePriority = isUrgent ? .high : .low
             bakeQueue.addOperation(op)
         }
+        resumeScanIfNeededLocked()
     }
 
     private func runBakeBatch(_ batch: [BakeCandidate]) {
@@ -1334,6 +1606,10 @@ final class L0AstcAtlasStore {
         for cand in batch {
             let reset = lock.withLock { isResetting }
             if reset { break }
+            if isBlockedVaultItem(cand.itemId) {
+                lock.withLock { _ = bakeStates.removeValue(forKey: cand.itemId) }
+                continue
+            }
 
             if let tile = bakeSingleTile(candidate: cand) {
                 lock.lock()
@@ -1360,12 +1636,12 @@ final class L0AstcAtlasStore {
                     bakedCount += 1
                     diskBatch.append((cand.itemId, info, tile.astc))
                 }
-                enqueuedItemIds.remove(cand.itemId)
+                bakeStates.removeValue(forKey: cand.itemId)
                 lock.unlock()
             } else {
                 let retryAt = CFAbsoluteTimeGetCurrent() + Self.bakeFailureBackoffSeconds
                 lock.lock()
-                enqueuedItemIds.remove(cand.itemId)
+                bakeStates.removeValue(forKey: cand.itemId)
                 if !isResetting {
                     if failedBakeBackoff.count >= Self.maxFailedBackoffEntries {
                         failedBakeBackoff.removeAll(keepingCapacity: true)
@@ -1413,6 +1689,9 @@ final class L0AstcAtlasStore {
                 allowNetwork: false
             )
             guard let cg = res.image else { return nil }
+            if let decodedHook = onApplePhotosImageDecoded {
+                decodedHook(candidate.itemId, cg)
+            }
             raster = AtlasTileRasterizer.rasterizeExtrudedBGRA(
                 cgImage: cg,
                 cellPx: cellPx,
@@ -1423,8 +1702,7 @@ final class L0AstcAtlasStore {
         // Download-storm Gate 1: NEVER rasterize SF_DATALESS / .icloud evicted files in background L0 baking.
         if raster == nil,
            let tUrl = thumbURL,
-           !ICloudPlatformService.isDataless(path: tUrl.path),
-           FileManager.default.fileExists(atPath: tUrl.path)
+           ICloudPlatformService.isLocallyReadable(path: tUrl.path)
         {
             raster = AtlasTileRasterizer.rasterizeExtrudedBGRA(
                 url: tUrl,
@@ -1436,8 +1714,7 @@ final class L0AstcAtlasStore {
         }
         if raster == nil,
            let oUrl = origURL,
-           !ICloudPlatformService.isDataless(path: oUrl.path),
-           FileManager.default.fileExists(atPath: oUrl.path)
+           ICloudPlatformService.isLocallyReadable(path: oUrl.path)
         {
             raster = AtlasTileRasterizer.rasterizeExtrudedBGRA(
                 url: oUrl,
@@ -1530,20 +1807,6 @@ final class L0AstcAtlasStore {
         let batchMem = Array(pendingUploads.prefix(takeMem))
         if takeMem > 0 { pendingUploads.removeFirst(takeMem) }
 
-        let remainBudget = max(0, expectedCount - batchMem.count)
-        var batchMmap: [(itemId: String, info: L0SlotInfo, priority: Float)] = []
-        if remainBudget > 0 && !pendingMmapSlots.isEmpty {
-            if pendingMmapSlots.count > remainBudget {
-                pendingMmapSlots.sort { $0.priority < $1.priority }
-            }
-            let takeMmap = min(remainBudget, pendingMmapSlots.count)
-            batchMmap = Array(pendingMmapSlots.prefix(takeMmap))
-            pendingMmapSlots.removeFirst(takeMmap)
-            for item in batchMmap {
-                pendingMmapItemIds.remove(item.itemId)
-            }
-        }
-
         // Retain ref-counted MmapRegion and FdHandle locally so munmap/close cannot race with openLibraryCache/remap!
         let mmapRegion = activeMmapRegion
         let activeBinHandle = binFdHandle
@@ -1570,29 +1833,38 @@ final class L0AstcAtlasStore {
             }
         }
 
+        let remainBudget = expectedCount - takeMem
         var resolvedMmap: [(itemId: String, gpuSlot: Int, gpuInfo: L0SlotInfo, diskSlot: UInt32)] = []
-        resolvedMmap.reserveCapacity(batchMmap.count)
-        var deferredMmap: [(itemId: String, info: L0SlotInfo, priority: Float)] = []
-
-        for item in batchMmap {
-            if let gSlot = allocateGpuSlotLocked(
-                itemId: item.itemId,
-                diskSlot: item.info.slotIndex,
-                currentFrame: currentFrame,
-                oldTexToCopy: &oldTextureToCopy,
-                oldSliceCount: &oldSliceCount
-            ) {
-                let gpuInfo = makeGpuAddressedSlotInfo(diskInfo: item.info, gpuSlot: gSlot)
-                resolvedMmap.append((item.itemId, gSlot, gpuInfo, item.info.slotIndex))
-                gpuPageInCount += 1
-            } else {
-                deferredMmap.append(item)
-                pendingMmapItemIds.insert(item.itemId)
+        if remainBudget > 0 && !pendingMmapSlots.isEmpty {
+            if pendingMmapSlots.count > remainBudget {
+                pendingMmapSlots.sort { $0.priority < $1.priority }
             }
+            resolvedMmap.reserveCapacity(min(remainBudget, pendingMmapSlots.count))
+            var consumed = 0
+            for item in pendingMmapSlots {
+                // A fresh bake can win the slot in this or an earlier frame before its disk
+                // write finishes. Discard the redundant read without spending the upload budget.
+                if gpuSlotByItemId[item.itemId] == nil {
+                    guard let gSlot = allocateGpuSlotLocked(
+                        itemId: item.itemId,
+                        diskSlot: item.info.slotIndex,
+                        currentFrame: currentFrame,
+                        oldTexToCopy: &oldTextureToCopy,
+                        oldSliceCount: &oldSliceCount
+                    ) else { break }
+                    let gpuInfo = makeGpuAddressedSlotInfo(diskInfo: item.info, gpuSlot: gSlot)
+                    resolvedMmap.append((item.itemId, gSlot, gpuInfo, item.info.slotIndex))
+                }
+                pendingMmapItemIds.remove(item.itemId)
+                consumed += 1
+                if resolvedMmap.count == remainBudget { break }
+            }
+            pendingMmapSlots.removeFirst(consumed)
+            gpuPageInCount += resolvedMmap.count
         }
 
         if !deferredMem.isEmpty { pendingUploads.insert(contentsOf: deferredMem, at: 0) }
-        if !deferredMmap.isEmpty { pendingMmapSlots.insert(contentsOf: deferredMmap, at: 0) }
+        resumeScanIfNeededLocked()
 
         guard let dstTex = self.arrayTexture, (!resolvedMem.isEmpty || !resolvedMmap.isEmpty || oldTextureToCopy != nil) else {
             lock.unlock()
@@ -1742,9 +2014,6 @@ final class L0AstcAtlasStore {
     }
 
     var gpuBytes: Int {
-        lock.lock()
-        let slices = sliceCapacity
-        lock.unlock()
-        return slices * tilesPerSlice * tileAstcBytes
+        lock.withLock { arrayTexture?.allocatedSize ?? 0 }
     }
 }

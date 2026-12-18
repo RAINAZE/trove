@@ -312,10 +312,10 @@ final class SyncedVideoCompareController: ObservableObject {
             let target = targetTimeForStream(st, masterTime: masterTimeSeconds, masterProg: masterProgress)
             let cm = CMTime(seconds: target, preferredTimescale: 600)
             let rate = effectiveRate(for: st)
-            st.player.seek(to: cm, toleranceBefore: CMTime(seconds: 0.02, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.02, preferredTimescale: 600)) { _ in
-                Task { @MainActor [weak self, weak st] in
-                    guard let self, self.isPlaying, let st else { return }
-                    st.player.rate = rate
+            st.player.seek(to: cm, toleranceBefore: CMTime(seconds: 0.02, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.02, preferredTimescale: 600)) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isPlaying, let liveStream = self.streams[idx] else { return }
+                    liveStream.player.rate = rate
                 }
             }
         }
@@ -752,7 +752,15 @@ private enum DualVideoMetalDeviceCache {
             return hit
         }
         let queue = device.makeCommandQueue()
-        let library = try? device.makeLibrary(source: shaderSource, options: nil)
+        let library: MTLLibrary?
+        do {
+            library = try device.makeLibrary(source: shaderSource, options: nil)
+        } catch {
+            let msg = "[SyncedVideoCompareController] Metal shader compile failed: \(error.localizedDescription)"
+            fputs("\(msg)\n", stderr)
+            TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+            library = nil
+        }
         let pipeline = library.flatMap {
             TroveStageMetalHelpers.makeRenderPipeline(device: device, library: $0, fragmentName: "dual_vid_fs")
         }
@@ -825,14 +833,14 @@ final class DualVideoMetalNSView: NSView {
     var isPlaying: Bool = false {
         didSet {
             if oldValue != isPlaying {
-                syncPumpTimer()
+                syncPlaybackLink()
             }
         }
     }
 
-    var isPumpTimerActive: Bool { timer != nil }
+    var isPlaybackDriven: Bool { playbackLink != nil }
 
-    private var timer: Timer? = nil
+    private var playbackLink: TroveDisplayLink?
 
     private static let shaderSource = """
     #include <metal_stdlib>
@@ -1002,7 +1010,7 @@ final class DualVideoMetalNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        syncPumpTimer()
+        syncPlaybackLink()
     }
 
     override func layout() {
@@ -1010,33 +1018,36 @@ final class DualVideoMetalNSView: NSView {
         renderFrame()
     }
 
-    func syncPumpTimer() {
-        if isPlaying && window != nil {
-            if timer == nil {
-                timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        self?.renderFrame()
-                    }
-                }
-            }
-        } else {
-            stopTimer()
-            renderFrame()
+    private func syncPlaybackLink() {
+        guard isPlaying, window != nil else {
+            stopPlaybackLink()
+            if window != nil { renderFrame() }
+            return
+        }
+        playbackLink = TroveDisplayLink(view: self, paused: false) { [weak self] in
+            self?.renderFrame(onlyNewFrames: true)
         }
     }
 
-    func stopTimer() {
-        timer?.invalidate()
-        timer = nil
+    func stopPlaybackLink() {
+        playbackLink?.invalidate()
+        playbackLink = nil
     }
 
-    func renderFrame() {
+    func renderFrame(onlyNewFrames: Bool = false) {
         guard let ml = metalLayer,
               let pipeline,
               let commandQueue,
               let sampler,
               let fallback = fallbackBlackTex
         else { return }
+
+        let previousA = lastTexA
+        let previousB = lastTexB
+        let liveA = (outputA != nil) ? pullTexture(from: outputA, existing: &lastTexA, ring: &liveTextureRingA) : nil
+        let liveB = (outputB != nil) ? pullTexture(from: outputB, existing: &lastTexB, ring: &liveTextureRingB) : nil
+        // A display tick with no new pixel buffer needs no drawable or Metal command buffer.
+        if onlyNewFrames && previousA === lastTexA && previousB === lastTexB { return }
 
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         ml.contentsScale = scale
@@ -1046,8 +1057,6 @@ final class DualVideoMetalNSView: NSView {
             ml.drawableSize = CGSize(width: dw, height: dh)
         }
 
-        let liveA = (outputA != nil) ? pullTexture(from: outputA, existing: &lastTexA, ring: &liveTextureRingA) : nil
-        let liveB = (outputB != nil) ? pullTexture(from: outputB, existing: &lastTexB, ring: &liveTextureRingB) : nil
         let resolvedA = liveA ?? staticTexA
         let resolvedB = liveB ?? staticTexB
 
@@ -1105,7 +1114,6 @@ final class DualVideoMetalNSView: NSView {
     }
 
     deinit {
-        timer?.invalidate()
         liveTextureRingA.removeAll()
         liveTextureRingB.removeAll()
         lastTexA = nil
@@ -1165,7 +1173,7 @@ struct DualVideoMetalCompareView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: DualVideoMetalNSView, coordinator: Coordinator) {
-        nsView.stopTimer()
+        nsView.stopPlaybackLink()
         nsView.outputA = nil
         nsView.outputB = nil
     }
@@ -1235,10 +1243,10 @@ struct DualVideoMetalCompareView: NSViewRepresentable {
         c.lastIsPlaying = isPlaying
         c.lastFramePulse = framePulse
 
-        // While the 60Hz playback pump timer is actively rendering, skip redundant draws
+        // While playback is display-linked, skip redundant draws
         // when only playback/framePulse touched updateNSView; draw immediately if paused or
         // if interactive visual uniforms / outputs / images changed.
-        if v.isPlaying && v.isPumpTimerActive {
+        if v.isPlaying && v.isPlaybackDriven {
             return StateDiffResult(needsImmediateRender: uniformsChanged || outputsOrImagesChanged)
         }
         return StateDiffResult(needsImmediateRender: isFirst || outputsOrImagesChanged || uniformsChanged || pulseChanged)

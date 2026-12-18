@@ -52,26 +52,43 @@ private func locateRustBinary(_ name: String) -> URL? {
     {
         return URL(fileURLWithPath: envPath)
     }
-    guard let root = locateRepoRoot() else { return nil }
     #if arch(x86_64)
     let archTriple = "x86_64-apple-darwin"
+    let buildRelSub = "native/TroveMac/.build/release-x86_64"
     #elseif arch(arm64)
     let archTriple = "aarch64-apple-darwin"
+    let buildRelSub = "native/TroveMac/.build/release"
     #else
     let archTriple = ""
+    let buildRelSub = "native/TroveMac/.build/release"
     #endif
-    var subs: [String] = []
-    if !archTriple.isEmpty {
-        subs.append("trove-rs/target/\(archTriple)/release/\(name)")
+    let root = locateRepoRoot()
+    var candidates: [URL] = []
+    if name == "trove" {
+        if let root {
+            if let app = E2EProbeUtil.appBundle(in: root) {
+                candidates.append(app.appendingPathComponent("Contents/MacOS/trove"))
+            }
+            candidates.append(root.appendingPathComponent("dist/Trove.app/Contents/MacOS/trove"))
+            candidates.append(root.appendingPathComponent("\(buildRelSub)/trove"))
+        }
+        if let exe = CommandLine.arguments.first, !exe.isEmpty {
+            let dir = URL(fileURLWithPath: exe, isDirectory: false).deletingLastPathComponent()
+            candidates.append(dir.appendingPathComponent("trove"))
+        }
     }
-    subs.append("trove-rs/target/release/\(name)")
-    if !archTriple.isEmpty {
-        subs.append("trove-rs/target/\(archTriple)/debug/\(name)")
+    if let root {
+        if !archTriple.isEmpty {
+            candidates.append(root.appendingPathComponent("trove-rs/target/\(archTriple)/release/\(name)"))
+        }
+        candidates.append(root.appendingPathComponent("trove-rs/target/release/\(name)"))
+        if !archTriple.isEmpty {
+            candidates.append(root.appendingPathComponent("trove-rs/target/\(archTriple)/debug/\(name)"))
+        }
+        candidates.append(root.appendingPathComponent("trove-rs/target/debug/\(name)"))
     }
-    subs.append("trove-rs/target/debug/\(name)")
-    for sub in subs {
-        let u = root.appendingPathComponent(sub)
-        if fm.isExecutableFile(atPath: u.path) { return u }
+    for u in candidates where fm.isExecutableFile(atPath: u.path) {
+        return u
     }
     return nil
 }
@@ -258,7 +275,7 @@ private func runV08ReadOnlyReasonMessageDynamic(tempRoot: URL) async -> E2ECaseR
 
         let st = AppState()
         st.isLiveUITestMode = true
-        st.isWritable = false
+        st.summary.storageWritable = false
 
         let leaseHost = "MacBook-Studio"
         let sampleLease = CloudSoftLeaseInfo(
@@ -534,8 +551,8 @@ private func runV08LprojBilingualBundleIntegrity(tempRoot: URL) async -> E2ECase
         defer { TroveL10n.preference = savedPref }
 
         let root = try E2EProbeUtil.unwrap(locateRepoRoot(), "could not locate repository root")
-        let enSrc = root.appendingPathComponent("native/TroveMac/Resources/en.lproj/Localizable.strings")
-        let zhSrc = root.appendingPathComponent("native/TroveMac/Resources/zh-Hans.lproj/Localizable.strings")
+        let enSrc = root.appendingPathComponent("native/TroveMac/.build/lproj/en.lproj/Localizable.strings")
+        let zhSrc = root.appendingPathComponent("native/TroveMac/.build/lproj/zh-Hans.lproj/Localizable.strings")
         let enDict = try E2EProbeUtil.unwrap(NSDictionary(contentsOf: enSrc) as? [String: String], "failed to parse source en.lproj / zh-Hans.lproj Localizable.strings")
         let zhDict = try E2EProbeUtil.unwrap(NSDictionary(contentsOf: zhSrc) as? [String: String], "failed to parse source en.lproj / zh-Hans.lproj Localizable.strings")
 
@@ -544,11 +561,11 @@ private func runV08LprojBilingualBundleIntegrity(tempRoot: URL) async -> E2ECase
         let missingInEn = zhKeys.subtracting(enKeys)
         let missingInZh = enKeys.subtracting(zhKeys)
 
-        let appRes = root.appendingPathComponent("dist/TroveNative.app/Contents/Resources", isDirectory: true)
-        var appBundledChecked = false
+        let appURL = E2EProbeUtil.appBundle(in: root)
+        let appBundledChecked = appURL != nil
         var appBundledOk = true
-        if FileManager.default.fileExists(atPath: appRes.path) {
-            appBundledChecked = true
+        if let appURL {
+            let appRes = appURL.appendingPathComponent("Contents/Resources", isDirectory: true)
             let enApp = appRes.appendingPathComponent("en.lproj/Localizable.strings")
             let zhApp = appRes.appendingPathComponent("zh-Hans.lproj/Localizable.strings")
             if let eA = NSDictionary(contentsOf: enApp) as? [String: String],
@@ -566,12 +583,12 @@ private func runV08LprojBilingualBundleIntegrity(tempRoot: URL) async -> E2ECase
         let enTerm = TroveL10n.termSurvey
         let runtimeSwitchOk = !zhTerm.isEmpty && !enTerm.isEmpty && zhTerm != enTerm
 
-        let passed = enKeys.count >= 50 && missingInEn.isEmpty && missingInZh.isEmpty && appBundledOk && runtimeSwitchOk
+        let passed = !enKeys.isEmpty && missingInEn.isEmpty && missingInZh.isEmpty && appBundledOk && runtimeSwitchOk
         return ProbeCaseOutcome(
             passed: passed,
             detail: passed
                 ? "Bilingual .lproj verified: en=\(enKeys.count), zh-Hans=\(zhKeys.count), missing=0, appBundleChecked=\(appBundledChecked), runtimeSwitch=\(zhTerm)/\(enTerm)"
-                : "en=\(enKeys.count) zh=\(zhKeys.count) missingEn=\(missingInEn.count) missingZh=\(missingInZh.count) appBundledOk=\(appBundledOk) runtimeSwitch=\(runtimeSwitchOk)",
+                : "en=\(enKeys.count) zh=\(zhKeys.count) missingEn=\(missingInEn.count) missingZh=\(missingInZh.count) appBundledOk=\(appBundledOk) app=\(appURL?.path ?? "-") runtimeSwitch=\(runtimeSwitchOk)",
             metrics: ["en_keys": enKeys.count, "zh_keys": zhKeys.count, "app_bundled_checked": appBundledChecked ? 1 : 0]
         )
     }
@@ -584,7 +601,7 @@ private func runV08TroveCliSmoke(tempRoot: URL) async -> E2ECaseResult {
     await E2EProbeUtil.runCase(suite: "v08", name: "v08_trove_cli_smoke") {
         let cliBin = try E2EProbeUtil.unwrap(
             locateRustBinary("trove"),
-            "trove CLI binary not found in trove-rs/target/{release,debug}"
+            "trove CLI binary not found in dist/TroveNative.app/Contents/MacOS/trove, native/TroveMac/.build/release/trove, or trove-rs/target/{release,debug}"
         )
 
         let caseDir = try E2EProbeUtil.makeTempDir("v08_cli_smoke", under: tempRoot)

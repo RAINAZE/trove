@@ -59,3 +59,27 @@ pub extern "C" fn trove_ingest_set_semantic_bridge(
         true
     })
 }
+
+/// Run the unified `trove` CLI in-process using standard C `argc`/`argv` (`argv[0]` = program name,
+/// skipped; `argv[1..argc]` forwarded to `trove_migrate::cli::cli_run`), enabling thin CLI launchers
+/// to dynamically share `libtrove_ffi.dylib` (Plan C, C-ABI slot #78/78).
+#[no_mangle]
+pub extern "C" fn trove_cli_run(argc: i32, argv: *const *const c_char) -> i32 {
+    ffi_guard(2, || {
+        if argc <= 1 || argv.is_null() {
+            return trove_migrate::cli::cli_run(&[]);
+        }
+        let n = (argc as usize).min(4096);
+        let mut args = Vec::with_capacity(n.saturating_sub(1));
+        for idx in 1..n {
+            let p = unsafe { *argv.add(idx) };
+            if p.is_null() {
+                args.push(String::new());
+            } else {
+                let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+                args.push(s);
+            }
+        }
+        trove_migrate::cli::cli_run(&args)
+    })
+}

@@ -12,16 +12,6 @@ struct LibraryManagerWindowRoot: View {
         let targetState = windowManager.libraryManagerTargetAppState
         LibraryManagerView(appState: targetState)
             .id(targetState.windowSessionId)
-            .background {
-                Button("") {
-                    privacyVault.togglePrivacyShield()
-                }
-                .keyboardShortcut("h", modifiers: [.command, .shift])
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
             .overlay {
                 if privacyVault.isPrivacyShieldActive {
                     PrivacyShieldOverlayView {
@@ -36,6 +26,7 @@ struct LibraryManagerWindowRoot: View {
 
 struct LibraryManagerView: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var cloudSync: CloudSyncStore
     let enableAsyncProbing: Bool
     private let initialProbeResults: [String: LibraryProbeResult]
 
@@ -61,8 +52,6 @@ struct LibraryManagerView: View {
     @ViewState private var probedByKey: [String: LibraryProbeResult] = [:]
     @ViewState private var probeTask: Task<Void, Never>? = nil
     @ViewState private var pendingRemoveItem: PendingRemoveLibraryItem? = nil
-    @ViewState private var isLegacyRemoveConfirmPresented: Bool = false
-    @ViewState private var legacyRemoveTarget: PendingRemoveLibraryItem? = nil
 
     init(
         appState: AppState,
@@ -70,6 +59,7 @@ struct LibraryManagerView: View {
         initialProbeResults: [String: LibraryProbeResult] = [:]
     ) {
         self.appState = appState
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
         self.enableAsyncProbing = enableAsyncProbing
         var seeded: [String: LibraryProbeResult] = [:]
         seeded.reserveCapacity(initialProbeResults.count)
@@ -135,7 +125,9 @@ struct LibraryManagerView: View {
                 isPinned: false,
                 sourceProvider: appState.isApplePhotosLibrary ? ApplePhotosURI.sourceProviderKey : nil,
                 libraryId: nil,
-                cloudProvider: appState.isICloudLibrary ? "iCloud Drive" : nil
+                cloudProvider: (appState.isFileProviderCloudLibrary || appState.isICloudLibrary || appState.isCloudSyncedPath)
+                    ? appState.cloudProviderName
+                    : nil
             )
             rows.insert(makeRow(from: synthetic, canonicalKey: activeKey, activeKey: activeKey), at: 0)
         }
@@ -177,9 +169,9 @@ struct LibraryManagerView: View {
                 hasSyncConflict: hasConflict,
                 isICloud: appState.isICloudLibrary,
                 isCatalogDataless: false,
-                cloudProviderName: appState.isICloudLibrary
-                    ? "iCloud Drive"
-                    : (appState.isCloudSyncedPath ? appState.cloudProviderName : entry.cloudProvider),
+                cloudProviderName: (appState.isFileProviderCloudLibrary || appState.isICloudLibrary || appState.isCloudSyncedPath)
+                    ? appState.cloudProviderName
+                    : entry.cloudProvider,
                 itemCount: appState.aliveCount,
                 folderCount: appState.flatFolders.isEmpty ? nil : appState.flatFolders.count,
                 lastOpened: entry.lastOpened
@@ -197,10 +189,14 @@ struct LibraryManagerView: View {
         }()
         let hasConflict = probe?.hasSyncConflict ?? false
         let isReadOnly = !isOffline && (probe?.writable == false)
-        let isUbiquitous = !isApplePhotos && appState.cloudProvider.isUbiquitousPath(URL(fileURLWithPath: entry.path))
-        let cloudProvider = probe?.cloudProvider ?? entry.cloudProvider
+        let detectedCloud = isApplePhotos
+            ? (kind: CloudStorageProviderKind.iCloudPhotos, displayName: "iCloud Photos", capabilities: CloudProviderCapabilities.iCloudPhotosDefaults)
+            : appState.cloudProvider.detectProvider(for: URL(fileURLWithPath: entry.path))
+        let cloudProvider = probe?.cloudProvider
+            ?? entry.cloudProvider
+            ?? (detectedCloud.kind.isFileProvider ? detectedCloud.displayName : nil)
         let isICloud = !isApplePhotos && (
-            isUbiquitous
+            detectedCloud.kind == .iCloudDrive
                 || (cloudProvider?.localizedCaseInsensitiveContains("icloud") == true)
         )
         let resolvedName: String = {
@@ -342,7 +338,7 @@ struct LibraryManagerView: View {
             isTroveManaged: appState.libraryKind == .troveManaged,
             isApplePhotos: appState.isApplePhotosLibrary,
             isWritable: appState.isWritable,
-            isICloudLibrary: appState.isICloudLibrary,
+            isICloudLibrary: appState.isFileProviderCloudLibrary,
             hasConflicts: activeLibraryHasConflicts
         )
     }
@@ -1187,25 +1183,16 @@ struct LibraryManagerView: View {
         #endif
     }
 
-    // MARK: - 4. Floating Bottom Action Bar (.safeAreaBar + Liquid Glass Capsules)
+    // MARK: - 4. Docked Bottom Action Bar (Clean Separation, Never Overlaps List Rows)
 
     @ViewBuilder
     private func applyBottomActionBar<V: View>(
         to content: V,
         selectedRow: LibraryCatalogRow?
     ) -> some View {
-        #if TROVE_SDK_26
-        if #available(macOS 26.0, *), !reduceTransparency {
-            content
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    bottomActionBar(selectedRow: selectedRow)
-                }
-        } else {
-            legacyBottomActionBarContainer(content: content, selectedRow: selectedRow)
-        }
-        #else
+        // Always dock the action bar cleanly beneath the scroll region with a crisp divider and
+        // opaque window chrome backing so list rows never bleed behind floating glass capsules.
         legacyBottomActionBarContainer(content: content, selectedRow: selectedRow)
-        #endif
     }
 
     private func legacyBottomActionBarContainer<V: View>(
@@ -1216,7 +1203,7 @@ struct LibraryManagerView: View {
             content
             TroveGlassDivider()
             bottomActionBar(selectedRow: selectedRow)
-                .background(TroveGlassTokens.canvasBackground)
+                .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 
@@ -1434,10 +1421,10 @@ struct LibraryManagerView: View {
                 }
             } label: {
                 Label(
-                    appState.isICloudLibrary
+                    appState.isFileProviderCloudLibrary
                         ? TroveL10n.t("icloud.action.move_to_local", fallback: "移回本地磁盘…")
                         : TroveL10n.t("icloud.action.move_to_icloud", fallback: "移至 iCloud Drive…"),
-                    systemImage: appState.isICloudLibrary ? "internaldrive" : "icloud.and.arrow.up"
+                    systemImage: appState.isFileProviderCloudLibrary ? "internaldrive" : "icloud.and.arrow.up"
                 )
             }
             .disabled(hasConflicts)
@@ -1534,42 +1521,46 @@ struct LibraryManagerView: View {
 
     // MARK: - Non-Destructive Remove Confirmation (macOS 27 item-driven + 13–26 fallback)
 
+    private var removeTitle: String {
+        guard let item = pendingRemoveItem else { return "" }
+        return item.kind == .inPlaceFolder
+            ? TroveL10n.f("libmgr.unmount.title", fallback: "要取消挂载原位文件夹“%@”吗？", item.name)
+            : TroveL10n.f("libmgr.remove.title", fallback: "要将“%@”从资源库列表中移除吗？", item.name)
+    }
+
+    @ViewBuilder
+    private func removeActions(_ item: PendingRemoveLibraryItem) -> some View {
+        if item.kind == .inPlaceFolder {
+            Button(TroveL10n.t("libmgr.unmount.keep_index", fallback: "取消挂载并保留索引")) {
+                confirmRemove(path: item.path)
+            }
+            Button(TroveL10n.t("libmgr.unmount.delete_index", fallback: "取消挂载并删除索引"), role: .destructive) {
+                confirmRemove(path: item.path, removeDerivedIndex: true)
+            }
+        } else {
+            Button(TroveL10n.t("libmgr.remove.confirm", fallback: "从列表中移除"), role: .destructive) {
+                confirmRemove(path: item.path)
+            }
+        }
+        Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {}
+    }
+
+    private func removeMessage(_ item: PendingRemoveLibraryItem) -> Text {
+        Text(item.kind == .inPlaceFolder
+            ? TroveL10n.t("libmgr.unmount.message", fallback: "Trove 不会更改或删除原文件夹及其中的文件。下次启动时，Trove 不会自动挂载此文件夹。")
+            : TroveL10n.t("libmgr.remove.message", fallback: "磁盘上的资源库文件不会被删除，随时可重新打开。"))
+    }
+
     @ViewBuilder
     private func applyRemoveConfirmation<V: View>(to view: V) -> some View {
         #if TROVE_SDK_27
         if #available(macOS 27.0, *) {
             view.confirmationDialog(
-                pendingRemoveItem?.kind == .inPlaceFolder
-                    ? "要取消挂载原位文件夹“\(pendingRemoveItem?.name ?? "")”吗？"
-                    : TroveL10n.f(
-                        "libmgr.remove.title",
-                        fallback: "要将“%@”从资源库列表中移除吗？",
-                        pendingRemoveItem?.name ?? ""
-                    ),
+                removeTitle,
                 item: $pendingRemoveItem,
                 titleVisibility: .visible,
-                actions: { item in
-                    if item.kind == .inPlaceFolder {
-                        Button("仅取消挂载（保留索引缓存）") {
-                            confirmRemove(path: item.path, removeDerivedIndex: false)
-                        }
-                        Button("取消挂载并清理衍生索引", role: .destructive) {
-                            confirmRemove(path: item.path, removeDerivedIndex: true)
-                        }
-                    } else {
-                        Button(TroveL10n.t("libmgr.remove.confirm", fallback: "从列表中移除"), role: .destructive) {
-                            confirmRemove(path: item.path, removeDerivedIndex: false)
-                        }
-                    }
-                    Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {}
-                },
-                message: { item in
-                    if item.kind == .inPlaceFolder {
-                        Text("你的原始磁盘文件夹和文件绝对不会被修改或删除；取消挂载后会从原位注册表中移除，下次启动不会自动恢复。")
-                    } else {
-                        Text(TroveL10n.t("libmgr.remove.message", fallback: "磁盘上的资源库文件不会被删除，随时可重新打开。"))
-                    }
-                }
+                actions: removeActions,
+                message: removeMessage
             )
         } else {
             applyLegacyRemoveConfirmation(to: view)
@@ -1581,43 +1572,16 @@ struct LibraryManagerView: View {
 
     private func applyLegacyRemoveConfirmation<V: View>(to view: V) -> some View {
         view.confirmationDialog(
-            legacyRemoveTarget?.kind == .inPlaceFolder
-                ? "要取消挂载原位文件夹“\(legacyRemoveTarget?.name ?? "")”吗？"
-                : TroveL10n.f(
-                    "libmgr.remove.title",
-                    fallback: "要将“%@”从资源库列表中移除吗？",
-                    legacyRemoveTarget?.name ?? ""
-                ),
-            isPresented: $isLegacyRemoveConfirmPresented,
-            titleVisibility: .visible
-        ) {
-            if let target = legacyRemoveTarget, target.kind == .inPlaceFolder {
-                Button("仅取消挂载（保留索引缓存）") {
-                    confirmRemove(path: target.path, removeDerivedIndex: false)
-                    legacyRemoveTarget = nil
-                }
-                Button("取消挂载并清理衍生索引", role: .destructive) {
-                    confirmRemove(path: target.path, removeDerivedIndex: true)
-                    legacyRemoveTarget = nil
-                }
-            } else {
-                Button(TroveL10n.t("libmgr.remove.confirm", fallback: "从列表中移除"), role: .destructive) {
-                    if let target = legacyRemoveTarget {
-                        confirmRemove(path: target.path, removeDerivedIndex: false)
-                    }
-                    legacyRemoveTarget = nil
-                }
-            }
-            Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {
-                legacyRemoveTarget = nil
-            }
-        } message: {
-            if legacyRemoveTarget?.kind == .inPlaceFolder {
-                Text("你的原始磁盘文件夹和文件绝对不会被修改或删除；取消挂载后会从原位注册表中移除，下次启动不会自动恢复。")
-            } else {
-                Text(TroveL10n.t("libmgr.remove.message", fallback: "磁盘上的资源库文件不会被删除，随时可重新打开。"))
-            }
-        }
+            removeTitle,
+            isPresented: Binding(
+                get: { pendingRemoveItem != nil },
+                set: { if !$0 { pendingRemoveItem = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingRemoveItem,
+            actions: removeActions,
+            message: removeMessage
+        )
     }
 
     // MARK: - Actions & Async Probing
@@ -1674,18 +1638,7 @@ struct LibraryManagerView: View {
     }
 
     private func requestRemove(_ row: LibraryCatalogRow) {
-        let item = PendingRemoveLibraryItem(id: row.canonicalKey, path: row.path, name: row.name, kind: row.kind)
-        #if TROVE_SDK_27
-        if #available(macOS 27.0, *) {
-            pendingRemoveItem = item
-        } else {
-            legacyRemoveTarget = item
-            isLegacyRemoveConfirmPresented = true
-        }
-        #else
-        legacyRemoveTarget = item
-        isLegacyRemoveConfirmPresented = true
-        #endif
+        pendingRemoveItem = PendingRemoveLibraryItem(id: row.canonicalKey, path: row.path, name: row.name, kind: row.kind)
     }
 
     private func confirmRemove(path: String, removeDerivedIndex: Bool = false) {
@@ -1796,38 +1749,34 @@ private struct LibraryManagerWindowChromeConfigurator: NSViewRepresentable {
         weak var configuredWindow: NSWindow?
     }
 
-    private final class ConfigView: NSView {
-        var onAttach: ((NSWindow) -> Void)?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let window {
-                onAttach?(window)
-            }
-        }
-    }
-
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let view = ConfigView()
+    func makeNSView(context: Context) -> TroveSafeWindowObserverView {
+        let view = TroveSafeWindowObserverView(frame: .zero)
         let coordinator = context.coordinator
-        view.onAttach = { [weak coordinator] window in
+        view.onWindowChanged = { [weak coordinator] window in
             guard let coordinator else { return }
-            Self.applyChrome(window, coordinator: coordinator)
+            if let window {
+                Self.applyChrome(window, coordinator: coordinator)
+            } else {
+                coordinator.configuredWindow = nil
+            }
         }
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if let window = nsView.window {
+    func updateNSView(_ nsView: TroveSafeWindowObserverView, context: Context) {
+        if let window = nsView.liveWindow {
             Self.applyChrome(window, coordinator: context.coordinator)
+        } else {
+            context.coordinator.configuredWindow = nil
         }
     }
 
-    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+    static func dismantleNSView(_ nsView: TroveSafeWindowObserverView, coordinator: Coordinator) {
+        nsView.teardownObserver()
         coordinator.configuredWindow = nil
     }
 

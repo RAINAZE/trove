@@ -8,19 +8,18 @@
 
 # Trove
 
-**为 Apple 芯片与 Intel Mac 原生打造，承载你创作的每一份资产。**
+**用一个 Mac 资源库完成整理、选片和交付。**
 
-没有 Electron，也没有 Python 运行时。由 Swift、Metal 与 Rust 原生构建，在 50 万级素材规模下依然保持 120 Hz 的画布响应与毫秒级检索。
+Trove 由 Swift、Metal 和 Rust 构建。原件可以留在现有目录中，也可以放进开放的 [`.trovelib` 资源库](docs/specs/trovelib-format-v1.md)。
 
 [English](README.md) · **简体中文**
 
 [![Release](https://img.shields.io/github/v/release/RAINAZE/trove?include_prereleases&style=flat-square&color=10B981)](https://github.com/RAINAZE/trove/releases/latest)
-[![macOS 15+ Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-111827?style=flat-square&logo=apple)](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-arm64.dmg)
-[![macOS 13+ Intel x86_64](https://img.shields.io/badge/macOS-13%2B%20Intel%20x86__64-374151?style=flat-square&logo=apple)](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-x86_64.dmg)
-[![应用体积](https://img.shields.io/badge/应用体积-~32%20MiB%20arm64%20%C2%B7%20~41%20MiB%20x86__64-1F2937?style=flat-square)](#轻盈上阵快得干脆)
+[![macOS 15+ Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-111827?style=flat-square&logo=apple)](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-arm64.dmg)
+[![macOS 13+ Intel x86_64](https://img.shields.io/badge/macOS-13%2B%20Intel%20x86__64-374151?style=flat-square&logo=apple)](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-x86_64.dmg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563EB?style=flat-square)](LICENSE)
 
-[**下载 Apple 芯片版 (v0.9.5)**](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-arm64.dmg) · [**下载 Intel x86_64 版 (v0.9.5)**](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-x86_64.dmg) · [发版说明](https://github.com/RAINAZE/trove/releases/tag/v0.9.5) · [60 fps 演示片](https://github.com/RAINAZE/trove/releases/download/v0.9.0/Trove-0.9.0-Showcase-60fps.mp4)
+[**下载 Apple 芯片版 (v1.0.0)**](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-arm64.dmg) · [**下载 Intel x86_64 版 (v1.0.0)**](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-x86_64.dmg) · [发版说明](https://github.com/RAINAZE/trove/releases/tag/v1.0.0) · [60 fps 演示片](https://github.com/RAINAZE/trove/releases/download/v0.9.0/Trove-0.9.0-Showcase-60fps.mp4)
 
 <br />
 
@@ -83,35 +82,23 @@ Metal 与 GLSL 实时着色器、MKV/WebM 硬件解码视频审片，以及五�
 
 ---
 
-## 为什么做 Trove
+## Trove 1.0 的工作方式
 
-### 轻盈上阵，快得干脆。
+### 从整理到交付
 
-整个应用只链接 Apple 系统框架与系统 `libsqlite3`，不夹带浏览器内核。Apple Silicon 单包约 `32 MiB`，Intel x86_64 约 `41 MiB`，均已内置 `trove` 命令行工具。Display P3 Metal 画布在 Apple 芯片上采用分页 **ASTC 8×8 L0** 纹理池；在 Intel 与 AMD GPU 上自动切换为**纯 Swift BC7 Mode 6 L0（`TLB4`）**引擎、`.managed` 显存同步与 Tier-1 实例化瀑布流。
+- **整理一批素材**　固定收件箱中的一批照片，逐张打星、归档。切换到审片时，图库保留选区和浏览位置。
+- **独立审片**　同一张照片可以在一个任务里入选，在另一个任务里淘汰。确认后再把决定应用到资源库。
+- **收回客户意见**　导出离线选片网页，导入反馈文件后单独审阅。补交时沿用原编号，只导出有变化或曾经失败的项目。
 
-在 50 万级图片、视频、字体与 3D 资产之间滚动、缩放或筛选，画面始终维持 120 Hz 跟手响应。V4 `f64` 布局、16-bit HDR 分片金字塔、MKV/WebM 硬件解码与全模态同台比稿——涵盖双 LUT、音频 A-B 与 Camelot 和声、双字体排印、双 3D 同步轨道——全都由原生管线直出。
+### 找到照片，保留原件
 
-### 你的文件，始终归你。
+- 在人物页核对可能匹配的人脸，将关键词和语义搜索结合起来。索引中断后可以续建，重建完成前仍能使用旧索引。
+- 原位目录默认只改显示名称、从索引隐藏素材。托管库使用 SQLite Schema v4，升级旧目录前会在库外备份数据库。也可连接 Apple 照片或 Eagle 素材库。
+- Metal 画布支持 Display P3 与 HDR。可并排比较 LUT、字体、音频和 3D 模型。大库滚动和收放检查器时仍可能出现长帧，详见[性能测试](docs/benchmark.md)。
 
-Trove 提供多种库形态，彼此不设围墙：
+### 接入常用工具
 
-- **`.trovelib` 托管库**：基于 SQLite Schema v3 构建，支持事务级撤销与重做、**APFS 写时复制版本链**（外部编辑保存自动留存快照）、**O(1) CAS SHA-256** 精确查重与静默位腐体检、**纯 Rust C2PA 内容凭证**校验，并自动归组 RAW + JPG + XMP、Live Photo、PBR 贴图集与字体家族。
-- **原位文件夹**：直接挂载本地目录，不在素材目录里写入任何私有文件；同步冲突扫描严格限定在库外 `STATE_DIR`，重命名默认仅改别名，删除移至废纸篓只调用系统 `FileManager.trashItem`，绝不降级硬删。
-- **Apple Photos 零拷贝增量同步**：通过 `PHPersistentChangeToken` 与 `apple-photos://` 虚拟路径增量同步照片库，不复制原图占盘，不触发 iCloud 下载风暴。
-- **Eagle `.library` 兼容**：直接读写既有素材库。写入前自动检测 Eagle 进程占用，避开并发冲突。
-
-把 `.trovelib` 放进 iCloud Drive 即可跨 Mac 同步，借助按需水合与 `SF_DATALESS` 门控避免整库拉取，并内置冲突合并工具；Export 2.0 支持 16-bit HDR、10-bit HEIC、AVIF 与动态 HEICS/APNG 保真导出。
-
-### 本地运行，边界清晰。
-
-- **私密空间与 CoreSpotlight**：用触控 ID 或系统密码锁住私密文件夹（`⌘⇧L`），按 `⌘⇧H` 可瞬间遮罩全部窗口。锁定内容对搜索、快捷跳转、深链接、查重、CoreSpotlight 索引与 MCP 接口完全不可见。
-- **端侧智能与本地 VLM 副驾**：SigLIP 2 语义检索、视频关键帧与 AuraFace 人脸特征统一存于纯 Rust 分区 `mmap` `VecIndex`，驱动多素材**视觉配方雷达**（`w₁·A + w₂·B − w₃·C`）与**四条确定性本地 VLM 副驾**（82 属性自然语言筛选、原位安全语义批量重命名、情绪板视觉指导卡、长媒体一键摘要），仅连接本机 `127.0.0.1` 的 Ollama、LM Studio 或 `mlx-vlm`。
-
-### 融入你的开发与采集流。
-
-- **统一 MCP 2.5**：`Trove.app` 原地支持 `--mcp`，同时提供独立的 `trove-mcp` 服务，支持 stdio 与 Streamable HTTP（`Mcp-Session-Id`）。提供 **23 项只读 / 68 项全量工具**、`--toolset core|curate|full` 上下文分级、双向 `roots/list` + `--allow-root` 受控交付、4×4 拼板选图、多库热切与严格 `NO_MCP` 隔离。
-- **内置 CLI、Raycast、`NSServices` 与本地服务**：单包内置 **14 个子命令** 的 `trove` CLI（全支持 `--json`），配套官方 **Raycast 扩展**（[integrations/raycast](integrations/raycast/)，3 条命令）、**4 条 macOS 系统服务**、8 路 `trove://` 深链接、零 Sparkle 签名 Appcast v2 自更新，以及仅监听 `127.0.0.1` 的 76 路由 `trove-server`。
-- **浏览器采集扩展 v4**：内置 Chromium Manifest V3 扩展包，可在应用设置中一键解压。支持 **21 个设计与媒体站点** 原图还原、滚屏全页长截图、MSE 视频截帧、Reader 纯净 Markdown 摘录与高保真离线网页归档，详见 [extension/README.md](extension/README.md)。
+应用内置 `trove` 命令行工具，可配合 [Raycast](integrations/raycast/) 与 [Chromium 采集扩展 v5](extension/README.md) 使用。MCP 3.0 的 `propose_only` 模式让你先核对修改提案，再决定是否执行。详见[使用说明](docs/reference.md)。
 
 ---
 
@@ -121,31 +108,27 @@ Trove 提供多种库形态，彼此不设围墙：
 
 | 硬件平台 | 系统要求 | 发行安装包 | 自更新通道 | Metal L0 与 GPU 路径 | 本地 AI 与语音转写 |
 | --- | --- | --- | --- | --- | --- |
-| **Apple Silicon（`arm64`）** | macOS 15.0 及以上（Sequoia+） | [`Trove-0.9.5-arm64.dmg`](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-arm64.dmg) | `appcast.json` | ASTC 8×8 L0（`TL04`）、统一内存 `.shared` 纹理、Tier-2 Bindless 画布 | CoreML 神经网络引擎、Apple 端侧语音转写、Ollama / LM Studio / `mlx-vlm` |
-| **Intel（`x86_64`，2017–2020 款 Mac）** | macOS 13.0 及以上（Ventura+） | [`Trove-0.9.5-x86_64.dmg`](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-x86_64.dmg) | `appcast-x86_64.json` | 纯 Swift BC7 Mode 6 L0（`TLB4`）、`.managed` 显存同步、Tier-1 实例化瀑布流 | CoreML `.all`（AMD 独显 / CPU）、Ollama / LM Studio *（Apple 端侧语音与 `mlx-vlm` 需 Apple 芯片）* |
+| **Apple Silicon（`arm64`）** | macOS 15.0 及以上（Sequoia+） | [`Trove-1.0.0-arm64.dmg`](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-arm64.dmg) | `appcast.json` | ASTC 8×8 L0（`TL04`）、统一内存 `.shared` 纹理、Tier-2 Bindless 画布 | CoreML 神经网络引擎、Apple 端侧语音转写、Ollama / LM Studio / `mlx-vlm` |
+| **Intel（`x86_64`，2017–2020 款 Mac）** | macOS 13.0 及以上（Ventura+） | [`Trove-1.0.0-x86_64.dmg`](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-x86_64.dmg) | `appcast-x86_64.json` | 纯 Swift BC7 Mode 6 L0（`TLB4`）、`.managed` 显存同步、Tier-1 实例化瀑布流 | CoreML `.all`（AMD 独显 / CPU）、Ollama / LM Studio *（Apple 端侧语音与 `mlx-vlm` 需 Apple 芯片）* |
 
 ### 下载 DMG
 
-1. 前往 [Releases（`v0.9.5`）](https://github.com/RAINAZE/trove/releases/tag/v0.9.5) 下载对应机型的镜像：Apple Silicon（macOS 15+）选 `Trove-0.9.5-arm64.dmg`，Intel Mac（macOS 13+）选 `Trove-0.9.5-x86_64.dmg`。
+1. 前往 [Releases（`v1.0.0`）](https://github.com/RAINAZE/trove/releases/tag/v1.0.0) 下载对应机型的镜像：Apple Silicon（macOS 15+）选 `Trove-1.0.0-arm64.dmg`，Intel Mac（macOS 13+）选 `Trove-1.0.0-x86_64.dmg`。
 2. 打开 DMG 后，将 `Trove.app` 拖入「应用程序」。
-3. 开源社区版目前使用本地自签名，尚未接入 Apple 公证。如首次打开时系统提示无法验证开发者，在终端执行一次以下命令：
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Trove.app
-```
+3. 社区版采用临时签名，未经 Apple 公证。请先比对发布页上的 SHA-256 校验值。
 
 ### Homebrew Cask
 
 仓库内的 `tools/trove.rb`（同步附于每个 GitHub Release）通过 `on_arm` / `on_intel` 自动匹配架构，并将内置 `trove` CLI 自动链接至 `PATH`：
 
 ```bash
-curl -fsSLO https://github.com/RAINAZE/trove/releases/download/v0.9.5/trove.rb
+curl -fsSLO https://github.com/RAINAZE/trove/releases/download/v1.0.0/trove.rb
 brew install --cask ./trove.rb
 ```
 
 ### 从源码构建
 
-只需安装 Xcode Command Line Tools 与 Rust 工具链，无需完整 Xcode：
+请先安装 Xcode Command Line Tools、Rust 和 Python 3.10 或更高版本。
 
 ```bash
 git clone https://github.com/RAINAZE/trove.git
@@ -169,9 +152,9 @@ open dist/x86_64/TroveNative.app
 | --- | --- |
 | 构建 Apple Silicon 应用（`arm64`，macOS 15+） | `./tools/build_native_mac_app.sh` |
 | 构建 Legacy Intel 应用（`x86_64`，macOS 13+） | `./tools/build_native_mac_app.sh --legacy-intel` |
-| 日常静态与契约校验 | `./tools/gate.sh fast` |
-| 按改动面运行验证门禁 | `./tools/gate.sh swift` / `./tools/gate.sh rust` / `./tools/gate.sh intel` |
-| 全量发版门禁 | `./tools/gate.sh release` |
+| 检查版本与本地化 | `python3 tools/sync_version.py --check` / `python3 tools/build_l10n.py --check` |
+| 测试 Rust 工作区 | `cargo test --locked --manifest-path trove-rs/Cargo.toml --workspace` |
+| 测试浏览器扩展与 Raycast | `node --test tools/extension.test.mjs tools/raycast.test.mjs` |
 | 构建 `trove` CLI 与服务端 | `(cd trove-rs && cargo build --release --workspace)` |
 | 打包社区版 DMG | `./tools/release_mac_dmg.sh --adhoc --release-base-url https://github.com/RAINAZE/trove/releases` |
 
@@ -182,13 +165,13 @@ open dist/x86_64/TroveNative.app
 | 路径 | 说明 |
 | --- | --- |
 | `native/TroveMac/Sources/TroveNative/` | macOS 原生客户端源码（`arm64` macOS 15+ 与 `x86_64` macOS 13+），Swift + Metal，零第三方依赖 |
-| `native/TroveMac/Resources/` | 英文与简体中文 `.lproj` 本地化资源，双语键 1:1 对齐 |
+| `native/TroveMac/Resources/` | 英文与简体中文 `Strings/*.json` 本地化资源，双语键 1:1 对齐 |
 | `native/TroveMac/Sources/CTroveFFI/` | Rust C-ABI 桥接头文件，构建时自动同步 |
 | `native/TroveMac/Verify/` | 独立验证、E2E 与 500k 压测探针，不编入生产包 |
 | `trove-rs/crates/` | Rust 11-crate 工作区，涵盖存储、索引、查询、写入、CLI、MCP、HTTP 与 FFI |
-| `extension/` | Chromium Manifest V3 浏览器采集扩展 v4，原生 ES/CSS，支持 21 站适配 |
+| `extension/` | Chromium Manifest V3 浏览器采集扩展 v5，原生 ES/CSS，支持 21 站适配 |
 | `integrations/raycast/` | 官方 Raycast 扩展（3 条命令，基于内置 `trove` CLI 与 `trove://`） |
-| `tools/` | 构建、双架构发版、Homebrew Cask、版本同步与分级门禁脚本 |
+| `tools/` | 构建、双架构发版、Homebrew Cask、版本同步与测试脚本 |
 | `docs/` | 架构、接口参考、基准测试文档与演示素材 |
 | `src/` | 早期 Python / Web / Electron 版本，已冻结，仅维护安全修复 |
 

@@ -1702,7 +1702,7 @@ final class LutWallRenderer: @unchecked Sendable {
         )
     }
 
-    private func ensureOffscreenPipelines() -> (MTLCommandQueue, MTLRenderPipelineState, MTLRenderPipelineState, MTLSamplerState)? {
+    func ensureOffscreenPipelines() -> (MTLCommandQueue, MTLRenderPipelineState, MTLRenderPipelineState, MTLSamplerState)? {
         if let cached: (MTLCommandQueue, MTLRenderPipelineState, MTLRenderPipelineState, MTLSamplerState) = lock.withLock({
             if let q = offscreenQueue,
                let pP3 = offscreenPipelineP3,
@@ -1775,24 +1775,56 @@ final class LutWallRenderer: @unchecked Sendable {
             return float4(srgbOut, 1.0);
         }
         """
-        guard let q = device.makeCommandQueue(),
-              let lib = try? device.makeLibrary(source: msl, options: nil),
-              let vs = lib.makeFunction(name: "tile_vs"),
+        guard let q = device.makeCommandQueue() else {
+            TroveDiagnostics.shared.log("[LutWallRenderer] failed creating offscreen command queue", level: .error, category: .ui)
+            return nil
+        }
+        let lib: MTLLibrary
+        do {
+            lib = try device.makeLibrary(source: msl, options: nil)
+        } catch {
+            let msg = "[LutWallRenderer] offscreen MSL compile failed: \(error.localizedDescription)"
+            fputs("\(msg)\n", stderr)
+            TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+            return nil
+        }
+        guard let vs = lib.makeFunction(name: "tile_vs"),
               let fsP3 = lib.makeFunction(name: "tile_fs_p3"),
               let fsExport = lib.makeFunction(name: "tile_fs_srgb_export")
-        else { return nil }
+        else {
+            let msg = "[LutWallRenderer] missing offscreen shader functions (tile_vs/tile_fs_p3/tile_fs_srgb_export)"
+            fputs("\(msg)\n", stderr)
+            TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+            return nil
+        }
 
         let p3Desc = MTLRenderPipelineDescriptor()
         p3Desc.vertexFunction = vs
         p3Desc.fragmentFunction = fsP3
         p3Desc.colorAttachments[0].pixelFormat = .bgra8Unorm_srgb
-        guard let pipeP3 = try? device.makeRenderPipelineState(descriptor: p3Desc) else { return nil }
+        let pipeP3: MTLRenderPipelineState
+        do {
+            pipeP3 = try device.makeRenderPipelineState(descriptor: p3Desc)
+        } catch {
+            let msg = "[LutWallRenderer] offscreen P3 PSO creation failed: \(error.localizedDescription)"
+            fputs("\(msg)\n", stderr)
+            TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+            return nil
+        }
 
         let expDesc = MTLRenderPipelineDescriptor()
         expDesc.vertexFunction = vs
         expDesc.fragmentFunction = fsExport
         expDesc.colorAttachments[0].pixelFormat = .rgba8Unorm
-        guard let pipeExport = try? device.makeRenderPipelineState(descriptor: expDesc) else { return nil }
+        let pipeExport: MTLRenderPipelineState
+        do {
+            pipeExport = try device.makeRenderPipelineState(descriptor: expDesc)
+        } catch {
+            let msg = "[LutWallRenderer] offscreen sRGB export PSO creation failed: \(error.localizedDescription)"
+            fputs("\(msg)\n", stderr)
+            TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+            return nil
+        }
 
         let sDesc = MTLSamplerDescriptor()
         sDesc.minFilter = .linear
@@ -1809,6 +1841,14 @@ final class LutWallRenderer: @unchecked Sendable {
             offscreenSampler = samp
         }
         return (q, pipeP3, pipeExport, samp)
+    }
+
+    /// P0-06 self-test hook for `TroveVerify` to assert offscreen LUT Display P3 & sRGB export PSOs compile non-nil.
+    static func verifyOffscreenPipelines(device: MTLDevice? = TroveMetalCapabilities.sharedDevice) -> (ok: Bool, error: String?) {
+        guard let dev = device else { return (false, "No MTLDevice available") }
+        let r = LutWallRenderer(device: dev, maxEntries: 2, maxMemoryBytes: 4 * 1024 * 1024)
+        let ok = r.ensureOffscreenPipelines() != nil
+        return (ok, ok ? nil : "LutWallRenderer offscreen P3/sRGB PSO compilation failed")
     }
 
     /// Asynchronously encodes and submits an offscreen Display-P3-accurate `.bgra8Unorm_srgb` graded wall tile

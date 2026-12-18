@@ -438,7 +438,7 @@ fn run_trovelib_bench(lib_path: &Path, realistic: bool) {
     }
     let mem_after_search = sample_mem_stats();
 
-    // 3. 500-item batch write + Undo + Redo (3 rounds, SQLite commit + in-memory delta sync, 0 cold reloads!)
+    // 3. 500-item batch write + Undo + Redo (3 rounds, SQLite commit + in-memory delta sync)
     let ids_500: Vec<String> = lib
         .records
         .iter()
@@ -446,7 +446,10 @@ fn run_trovelib_bench(lib_path: &Path, realistic: bool) {
         .take(500)
         .map(|r| r.id.clone())
         .collect();
+    assert!(!ids_500.is_empty(), "write benchmark requires at least one live asset");
     let mut batch500_times = Vec::new();
+    let mut store500_times = Vec::new();
+    let mut sync500_times = Vec::new();
     let mut undo500_times = Vec::new();
     let mut redo500_times = Vec::new();
 
@@ -459,25 +462,36 @@ fn run_trovelib_bench(lib_path: &Path, realistic: bool) {
         let (rep_opt, _) =
             update_items_from_spec_managed(lib_path, Some(&lib), &ids_500, spec, None, false)
                 .expect("batch update 500");
-        if let Some(rep) = rep_opt {
-            lib.sync_from_store_delta(&rep.touched_asset_ids, false, Some(rep.history));
-        }
-        batch500_times.push(t_w.elapsed().as_secs_f64() * 1000.0);
+        let t_sync = Instant::now();
+        // A no-op must never undo the previous edit in an existing benchmark library.
+        let Some(rep) = rep_opt else { continue };
+        let applied = lib.sync_from_store_delta(&rep.touched_asset_ids, false, Some(rep.history))
+            .expect("refresh committed update");
+        let end = Instant::now();
+        batch500_times.push((end - t_w).as_secs_f64() * 1000.0);
+        store500_times.push((t_sync - t_w).as_secs_f64() * 1000.0);
+        sync500_times.push((end - t_sync).as_secs_f64() * 1000.0);
+        assert_eq!(applied, rep.touched_asset_ids.len());
+        assert!(ids_500.iter().all(|id| lib.records[lib.id_to_idx[id]].star == Some(star_val)));
 
         let t_u = Instant::now();
         let (u_res, _) = undo_managed(lib_path, Some(&lib), false).expect("undo 500");
-        lib.sync_from_store_delta(&u_res.touched_asset_ids, false, Some(u_res.history));
+        lib.sync_from_store_delta(&u_res.touched_asset_ids, false, Some(u_res.history))
+            .expect("refresh committed undo");
         undo500_times.push(t_u.elapsed().as_secs_f64() * 1000.0);
 
         let t_r = Instant::now();
         let (r_res, _) = redo_managed(lib_path, Some(&lib), false).expect("redo 500");
-        lib.sync_from_store_delta(&r_res.touched_asset_ids, false, Some(r_res.history));
+        lib.sync_from_store_delta(&r_res.touched_asset_ids, false, Some(r_res.history))
+            .expect("refresh committed redo");
         redo500_times.push(t_r.elapsed().as_secs_f64() * 1000.0);
     }
 
     // 4. 1-item write + Undo + Redo (5 rounds)
     let ids_1: Vec<String> = ids_500.iter().take(1).cloned().collect();
     let mut batch1_times = Vec::new();
+    let mut store1_times = Vec::new();
+    let mut sync1_times = Vec::new();
     let mut undo1_times = Vec::new();
     let mut redo1_times = Vec::new();
     for round in 0..5usize {
@@ -489,19 +503,28 @@ fn run_trovelib_bench(lib_path: &Path, realistic: bool) {
         let (rep_opt, _) =
             update_items_from_spec_managed(lib_path, Some(&lib), &ids_1, spec, None, false)
                 .expect("update 1");
-        if let Some(rep) = rep_opt {
-            lib.sync_from_store_delta(&rep.touched_asset_ids, false, Some(rep.history));
-        }
-        batch1_times.push(t_w.elapsed().as_secs_f64() * 1000.0);
+        let t_sync = Instant::now();
+        // A no-op must never undo the previous edit in an existing benchmark library.
+        let Some(rep) = rep_opt else { continue };
+        let applied = lib.sync_from_store_delta(&rep.touched_asset_ids, false, Some(rep.history))
+            .expect("refresh committed update");
+        let end = Instant::now();
+        batch1_times.push((end - t_w).as_secs_f64() * 1000.0);
+        store1_times.push((t_sync - t_w).as_secs_f64() * 1000.0);
+        sync1_times.push((end - t_sync).as_secs_f64() * 1000.0);
+        assert_eq!(applied, rep.touched_asset_ids.len());
+        assert!(ids_1.iter().all(|id| lib.records[lib.id_to_idx[id]].star == Some(star_val)));
 
         let t_u = Instant::now();
         let (u_res, _) = undo_managed(lib_path, Some(&lib), false).expect("undo 1");
-        lib.sync_from_store_delta(&u_res.touched_asset_ids, false, Some(u_res.history));
+        lib.sync_from_store_delta(&u_res.touched_asset_ids, false, Some(u_res.history))
+            .expect("refresh committed undo");
         undo1_times.push(t_u.elapsed().as_secs_f64() * 1000.0);
 
         let t_r = Instant::now();
         let (r_res, _) = redo_managed(lib_path, Some(&lib), false).expect("redo 1");
-        lib.sync_from_store_delta(&r_res.touched_asset_ids, false, Some(r_res.history));
+        lib.sync_from_store_delta(&r_res.touched_asset_ids, false, Some(r_res.history))
+            .expect("refresh committed redo");
         redo1_times.push(t_r.elapsed().as_secs_f64() * 1000.0);
     }
 
@@ -571,16 +594,20 @@ fn run_trovelib_bench(lib_path: &Path, realistic: bool) {
         "query_filter_ms": round3(median(q_filter)),
         "query_realistic_ai_ms": if realistic { json!(round3(median(q_realistic_ai))) } else { serde_json::Value::Null },
         "query_realistic_ocr_ms": if realistic { json!(round3(median(q_realistic_ocr))) } else { serde_json::Value::Null },
+        "batch_update_500_items": ids_500.len(),
         "batch_update_500_ms": batch500_ms,
+        "batch_update_500_store_ms": round3(median(store500_times)),
+        "batch_update_500_sync_ms": round3(median(sync500_times)),
         "undo_500_ms": round3(median(undo500_times)),
         "redo_500_ms": round3(median(redo500_times)),
         "batch_update_1_ms": round3(median(batch1_times)),
+        "batch_update_1_store_ms": round3(median(store1_times)),
+        "batch_update_1_sync_ms": round3(median(sync1_times)),
         "undo_1_ms": round3(median(undo1_times)),
         "redo_1_ms": round3(median(redo1_times)),
         "group_counts_ms": round3(median(gc_times)),
         "group_date_ms": round3(median(gd_times)),
         "dup_scan_ms": round3(median(dup_times)),
-        "cold_reloads": 0,
         "cold_target_ms": cold_target_ms,
         "rss_target_mb": rss_target_mb,
         "batch500_target_ms": batch500_target_ms,

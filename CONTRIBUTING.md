@@ -12,9 +12,9 @@ Thank you for contributing to Trove. Whether you are fixing a subtle edge case, 
 | --- | --- |
 | `native/TroveMac/` | Native macOS client in Swift and Metal (`arm64` macOS 15+ & `x86_64` macOS 13+), pure Command Line Tools compatible |
 | `trove-rs/` | 11-crate Rust engine, bundled `trove` CLI, `trove-server` HTTP API, `trove-mcp`, and `trove-ffi` C-ABI |
-| `extension/` | Chromium Manifest V3 web clipper v4 in plain ES and CSS with zero build step (21 site adapters) |
+| `extension/` | Chromium Manifest V3 web clipper v5 in plain ES and CSS with zero build step (21 site adapters) |
 | `integrations/raycast/` | Official 3-command Raycast extension backed by bundled `trove` CLI & `trove://` |
-| `tools/` | Build, dual-arch packaging, SSoT checks, and tiered verification gates |
+| `tools/` | Build, dual-arch packaging, SSoT checks, and targeted tests |
 | `src/` | Legacy Python / Web / Electron prototype — **frozen**, security and regression fixes only |
 
 ---
@@ -31,27 +31,15 @@ Thank you for contributing to Trove. Whether you are fixing a subtle edge case, 
 
 ## Building and Verification
 
-Run the gate matching your change before opening a pull request:
+Choose checks that cover your changes.
 
 ```bash
-# 1. Static lint, extension syntax, and SSoT checks (~1s, required for every PR)
-./tools/gate.sh fast
-
-# 2. Swift client changes
-./tools/gate.sh swift
-
-# 3. Rust engine or FFI changes
-./tools/gate.sh rust
-
-# 4. Legacy Intel x86_64 & non-Apple GPU (BC7 L0 / .managed) verification
-./tools/gate.sh intel --simulate-non-apple
-
-# 5. Build standalone production app (Apple Silicon or Legacy Intel)
-./tools/build_native_mac_app.sh
+python3 -X utf8 tools/sync_version.py --check
+python3 -X utf8 tools/build_l10n.py --check
+node --test tools/extension.test.mjs tools/raycast.test.mjs
+cargo test --locked --manifest-path trove-rs/Cargo.toml --workspace
+./tools/build_native_mac_app.sh --dev-app --dev-ffi
 ./tools/build_native_mac_app.sh --legacy-intel
-
-# 6. Full release verification gate
-./tools/gate.sh release
 ```
 
 > On machines without full Xcode, do not run `swift build`. Use `./tools/build_native_mac_app.sh` instead.
@@ -62,7 +50,7 @@ Run the gate matching your change before opening a pull request:
 
 Read [AGENTS.md](AGENTS.md) before making architectural changes. Every review checks five invariants:
 
-1. **Zero third-party Swift dependencies.** `TroveNative.app` links only Apple system frameworks, system `/usr/lib/*`, and `libtrove_ffi.a`, with zero Python runtime dependency.
+1. **Zero third-party Swift dependencies.** `TroveNative.app` links only Apple system frameworks, system `/usr/lib/*`, and `libtrove_ffi.dylib`, with zero Python runtime dependency.
 2. **Pure Command Line Tools compatibility.** Do not use `@Observable` macros in Swift; use `ObservableObject`, `@Published`, or `@ViewState` instead. Keep `en.lproj` and `zh-Hans.lproj` strings 1:1 aligned and avoid `.xcstrings`.
 3. **Strict test isolation.** Keep all verification and stress probes inside `native/TroveMac/Verify/`. Production builds must contain zero verification symbols.
 4. **C-ABI single source of truth.** Maintain C declarations in `trove-rs/crates/trove-ffi/include/`. The build script syncs `CTroveFFI` automatically.
@@ -76,6 +64,6 @@ Read [AGENTS.md](AGENTS.md) before making architectural changes. Every review ch
 ## Pull Request Workflow
 
 1. Fork the repository and branch from `main`.
-2. Keep each pull request focused on a single topic. Update bilingual `.lproj` strings and docs whenever user-facing behavior changes.
-3. Run `./tools/gate.sh fast` along with the relevant `swift` or `rust` gate.
+2. Keep each pull request focused on a single topic. Update bilingual `Resources/Strings/*.json` entries and docs whenever user-facing behavior changes.
+3. Include the results of the relevant checks.
 4. Fill in the PR template with context and verification results.

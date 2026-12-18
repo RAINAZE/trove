@@ -27,9 +27,13 @@ use trove_ingest::collect::{
     MAX_PERSISTED_COLLECTED_URLS,
 };
 use trove_ingest::http_loopback::{
-    CollectAssetRequest, CollectCheckRequest, CollectUploadRequest, IngestHttpBackend,
-    LoopbackHttpInfo, LoopbackHttpServer, SemanticSearchRequest,
+    decode_validated_cover_image, CollectAssetRequest, CollectCheckRequest, CollectUploadRequest,
+    IngestHttpBackend, LoopbackHttpInfo, LoopbackHttpServer, PairingPinInfo, SemanticSearchRequest,
+    SimilarSearchRequest, PIN_PAIRING_TTL_SECS,
 };
+#[cfg(unix)]
+use trove_ingest::uds_bus::UdsBusServer;
+use trove_ingest::uds_bus::UdsEventBus;
 use trove_ingest::watch::{
     import_stable_watch_batch, watch_status_value, WatchBatchHandler, WatchConfig, WatchEngine,
     WatchImportBatch,
@@ -51,6 +55,7 @@ pub const EVENT_WATCH_ERROR: u32 = 4;
 pub const EVENT_IMPORT_PROGRESS: u32 = 5;
 pub const EVENT_IMPORT_FINISHED: u32 = 6;
 pub const EVENT_HTTP_STATUS: u32 = 7;
+pub const EVENT_PAIRING_PIN_ISSUED: u32 = 8;
 
 const MAX_RECENT_IMPORTS: usize = 32;
 
@@ -121,6 +126,7 @@ struct SemanticBridgeSlot {
 struct IngestShared {
     state_dir: PathBuf,
     sink: EventSink,
+    event_bus: Arc<UdsEventBus>,
     bound: RwLock<Option<BoundLibrary>>,
     collect_defaults: RwLock<CollectDefaults>,
     /// Per-library ledger of `(media_url -> item_id)` for cross-request collect dedup.
@@ -132,6 +138,20 @@ struct IngestShared {
 }
 
 impl IngestShared {
+    fn publish_bus_event(&self, event_kind: u32, lib_rev: u64, payload: &Value) {
+        let name = match event_kind {
+            EVENT_LIBRARY_CHANGED => "library_changed",
+            EVENT_HTTP_COLLECT => "item_added",
+            EVENT_WATCH_IMPORT => "watch_import",
+            EVENT_WATCH_ERROR => "watch_error",
+            EVENT_IMPORT_PROGRESS => "import_progress",
+            EVENT_IMPORT_FINISHED => "import_finished",
+            EVENT_HTTP_STATUS => "http_status",
+            _ => return,
+        };
+        // Never publish pairing PINs or vault-sensitive payloads onto the shared event bus.
+        self.event_bus.publish(name, lib_rev, payload.clone());
+    }
     fn bound_snapshot(&self) -> Option<BoundLibrary> {
         self.bound.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -338,21 +358,21 @@ impl IngestShared {
         meta_changed: bool,
         history: Option<HistoryState>,
         summaries: &mut Vec<(String, String, Option<String>)>,
-    ) -> u64 {
-        if ids.is_empty() {
-            return bound.inner.read_lib().rev;
+    ) -> Result<u64, trove_store::StoreError> {
+        if ids.is_empty() && !meta_changed {
+            return Ok(bound.inner.read_lib().rev);
         }
         let is_store = bound.inner.read_lib().mode != LibraryMode::EagleLegacy;
         if is_store {
             let mut w = bound.inner.write_lib();
-            w.sync_from_store_delta(ids, meta_changed, history);
+            w.sync_from_store_delta(ids, meta_changed, history)?;
             for iid in ids {
                 if let Some(&idx) = w.id_to_idx.get(iid) {
                     let r = &w.records[idx];
                     summaries.push((r.id.clone(), r.name.clone(), r.folders.first().cloned()));
                 }
             }
-            w.rev
+            Ok(w.rev)
         } else {
             let recs = Library::load_records_from_disk(&bound.lib_path, ids);
             for r in &recs {
@@ -360,8 +380,13 @@ impl IngestShared {
             }
             let mut w = bound.inner.write_lib();
             w.apply_records_batch(recs, meta_changed);
-            w.rev
+            Ok(w.rev)
         }
+    }
+
+    fn refresh_failed(err: trove_store::StoreError) -> (u16, &'static str, String) {
+        (500, trove_write::response::COMMITTED_REFRESH_FAILED,
+         trove_core::library::committed_refresh_message(err))
     }
 
     fn execute_collect(
@@ -410,6 +435,7 @@ impl IngestShared {
         // Collect downloads concurrently OUTSIDE all locks; only the fast local import holds write_mutex.
         let mut imported_item_summaries: Vec<(String, String, Option<String>)> = Vec::new();
         let mut final_rev = bound.inner.read_lib().rev;
+        let mut refresh_error = None;
 
         let res = collect_with_importer(
             &self.state_dir,
@@ -451,13 +477,16 @@ impl IngestShared {
                     let history = imp_res
                         .get("history")
                         .and_then(|v| serde_json::from_value::<HistoryState>(v.clone()).ok());
-                    final_rev = Self::sync_imported_ids_and_summaries(
+                    match Self::sync_imported_ids_and_summaries(
                         &bound,
                         &ids,
                         false,
                         history,
                         &mut imported_item_summaries,
-                    );
+                    ) {
+                        Ok(rev) => final_rev = rev,
+                        Err(e) => refresh_error = Some(e),
+                    }
                 }
                 Ok(imp_res)
             },
@@ -465,6 +494,9 @@ impl IngestShared {
         .map_err(|e| (500, "collect_failed", e))?;
 
         self.record_collected_urls(&bound, &res.url_to_id);
+        if let Some(e) = refresh_error {
+            return Err(Self::refresh_failed(e));
+        }
         self.push_recent_items(source, &imported_item_summaries);
 
         let items_payload: Vec<Value> = imported_item_summaries
@@ -486,6 +518,7 @@ impl IngestShared {
                 "libRev": final_rev,
             });
             self.sink.emit(event_kind, final_rev, &ev_payload);
+            self.publish_bus_event(event_kind, final_rev, &ev_payload);
         }
 
         let mut data = serde_json::to_value(&res).unwrap_or_else(|_| json!({}));
@@ -1006,7 +1039,8 @@ impl IngestHttpBackend for RuntimeHttpBackend {
                     };
                     bound.inner.mark_self_write();
                     let mut w = bound.inner.write_lib();
-                    w.sync_from_store_delta(&[id.clone()], false, Some(history));
+                    w.sync_from_store_delta(&[id.clone()], false, Some(history))
+                        .map_err(IngestShared::refresh_failed)?;
                     final_rev = w.rev;
                 }
 
@@ -1125,7 +1159,7 @@ impl IngestHttpBackend for RuntimeHttpBackend {
                 false,
                 history,
                 &mut imported_summaries,
-            );
+            ).map_err(IngestShared::refresh_failed)?;
         }
 
         self.shared.push_recent_items("upload", &imported_summaries);
@@ -1248,7 +1282,8 @@ impl IngestHttpBackend for RuntimeHttpBackend {
             created_id = cid;
             bound.inner.mark_self_write();
             let mut w = bound.inner.write_lib();
-            w.sync_from_store_delta(&[created_id.clone()], false, Some(history));
+            w.sync_from_store_delta(&[created_id.clone()], false, Some(history))
+                .map_err(IngestShared::refresh_failed)?;
             final_rev = w.rev;
         }
 
@@ -1319,7 +1354,7 @@ impl IngestHttpBackend for RuntimeHttpBackend {
                 return Err((
                     503,
                     "semantic_bridge_unavailable".into(),
-                    "语义搜索桥接未就绪（请确认 TroveNative 已注册本地 SigLIP 2 引擎）".into(),
+                    "语义搜索桥接未就绪（请确认 TroveNative 已注册本地语义引擎）".into(),
                 ));
             };
             let ptr_res = catch_unwind(AssertUnwindSafe(|| {
@@ -1476,6 +1511,414 @@ impl IngestHttpBackend for RuntimeHttpBackend {
             "indexedCount": indexed_count,
         }))
     }
+
+    fn handle_similar_search(
+        &self,
+        req: SimilarSearchRequest,
+    ) -> Result<Value, (u16, String, String)> {
+        if !req.has_any_signal() {
+            return Err((
+                400,
+                "bad_request".into(),
+                "similar 查重至少需要提供 url / sha256 / query / title / itemId / imageBase64 / colors 之一"
+                    .into(),
+            ));
+        }
+        let Some(bound) = self.shared.bound_snapshot() else {
+            return Err((503, "no_library".into(), "Trove 尚未打开资源库".into()));
+        };
+
+        let limit = req.effective_limit();
+        let phash_threshold = req.threshold.unwrap_or(8).clamp(0, 16);
+        let mut matches: Vec<Value> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut modes_used: Vec<&'static str> = Vec::new();
+        let mut has_exact = false;
+
+        let build_match_entry = |l: &Library,
+                                 rec: &ItemRecord,
+                                 lib_id: &str,
+                                 sha_hex: Option<String>,
+                                 score: f64,
+                                 match_kind: &str,
+                                 distance: Option<u32>|
+         -> Value {
+            let mut canonical = format!("trove://a/{lib_id}/{}", rec.id);
+            if let Some(ref h) = sha_hex {
+                if h.len() >= 16 {
+                    canonical.push_str(&format!("?sha256={}", &h[..16]));
+                }
+            }
+            let mut obj = json!({
+                "id": rec.id,
+                "name": rec.name,
+                "ext": rec.ext.as_str(),
+                "score": score,
+                "matchKind": match_kind,
+                "width": rec.width,
+                "height": rec.height,
+                "star": rec.star.unwrap_or(0),
+                "tags": rec.tags,
+                "url": rec.url,
+                "sha256": sha_hex,
+                "libraryId": lib_id,
+                "canonicalUri": canonical,
+            });
+            if let Some(d) = distance {
+                obj["distance"] = json!(d);
+            }
+            let _ = l;
+            obj
+        };
+
+        let (lib_id, sha_map): (String, HashMap<String, String>) = {
+            let l = bound.inner.read_lib();
+            let lid = l.library_id.clone().unwrap_or_else(|| {
+                trove_core::platform::stable_library_key_in(&self.shared.state_dir, &l.path)
+            });
+            let mut smap = HashMap::new();
+            if let Some(ref mtx) = l.store {
+                if let Ok(guard) = mtx.lock() {
+                    if let Ok(hashes) = guard.load_asset_cas_hashes(0) {
+                        for (aid, cas) in hashes {
+                            if let Some(raw) = cas.sha256 {
+                                let mut hex = String::with_capacity(raw.len() * 2);
+                                for b in raw {
+                                    hex.push_str(&format!("{b:02x}"));
+                                }
+                                smap.insert(aid, hex);
+                            }
+                        }
+                    }
+                }
+            }
+            (lid, smap)
+        };
+
+        // 1. Exact URL / SHA-256 pre-dedup matches (strictly NO_MCP + Vault filtered)
+        if req.url.is_some() || req.sha256.is_some() {
+            let chk = CollectCheckRequest {
+                urls: req
+                    .url
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                sha256s: req
+                    .sha256
+                    .iter()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                url: None,
+                sha256: None,
+            };
+            if let Ok(chk_val) = self.handle_collect_check(chk) {
+                let l = bound.inner.read_lib();
+                if let Some(arr) = chk_val.get("matches").and_then(Value::as_array) {
+                    for m in arr {
+                        if matches.len() >= limit {
+                            break;
+                        }
+                        let Some(id) = m
+                            .get("itemId")
+                            .or_else(|| m.get("id"))
+                            .and_then(Value::as_str)
+                        else {
+                            continue;
+                        };
+                        let Some(&idx) = l.id_to_idx.get(id) else {
+                            continue;
+                        };
+                        let rec = &l.records[idx];
+                        if rec.is_deleted || l.is_rec_mcp_hidden(rec) || l.is_item_in_vault(rec) {
+                            continue;
+                        }
+                        if !seen.insert(rec.id.clone()) {
+                            continue;
+                        }
+                        let kind = if m.get("sha256").is_some() {
+                            "exact_sha256"
+                        } else {
+                            "exact_url"
+                        };
+                        if !modes_used.contains(&kind) {
+                            modes_used.push(kind);
+                        }
+                        has_exact = true;
+                        matches.push(build_match_entry(
+                            &l,
+                            rec,
+                            &lib_id,
+                            sha_map.get(&rec.id).cloned(),
+                            1.0,
+                            kind,
+                            Some(0),
+                        ));
+                    }
+                }
+            }
+        }
+
+        // 2. Perceptual 64-bit dHash match from `imageBase64` / `dataUrl` or `itemId`
+        let target_dhash: Option<u64> = if let Some(raw_img) = req
+            .image_base64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            match decode_validated_cover_image(raw_img) {
+                Ok((bytes, ext)) => {
+                    let tmp_path = std::env::temp_dir().join(format!(
+                        "trove_sim_{}_{}.{ext}",
+                        std::process::id(),
+                        now_ms()
+                    ));
+                    let dh = if std::fs::write(&tmp_path, &bytes).is_ok() {
+                        let h = trove_core::phash::dhash_file(&tmp_path);
+                        let _ = std::fs::remove_file(&tmp_path);
+                        h
+                    } else {
+                        None
+                    };
+                    dh
+                }
+                Err(_) => None,
+            }
+        } else if let Some(ref iid) = req.item_id {
+            let l = bound.inner.read_lib();
+            l.id_to_idx
+                .get(iid.trim())
+                .map(|&idx| &l.records[idx])
+                .filter(|rec| !rec.is_deleted && !l.is_rec_mcp_hidden(rec) && !l.is_item_in_vault(rec))
+                .and_then(|rec| rec.original.as_deref())
+                .and_then(trove_core::phash::dhash_file)
+        } else {
+            None
+        };
+
+        if let Some(q_hash) = target_dhash {
+            if matches.len() < limit {
+                let l = bound.inner.read_lib();
+                let mut ph_hits: Vec<(u32, usize)> = Vec::new();
+                for (idx, rec) in l.records.iter().enumerate() {
+                    if rec.is_deleted || l.is_rec_mcp_hidden(rec) || l.is_item_in_vault(rec) {
+                        continue;
+                    }
+                    if req.item_id.as_deref() == Some(rec.id.as_str()) {
+                        continue;
+                    }
+                    if seen.contains(&rec.id) {
+                        continue;
+                    }
+                    let Some(ref p) = rec.original else {
+                        continue;
+                    };
+                    if let Some(h) = trove_core::phash::dhash_file(p) {
+                        let dist = trove_core::phash::hamming(q_hash, h);
+                        if dist <= phash_threshold {
+                            ph_hits.push((dist, idx));
+                        }
+                    }
+                }
+                ph_hits.sort_by_key(|&(d, i)| (d, i));
+                if !ph_hits.is_empty() && !modes_used.contains(&"phash") {
+                    modes_used.push("phash");
+                }
+                for (dist, idx) in ph_hits {
+                    if matches.len() >= limit {
+                        break;
+                    }
+                    let rec = &l.records[idx];
+                    if !seen.insert(rec.id.clone()) {
+                        continue;
+                    }
+                    let score = (1.0 - (dist as f64 / 64.0)).clamp(0.0, 1.0);
+                    matches.push(build_match_entry(
+                        &l,
+                        rec,
+                        &lib_id,
+                        sha_map.get(&rec.id).cloned(),
+                        score,
+                        "phash",
+                        Some(dist),
+                    ));
+                }
+            }
+        }
+
+        // 3. Semantic bridge (when query/title present), with FTS5/lexical fallback
+        if matches.len() < limit {
+            if let Some(q) = req.effective_query() {
+                let mut got_semantic = false;
+                let sreq = SemanticSearchRequest {
+                    query: q.to_string(),
+                    negative_query: None,
+                    limit: Some(limit),
+                };
+                if let Ok(sem) = self.handle_semantic_search(sreq) {
+                    let l = bound.inner.read_lib();
+                    if let Some(arr) = sem.get("items").and_then(Value::as_array) {
+                        for it in arr {
+                            if matches.len() >= limit {
+                                break;
+                            }
+                            let Some(id) = it.get("id").and_then(Value::as_str) else {
+                                continue;
+                            };
+                            let Some(&idx) = l.id_to_idx.get(id) else {
+                                continue;
+                            };
+                            let rec = &l.records[idx];
+                            if rec.is_deleted
+                                || l.is_rec_mcp_hidden(rec)
+                                || l.is_item_in_vault(rec)
+                            {
+                                continue;
+                            }
+                            if !seen.insert(rec.id.clone()) {
+                                continue;
+                            }
+                            got_semantic = true;
+                            let score = it
+                                .get("score")
+                                .and_then(Value::as_f64)
+                                .unwrap_or(0.5);
+                            matches.push(build_match_entry(
+                                &l,
+                                rec,
+                                &lib_id,
+                                sha_map.get(&rec.id).cloned(),
+                                score,
+                                "semantic",
+                                None,
+                            ));
+                        }
+                    }
+                }
+                if got_semantic && !modes_used.contains(&"semantic") {
+                    modes_used.push("semantic");
+                }
+                if matches.len() < limit {
+                    let l = bound.inner.read_lib();
+                    let (rows, _) = l.query(&QueryParams {
+                        q: Some(q),
+                        limit: Some(limit * 2),
+                        include_deleted: false,
+                        mcp_context: true,
+                        ..Default::default()
+                    });
+                    let mut added_lex = false;
+                    for (rank, rec) in rows.into_iter().enumerate() {
+                        if matches.len() >= limit {
+                            break;
+                        }
+                        if rec.is_deleted || l.is_rec_mcp_hidden(rec) || l.is_item_in_vault(rec) {
+                            continue;
+                        }
+                        if !seen.insert(rec.id.clone()) {
+                            continue;
+                        }
+                        added_lex = true;
+                        let score = (1.0 / (1.0 + (rank as f64) * 0.15)).clamp(0.1, 0.95);
+                        matches.push(build_match_entry(
+                            &l,
+                            rec,
+                            &lib_id,
+                            sha_map.get(&rec.id).cloned(),
+                            score,
+                            "lexical",
+                            None,
+                        ));
+                    }
+                    if added_lex && !modes_used.contains(&"lexical") {
+                        modes_used.push("lexical");
+                    }
+                }
+            }
+        }
+
+        // 4. Optional color palette similarity fallback (OKLab)
+        if matches.len() < limit && !req.colors.is_empty() {
+            if let Ok(norm) = trove_ingest::normalize_hex_palette_colors(&req.colors) {
+                if let Some(first_hex) = norm.first() {
+                    if let Some(target_rgb) = trove_types::value_to_rgb(&json!(first_hex)) {
+                        let target_lab = trove_types::rgb_to_oklab(target_rgb);
+                        let l = bound.inner.read_lib();
+                        let mut color_hits: Vec<(f64, usize)> = Vec::new();
+                        for (idx, rec) in l.records.iter().enumerate() {
+                            if rec.is_deleted
+                                || l.is_rec_mcp_hidden(rec)
+                                || l.is_item_in_vault(rec)
+                                || seen.contains(&rec.id)
+                            {
+                                continue;
+                            }
+                            let dom_rgb = rec
+                                .first_palette_color
+                                .or_else(|| rec.palettes.first().map(|p| p.0));
+                            if let Some(rgb) = dom_rgb {
+                                let lab = trove_types::rgb_to_oklab(rgb);
+                                let d = trove_types::oklab_dist_sq(target_lab, lab).sqrt() as f64;
+                                if d <= 0.25 {
+                                    color_hits.push((d, idx));
+                                }
+                            }
+                        }
+                        color_hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        if !color_hits.is_empty() && !modes_used.contains(&"color") {
+                            modes_used.push("color");
+                        }
+                        for (dist, idx) in color_hits {
+                            if matches.len() >= limit {
+                                break;
+                            }
+                            let rec = &l.records[idx];
+                            if !seen.insert(rec.id.clone()) {
+                                continue;
+                            }
+                            let score = (1.0 - (dist / 0.35)).clamp(0.0, 1.0);
+                            matches.push(build_match_entry(
+                                &l,
+                                rec,
+                                &lib_id,
+                                sha_map.get(&rec.id).cloned(),
+                                score,
+                                "color",
+                                None,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(json!({
+            "matches": matches,
+            "items": matches,
+            "returned": matches.len(),
+            "hasExactMatch": has_exact,
+            "modesUsed": modes_used,
+        }))
+    }
+
+    fn on_pairing_pin_issued(&self, info: &PairingPinInfo, client: Option<&str>) {
+        let rev = self
+            .shared
+            .bound_snapshot()
+            .map(|b| b.inner.read_lib().rev)
+            .unwrap_or(0);
+        self.shared.sink.emit(
+            EVENT_PAIRING_PIN_ISSUED,
+            rev,
+            &json!({
+                "pin": info.pin,
+                "expiresAtMs": info.expires_at_ms,
+                "ttlSeconds": info.ttl_seconds,
+                "client": client,
+            }),
+        );
+    }
 }
 
 struct RuntimeWatchHandler {
@@ -1526,6 +1969,14 @@ impl WatchBatchHandler for RuntimeWatchHandler {
             );
             (res.imported_ids, res.failed_paths, rev)
         };
+        // Files already imported must still be marked seen in the watch ledger.
+        let final_rev = match final_rev {
+            Ok(rev) => rev,
+            Err(e) => {
+                self.on_error(&rule.id, &rule.dir, &IngestShared::refresh_failed(e).2);
+                return Ok(failed_paths);
+            }
+        };
 
         // Emit event AFTER dropping all locks!
         if !all_imported_ids.is_empty() {
@@ -1534,20 +1985,19 @@ impl WatchBatchHandler for RuntimeWatchHandler {
                 .iter()
                 .map(|(id, name, fid)| json!({"id": id, "name": name, "folderId": fid, "source": "watch"}))
                 .collect();
-            self.shared.sink.emit(
-                EVENT_WATCH_IMPORT,
-                final_rev,
-                &json!({
-                    "source": "watch",
-                    "ruleId": rule.id,
-                    "dir": rule.dir,
-                    "imported": all_imported_ids.len(),
-                    "ids": all_imported_ids,
-                    "folderId": base_folder_id,
-                    "items": items_payload,
-                    "libRev": final_rev,
-                }),
-            );
+            let ev_val = json!({
+                "source": "watch",
+                "ruleId": rule.id,
+                "dir": rule.dir,
+                "imported": all_imported_ids.len(),
+                "ids": all_imported_ids,
+                "folderId": base_folder_id,
+                "items": items_payload,
+                "libRev": final_rev,
+            });
+            self.shared.sink.emit(EVENT_WATCH_IMPORT, final_rev, &ev_val);
+            self.shared
+                .publish_bus_event(EVENT_WATCH_IMPORT, final_rev, &ev_val);
         }
 
         Ok(failed_paths)
@@ -1584,29 +2034,29 @@ impl WatchBatchHandler for RuntimeWatchHandler {
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
         let Some((rep, final_rev)) =
-            reconcile_inplace_two_phase(&bound.inner, &str_paths, full_scan, true, true)?
+            reconcile_inplace_two_phase(&bound.inner, &str_paths, full_scan, true, true)
+                .map_err(|e| e.to_string())?
         else {
             return Ok(0);
         };
         let touched = rep.added + rep.updated + rep.moved + rep.relinked + rep.restored + rep.missing;
         if touched > 0 || rep.folders_changed {
-            self.shared.sink.emit(
-                EVENT_LIBRARY_CHANGED,
-                final_rev,
-                &json!({
-                    "source": "inplace_watch",
-                    "added": rep.added,
-                    "updated": rep.updated,
-                    "moved": rep.moved,
-                    "relinked": rep.relinked,
-                    "restored": rep.restored,
-                    "missing": rep.missing,
-                    "foldersChanged": rep.folders_changed,
-                    "offlineReadOnly": rep.offline,
-                    "touchedIds": rep.touched_ids,
-                    "libRev": final_rev,
-                }),
-            );
+            let ev_val = json!({
+                "source": "inplace_watch",
+                "added": rep.added,
+                "updated": rep.updated,
+                "moved": rep.moved,
+                "relinked": rep.relinked,
+                "restored": rep.restored,
+                "missing": rep.missing,
+                "foldersChanged": rep.folders_changed,
+                "offlineReadOnly": rep.offline,
+                "touchedIds": rep.touched_ids,
+                "libRev": final_rev,
+            });
+            self.shared.sink.emit(EVENT_LIBRARY_CHANGED, final_rev, &ev_val);
+            self.shared
+                .publish_bus_event(EVENT_LIBRARY_CHANGED, final_rev, &ev_val);
         }
         Ok(touched)
     }
@@ -1615,6 +2065,8 @@ impl WatchBatchHandler for RuntimeWatchHandler {
 pub struct TroveIngestRuntime {
     shared: Arc<IngestShared>,
     http: Mutex<Option<LoopbackHttpServer>>,
+    #[cfg(unix)]
+    uds: Mutex<Option<UdsBusServer>>,
     http_last_error: Mutex<Option<String>>,
     watch: Mutex<WatchEngine>,
 }
@@ -1776,7 +2228,8 @@ impl BatchImportHost for FfiBatchImportHost {
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
-        match reconcile_inplace_two_phase(&self.inner, &str_paths, false, true, false)? {
+        match reconcile_inplace_two_phase(&self.inner, &str_paths, false, true, false)
+            .map_err(|e| e.to_string())? {
             Some((_, rev)) => Ok(rev),
             None => Ok(self.inner.read_lib().rev),
         }
@@ -1803,7 +2256,8 @@ impl BatchImportHost for FfiBatchImportHost {
                 .map_err(|e| e.to_string())?
         };
         if !report.touched_asset_ids.is_empty() {
-            w.sync_from_store_delta(&report.touched_asset_ids, false, None);
+            w.sync_from_store_delta(&report.touched_asset_ids, false, None)
+                .map_err(|e| IngestShared::refresh_failed(e).2)?;
         }
         Ok(w.rev)
     }
@@ -1835,6 +2289,7 @@ pub extern "C" fn trove_ingest_runtime_create(
         let shared = Arc::new(IngestShared {
             state_dir: sdir.clone(),
             sink: EventSink::new(cb, user_data),
+            event_bus: Arc::new(UdsEventBus::new()),
             bound: RwLock::new(None),
             collect_defaults: RwLock::new(init_defaults),
             collected_urls: Mutex::new(HashMap::new()),
@@ -1848,6 +2303,8 @@ pub extern "C" fn trove_ingest_runtime_create(
         Box::into_raw(Box::new(TroveIngestRuntime {
             shared,
             http: Mutex::new(None),
+            #[cfg(unix)]
+            uds: Mutex::new(None),
             http_last_error: Mutex::new(None),
             watch: Mutex::new(watch),
         }))
@@ -1861,7 +2318,13 @@ pub extern "C" fn trove_ingest_runtime_free(rt: *mut TroveIngestRuntime) {
             return;
         }
         let boxed = unsafe { Box::from_raw(rt) };
-        // Explicitly stop and join HTTP + Watch background threads BEFORE dropping.
+        // Explicitly stop and join UDS + HTTP + Watch background threads BEFORE dropping.
+        #[cfg(unix)]
+        if let Ok(mut ug) = boxed.uds.lock() {
+            if let Some(mut bus) = ug.take() {
+                bus.stop();
+            }
+        }
         if let Ok(mut hg) = boxed.http.lock() {
             if let Some(mut srv) = hg.take() {
                 srv.stop();
@@ -1999,7 +2462,14 @@ pub extern "C" fn trove_ingest_http_start(
         let runtime = unsafe { &*rt };
         let token = cstr_opt(auth_token_utf8).map(str::to_string);
 
-        // Stop any existing HTTP server first.
+        // Stop any existing UDS + HTTP servers first.
+        #[cfg(unix)]
+        {
+            let mut ug = runtime.uds.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(mut old_bus) = ug.take() {
+                old_bus.stop();
+            }
+        }
         {
             let mut hg = runtime.http.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(mut old) = hg.take() {
@@ -2016,10 +2486,24 @@ pub extern "C" fn trove_ingest_http_start(
             fallback_span,
             token,
             Some(runtime.shared.state_dir.clone()),
-            backend,
+            backend.clone(),
         );
         let (ok, status_payload) = match start_res {
             Ok(srv) => {
+                #[cfg(unix)]
+                {
+                    if let Ok(uds_srv) = UdsBusServer::start(
+                        &runtime.shared.state_dir,
+                        backend,
+                        runtime.shared.event_bus.clone(),
+                        Some(srv.pairing_control_handle()),
+                    ) {
+                        srv.set_socket_path(Some(
+                            uds_srv.socket_path().to_string_lossy().into_owned(),
+                        ));
+                        *runtime.uds.lock().unwrap_or_else(|e| e.into_inner()) = Some(uds_srv);
+                    }
+                }
                 let info = srv.info();
                 *runtime
                     .http_last_error
@@ -2060,6 +2544,13 @@ pub extern "C" fn trove_ingest_http_stop(rt: *mut TroveIngestRuntime) {
             return;
         }
         let runtime = unsafe { &*rt };
+        #[cfg(unix)]
+        {
+            let mut ug = runtime.uds.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(mut bus) = ug.take() {
+                bus.stop();
+            }
+        }
         let stopped = {
             let mut hg = runtime.http.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(mut srv) = hg.take() {
@@ -2131,11 +2622,54 @@ pub extern "C" fn trove_ingest_status_json(rt: *const TroveIngestRuntime) -> *mu
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let http_json = {
+        let (http_json, pairing_json) = {
             let hg = runtime.http.lock().unwrap_or_else(|e| e.into_inner());
             let info_opt = hg.as_ref().map(LoopbackHttpServer::info);
-            http_status_json(info_opt.as_ref(), Some(0), Some(http_err), true)
+            let pair_opt = hg.as_ref().and_then(LoopbackHttpServer::active_pairing_pin);
+            let p_json = match pair_opt {
+                Some(p) => json!({
+                    "active": true,
+                    "pin": p.pin,
+                    "expiresAtMs": p.expires_at_ms,
+                    "ttlSeconds": p.ttl_seconds,
+                }),
+                None => json!({
+                    "active": false,
+                    "pin": Value::Null,
+                    "expiresAtMs": Value::Null,
+                    "ttlSeconds": PIN_PAIRING_TTL_SECS,
+                }),
+            };
+            (
+                http_status_json(info_opt.as_ref(), Some(0), Some(http_err), true),
+                p_json,
+            )
         };
+        #[cfg(unix)]
+        let bus_json = {
+            let ug = runtime.uds.lock().unwrap_or_else(|e| e.into_inner());
+            match ug.as_ref().map(UdsBusServer::info) {
+                Some(bi) => json!({
+                    "running": bi.running,
+                    "socketPath": bi.socket_path,
+                    "subscribers": bi.subscribers,
+                    "latestSeq": bi.latest_seq,
+                }),
+                None => json!({
+                    "running": false,
+                    "socketPath": Value::Null,
+                    "subscribers": 0,
+                    "latestSeq": runtime.shared.event_bus.latest_seq(),
+                }),
+            }
+        };
+        #[cfg(not(unix))]
+        let bus_json = json!({
+            "running": false,
+            "socketPath": Value::Null,
+            "subscribers": 0,
+            "latestSeq": 0,
+        });
         let lib_json = if let Some(bound) = runtime.shared.bound_snapshot() {
             let l = bound.inner.read_lib();
             json!({
@@ -2162,6 +2696,8 @@ pub extern "C" fn trove_ingest_status_json(rt: *const TroveIngestRuntime) -> *mu
         into_c_string(
             json!({
                 "http": http_json,
+                "bus": bus_json,
+                "pairing": pairing_json,
                 "library": lib_json,
                 "watch": watch_status_value(&watch_st),
                 "recentImports": recent,
@@ -2195,6 +2731,9 @@ pub extern "C" fn trove_ingest_collect_json(
                 false,
             ) {
                 Ok(data) => into_c_string(json!({"status": "success", "data": data}).to_string()),
+                Err((_, trove_write::response::COMMITTED_REFRESH_FAILED, msg)) => {
+                    crate::ffi_util::json_committed_err(&msg)
+                }
                 Err((_, _, msg)) => json_err_str(&msg),
             }
         },

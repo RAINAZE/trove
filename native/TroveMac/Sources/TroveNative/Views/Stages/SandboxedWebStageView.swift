@@ -1354,13 +1354,15 @@ private struct SandboxedWKWebViewHost: NSViewRepresentable {
     let onFrameProgress: ((Double, Double) -> Void)?
     let onRiveStateMachineDetected: ((String) -> Void)?
     let onRuleListFailure: ((String) -> Void)?
+    let onRequestExternalURL: ((URL) -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             site: site,
             onFrameProgress: onFrameProgress,
             onRiveStateMachineDetected: onRiveStateMachineDetected,
-            onRuleListFailure: onRuleListFailure
+            onRuleListFailure: onRuleListFailure,
+            onRequestExternalURL: onRequestExternalURL
         )
     }
 
@@ -1389,6 +1391,7 @@ private struct SandboxedWKWebViewHost: NSViewRepresentable {
         coord.onFrameProgress = onFrameProgress
         coord.onRiveStateMachineDetected = onRiveStateMachineDetected
         coord.onRuleListFailure = onRuleListFailure
+        coord.onRequestExternalURL = onRequestExternalURL
         coord.pendingPlaying = isPlaying
         coord.pendingSpeed = playbackSpeed
         coord.pendingLoop = isLooping
@@ -1430,6 +1433,7 @@ private struct SandboxedWKWebViewHost: NSViewRepresentable {
         var onFrameProgress: ((Double, Double) -> Void)?
         var onRiveStateMachineDetected: ((String) -> Void)?
         var onRuleListFailure: ((String) -> Void)?
+        var onRequestExternalURL: ((URL) -> Void)?
 
         private var currentSite: SandboxedVirtualSite
         private var lastAppliedPlaying: Bool?
@@ -1440,13 +1444,15 @@ private struct SandboxedWKWebViewHost: NSViewRepresentable {
             site: SandboxedVirtualSite,
             onFrameProgress: ((Double, Double) -> Void)?,
             onRiveStateMachineDetected: ((String) -> Void)?,
-            onRuleListFailure: ((String) -> Void)?
+            onRuleListFailure: ((String) -> Void)?,
+            onRequestExternalURL: ((URL) -> Void)?
         ) {
             self.currentSite = site
             self.schemeHandler = TroveSandboxSchemeHandler(site: site)
             self.onFrameProgress = onFrameProgress
             self.onRiveStateMachineDetected = onRiveStateMachineDetected
             self.onRuleListFailure = onRuleListFailure
+            self.onRequestExternalURL = onRequestExternalURL
             super.init()
         }
 
@@ -1585,7 +1591,7 @@ private struct SandboxedWKWebViewHost: NSViewRepresentable {
 
             decisionHandler(.cancel)
             if navigationAction.navigationType == .linkActivated {
-                promptOpenExternalURL(url)
+                promptOpenExternalURL(url, in: webView.window)
             }
         }
 
@@ -1598,26 +1604,15 @@ private struct SandboxedWKWebViewHost: NSViewRepresentable {
             windowFeatures: WKWindowFeatures
         ) -> WKWebView? {
             if let url = navigationAction.request.url {
-                promptOpenExternalURL(url)
+                promptOpenExternalURL(url, in: webView.window)
             }
             return nil
         }
 
-        private func promptOpenExternalURL(_ url: URL) {
+        private func promptOpenExternalURL(_ url: URL, in window: NSWindow?) {
             guard SandboxedWebPolicy.isSafeExternalBrowserURL(url) else { return }
-            let alert = NSAlert()
-            alert.alertStyle = .informational
-            alert.messageText = TroveL10n.t("sandbox.external_link.title", fallback: "在外部浏览器中打开链接？")
-            alert.informativeText = TroveL10n.f(
-                "sandbox.external_link.body",
-                fallback: "Trove 预览沙箱已完全断网并拦截了外部跳转。是否信任并在默认浏览器中打开：\n%@",
-                url.absoluteString
-            )
-            alert.addButton(withTitle: TroveL10n.t("sandbox.external_link.open", fallback: "在浏览器打开"))
-            alert.addButton(withTitle: TroveL10n.t("common.cancel", fallback: "取消"))
-            if alert.runModal() == .alertFirstButtonReturn {
-                NSWorkspace.shared.open(url)
-            }
+            _ = window
+            onRequestExternalURL?(url)
         }
     }
 }
@@ -1665,6 +1660,7 @@ struct SandboxedWebStageView: View {
     @ViewState private var backdrop: BackdropStyle = .dark
     @ViewState private var showRuntimeGuide: Bool = false
     @ViewState private var statusNotice: String? = nil
+    @ViewState private var pendingExternalURL: URL? = nil
     @ViewState private var loadTask: Task<Void, Never>? = nil
 
     init(assetPath: String, kind: SandboxedWebKind, title: String, subtitle: String? = nil) {
@@ -1731,6 +1727,9 @@ struct SandboxedWebStageView: View {
                         },
                         onRuleListFailure: { reason in
                             ruleListFailureReason = reason
+                        },
+                        onRequestExternalURL: { url in
+                            pendingExternalURL = url
                         }
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1762,6 +1761,30 @@ struct SandboxedWebStageView: View {
             }
         }
         .onDisappear { loadTask?.cancel() }
+        .alert(
+            TroveL10n.t("sandbox.external_link.title", fallback: "在外部浏览器中打开链接？"),
+            isPresented: Binding(
+                get: { pendingExternalURL != nil },
+                set: { if !$0 { pendingExternalURL = nil } }
+            ),
+            presenting: pendingExternalURL
+        ) { url in
+            Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {
+                pendingExternalURL = nil
+            }
+            Button(TroveL10n.t("sandbox.external_link.open", fallback: "在浏览器打开")) {
+                pendingExternalURL = nil
+                NSWorkspace.shared.open(url)
+            }
+        } message: { url in
+            Text(
+                TroveL10n.f(
+                    "sandbox.external_link.body",
+                    fallback: "Trove 预览沙箱已完全断网并拦截了外部跳转。是否信任并在默认浏览器中打开：\n%@",
+                    url.absoluteString
+                )
+            )
+        }
     }
 
     // MARK: - Subviews
@@ -1863,8 +1886,16 @@ struct SandboxedWebStageView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
-            .accessibilityLabel(isPlaying ? "暂停播放" : "开始播放")
-            .help(isPlaying ? "暂停播放" : "开始播放")
+            .accessibilityLabel(
+                isPlaying
+                    ? TroveL10n.t("sandbox.transport.pause", fallback: "暂停播放")
+                    : TroveL10n.t("sandbox.transport.play", fallback: "开始播放")
+            )
+            .help(
+                isPlaying
+                    ? TroveL10n.t("sandbox.transport.pause", fallback: "暂停播放")
+                    : TroveL10n.t("sandbox.transport.play", fallback: "开始播放")
+            )
 
             if !isRive {
                 let loopLabel = TroveL10n.t("sandbox.loop_toggle", fallback: "切换循环播放")
@@ -2169,6 +2200,7 @@ struct SandboxedWebStageView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
                             .help(TroveL10n.t("sandbox.runtime.copy_url", fallback: "复制下载链接"))
+                            .accessibilityLabel(TroveL10n.t("sandbox.runtime.copy_url", fallback: "复制下载链接"))
 
                             Button {
                                 if let u = URL(string: item.urlString) {
@@ -2306,22 +2338,22 @@ struct SandboxedWebStageView: View {
         let items: [(String, String)] = {
             var out: [(String, String)] = []
             if let w = p.width, let h = p.height, w > 0, h > 0 {
-                out.append(("画布尺寸", "\(w) × \(h)"))
+                out.append((TroveL10n.t("sandbox.meta.canvas_size", fallback: "画布尺寸"), "\(w) × \(h)"))
             }
             if let fps = p.fps, fps > 0 {
-                out.append(("帧率", String(format: "%.1f fps", fps)))
+                out.append((TroveL10n.t("sandbox.meta.fps", fallback: "帧率"), String(format: "%.1f fps", fps)))
             }
             if let dur = p.durationSec, dur > 0 {
-                out.append(("时长", String(format: "%.2f s", dur)))
+                out.append((TroveL10n.t("sandbox.meta.duration", fallback: "时长"), String(format: "%.2f s", dur)))
             }
             if let layers = p.layerCount {
-                out.append(("图层数", "\(layers)"))
+                out.append((TroveL10n.t("sandbox.meta.layers", fallback: "图层数"), "\(layers)"))
             }
             if let ver = p.versionString, !ver.isEmpty {
-                out.append(("格式版本", ver))
+                out.append((TroveL10n.t("sandbox.meta.format_version", fallback: "格式版本"), ver))
             }
             if p.fileSizeBytes > 0 {
-                out.append(("文件大小", TroveFormat.formatStorageBytes(p.fileSizeBytes)))
+                out.append((TroveL10n.t("sandbox.meta.file_size", fallback: "文件大小"), TroveFormat.formatStorageBytes(p.fileSizeBytes)))
             }
             return out
         }()
@@ -2422,8 +2454,8 @@ struct SandboxedWebStageView: View {
         panel.allowsMultipleSelection = true
         panel.title = TroveL10n.t("sandbox.runtime.panel_title", fallback: "选择本地沙箱运行时文件或目录")
         panel.message = kind == .rive
-            ? "请选择本地 rive.js 与 rive.wasm（或包含它们的文件夹），将复制至库外 STATE_DIR/runtimes/。"
-            : "请选择本地 lottie.min.js（或包含它的文件夹），将复制至库外 STATE_DIR/runtimes/。"
+            ? TroveL10n.t("sandbox.runtime.pick_rive_msg", fallback: "请选择本地 rive.js 与 rive.wasm（或包含它们的文件夹），将安全存放在本机应用支持目录中。")
+            : TroveL10n.t("sandbox.runtime.pick_lottie_msg", fallback: "请选择本地 lottie.min.js（或包含它的文件夹），将安全存放在本机应用支持目录中。")
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         do {
             let ready = try SandboxedRuntimeResolver.importLocalRuntime(urls: panel.urls, for: kind)
@@ -2432,8 +2464,8 @@ struct SandboxedWebStageView: View {
                 reloadSandbox()
             } else {
                 statusNotice = kind == .rive
-                    ? "未在所选内容中同时找到 rive.js 与 rive.wasm。"
-                    : "未在所选内容中找到 lottie.min.js。"
+                    ? TroveL10n.t("sandbox.runtime.missing_rive_err", fallback: "未在所选内容中同时找到 rive.js 与 rive.wasm。")
+                    : TroveL10n.t("sandbox.runtime.missing_lottie_err", fallback: "未在所选内容中找到 lottie.min.js。")
             }
         } catch {
             statusNotice = error.localizedDescription

@@ -1,0 +1,346 @@
+{
+  "quickjump.create_file": {
+    "en": "Create “%@” and file selection",
+    "zh-Hans": "新建「%@」并归档所选"
+  },
+  "quickjump.create_file_hint": {
+    "en": "Create at the top level and keep existing folders. Undo filing and creation separately.",
+    "zh-Hans": "在顶层创建，保留已有归属。建夹和归档可分步撤销。"
+  },
+  "quickjump.create_missing_id": {
+    "en": "Folder created without a returned ID. The selection has not been filed.",
+    "zh-Hans": "已建夹，未取得新文件夹 ID，素材尚未归档。"
+  },
+  "filing.replace.title": {
+    "en": "Move %1$lld items to “%2$@”?",
+    "zh-Hans": "将 %1$lld 项移到「%2$@」？"
+  },
+  "filing.replace.detail": {
+    "en": "Remove the selection from %lld folders. Press ⌘↩ to move or Esc to cancel. Use Add to keep existing folders.",
+    "zh-Hans": "将从 %lld 个文件夹移出所选素材。按 ⌘↩ 确认移动，按 Esc 取消。若想保留原归属，请取消后用普通回车添加。"
+  },
+  "filing.replace.move": {
+    "en": "Remove and Move",
+    "zh-Hans": "移出并归档"
+  },
+  "organize.all": {
+    "en": "All",
+    "zh-Hans": "全部"
+  },
+  "organize.apply": {
+    "en": "Apply changes",
+    "zh-Hans": "应用修改"
+  },
+  "organize.approval_scope": {
+    "en": "%1$lld actions · %2$lld assets",
+    "zh-Hans": "%1$lld 条操作 · %2$lld 项素材"
+  },
+  "organize.approve_rule": {
+    "en": "Apply to %lld checked assets",
+    "zh-Hans": "应用勾选的 %lld 项"
+  },
+  "organize.approve_scope": {
+    "en": "Approve %1$lld actions · %2$lld assets",
+    "zh-Hans": "批准 %1$lld 条操作 · %2$lld 项素材"
+  },
+  "organize.automatic": {
+    "en": "Only additions and empty fields are automatic. Rating or flag replacements, exclusive folder removals and conflicting rules hold the entire asset for approval.",
+    "zh-Hans": "自动添加或填写空值。覆盖评分、审片标记、移出互斥文件夹及规则冲突会保留整项修改，等你确认。"
+  },
+  "organize.batch_done": {
+    "en": "Processed %1$lld / %2$lld · %3$lld previews · %4$lld unavailable or restricted",
+    "zh-Hans": "已处理 %1$lld / %2$lld · 预览 %3$lld · 不可用或受限 %4$lld"
+  },
+  "organize.blocked": {
+    "en": "Unavailable. Check the target folder, rule actions, and Trash.",
+    "zh-Hans": "不可执行，请检查目标文件夹、动作或废纸篓状态。"
+  },
+  "organize.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "organize.cancelled": {
+    "en": "Counting stopped",
+    "zh-Hans": "已停止统计"
+  },
+  "organize.changed": {
+    "en": "Assets changed. Refresh and try again.",
+    "zh-Hans": "素材已变化，请刷新后重试。"
+  },
+  "organize.clear_conditions": {
+    "en": "Clear",
+    "zh-Hans": "清除"
+  },
+  "organize.combine": {
+    "en": "Match any or all conditions in a group, or exclude the group. All groups are combined with the filters above.",
+    "zh-Hans": "组内任选或全部匹配，可排除整组。每组均与上方条件叠加。"
+  },
+  "organize.conditions": {
+    "en": "Rule condition groups",
+    "zh-Hans": "规则条件组"
+  },
+  "organize.conflict": {
+    "en": "Conflicts with another rule",
+    "zh-Hans": "与其他规则冲突"
+  },
+  "organize.copy": {
+    "en": "Copy name",
+    "zh-Hans": "复制名称"
+  },
+  "organize.counts": {
+    "en": "%1$lld matches · %2$lld safe · %3$lld for review · %4$lld unchanged · %5$lld blocked",
+    "zh-Hans": "命中 %1$lld · 可直接应用 %2$lld · 需确认 %3$lld · 已一致 %4$lld · 不可执行 %5$lld"
+  },
+  "organize.dismiss_review": {
+    "en": "Skip outstanding items",
+    "zh-Hans": "跳过待处理项"
+  },
+  "organize.dry_run": {
+    "en": "Preview and review…",
+    "zh-Hans": "试运行与核对…"
+  },
+  "organize.edit_conditions": {
+    "en": "Edit conditions…",
+    "zh-Hans": "编辑条件…"
+  },
+  "organize.file": {
+    "en": "Add missing folder memberships…",
+    "zh-Hans": "补齐文件夹归属…"
+  },
+  "organize.fill": {
+    "en": "Fill %lld missing values",
+    "zh-Hans": "补齐缺少的 %lld 项"
+  },
+  "organize.fill_flags": {
+    "en": "Flag only the %lld unmarked assets",
+    "zh-Hans": "只标记未审的 %lld 项"
+  },
+  "organize.fill_scores": {
+    "en": "Rate only the %lld unrated assets",
+    "zh-Hans": "只填写未评分的 %lld 项"
+  },
+  "organize.filter_preview": {
+    "en": "Filter preview only",
+    "zh-Hans": "仅筛选预览"
+  },
+  "organize.find": {
+    "en": "Find assets",
+    "zh-Hans": "查找素材"
+  },
+  "organize.flags": {
+    "en": "View by flag",
+    "zh-Hans": "按审片查看"
+  },
+  "organize.groups": {
+    "en": "%lld additional condition groups",
+    "zh-Hans": "%lld 组附加条件"
+  },
+  "organize.have": {
+    "en": "View %lld with this value",
+    "zh-Hans": "查看已有的 %lld 项"
+  },
+  "organize.hidden": {
+    "en": "Your selection includes locked assets. Select the visible assets again.",
+    "zh-Hans": "选区包含已锁定的素材，请重新选择。"
+  },
+  "organize.import_filters": {
+    "en": "Use current filters",
+    "zh-Hans": "使用当前筛选"
+  },
+  "organize.lack": {
+    "en": "View %lld missing this value",
+    "zh-Hans": "查看缺少的 %lld 项"
+  },
+  "organize.legend": {
+    "en": "Select by name or count · ＋ Fill · − Remove",
+    "zh-Hans": "名称与数量可查看选区 · ＋ 补齐 · − 移除"
+  },
+  "organize.less": {
+    "en": "Show less",
+    "zh-Hans": "收起"
+  },
+  "organize.limited": {
+    "en": "Only the first %1$lld differences are included. Approval covers all %2$lld assets.",
+    "zh-Hans": "提案仅提供前 %1$lld 项的差异，审批将涉及全部 %2$lld 项。"
+  },
+  "organize.manual": {
+    "en": "Current view preview · Only checked assets will change. Changes requiring confirmation start unchecked.",
+    "zh-Hans": "当前视图试运行 · 仅勾选的素材会写入，风险项默认不勾选。"
+  },
+  "organize.more": {
+    "en": "Show all %lld",
+    "zh-Hans": "展开全部 %lld 项"
+  },
+  "organize.no_longer": {
+    "en": "Asset no longer matches, is locked, or is unavailable.",
+    "zh-Hans": "素材已不匹配、锁定或不可用。"
+  },
+  "organize.no_matches": {
+    "en": "No matching tags or folders",
+    "zh-Hans": "没有符合条件的标签或文件夹"
+  },
+  "organize.no_write": {
+    "en": "No change",
+    "zh-Hans": "不写入"
+  },
+  "organize.partial": {
+    "en": "Partial",
+    "zh-Hans": "部分"
+  },
+  "organize.pause": {
+    "en": "Pause",
+    "zh-Hans": "暂停"
+  },
+  "organize.pending": {
+    "en": "Pending rule changes",
+    "zh-Hans": "待确认的规则修改"
+  },
+  "organize.pending_scope": {
+    "en": "This preview covers previously unresolved assets. Applying skips unchecked changes.",
+    "zh-Hans": "仅重新核对上次待处理的素材。应用后，未勾选的修改将跳过。"
+  },
+  "organize.preview": {
+    "en": "Review changes",
+    "zh-Hans": "核对本次修改"
+  },
+  "organize.preview_only": {
+    "en": "Focus only filters the preview. Each checked operation approves all of its assets.",
+    "zh-Hans": "聚焦只筛选预览，不改变审批范围。勾选一条操作会批准该操作涉及的全部素材。"
+  },
+  "organize.progress": {
+    "en": "Counting %1$lld / %2$lld",
+    "zh-Hans": "正在统计 %1$lld / %2$lld"
+  },
+  "organize.read_failed": {
+    "en": "Unable to read asset information.",
+    "zh-Hans": "无法读取素材信息。"
+  },
+  "organize.refresh": {
+    "en": "Refresh counts and reorder",
+    "zh-Hans": "刷新统计并重新排序"
+  },
+  "organize.regenerate": {
+    "en": "Create new proposal",
+    "zh-Hans": "生成新提案"
+  },
+  "organize.remove": {
+    "en": "Remove only from the %lld that have it",
+    "zh-Hans": "仅从已有的 %lld 项移除"
+  },
+  "organize.rename": {
+    "en": "Rename or merge in selection…",
+    "zh-Hans": "在选区内重命名或合并…"
+  },
+  "organize.rename_scope": {
+    "en": "All %1$lld assets · %2$lld per batch · %3$lld batches",
+    "zh-Hans": "全部 %1$lld 项 · 每批 %2$lld 项 · 共 %3$lld 批"
+  },
+  "organize.rename_title": {
+    "en": "Replace “%@” within the selection only · %lld assets",
+    "zh-Hans": "仅在选区内替换「%@」· %lld 项"
+  },
+  "organize.replace": {
+    "en": "Replace",
+    "zh-Hans": "替换"
+  },
+  "organize.rerun": {
+    "en": "Run again",
+    "zh-Hans": "重新试运行"
+  },
+  "organize.resume": {
+    "en": "Resume remaining batches",
+    "zh-Hans": "继续未完成的批次"
+  },
+  "organize.review_n": {
+    "en": "Review %lld…",
+    "zh-Hans": "核对 %lld 项…"
+  },
+  "organize.risk": {
+    "en": "Review",
+    "zh-Hans": "需确认"
+  },
+  "organize.safe": {
+    "en": "Safe",
+    "zh-Hans": "可直接应用"
+  },
+  "organize.same": {
+    "en": "Already matches",
+    "zh-Hans": "已一致"
+  },
+  "organize.save_list": {
+    "en": "Save results as a work list",
+    "zh-Hans": "将列表保存为工作清单"
+  },
+  "organize.scores": {
+    "en": "View by rating",
+    "zh-Hans": "按评分查看"
+  },
+  "organize.search": {
+    "en": "Find tags or folders",
+    "zh-Hans": "查找标签或文件夹"
+  },
+  "organize.select_visible": {
+    "en": "Check available items in list",
+    "zh-Hans": "勾选列表可执行项"
+  },
+  "organize.shared": {
+    "en": "Shared",
+    "zh-Hans": "共有"
+  },
+  "organize.split": {
+    "en": "Split by asset into a new proposal",
+    "zh-Hans": "按素材拆分并生成新提案"
+  },
+  "organize.split_explain": {
+    "en": "This operation will be split into %lld asset operations. Other operations will be retained. The original proposal will be archived. No assets will be written. All operations start unchecked.",
+    "zh-Hans": "这条操作将按 %lld 项素材拆分，其他操作保留。原提案将归档，新提案默认不勾选。此次不会写入素材。"
+  },
+  "organize.stale_proposal": {
+    "en": "The proposal or approval scope changed. Refresh and review it again.",
+    "zh-Hans": "提案或审批范围已变化，请刷新后核对。"
+  },
+  "organize.stop": {
+    "en": "Stop counting",
+    "zh-Hans": "停止统计"
+  },
+  "organize.target": {
+    "en": "Enter a new or existing tag to rename or merge",
+    "zh-Hans": "输入新标签或已有标签进行合并"
+  },
+  "organize.unavailable": {
+    "en": "%lld assets no longer match, are locked or are unavailable. These will be skipped.",
+    "zh-Hans": "%lld 项已不匹配、锁定或不可用，将跳过。"
+  },
+  "organize.unchanged": {
+    "en": "All selected assets already have this value.",
+    "zh-Hans": "所选素材均已具备，无需修改。"
+  },
+  "organize.unknown": {
+    "en": "%lld additional assets of unknown size",
+    "zh-Hans": "另有 %lld 项大小未知"
+  },
+  "organize.unrated": {
+    "en": "Unrated",
+    "zh-Hans": "未评分"
+  },
+  "organize.unselect": {
+    "en": "Uncheck all",
+    "zh-Hans": "取消所有勾选"
+  },
+  "organize.unsplit": {
+    "en": "This operation must be approved as a whole.",
+    "zh-Hans": "此操作需整体审批，无法按素材拆分。"
+  },
+  "organize.unsupported": {
+    "en": "There are no filters to save or some filters are unsupported. Your rule is unchanged.",
+    "zh-Hans": "当前没有筛选，或包含无法保存的条件。原规则未改变。"
+  },
+  "organize.use": {
+    "en": "Use conditions",
+    "zh-Hans": "使用这些条件"
+  },
+  "organize.waiting": {
+    "en": "%lld changes need approval in Smart Rules.",
+    "zh-Hans": "规则中有 %lld 项修改需要确认，请在智能规则中查看。"
+  }
+}

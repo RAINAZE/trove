@@ -12,9 +12,6 @@ pub mod tokenizer;
 pub mod vec_ffi;
 pub mod write_ffi;
 
-#[cfg(test)]
-mod tests;
-
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -141,7 +138,7 @@ impl TroveLibInner {
     pub(crate) fn cached_is_writable_with_lib(&self, lib: &Library, force_refresh: bool) -> bool {
         let store_blocked = lib.store.as_ref().is_some_and(|mtx| {
             let s = mtx.lock().unwrap_or_else(|e| e.into_inner());
-            s.has_sync_conflict() || !s.is_writable()
+            !s.is_writable()
         });
         if !lib.is_writable_state() || store_blocked {
             let mut guard = self.writable_cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -174,7 +171,8 @@ impl TroveLib {
     }
 
     #[inline]
-    pub(crate) fn read_lib(&self) -> RwLockReadGuard<'_, Library> {
+    #[doc(hidden)]
+    pub fn read_lib(&self) -> RwLockReadGuard<'_, Library> {
         self.inner.read_lib()
     }
 
@@ -194,7 +192,8 @@ impl TroveLib {
     }
 
     #[inline]
-    pub(crate) fn lock_write(&self) -> MutexGuard<'_, ()> {
+    #[doc(hidden)]
+    pub fn lock_write(&self) -> MutexGuard<'_, ()> {
         self.inner.lock_write()
     }
 
@@ -209,12 +208,37 @@ impl TroveLib {
     }
 }
 
+enum QueryPositions {
+    Dense(Box<[u32]>),
+    Sparse(HashMap<u32, u32>),
+}
+
 pub struct TroveQuery {
     pub(crate) indices: Vec<usize>,
     pub(crate) max_idx: usize,
     pub(crate) total: usize,
     pub(crate) total_bytes: u64,
-    pub(crate) pos_map: OnceLock<HashMap<u32, u32>>,
+    pos_map: OnceLock<QueryPositions>,
+}
+
+impl TroveQuery {
+    #[doc(hidden)]
+    pub fn from_raw_indices(indices: Vec<usize>) -> Self {
+        let max_idx = indices.iter().copied().max().unwrap_or(0);
+        let total = indices.len();
+        Self {
+            indices,
+            max_idx,
+            total,
+            total_bytes: 0,
+            pos_map: OnceLock::new(),
+        }
+    }
+}
+
+#[doc(hidden)]
+pub fn guard_panic<T, F: FnOnce() -> T>(fallback: T, f: F) -> T {
+    ffi_util::ffi_guard(fallback, f)
 }
 
 #[repr(C)]
@@ -308,7 +332,7 @@ pub(crate) fn reload_under_write_lock(handle: &TroveLib) -> bool {
             s.set_device_info(dev_id, host_name);
         }
     }
-    *handle.write_lib() = fresh;
+    handle.write_lib().replace_after_reload(fresh);
     invalidate_writable_cache(handle);
     true
 }
@@ -581,6 +605,21 @@ pub extern "C" fn trove_lib_reload(lib: *mut TroveLib) -> bool {
     })
 }
 
+fn top_counts<'a>(
+    counts: impl IntoIterator<Item = (&'a str, usize)>,
+    limit: usize,
+    key: &str,
+) -> Vec<Value> {
+    let mut rows: Vec<_> = counts.into_iter().collect();
+    let rank = |a: &(&str, usize), b: &(&str, usize)| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0));
+    if rows.len() > limit {
+        rows.select_nth_unstable_by(limit, rank);
+        rows.truncate(limit);
+    }
+    rows.sort_unstable_by(rank);
+    rows.into_iter().map(|(name, count)| json!({(key): name, "count": count})).collect()
+}
+
 #[no_mangle]
 pub extern "C" fn trove_lib_summary_json(lib: *const TroveLib) -> *mut c_char {
     ffi_guard(std::ptr::null_mut(), || {
@@ -589,20 +628,8 @@ pub extern "C" fn trove_lib_summary_json(lib: *const TroveLib) -> *mut c_char {
         }
         let handle = unsafe { &*lib };
         let l = handle.read_lib();
-        let mut tags: Vec<(&String, &usize)> = l.tag_counts.iter().collect();
-        tags.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-        let tags_json: Vec<Value> = tags
-            .into_iter()
-            .take(5000)
-            .map(|(k, v)| json!({"name": k, "count": v}))
-            .collect();
-        let mut exts: Vec<(&String, &usize)> = l.exts.iter().collect();
-        exts.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-        let exts_json: Vec<Value> = exts
-            .into_iter()
-            .take(80)
-            .map(|(k, v)| json!({"ext": k, "count": v}))
-            .collect();
+        let tags_json = top_counts(l.tag_counts.iter().map(|(k, &v)| (k.as_str(), v)), 5000, "name");
+        let exts_json = top_counts(l.exts.iter().map(|(k, &v)| (k.as_str(), v)), 80, "ext");
 
         let mut fmt_totals: HashMap<&'static str, usize> = HashMap::new();
         for (ext, &cnt) in &l.exts {
@@ -941,29 +968,55 @@ fn write_item_caption(
     }
 }
 
+/// C-ABI v1 runtime negotiation & struct-layout handshake metadata (`sizeof == 40`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TroveAbiInfo {
+    pub struct_size: u32,
+    pub abi_major: u32,
+    pub abi_minor: u32,
+    pub schema_version: u32,
+    pub feature_flags: u64,
+    pub rect_v4_size: u32,
+    pub params_v3_size: u32,
+    pub summary_v4_size: u32,
+    pub _reserved: u32,
+}
+
+pub const TROVE_ABI_FEATURE_V4_LAYOUT_EX: u64 = 1 << 0;
+pub const TROVE_ABI_FEATURE_VEC_BINARY: u64 = 1 << 1;
+pub const TROVE_ABI_FEATURE_CLI_RUN: u64 = 1 << 2;
+pub const TROVE_ABI_FEATURE_SCHEMA_V4: u64 = 1 << 3;
+pub const TROVE_ABI_FEATURE_BM25_FTS5: u64 = 1 << 4;
+
+/// Populate caller-owned `TroveAbiInfo` with C-ABI v1 version, Schema v4 version,
+/// feature bitmask, and compile-time struct byte sizes for runtime ABI verification.
 #[no_mangle]
-pub extern "C" fn trove_item_caption_utf8(
-    lib: *const TroveLib,
-    item_idx: u32,
-    include_name: bool,
-    include_dims: bool,
-    include_size: bool,
-) -> *mut c_char {
-    ffi_guard(std::ptr::null_mut(), || {
-        if lib.is_null() {
-            return std::ptr::null_mut();
+pub extern "C" fn trove_abi_info(out_info: *mut TroveAbiInfo) -> bool {
+    ffi_guard(false, || {
+        if out_info.is_null() {
+            set_last_error("invalid_arg", "trove_abi_info: null out_info", None);
+            return false;
         }
-        let handle = unsafe { &*lib };
-        let l = handle.read_lib();
-        let Some(rec) = l.records.get(item_idx as usize) else {
-            return std::ptr::null_mut();
+        let info = TroveAbiInfo {
+            struct_size: std::mem::size_of::<TroveAbiInfo>() as u32,
+            abi_major: 1,
+            abi_minor: 0,
+            schema_version: trove_store::SCHEMA_VERSION as u32,
+            feature_flags: TROVE_ABI_FEATURE_V4_LAYOUT_EX
+                | TROVE_ABI_FEATURE_VEC_BINARY
+                | TROVE_ABI_FEATURE_CLI_RUN
+                | TROVE_ABI_FEATURE_SCHEMA_V4
+                | TROVE_ABI_FEATURE_BM25_FTS5,
+            rect_v4_size: std::mem::size_of::<TroveCardRectV4>() as u32,
+            params_v3_size: std::mem::size_of::<TroveLayoutParamsV3>() as u32,
+            summary_v4_size: std::mem::size_of::<TroveLayoutSummaryV4>() as u32,
+            _reserved: 0,
         };
-        let mut out = String::with_capacity(64);
-        write_item_caption(&mut out, rec, include_name, include_dims, include_size);
-        if out.is_empty() {
-            return std::ptr::null_mut();
+        unsafe {
+            *out_info = info;
         }
-        into_c_string(out)
+        true
     })
 }
 

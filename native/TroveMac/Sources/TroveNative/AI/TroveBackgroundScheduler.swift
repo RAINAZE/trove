@@ -36,33 +36,33 @@ enum BackgroundTaskKind: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var label: String {
         switch self {
-        case .semanticIndex: return "语义索引"
-        case .faceScan: return "人物识别"
-        case .ocr: return "文字识别 (OCR)"
-        case .featurePrint: return "视觉特征"
-        case .smartCulling: return "AI 辅助审片"
-        case .vlmEnrichment: return "Local VLM 理解"
-        case .modelDownload: return "模型下载"
-        case .l0Bake: return "L0 缩略图烘焙"
-        case .inPlaceReconcile: return "原位目录对账"
-        case .silentIncremental: return "后台静默增量索引"
-        case .libraryCreate: return "新建资源库"
-        case .libraryOpen: return "索引资源库"
-        case .libraryMount: return "挂载并扫描文件夹"
-        case .libraryMigrate: return "迁移资源库"
-        case .importAssets: return "导入素材"
-        case .applePhotosSync: return "同步 Apple 照片"
-        case .applePhotosImport: return "导入 Apple 照片"
-        case .exportAssets: return "导出素材"
-        case .duplicateScan: return "查重扫描"
-        case .duplicateMerge: return "合并重复素材"
-        case .cloudHydrate: return "iCloud 下载"
-        case .cloudMigrate: return "iCloud 迁移"
-        case .cloudConflict: return "解决同步冲突"
-        case .audioTranscribe: return "端侧语音转写"
-        case .maintenance: return "资源库维护"
-        case .batchOperation: return "批量处理"
-        case .custom: return "后台任务"
+        case .semanticIndex: return TroveL10n.t("aistudio.store.sem_title", fallback: "语义索引")
+        case .faceScan: return TroveL10n.t("intelligence.popover.people.title", fallback: "人物识别")
+        case .ocr: return TroveL10n.t("aistudio.ocr.title", fallback: "图内文字识别 (OCR)")
+        case .featurePrint: return TroveL10n.t("task.vision", fallback: "视觉特征指纹")
+        case .smartCulling: return TroveL10n.t("aistudio.sched.opt_cull", fallback: "AI 辅助审片")
+        case .vlmEnrichment: return TroveL10n.t("ai.task.vlm", fallback: "Local VLM 理解")
+        case .modelDownload: return TroveL10n.t("task.model_download", fallback: "下载本地 AI 模型")
+        case .l0Bake: return TroveL10n.t("ai.task.thumbnails", fallback: "L0 缩略图烘焙")
+        case .inPlaceReconcile: return TroveL10n.t("task.reconcile", fallback: "原位目录对账")
+        case .silentIncremental: return TroveL10n.t("ai.task.incremental", fallback: "后台静默增量索引")
+        case .libraryCreate: return TroveL10n.t("task.library_create", fallback: "新建资源库")
+        case .libraryOpen: return TroveL10n.t("task.library_open", fallback: "正在打开与索引资源库")
+        case .libraryMount: return TroveL10n.t("task.library_mount", fallback: "挂载并扫描本地文件夹")
+        case .libraryMigrate: return TroveL10n.t("ai.task.migrate", fallback: "迁移资源库")
+        case .importAssets: return TroveL10n.t("libio.s2.reason.import_assets", fallback: "导入素材")
+        case .applePhotosSync: return TroveL10n.t("task.apple_photos_sync", fallback: "同步 Apple 照片索引")
+        case .applePhotosImport: return TroveL10n.t("task.apple_photos_import", fallback: "从 Apple 照片导入相簿")
+        case .exportAssets: return TroveL10n.t("task.export_files", fallback: "导出素材文件")
+        case .duplicateScan: return TroveL10n.t("task.dup_scan", fallback: "扫描重复与相似素材")
+        case .duplicateMerge: return TroveL10n.t("task.dup_merge", fallback: "合并重复素材组")
+        case .cloudHydrate: return TroveL10n.t("task.cloud_hydrate", fallback: "从 iCloud 下载素材")
+        case .cloudMigrate: return TroveL10n.t("task.cloud_migrate", fallback: "iCloud 资源库迁移")
+        case .cloudConflict: return TroveL10n.t("task.cloud_conflict", fallback: "恢复云同步冲突")
+        case .audioTranscribe: return TroveL10n.t("task.audio_transcribe", fallback: "端侧语音转写")
+        case .maintenance: return TroveL10n.t("ai.task.maintenance", fallback: "资源库维护")
+        case .batchOperation: return TroveL10n.t("ai.task.batch", fallback: "批量处理")
+        case .custom: return TroveL10n.t("ai.task.background", fallback: "后台任务")
         }
     }
 
@@ -127,6 +127,7 @@ enum BackgroundTaskState: String, Equatable, Codable, Sendable {
     case running
     case pausedUser
     case pausedThermal
+    case pausedMemory
     case pausedInteraction
     case pausedLowPower
     case completed
@@ -135,15 +136,16 @@ enum BackgroundTaskState: String, Equatable, Codable, Sendable {
 
     var statusLabel: String {
         switch self {
-        case .queued: return "排队中"
-        case .running: return "运行中"
-        case .pausedUser: return "已暂停"
-        case .pausedThermal: return "高温暂停"
-        case .pausedInteraction: return "交互降速"
-        case .pausedLowPower: return "低电量降速"
-        case .completed: return "已完成"
-        case .cancelled: return "已取消"
-        case .failed: return "失败"
+        case .queued: return TroveL10n.t("aistudio.pack.queued", fallback: "排队中")
+        case .running: return TroveL10n.t("ai.task.running", fallback: "运行中")
+        case .pausedUser: return TroveL10n.t("ai.task.paused", fallback: "已暂停")
+        case .pausedThermal: return TroveL10n.t("intelligence.popover.thermal_paused", fallback: "高温暂停")
+        case .pausedMemory: return TroveL10n.t("ai.task.memory_pause", fallback: "内存压力较高，已暂停")
+        case .pausedInteraction: return TroveL10n.t("ai.task.interaction", fallback: "交互降速")
+        case .pausedLowPower: return TroveL10n.t("ai.task.low_power", fallback: "低电量降速")
+        case .completed: return TroveL10n.t("ai.task.completed", fallback: "已完成")
+        case .cancelled: return TroveL10n.t("workbench.cancelled", fallback: "已取消")
+        case .failed: return TroveL10n.t("workbench.failed", fallback: "失败")
         }
     }
 }
@@ -151,13 +153,17 @@ enum BackgroundTaskState: String, Equatable, Codable, Sendable {
 enum ThermalThrottleLevel: String, Equatable, Sendable {
     case normal
     case elevated
+    case memoryPressure
     case paused
+
+    var isPaused: Bool { self == .paused || self == .memoryPressure }
 
     var label: String {
         switch self {
-        case .normal: return "全速运行"
-        case .elevated: return "节能限速"
-        case .paused: return "高温自动暂停"
+        case .normal: return TroveL10n.t("ai.task.full_speed", fallback: "全速运行")
+        case .elevated: return TroveL10n.t("ai.task.power_saving", fallback: "节能限速")
+        case .memoryPressure: return BackgroundTaskState.pausedMemory.statusLabel
+        case .paused: return TroveL10n.t("ai.task.cooling", fallback: "高温自动暂停")
         }
     }
 
@@ -165,7 +171,53 @@ enum ThermalThrottleLevel: String, Equatable, Sendable {
         switch self {
         case .normal: return "bolt.fill"
         case .elevated: return "leaf.fill"
+        case .memoryPressure: return "memorychip"
         case .paused: return "thermometer.high"
+        }
+    }
+}
+
+/// One policy drives the status badge, queue state, batch width and per-item waits.
+enum ComputePacing: Equatable, Sendable {
+    case unrestricted, warm, lowPower, interaction, thermalPause, memoryPause
+
+    static func resolve(
+        thermal: ProcessInfo.ThermalState, fullSpeed: Bool, pauseOnHeat: Bool,
+        limitForPower: Bool, yieldToInteraction: Bool, memoryPressure: Bool = false
+    ) -> Self {
+        if pauseOnHeat && (thermal == .serious || thermal == .critical) { return .thermalPause }
+        if memoryPressure { return .memoryPause }
+        if yieldToInteraction { return .interaction }
+        if fullSpeed { return .unrestricted }
+        if limitForPower { return .lowPower }
+        return thermal == .fair ? .warm : .unrestricted
+    }
+
+    var level: ThermalThrottleLevel {
+        switch self {
+        case .unrestricted: return .normal
+        case .thermalPause: return .paused
+        case .memoryPause: return .memoryPressure
+        case .warm, .lowPower, .interaction: return .elevated
+        }
+    }
+
+    var taskState: BackgroundTaskState {
+        switch self {
+        case .memoryPause: return .pausedMemory
+        case .thermalPause: return .pausedThermal
+        case .interaction: return .pausedInteraction
+        case .lowPower: return .pausedLowPower
+        case .unrestricted, .warm: return .running
+        }
+    }
+
+    func concurrency(base: Int) -> Int {
+        switch self {
+        case .unrestricted: return base
+        case .thermalPause, .memoryPause: return 0
+        case .interaction, .lowPower: return 1
+        case .warm: return max(1, base / 2)
         }
     }
 }
@@ -190,16 +242,27 @@ struct ActivityTask: Identifiable, Equatable, Sendable {
 ///
 /// Subscribes to `ProcessInfo.thermalState`, `isLowPowerModeEnabled`, and Metal wall interaction
 /// signals (`setUserInteracting(_:)`). Automatically pauses background workers at `.serious`/`.critical`
-/// thermal states and reduces concurrency during active 120Hz scrolling or Low Power Mode.
+/// thermal states. Full speed skips power and warmth limits while preserving UI and memory protection.
 @MainActor
 final class TroveBackgroundScheduler: ObservableObject {
-    static let shared = TroveBackgroundScheduler()
+    static let shared: TroveBackgroundScheduler = {
+        let scheduler = TroveBackgroundScheduler()
+        scheduler.observeMemoryPressure()
+        return scheduler
+    }()
 
     @Published private(set) var activeTasks: [ActivityTask] = []
     @Published private(set) var thermalState: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
     @Published private(set) var isLowPowerMode: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
     @Published private(set) var isUserInteracting: Bool = false
     @Published private(set) var throttleLevel: ThermalThrottleLevel = .normal
+
+    @Published var fullSpeed: Bool {
+        didSet {
+            UserDefaults.standard.set(fullSpeed, forKey: Self.keyFullSpeed)
+            syncSharedPolicyState()
+        }
+    }
 
     @Published var autoPauseOnThermalPressure: Bool {
         didSet {
@@ -251,6 +314,7 @@ final class TroveBackgroundScheduler: ObservableObject {
     /// `enqueuePostIngestWork(appState:itemIds:reason:)` dispatches O(k) work to `appState.backgroundAIQueue`.
     var resolveSessionQueue: ((AppState) -> BackgroundAIQueue?)?
 
+    private static let keyFullSpeed = "trove.ai.scheduler.fullSpeed"
     private static let keyAutoPauseThermal = "trove.ai.scheduler.autoPauseThermal"
     private static let keyThrottleLowPower = "trove.ai.scheduler.throttleLowPower"
     private static let keyThrottleInteraction = "trove.ai.scheduler.throttleInteraction"
@@ -280,12 +344,7 @@ final class TroveBackgroundScheduler: ObservableObject {
 
     private final class AtomicPolicyBox: @unchecked Sendable {
         let lock = NSLock()
-        var thermalRaw: Int = ProcessInfo.processInfo.thermalState.rawValue
-        var lowPower: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled
-        var interacting: Bool = false
-        var autoPauseThermal: Bool = true
-        var throttleLowPower: Bool = true
-        var throttleInteraction: Bool = true
+        var pacing: ComputePacing = .unrestricted
     }
 
     /// Returns true when background AI jobs should skip `SF_DATALESS` / `.icloud` cloud-only stubs
@@ -300,6 +359,9 @@ final class TroveBackgroundScheduler: ObservableObject {
     private var resumeHandlers: [String: @MainActor () -> Void] = [:]
     private var openUIHandlers: [String: @MainActor () -> Void] = [:]
     private var fallbackSessionQueues: [ObjectIdentifier: WeakFallbackQueueEntry] = [:]
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private var memoryRecoveryTask: Task<Void, Never>?
+    private var memoryPressure = false
     private var interactionCooldownTask: Task<Void, Never>?
     private var postIngestDebounceTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -367,6 +429,7 @@ final class TroveBackgroundScheduler: ObservableObject {
         let defaultThrottleLP = ud.object(forKey: Self.keyThrottleLowPower) as? Bool ?? true
         let defaultThrottleInteract = ud.object(forKey: Self.keyThrottleInteraction) as? Bool ?? true
 
+        self.fullSpeed = ud.bool(forKey: Self.keyFullSpeed)
         self.autoPauseOnThermalPressure = defaultPauseThermal
         self.throttleDuringLowPower = defaultThrottleLP
         self.throttleDuringInteraction = defaultThrottleInteract
@@ -388,7 +451,7 @@ final class TroveBackgroundScheduler: ObservableObject {
         self.autoEnqueueFace = loadMigratedBool(
             newKey: Self.keyAutoEnqueueFace,
             legacyKey: Self.legacyBgQueueAutoFaceKey,
-            defaultValue: false
+            defaultValue: true
         )
         self.autoEnqueueSmartCulling = ud.object(forKey: Self.keyAutoEnqueueCulling) as? Bool ?? false
         self.autoEnqueueVideoKeyframes = ud.object(forKey: Self.keyAutoEnqueueVideoKeyframes) as? Bool ?? false
@@ -408,6 +471,35 @@ final class TroveBackgroundScheduler: ObservableObject {
                 processActivityToken = nil
             }
         }
+    }
+
+    private func observeMemoryPressure() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
+        source.setEventHandler { [weak self, weak source] in
+            guard let self, let source else { return }
+            let event = source.data
+            self.memoryRecoveryTask?.cancel()
+            if event.contains(.warning) || event.contains(.critical) {
+                self.setMemoryPressure(true)
+                // The model queue completes the current inference before releasing it.
+                WeMMRuntime.shared.reset()
+            } else if event.contains(.normal) {
+                // Avoid immediately reloading the model as pressure briefly subsides.
+                self.memoryRecoveryTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    self?.setMemoryPressure(false)
+                }
+            }
+        }
+        memoryPressureSource = source
+        source.resume()
+    }
+
+    func setMemoryPressure(_ active: Bool) {
+        guard memoryPressure != active else { return }
+        memoryPressure = active
+        syncSharedPolicyState()
     }
 
     private func installSystemObservers() {
@@ -490,6 +582,14 @@ final class TroveBackgroundScheduler: ObservableObject {
         }
     }
 
+    /// Discrete input (navigation, selection or list scrolling) has no end
+    /// callback. Never shorten a continuous gesture owned by the Metal wall.
+    func noteForegroundInput() {
+        guard hasActiveAITasks, !isUserInteracting || interactionCooldownTask != nil else { return }
+        setUserInteracting(true)
+        setUserInteracting(false)
+    }
+
     /// Thread-safe convenience hook for Wave 2 Metal/AppKit scroll listeners.
     nonisolated static func notifyUserInteracting(_ interacting: Bool) {
         Task { @MainActor in
@@ -499,82 +599,51 @@ final class TroveBackgroundScheduler: ObservableObject {
 
     var thermalStateDisplayLabel: String {
         switch thermalState {
-        case .nominal: return "正常 (Nominal)"
-        case .fair: return "温热 (Fair)"
-        case .serious: return "高热 (Serious)"
-        case .critical: return "过热 (Critical)"
-        @unknown default: return "未知"
+        case .nominal: return TroveL10n.t("settings.ai.thermal.nominal", fallback: "正常")
+        case .fair: return TroveL10n.t("settings.ai.thermal.fair", fallback: "温热")
+        case .serious: return TroveL10n.t("settings.ai.thermal.serious", fallback: "高热")
+        case .critical: return TroveL10n.t("settings.ai.thermal.critical", fallback: "过热")
+        @unknown default: return TroveL10n.t("settings.ai.thermal.unknown", fallback: "未知")
         }
     }
 
     private func syncSharedPolicyState() {
-        let th = thermalState
-        let lp = isLowPowerMode
-        let inter = isUserInteracting
-        let pauseTh = autoPauseOnThermalPressure
-        let thLP = throttleDuringLowPower
-        let thInter = throttleDuringInteraction
-
-        policyBox.lock.withLock {
-            policyBox.thermalRaw = th.rawValue
-            policyBox.lowPower = lp
-            policyBox.interacting = inter
-            policyBox.autoPauseThermal = pauseTh
-            policyBox.throttleLowPower = thLP
-            policyBox.throttleInteraction = thInter
+        let pacing = ComputePacing.resolve(
+            thermal: thermalState, fullSpeed: fullSpeed, pauseOnHeat: autoPauseOnThermalPressure,
+            limitForPower: throttleDuringLowPower && isLowPowerMode,
+            yieldToInteraction: throttleDuringInteraction && isUserInteracting, memoryPressure: memoryPressure
+        )
+        let changed = policyBox.lock.withLock {
+            guard policyBox.pacing != pacing else { return false }
+            policyBox.pacing = pacing
+            return true
         }
-
-        let nextLevel: ThermalThrottleLevel
-        if pauseTh && (th == .serious || th == .critical) {
-            nextLevel = .paused
-        } else if th == .fair || (thLP && lp) || (thInter && inter) {
-            nextLevel = .elevated
-        } else {
-            nextLevel = .normal
-        }
-        if throttleLevel != nextLevel {
-            throttleLevel = nextLevel
-            updateRunningTasksStateForThrottle(nextLevel)
-        }
-    }
-
-    private func updateRunningTasksStateForThrottle(_ level: ThermalThrottleLevel) {
-        guard !activeTasks.isEmpty else { return }
-        for i in activeTasks.indices {
-            guard activeTasks[i].kind.isComputeThrottledKind else { continue }
-            guard activeTasks[i].state != .pausedUser else { continue }
-            switch level {
-            case .paused:
-                if activeTasks[i].state == .running || activeTasks[i].state == .pausedInteraction || activeTasks[i].state == .pausedLowPower {
-                    activeTasks[i].state = .pausedThermal
-                }
-            case .elevated:
-                if activeTasks[i].state == .running || activeTasks[i].state == .pausedThermal {
-                    activeTasks[i].state = isUserInteracting ? .pausedInteraction : (isLowPowerMode ? .pausedLowPower : .running)
-                }
-            case .normal:
-                if activeTasks[i].state == .pausedThermal || activeTasks[i].state == .pausedInteraction || activeTasks[i].state == .pausedLowPower {
-                    activeTasks[i].state = .running
-                }
+        guard changed else { return }
+        if throttleLevel != pacing.level { throttleLevel = pacing.level }
+        for i in activeTasks.indices where activeTasks[i].kind.isComputeThrottledKind {
+            switch activeTasks[i].state {
+            case .running, .pausedInteraction, .pausedLowPower, .pausedThermal, .pausedMemory:
+                if activeTasks[i].state != pacing.taskState { activeTasks[i].state = pacing.taskState }
+            case .queued, .pausedUser, .completed, .cancelled, .failed:
+                break
             }
         }
     }
 
-    // MARK: - Lock-Free Worker Queries (Callable Off-MainActor)
+    private nonisolated var currentPacing: ComputePacing {
+        policyBox.lock.withLock { policyBox.pacing }
+    }
 
     nonisolated func currentThrottleLevel() -> ThermalThrottleLevel {
-        policyBox.lock.withLock {
-            let th = ProcessInfo.ThermalState(rawValue: policyBox.thermalRaw) ?? .nominal
-            if policyBox.autoPauseThermal && (th == .serious || th == .critical) {
-                return .paused
-            }
-            if th == .fair
-                || (policyBox.throttleLowPower && policyBox.lowPower)
-                || (policyBox.throttleInteraction && policyBox.interacting)
-            {
-                return .elevated
-            }
-            return .normal
+        currentPacing.level
+    }
+
+    /// Power-saving delays apply once per asset. A pending pause also
+    /// applies between OCR, semantic analysis and face recognition.
+    nonisolated var shouldYieldBetweenStages: Bool {
+        switch currentPacing {
+        case .interaction, .thermalPause, .memoryPause: return true
+        case .unrestricted, .warm, .lowPower: return false
         }
     }
 
@@ -622,22 +691,7 @@ final class TroveBackgroundScheduler: ObservableObject {
         if !kind.isComputeThrottledKind {
             return clampedBase
         }
-        return policyBox.lock.withLock {
-            let th = ProcessInfo.ThermalState(rawValue: policyBox.thermalRaw) ?? .nominal
-            if policyBox.autoPauseThermal && (th == .serious || th == .critical) {
-                return 0
-            }
-            if policyBox.throttleInteraction && policyBox.interacting {
-                return 1
-            }
-            if policyBox.throttleLowPower && policyBox.lowPower {
-                return 1
-            }
-            if th == .fair {
-                return max(1, clampedBase / 2)
-            }
-            return clampedBase
-        }
+        return currentPacing.concurrency(base: clampedBase)
     }
 
     /// Unified thermal- and interaction-aware concurrent batch runner shared across OCR, FeaturePrint,
@@ -704,32 +758,20 @@ final class TroveBackgroundScheduler: ObservableObject {
 
         while true {
             try Task.checkCancellation()
-            let (pausedThermal, interacting, lowPower, fair) = policyBox.lock.withLock { () -> (Bool, Bool, Bool, Bool) in
-                let th = ProcessInfo.ThermalState(rawValue: policyBox.thermalRaw) ?? .nominal
-                return (
-                    policyBox.autoPauseThermal && (th == .serious || th == .critical),
-                    policyBox.throttleInteraction && policyBox.interacting,
-                    policyBox.throttleLowPower && policyBox.lowPower,
-                    th == .fair
-                )
-            }
-            if pausedThermal {
+            switch currentPacing {
+            case .unrestricted:
+                return
+            case .thermalPause, .memoryPause:
                 try await Task.sleep(nanoseconds: 500_000_000)
-                continue
-            }
-            if interacting {
+            case .interaction:
                 try await Task.sleep(nanoseconds: 140_000_000)
-                continue
-            }
-            if lowPower {
+            case .lowPower:
                 try await Task.sleep(nanoseconds: 65_000_000)
                 return
-            }
-            if fair {
+            case .warm:
                 try await Task.sleep(nanoseconds: 25_000_000)
                 return
             }
-            return
         }
     }
 
@@ -820,14 +862,7 @@ final class TroveBackgroundScheduler: ObservableObject {
         onPause: (@MainActor () -> Void)?,
         onResume: (@MainActor () -> Void)?
     ) {
-        let initialState: BackgroundTaskState = {
-            if !kind.isComputeThrottledKind { return .running }
-            switch throttleLevel {
-            case .paused: return .pausedThermal
-            case .elevated: return isUserInteracting ? .pausedInteraction : (isLowPowerMode ? .pausedLowPower : .running)
-            case .normal: return .running
-            }
-        }()
+        let initialState: BackgroundTaskState = kind.isComputeThrottledKind ? currentPacing.taskState : .running
 
         let task = ActivityTask(
             id: id,
@@ -881,18 +916,20 @@ final class TroveBackgroundScheduler: ObservableObject {
         state: BackgroundTaskState? = nil
     ) {
         guard let idx = activeTasks.firstIndex(where: { $0.id == id }) else { return }
-        if let title { activeTasks[idx].title = title }
-        if let detail { activeTasks[idx].detail = detail }
-        if let processed { activeTasks[idx].processed = processed }
-        if let total { activeTasks[idx].total = total }
+        var task = activeTasks[idx]
+        if let title { task.title = title }
+        if let detail { task.detail = detail }
+        if let processed { task.processed = processed }
+        if let total { task.total = total }
         if let progress {
-            activeTasks[idx].progress = min(1.0, max(0.0, progress))
-        } else if activeTasks[idx].total > 0 {
-            activeTasks[idx].progress = min(1.0, max(0.0, Double(activeTasks[idx].processed) / Double(activeTasks[idx].total)))
+            task.progress = min(1.0, max(0.0, progress))
+        } else if task.total > 0 {
+            task.progress = min(1.0, max(0.0, Double(task.processed) / Double(task.total)))
         }
         if let state {
-            activeTasks[idx].state = state
+            task.state = state == .running && task.kind.isComputeThrottledKind ? currentPacing.taskState : state
         }
+        if task != activeTasks[idx] { activeTasks[idx] = task }
     }
 
     func openTaskUI(id: String) {
@@ -908,14 +945,7 @@ final class TroveBackgroundScheduler: ObservableObject {
     func resumeTask(id: String) {
         guard let idx = activeTasks.firstIndex(where: { $0.id == id }) else { return }
         let kind = activeTasks[idx].kind
-        activeTasks[idx].state = {
-            if !kind.isComputeThrottledKind { return .running }
-            switch throttleLevel {
-            case .paused: return .pausedThermal
-            case .elevated: return isUserInteracting ? .pausedInteraction : (isLowPowerMode ? .pausedLowPower : .running)
-            case .normal: return .running
-            }
-        }()
+        activeTasks[idx].state = kind.isComputeThrottledKind ? currentPacing.taskState : .running
         resumeHandlers[id]?()
     }
 
@@ -1000,7 +1030,6 @@ final class TroveBackgroundScheduler: ObservableObject {
         guard autoEnqueueAfterIngest else { return }
         guard !appState.isSafeModeActive else { return }
         guard let lib = appState.libHandle else { return }
-        guard throttleLevel != .paused else { return }
 
         let cleanedIds = itemIds
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -1026,7 +1055,7 @@ final class TroveBackgroundScheduler: ObservableObject {
             else { return }
             guard self.autoEnqueueAfterIngest,
                   !appState.isSafeModeActive,
-                  self.throttleLevel != .paused
+                  !self.throttleLevel.isPaused
             else { return }
 
             // Strictly mutex against foreground batch jobs to prevent compute contention.
@@ -1042,6 +1071,10 @@ final class TroveBackgroundScheduler: ObservableObject {
                     packId: appState.aiModels.activeSemanticPackId,
                     forceRebuild: false
                 )
+            }
+
+            if self.autoEnqueueFace, AIModelManager.isPackReady(appState.aiModels.activeFaceSpec.id) {
+                appState.faceEngine.scanLibrary(appState: appState, forceRescan: false)
             }
 
             if self.autoEnqueueOCR {

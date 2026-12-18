@@ -4,6 +4,7 @@
 
 pub mod asset;
 pub mod cache;
+pub mod color_ot;
 pub use trove_store::compound;
 pub mod dup;
 pub mod group;
@@ -21,18 +22,25 @@ pub mod query;
 pub mod record;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod tone_optics;
+pub mod vec_cluster;
+pub mod vec_dpp;
+pub mod vec_fusion;
 pub mod vec_index;
+pub mod vec_rabitq;
 pub mod video;
 pub mod zip_probe;
 
+pub use trove_conditions;
+
 pub use library::{
-    detect_library_mode, is_valid_library_dir, FlatFolder, Library, LibraryDeltaBatch, LibraryMode,
-    SummaryStats,
+    detect_library_mode, is_valid_library_dir, CompactUidMap, FlatFolder, IdxSideTable, Library,
+    LibraryDeltaBatch, LibraryMode, SummaryStats,
 };
 pub use overlays::LibraryOverlays;
 pub use query::{
-    cmp_items_lib, query_count_only, query_ex, query_v2, query_v2_ranked, rand_window_order,
-    QueryParams,
+    cmp_items_lib, query_count_only, query_ex, query_v2, query_v2_filtered, query_v2_ranked, rand_window_order,
+    score_bm25f_candidates, QueryParams,
 };
 pub use record::{
     contains_ignore_case, item_uid_for_id, load_item_raw, load_item_record,

@@ -2,7 +2,9 @@ import Foundation
 
 // MARK: - Pure Viewport Column & Zoom Rung Math
 
-extension MetalWallHostView {
+/// Pure-Foundation zoom rung, layout metric, and visual unit size math (zero AppKit/Metal dependency).
+/// `MetalWallHostView` forwards all legacy static call sites via `MetalWallHostView+ZoomMathShim.swift`.
+enum WallZoomMath {
     struct EffectiveLayoutMetrics {
         let gapX: Float
         let gapY: Float

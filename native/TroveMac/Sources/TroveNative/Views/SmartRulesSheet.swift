@@ -19,17 +19,22 @@ private enum SmartRulesTab: String, CaseIterable, Identifiable {
 struct SmartRulesSheet: View {
     @ObservedObject var appState: AppState
     @ObservedObject private var libraryOps: LibraryOperationsController
+    @ObservedObject private var workbench: WorkspaceTaskStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(appState: AppState) {
         self.appState = appState
         self._libraryOps = ObservedObject(wrappedValue: appState.libraryOps)
+        self._workbench = ObservedObject(wrappedValue: appState.workbench)
     }
 
     @ViewState private var activeTab: SmartRulesTab = .autoRules
 
     // Rule builder drafts (supports create + edit existing rule)
+    @ViewState private var review: RuleReviewTarget?
+    @ViewState private var conditionsJSON: String?
+    @ViewState private var editConditions = false
     @ViewState private var editingRuleId: String? = nil
     @ViewState private var ruleName: String = ""
     @ViewState private var ruleEnabled: Bool = true
@@ -89,7 +94,18 @@ struct SmartRulesSheet: View {
             enabled: appState.displayOptions.enableAnimations,
             reduceMotion: reduceMotion
         )
-        .frame(width: 700, height: 610)
+        .frame(width: 720, height: 630)
+        .sheet(item: $review) { target in
+            RuleReviewSheet(appState: appState, target: target) { message, warning in
+                setFeedback(message, isWarning: warning)
+            }
+        }
+        .sheet(isPresented: $editConditions) {
+            SmartFolderEditorSheet(
+                appState: appState, editingId: nil, ruleConditions: conditionGroups(conditionsJSON),
+                onSaveConditions: { conditionsJSON = $0 }
+            )
+        }
         .alert(
             TroveL10n.t("smartrules.s2.alert.delete_rule.title", fallback: "删除规则"),
             isPresented: Binding(
@@ -188,30 +204,83 @@ struct SmartRulesSheet: View {
     // MARK: - Header
 
     private var headerBar: some View {
-        ZStack {
-            HStack {
-                Text(TroveL10n.f("smartrules.s2.header_title", fallback: "%@与互斥组", TroveL10n.termManualRules))
-                    .font(.headline)
-                Spacer()
-                Button(TroveL10n.t("smartrules.s2.common.done", fallback: "完成")) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            }
-
+        HStack {
+            Text(TroveL10n.f("smartrules.s2.header_title", fallback: "%@与互斥组", TroveL10n.termManualRules))
+                .font(.headline)
+            Spacer(minLength: 8)
             Picker(TroveL10n.t("smartrules.s2.header.mode_picker", fallback: "模式"), selection: $activeTab) {
                 ForEach(SmartRulesTab.allCases) { tab in
                     Text(tab.displayTitle).tag(tab)
                 }
             }
             .labelsHidden()
-            .pickerStyle(.segmented)
+            .troveTabPicker()
             .fixedSize()
             .accessibilityLabel(TroveL10n.t("smartrules.s2.header.mode_a11y", fallback: "切换规则集与互斥文件夹组"))
+            Spacer(minLength: 8)
+            Button(TroveL10n.t("smartrules.s2.common.done", fallback: "完成")) { dismiss() }
+                .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
     }
 
     // MARK: - Tab 1: Manual & Triggered Rule Sets
+
+    private func conditionGroups(_ json: String?) -> [SmartFolderConditionGroup] {
+        guard let json, let objects = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]] else { return [] }
+        return objects.compactMap(SmartFolderConditionGroup.init(dict:))
+    }
+
+    private var advancedConditions: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(TroveL10n.t("organize.conditions", fallback: "规则条件组"))
+                Spacer()
+                Button(TroveL10n.t("organize.import_filters", fallback: "使用当前筛选")) {
+                    let snapshot = appState.currentSmartFolderConditions()
+                    guard !snapshot.groups.isEmpty, snapshot.skipped.isEmpty else {
+                        let warning = TroveL10n.t("organize.unsupported", fallback: "当前没有筛选，或包含无法保存的条件。原规则未改变。")
+                        setFeedback(warning + " " + snapshot.skipped.joined(separator: ", "), isWarning: true)
+                        return
+                    }
+                    conditionsJSON = FFIJSON.encode(snapshot.groups, context: "rule.conditions")
+                }
+                Button(TroveL10n.t("organize.edit_conditions", fallback: "编辑条件…")) { editConditions = true }
+                if conditionsJSON != nil {
+                    Button(TroveL10n.t("organize.clear_conditions", fallback: "清除")) { conditionsJSON = nil }
+                }
+            }
+            .controlSize(.small)
+            ForEach(conditionGroups(conditionsJSON)) { group in
+                Text((group.negated ? "¬ " : "") + group.match + "  ·  " + group.rules.map { SmartFolderConditionRule.propertyLabel($0.property) }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text(TroveL10n.t("organize.combine", fallback: "组内任选或全部匹配，可排除整组。每组均与上方条件叠加。"))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var pendingReviews: some View {
+        let pending = workbench.receipts.filter { $0.kind == .rule && $0.needsAttention }
+        if !pending.isEmpty {
+            Section(TroveL10n.t("organize.pending", fallback: "待确认的规则修改")) {
+                ForEach(pending) { receipt in
+                    if let data = receipt.context, let rule = try? JSONDecoder().decode(AutoTriageRule.self, from: data) {
+                        HStack {
+                            Text(receipt.title).lineLimit(1)
+                            Spacer()
+                            Text(receipt.date, style: .date).foregroundStyle(.secondary)
+                            Button(TroveL10n.f("organize.review_n", fallback: "核对 %lld 项…", receipt.entries.filter { $0.status.requiresAttention }.count)) {
+                                review = RuleReviewTarget(rule: rule, receipt: receipt)
+                            }
+                            .disabled(applyingRuleId != nil)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private var autoRulesForm: some View {
         let rules = appState.extendedMeta.doc.autoTriageRules
@@ -222,6 +291,7 @@ struct SmartRulesSheet: View {
                 : TroveL10n.t("smartrules.s2.folder.physical_unavailable", fallback: "（原位物理目录不可归档）"))
 
         return Form {
+            pendingReviews
             Section {
                 TextField(
                     TroveL10n.t("smartrules.s2.field.rule_name", fallback: "规则名称"),
@@ -264,6 +334,8 @@ struct SmartRulesSheet: View {
                         Text(TroveL10n.f("smartrules.s2.field.min_star_n", fallback: "%lld 星及以上", n)).tag(n)
                     }
                 }
+
+                advancedConditions
 
                 LabeledContent(TroveL10n.t("smartrules.s2.field.target_folder", fallback: "归入文件夹")) {
                     if writable.isEmpty && appState.isInPlaceLibrary {
@@ -324,6 +396,8 @@ struct SmartRulesSheet: View {
                     Text(TroveL10n.t("smartrules.s2.field.auto_triggers", fallback: "自动触发时机（可选）"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
+                    Text(TroveL10n.t("organize.automatic", fallback: "自动添加或填写空值。覆盖评分、审片标记、移出互斥文件夹及规则冲突会保留整项修改，等你确认。"))
+                        .font(.caption).foregroundStyle(.secondary)
                     HStack(spacing: 16) {
                         Toggle(TroveL10n.t("smartrules.s2.field.auto_on_ingest", fallback: "新素材导入 / 采集入库时自动执行"), isOn: $autoOnIngest)
                             .toggleStyle(.checkbox)
@@ -380,10 +454,6 @@ struct SmartRulesSheet: View {
                     .padding(.vertical, 12)
                 } else {
                     ForEach(Array(rules.enumerated()), id: \.element.id) { ruleIdx, rule in
-                        let writesLibrary = !rule.targetFolderId.isEmpty
-                            || !rule.addTags.isEmpty
-                            || (rule.setTriage != nil && appState.libraryKind != .eagleLegacy)
-                        let blockedByReadOnly = writesLibrary && !appState.isWritable
                         let isEditingThis = editingRuleId == rule.id
                         let isApplyingThis = applyingRuleId == rule.id
 
@@ -448,6 +518,8 @@ struct SmartRulesSheet: View {
                                     } label: {
                                         Image(systemName: "chevron.up")
                                             .font(.system(size: 10, weight: .semibold))
+                                            .frame(minWidth: 24, minHeight: 24)
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.borderless)
                                     .disabled(ruleIdx == 0 || !appState.isWritable)
@@ -461,11 +533,12 @@ struct SmartRulesSheet: View {
                                     } label: {
                                         Image(systemName: "chevron.down")
                                             .font(.system(size: 10, weight: .semibold))
+                                            .frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
                                     }
                                     .buttonStyle(.borderless)
-                                    .disabled(ruleIdx >= rules.count - 1 || !appState.isWritable)
                                     .help(TroveL10n.t("smartrules.s2.rule.move_down_tip", fallback: "下移规则优先级"))
                                     .accessibilityLabel(TroveL10n.f("smartrules.s2.rule.move_down_a11y", fallback: "下移规则 %@", rule.name))
+                                    .disabled(ruleIdx >= rules.count - 1 || !appState.isWritable)
                                 }
                             }
 
@@ -473,74 +546,22 @@ struct SmartRulesSheet: View {
                                 beginEditing(rule)
                             } label: {
                                 Image(systemName: "pencil")
+                                    .frame(minWidth: 24, minHeight: 24)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
                             .help(TroveL10n.t("smartrules.s2.rule.edit_tip", fallback: "编辑此规则"))
                             .accessibilityLabel(TroveL10n.f("smartrules.s2.rule.edit_a11y", fallback: "编辑规则 %@", rule.name))
 
-                            Button(TroveL10n.t("smartrules.s2.action.dry_run", fallback: "试运行")) {
-                                let hits = appState.matchingIndicesForSmartRule(rule)
-                                setFeedback(
-                                    TroveL10n.f(
-                                        "smartrules.s2.feedback.dry_run",
-                                        fallback: "试运行「%@」：当前视图共匹配 %lld 项素材（未执行写入）",
-                                        rule.name,
-                                        hits.count
-                                    ),
-                                    isWarning: hits.isEmpty
-                                )
-                            }
-                            .controlSize(.small)
-                            .disabled(applyingRuleId != nil)
-
                             Button {
-                                if blockedByReadOnly {
-                                    setFeedback(appState.readOnlyReasonMessage, isWarning: true)
-                                    return
-                                }
-                                let hits = appState.matchingIndicesForSmartRule(rule)
-                                if hits.isEmpty {
-                                    setFeedback(
-                                        TroveL10n.f("smartrules.s2.feedback.no_matches", fallback: "「%@」在当前视图无匹配素材", rule.name),
-                                        isWarning: true
-                                    )
-                                    return
-                                }
-                                libraryOps.runSmartRule(rule, appState: appState) { outcome in
-                                    if outcome.succeeded {
-                                        setFeedback(
-                                            TroveL10n.f(
-                                                "smartrules.s2.feedback.applied",
-                                                fallback: "已应用「%@」：处理当前视图 %lld 项素材",
-                                                rule.name,
-                                                outcome.matched
-                                            ),
-                                            isWarning: false
-                                        )
-                                    } else {
-                                        setFeedback(
-                                            outcome.errorMessage ?? TroveL10n.f("smartrules.s2.feedback.apply_failed", fallback: "应用规则「%@」失败", rule.name),
-                                            isWarning: true
-                                        )
-                                    }
-                                }
+                                review = RuleReviewTarget(rule: rule)
                             } label: {
-                                HStack(spacing: 4) {
-                                    if isApplyingThis {
-                                        ProgressView()
-                                            .controlSize(.mini)
-                                    }
-                                    Text(isApplyingThis
-                                        ? TroveL10n.t("smartrules.s2.action.applying", fallback: "应用中…")
-                                        : TroveL10n.t("smartrules.s2.action.apply_now", fallback: "立即应用"))
-                                }
+                                if isApplyingThis { ProgressView().controlSize(.mini) }
+                                else { Text(TroveL10n.t("organize.dry_run", fallback: "试运行与核对…")) }
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
-                            .disabled(blockedByReadOnly || applyingRuleId != nil)
-                            .help(blockedByReadOnly
-                                ? appState.readOnlyReasonMessage
-                                : TroveL10n.t("smartrules.s2.action.apply_now_tip", fallback: "立即对当前视图匹配的素材执行此规则"))
+                            .disabled(applyingRuleId != nil)
 
                             Button(role: .destructive) {
                                 pendingDeleteRule = rule
@@ -793,6 +814,7 @@ struct SmartRulesSheet: View {
         targetTriage = rule.setTriage ?? .none
         autoOnIngest = rule.autoOnIngest
         autoOnWatch = rule.autoOnWatch
+        conditionsJSON = rule.conditionsJSON
     }
 
     private func resetDraft() {
@@ -808,6 +830,7 @@ struct SmartRulesSheet: View {
         targetTriage = .none
         autoOnIngest = false
         autoOnWatch = false
+        conditionsJSON = nil
     }
 
     private func normalizedExtMatchDraft(_ raw: String) -> String {
@@ -850,7 +873,8 @@ struct SmartRulesSheet: View {
             addTags: tags,
             setTriage: targetTriage == .none ? nil : targetTriage,
             autoOnIngest: autoOnIngest,
-            autoOnWatch: autoOnWatch
+            autoOnWatch: autoOnWatch,
+            conditionsJSON: conditionsJSON
         )
         if appState.extendedMeta.upsertAutoRule(rule) {
             resetDraft()
@@ -892,6 +916,9 @@ struct SmartRulesSheet: View {
 
     private func ruleSummary(_ rule: AutoTriageRule) -> String {
         var conds: [String] = []
+        if rule.conditionsJSON != nil {
+            conds.append(TroveL10n.f("organize.groups", fallback: "%lld 组附加条件", conditionGroups(rule.conditionsJSON).count))
+        }
         let displayExtTokens = normalizedExtMatchDraft(rule.extMatch)
         if !displayExtTokens.isEmpty {
             let formattedExts = displayExtTokens

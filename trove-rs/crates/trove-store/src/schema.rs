@@ -1,5 +1,6 @@
-//! SQLite Schema v3 DDL (`PRAGMA user_version = 3; STRICT`), transactional `v1/v2 -> v3`
-//! migrator with mandatory pre-upgrade `VACUUM INTO` hot backup, and connection PRAGMA contract.
+//! SQLite Schema v4 DDL (`PRAGMA user_version = 4; STRICT`), transactional `v1/v2/v3 -> v4`
+//! migrator with mandatory pre-upgrade `VACUUM INTO` hot backup, forward-compatible read-only
+//! downgrade (`user_version > 4` with `min_reader_schema <= 4`), and connection PRAGMA contract.
 //!
 //! Hard rule:
 //! - Small/medium libraries (`< 50,000` assets) NEVER create an `fts_assets` FTS5 virtual table
@@ -9,15 +10,55 @@
 //!   `< 3` Unicode chars (e.g. 1–2 char CJK `"设计"`) ALWAYS falls back to Rust in-memory search
 //!   (and SQL `instr` over `asset_text_content` only when cold text chunks exist).
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::{now_ms, StoreError, StoreResult};
 
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 pub const MIN_SUPPORTED_SCHEMA_VERSION: i32 = 1;
+
+/// Reserved `.trovelib/attachments/` subdirectories pre-whitelisted in Schema v4 for v1.0/v1.1
+/// causal oplog, encrypted vault containers, and Reed-Solomon parity shields.
+pub const MANAGED_ATTACHMENTS_RESERVED_SUBDIRS: &[&str] = &["oplog", "vault", "parity"];
+
+/// All recognized `.trovelib/attachments/` subdirectories (current + reserved v1.1).
+pub const MANAGED_ATTACHMENTS_ALLOWED_SUBDIRS: &[&str] = &[
+    "previews",
+    "sync-leases",
+    "web_archives",
+    "oplog",
+    "vault",
+    "parity",
+];
+
+/// Returns `true` when `rel_path` (normalized with `/`) lies inside one of the reserved
+/// `.trovelib/attachments/{oplog,vault,parity}/` subdirectories.
+pub fn is_reserved_attachment_rel(rel_path: &str) -> bool {
+    let norm = rel_path.replace('\\', "/");
+    let trimmed = norm.trim_start_matches('/');
+    let Some(rest) = trimmed.strip_prefix("attachments/") else {
+        return false;
+    };
+    let head = rest.split('/').next().unwrap_or("");
+    MANAGED_ATTACHMENTS_RESERVED_SUBDIRS.contains(&head)
+}
+
+/// Outcome of `check_or_migrate_schema_with_hint`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SchemaCheckOutcome {
+    /// Database is at `SCHEMA_VERSION` and ready for normal read/write operations.
+    Ready { backup_path: Option<PathBuf> },
+    /// Database has `user_version > SCHEMA_VERSION`, but explicitly declares
+    /// `min_reader_schema <= SCHEMA_VERSION`, so the connection was downgraded to
+    /// `PRAGMA query_only = ON` read-only preview mode instead of rejecting the library.
+    ForwardCompatReadOnly {
+        schema_version: i32,
+        min_reader_schema: i32,
+    },
+}
 
 /// Minimum asset count for automatic on-demand FTS5 activation (`maybe_ensure_fts_index`).
 pub const FTS_AUTO_THRESHOLD: usize = 50_000;
@@ -456,11 +497,7 @@ CREATE TABLE IF NOT EXISTS bundle_suppressions (
 
 CREATE TABLE IF NOT EXISTS asset_payloads (
     asset_id       TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
-    payload_kind   TEXT NOT NULL CHECK (payload_kind IN (
-                       'palette','gradient','easing_curve','design_tokens',
-                       'prompt_template','markdown_note','code_snippet',
-                       'web_bookmark','cloud_ref','comfy_workflow','archive_manifest'
-                   )),
+    payload_kind   TEXT NOT NULL CHECK (length(payload_kind) > 0),
     schema_version INTEGER NOT NULL DEFAULT 1,
     mime           TEXT NOT NULL DEFAULT 'application/json',
     body_text      TEXT NOT NULL DEFAULT '',
@@ -504,7 +541,7 @@ CREATE INDEX IF NOT EXISTS idx_adm_agg_key        ON asset_domain_meta(aggregati
 
 CREATE TABLE IF NOT EXISTS asset_text_content (
     asset_id      TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
-    source_kind   TEXT NOT NULL CHECK (source_kind IN ('body','code','doc_page','transcript','web_text','subtitle','archive_names')),
+    source_kind   TEXT NOT NULL CHECK (length(source_kind) > 0),
     chunk_index   INTEGER NOT NULL DEFAULT 0,
     ts_start_sec  REAL,
     ts_end_sec    REAL,
@@ -519,13 +556,103 @@ DROP INDEX IF EXISTS idx_atc_asset;
 CREATE TABLE IF NOT EXISTS asset_links (
     src_asset_id  TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
     dst_asset_id  TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
-    link_kind     TEXT NOT NULL CHECK (link_kind IN ('prompt_output','workflow_output','model_sample','book_excerpt','lut_reference','derived_from','related')),
+    link_kind     TEXT NOT NULL CHECK (length(link_kind) > 0),
     meta_json     TEXT,
     created_at_ms INTEGER NOT NULL,
     PRIMARY KEY (src_asset_id, dst_asset_id, link_kind)
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_al_dst ON asset_links(dst_asset_id);
+"#;
+
+/// Schema v4 additive STRICT DDL: 5 strict-FK tables (`moodboard_edges`, `asset_refs`,
+/// `visual_trails` + `trail_steps`, `asset_preservation`, `sync_tombstones`) plus
+/// cascade cleanup trigger for direct asset-keyed `workflow_kv` rows on `DELETE FROM assets`.
+pub const SCHEMA_V4_TABLES_DDL: &str = r#"
+-- 1. Moodboard edges (replaces machine-local JSON; syncs with catalog)
+CREATE TABLE IF NOT EXISTS moodboard_edges (
+    id              TEXT PRIMARY KEY,
+    board_id        TEXT NOT NULL REFERENCES moodboards(id) ON DELETE CASCADE,
+    from_node_id    TEXT NOT NULL REFERENCES moodboard_nodes(id) ON DELETE CASCADE,
+    to_node_id      TEXT NOT NULL REFERENCES moodboard_nodes(id) ON DELETE CASCADE,
+    relation_kind   TEXT NOT NULL DEFAULT 'related' CHECK (length(relation_kind) > 0),
+    label           TEXT NOT NULL DEFAULT '',
+    color_hex       TEXT NOT NULL DEFAULT '#38BDF8',
+    sync_asset_link INTEGER NOT NULL DEFAULT 1,
+    updated_at_ms   INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_mbe_board ON moodboard_edges(board_id);
+
+-- 2. Unified asset references (cross-modal excerpts + external document backlinks)
+CREATE TABLE IF NOT EXISTS asset_refs (
+    id             TEXT PRIMARY KEY,
+    asset_id       TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    ref_kind       TEXT NOT NULL CHECK (length(ref_kind) > 0),
+    target_uri     TEXT NOT NULL,
+    title          TEXT NOT NULL DEFAULT '',
+    anchor_json    TEXT,
+    note           TEXT NOT NULL DEFAULT '',
+    verified_at_ms INTEGER NOT NULL DEFAULT 0,
+    updated_at_ms  INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_arefs_asset ON asset_refs(asset_id, ref_kind);
+CREATE INDEX IF NOT EXISTS idx_arefs_uri   ON asset_refs(target_uri);
+
+-- 3. Branchable visual trails
+CREATE TABLE IF NOT EXISTS visual_trails (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    description   TEXT NOT NULL DEFAULT '',
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS trail_steps (
+    id             TEXT PRIMARY KEY,
+    trail_id       TEXT NOT NULL REFERENCES visual_trails(id) ON DELETE CASCADE,
+    parent_step_id TEXT REFERENCES trail_steps(id) ON DELETE SET NULL,
+    asset_id       TEXT REFERENCES assets(id) ON DELETE CASCADE,
+    ref_id         TEXT REFERENCES asset_refs(id) ON DELETE SET NULL,
+    anchor_uri     TEXT NOT NULL DEFAULT '',
+    note           TEXT NOT NULL DEFAULT '',
+    sort_order     INTEGER NOT NULL DEFAULT 0,
+    created_at_ms  INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_tsteps_trail ON trail_steps(trail_id, sort_order);
+
+-- 4. Archival fixity & C2PA verification status (composite PK covers primary asset, members & revisions)
+CREATE TABLE IF NOT EXISTS asset_preservation (
+    asset_id            TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    member_id           TEXT NOT NULL DEFAULT '',
+    preservation_tier   INTEGER NOT NULL DEFAULT 0,
+    last_scrub_at_ms    INTEGER NOT NULL DEFAULT 0,
+    last_scrub_status   TEXT NOT NULL DEFAULT 'pending' CHECK (length(last_scrub_status) > 0),
+    parity_rel_path     TEXT,
+    parity_redundancy   INTEGER NOT NULL DEFAULT 0,
+    c2pa_trust_status   TEXT NOT NULL DEFAULT 'none' CHECK (length(c2pa_trust_status) > 0),
+    c2pa_verified_at_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (asset_id, member_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_ap_scrub ON asset_preservation(last_scrub_status, last_scrub_at_ms);
+
+-- 5. Structured edge & entity tombstones (prevents M:N zombie resurrection & 20k truncation)
+CREATE TABLE IF NOT EXISTS sync_tombstones (
+    entity_type TEXT NOT NULL,
+    entity_id   TEXT NOT NULL,
+    edge_key    TEXT NOT NULL DEFAULT '',
+    hlc         TEXT NOT NULL,
+    PRIMARY KEY (entity_type, entity_id, edge_key)
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_stomb_hlc ON sync_tombstones(hlc);
+
+-- Cascade cleanup for direct asset-keyed workflow_kv sections on DELETE FROM assets
+CREATE TRIGGER IF NOT EXISTS trg_assets_delete_cleanup_workflow_kv
+AFTER DELETE ON assets
+BEGIN
+    DELETE FROM workflow_kv
+    WHERE section IN ('watch_stats', 'video_bookmarks', 'font_activated')
+      AND key = OLD.id;
+END;
 "#;
 
 pub(crate) const FTS5_V3_INSERT_SELECT_SQL: &str = "\
@@ -751,9 +878,8 @@ fn maybe_upgrade_existing_fts_to_v3(conn: &Connection) -> StoreResult<()> {
 /// Resolve the default out-of-library Trove state directory (`STATE_DIR`).
 pub(crate) fn default_state_dir() -> PathBuf {
     if let Ok(raw) = std::env::var("TROVE_STATE_DIR") {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
+        if let Some(safe) = crate::resolve_safe_state_dir_override(&raw) {
+            return safe;
         }
     }
     if let Ok(home) = std::env::var("HOME") {
@@ -790,19 +916,255 @@ pub fn apply_connection_pragmas(conn: &Connection) -> StoreResult<()> {
     Ok(())
 }
 
-/// Apply Schema v3 DDL if `user_version == 0`, transactionally migrate `v1/v2 -> v3` (after a
-/// mandatory `VACUUM INTO` hot backup to `STATE_DIR/backups/`), or validate `user_version == 3`.
+fn ensure_v4_columns(conn: &Connection) -> StoreResult<()> {
+    let asset_cols = table_columns(conn, "assets")?;
+    if !asset_cols.contains("traits_ext") {
+        conn.execute_batch(
+            "ALTER TABLE assets ADD COLUMN traits_ext INTEGER NOT NULL DEFAULT 0;",
+        )?;
+    }
+    Ok(())
+}
+
+/// Losslessly rebuild v3 `asset_payloads`, `asset_text_content`, and `asset_links` tables if
+/// their DDL still carries legacy hard-coded `CHECK (col IN (...))` constraints, relaxing them
+/// to `CHECK (length(col) > 0)` (write-layer Rust validation remains enforced).
+fn relax_v3_enum_checks_to_v4(conn: &Connection) -> StoreResult<()> {
+    let table_sql = |name: &str| -> String {
+        conn.query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            params![name],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap_or_default()
+    };
+
+    let ap_sql = table_sql("asset_payloads");
+    if ap_sql.contains("payload_kind IN") || ap_sql.contains("payload_kind in") {
+        conn.execute_batch(
+            r#"
+            ALTER TABLE asset_payloads RENAME TO _v3_asset_payloads;
+            CREATE TABLE asset_payloads (
+                asset_id       TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+                payload_kind   TEXT NOT NULL CHECK (length(payload_kind) > 0),
+                schema_version INTEGER NOT NULL DEFAULT 1,
+                mime           TEXT NOT NULL DEFAULT 'application/json',
+                body_text      TEXT NOT NULL DEFAULT '',
+                body_json      TEXT,
+                preview_text   TEXT NOT NULL DEFAULT '',
+                content_sha256 BLOB,
+                updated_at_ms  INTEGER NOT NULL
+            ) STRICT;
+            INSERT INTO asset_payloads (
+                asset_id, payload_kind, schema_version, mime, body_text,
+                body_json, preview_text, content_sha256, updated_at_ms
+            )
+            SELECT
+                asset_id, payload_kind, schema_version, mime, body_text,
+                body_json, preview_text, content_sha256, updated_at_ms
+            FROM _v3_asset_payloads;
+            DROP TABLE _v3_asset_payloads;
+            CREATE INDEX IF NOT EXISTS idx_ap_kind ON asset_payloads(payload_kind);
+            "#,
+        )?;
+    }
+
+    let atc_sql = table_sql("asset_text_content");
+    if atc_sql.contains("source_kind IN") || atc_sql.contains("source_kind in") {
+        conn.execute_batch(
+            r#"
+            ALTER TABLE asset_text_content RENAME TO _v3_asset_text_content;
+            CREATE TABLE asset_text_content (
+                asset_id      TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+                source_kind   TEXT NOT NULL CHECK (length(source_kind) > 0),
+                chunk_index   INTEGER NOT NULL DEFAULT 0,
+                ts_start_sec  REAL,
+                ts_end_sec    REAL,
+                lang          TEXT,
+                text          TEXT NOT NULL DEFAULT '',
+                updated_at_ms INTEGER NOT NULL,
+                PRIMARY KEY (asset_id, source_kind, chunk_index)
+            ) STRICT;
+            INSERT INTO asset_text_content (
+                asset_id, source_kind, chunk_index, ts_start_sec, ts_end_sec,
+                lang, text, updated_at_ms
+            )
+            SELECT
+                asset_id, source_kind, chunk_index, ts_start_sec, ts_end_sec,
+                lang, text, updated_at_ms
+            FROM _v3_asset_text_content;
+            DROP TABLE _v3_asset_text_content;
+            "#,
+        )?;
+    }
+
+    let al_sql = table_sql("asset_links");
+    if al_sql.contains("link_kind IN") || al_sql.contains("link_kind in") {
+        conn.execute_batch(
+            r#"
+            ALTER TABLE asset_links RENAME TO _v3_asset_links;
+            CREATE TABLE asset_links (
+                src_asset_id  TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+                dst_asset_id  TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+                link_kind     TEXT NOT NULL CHECK (length(link_kind) > 0),
+                meta_json     TEXT,
+                created_at_ms INTEGER NOT NULL,
+                PRIMARY KEY (src_asset_id, dst_asset_id, link_kind)
+            ) STRICT;
+            INSERT INTO asset_links (
+                src_asset_id, dst_asset_id, link_kind, meta_json, created_at_ms
+            )
+            SELECT
+                src_asset_id, dst_asset_id, link_kind, meta_json, created_at_ms
+            FROM _v3_asset_links;
+            DROP TABLE _v3_asset_links;
+            CREATE INDEX IF NOT EXISTS idx_al_dst ON asset_links(dst_asset_id);
+            "#,
+        )?;
+    }
+
+    Ok(())
+}
+
+/// Migrate legacy `workflow_kv(section = 'sync_tombstones')` records into the first-class
+/// Schema v4 `sync_tombstones` table so upgraded libraries keep full tombstone history.
+fn migrate_legacy_workflow_kv_tombstones_to_v4(conn: &Connection) -> StoreResult<()> {
+    let has_kv: bool = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workflow_kv' LIMIT 1",
+            [],
+            |_| Ok(true),
+        )
+        .optional()?
+        .unwrap_or(false);
+    if !has_kv {
+        return Ok(());
+    }
+    let mut rows_to_copy: Vec<(String, String, String)> = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT key, value_json, updated_at_ms FROM workflow_kv WHERE section IN ('sync_tombstones', 'sync_tombstone')",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let key: String = r.get(0)?;
+            let val_s: String = r.get(1)?;
+            let upd: i64 = r.get(2)?;
+            let parsed_ts = serde_json::from_str::<serde_json::Value>(&val_s)
+                .ok()
+                .and_then(|v| {
+                    v.get("deletedAtMs")
+                        .or_else(|| v.get("deleted_at_ms"))
+                        .and_then(|x| x.as_i64())
+                })
+                .unwrap_or(0);
+            let ts = upd.max(parsed_ts).max(0) as u64;
+            if let Some((et, eid)) = key.split_once(':') {
+                if !et.is_empty() && !eid.is_empty() {
+                    let hlc = crate::tx::format_hlc_b32(ts, 0, 0);
+                    rows_to_copy.push((et.to_string(), eid.to_string(), hlc));
+                }
+            }
+        }
+    }
+    if !rows_to_copy.is_empty() {
+        let mut ins = conn.prepare(
+            "INSERT INTO sync_tombstones (entity_type, entity_id, edge_key, hlc)
+             VALUES (?1, ?2, '', ?3)
+             ON CONFLICT(entity_type, entity_id, edge_key) DO UPDATE SET
+                hlc = CASE WHEN excluded.hlc > sync_tombstones.hlc THEN excluded.hlc ELSE sync_tombstones.hlc END",
+        )?;
+        for (et, eid, hlc) in rows_to_copy {
+            let _ = ins.execute(params![et, eid, hlc]);
+        }
+    }
+    Ok(())
+}
+
+/// Read `min_reader_schema` from `library_meta` (if present, parseable, and authoritative for
+/// `db_user_version`). If `library_meta['schema_version']` is recorded and `< db_user_version`,
+/// then `min_reader_schema` is stale from an earlier schema writer and is ignored (fail-closed).
+pub(crate) fn read_min_reader_schema_from_meta(
+    conn: &Connection,
+    db_user_version: i32,
+) -> Option<i32> {
+    let has_meta: bool = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'library_meta' LIMIT 1",
+            [],
+            |_| Ok(true),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .unwrap_or(false);
+    if !has_meta {
+        return None;
+    }
+    if let Ok(Some(sv_raw)) = conn
+        .query_row(
+            "SELECT value FROM library_meta WHERE key = 'schema_version'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+    {
+        if let Ok(sv) = sv_raw.trim().parse::<i32>() {
+            if sv < db_user_version {
+                return None;
+            }
+        }
+    }
+    for key in ["min_reader_schema", "min_reader_schema_version"] {
+        if let Ok(Some(raw)) = conn
+            .query_row(
+                "SELECT value FROM library_meta WHERE key = ?1",
+                params![key],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        {
+            if let Ok(parsed) = raw.trim().parse::<i32>() {
+                if parsed >= 1 {
+                    return Some(parsed);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Apply Schema v4 DDL if `user_version == 0`, transactionally migrate `v1/v2/v3 -> v4` (after a
+/// mandatory `VACUUM INTO` hot backup to `STATE_DIR/backups/`), validate `user_version == 4`,
+/// or automatically downgrade to read-only (`PRAGMA query_only = ON`) if `user_version > 4`
+/// while `min_reader_schema <= 4`.
 pub fn init_or_validate_schema(conn: &Connection) -> StoreResult<()> {
     init_or_validate_schema_with_backup(conn, None, None).map(|_| ())
 }
 
 /// Same as `init_or_validate_schema`, returning the path of the automatic `VACUUM INTO` hot backup
-/// created when migrating from Schema v1/v2 to v3 (or `None` when no migration was needed).
+/// created when migrating from Schema v1/v2/v3 to v4 (or `None` when no migration was needed).
 pub fn init_or_validate_schema_with_backup(
     conn: &Connection,
     db_path: Option<&Path>,
     backup_dir_override: Option<&Path>,
 ) -> StoreResult<Option<PathBuf>> {
+    match check_or_migrate_schema_with_hint(conn, db_path, backup_dir_override, None)? {
+        SchemaCheckOutcome::Ready { backup_path } => Ok(backup_path),
+        SchemaCheckOutcome::ForwardCompatReadOnly { .. } => Ok(None),
+    }
+}
+
+/// Full Schema v4 initializer/migrator returning `SchemaCheckOutcome` so callers (`Store::open_managed`
+/// / `Store::open_inplace`) can distinguish normal read-write ready state from automatic
+/// forward-compatible read-only downgrade (`user_version > SCHEMA_VERSION` with
+/// `min_reader_schema <= SCHEMA_VERSION`).
+pub fn check_or_migrate_schema_with_hint(
+    conn: &Connection,
+    db_path: Option<&Path>,
+    backup_dir_override: Option<&Path>,
+    manifest_min_reader_schema: Option<i32>,
+) -> StoreResult<SchemaCheckOutcome> {
     let ver: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if ver == 0 {
         conn.execute_batch("BEGIN IMMEDIATE;")?;
@@ -812,20 +1174,22 @@ pub fn init_or_validate_schema_with_backup(
             ensure_v2_columns(conn)?;
             conn.execute_batch(SCHEMA_V3_TABLES_DDL)?;
             ensure_v3_columns(conn)?;
+            ensure_v4_columns(conn)?;
+            conn.execute_batch(SCHEMA_V4_TABLES_DDL)?;
             conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
             Ok(())
         })();
         match res {
             Ok(()) => {
                 conn.execute_batch("COMMIT;")?;
-                Ok(None)
+                Ok(SchemaCheckOutcome::Ready { backup_path: None })
             }
             Err(e) => {
                 let _ = conn.execute_batch("ROLLBACK;");
                 Err(e)
             }
         }
-    } else if ver == 1 || ver == 2 {
+    } else if ver == 1 || ver == 2 || ver == 3 {
         // Mandatory pre-migration hot backup via `VACUUM INTO` into out-of-library `STATE_DIR/backups/`.
         // Skip only for pure `:memory:` connections (where db_path is None and SQLite file is empty).
         let main_db_file: String = conn
@@ -889,31 +1253,48 @@ pub fn init_or_validate_schema_with_backup(
                 conn.execute_batch(SCHEMA_V2_TABLES_DDL)?;
                 ensure_v2_columns(conn)?;
             }
-            conn.execute_batch(SCHEMA_V3_TABLES_DDL)?;
-            ensure_v3_columns(conn)?;
-            // Preserve legacy v2 media_flags into v3 traits (bits 0..=6 identical)
+            if ver <= 2 {
+                conn.execute_batch(SCHEMA_V3_TABLES_DDL)?;
+                ensure_v3_columns(conn)?;
+                // Preserve legacy v2 media_flags into v3 traits (bits 0..=6 identical)
+                conn.execute(
+                    "UPDATE assets SET traits = media_flags WHERE traits = 0 AND media_flags != 0",
+                    [],
+                )?;
+                // Backfill legacy audio_waveforms.bpm into asset_domain_meta if any exist
+                conn.execute(
+                    "INSERT INTO asset_domain_meta (asset_id, audio_bpm, updated_at_ms)
+                     SELECT aw.asset_id, aw.bpm, aw.updated_at_ms
+                     FROM audio_waveforms aw
+                     WHERE aw.bpm IS NOT NULL
+                     ON CONFLICT(asset_id) DO UPDATE SET
+                        audio_bpm = COALESCE(asset_domain_meta.audio_bpm, excluded.audio_bpm)",
+                    [],
+                )?;
+                maybe_upgrade_existing_fts_to_v3(conn)?;
+            }
+            // v3 -> v4 additive & open-enum upgrade
+            ensure_v4_columns(conn)?;
+            relax_v3_enum_checks_to_v4(conn)?;
+            conn.execute_batch(SCHEMA_V4_TABLES_DDL)?;
+            migrate_legacy_workflow_kv_tombstones_to_v4(conn)?;
             conn.execute(
-                "UPDATE assets SET traits = media_flags WHERE traits = 0 AND media_flags != 0",
-                [],
+                "INSERT INTO library_meta (key, value) VALUES ('schema_version', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![SCHEMA_VERSION.to_string()],
             )?;
-            // Backfill legacy audio_waveforms.bpm into asset_domain_meta if any exist
             conn.execute(
-                "INSERT INTO asset_domain_meta (asset_id, audio_bpm, updated_at_ms)
-                 SELECT aw.asset_id, aw.bpm, aw.updated_at_ms
-                 FROM audio_waveforms aw
-                 WHERE aw.bpm IS NOT NULL
-                 ON CONFLICT(asset_id) DO UPDATE SET
-                    audio_bpm = COALESCE(asset_domain_meta.audio_bpm, excluded.audio_bpm)",
-                [],
+                "INSERT INTO library_meta (key, value) VALUES ('min_reader_schema', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![SCHEMA_VERSION.to_string()],
             )?;
-            maybe_upgrade_existing_fts_to_v3(conn)?;
             conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
             Ok(())
         })();
         match res {
             Ok(()) => {
                 conn.execute_batch("COMMIT;")?;
-                Ok(backup_path)
+                Ok(SchemaCheckOutcome::Ready { backup_path })
             }
             Err(e) => {
                 let _ = conn.execute_batch("ROLLBACK;");
@@ -927,19 +1308,61 @@ pub fn init_or_validate_schema_with_backup(
         if qonly == 0 {
             ensure_v3_indexes(conn)?;
         }
-        Ok(None)
+        Ok(SchemaCheckOutcome::Ready { backup_path: None })
+    } else if ver > SCHEMA_VERSION {
+        let meta_min = read_min_reader_schema_from_meta(conn, ver);
+        let eff_min = match (manifest_min_reader_schema, meta_min) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        if let Some(min_reader) = eff_min {
+            if min_reader <= SCHEMA_VERSION {
+                conn.execute_batch("PRAGMA query_only = ON;")?;
+                return Ok(SchemaCheckOutcome::ForwardCompatReadOnly {
+                    schema_version: ver,
+                    min_reader_schema: min_reader,
+                });
+            }
+        }
+        Err(StoreError::UnsupportedSchemaVersion(ver))
     } else {
         Err(StoreError::UnsupportedSchemaVersion(ver))
     }
 }
 
 /// Validate an existing database schema version without performing any writes
-/// (used when opening a sync-conflicted library in strict read-only protection mode).
+/// (used when opening a sync-conflicted or forward-compat read-only library).
 pub fn validate_schema_readonly(conn: &Connection) -> StoreResult<()> {
+    validate_schema_readonly_with_hint(conn, None).map(|_| ())
+}
+
+/// Validate an existing database schema version without writes, honoring an optional
+/// `manifest_min_reader_schema` hint. Returns `Ok(true)` if the database is a forward-compatible
+/// higher schema (`user_version > SCHEMA_VERSION` with `min_reader_schema <= SCHEMA_VERSION`),
+/// or `Ok(false)` for normal supported versions (`1..=SCHEMA_VERSION`).
+pub fn validate_schema_readonly_with_hint(
+    conn: &Connection,
+    manifest_min_reader_schema: Option<i32>,
+) -> StoreResult<bool> {
     let ver: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if (MIN_SUPPORTED_SCHEMA_VERSION..=SCHEMA_VERSION).contains(&ver) {
-        Ok(())
-    } else {
-        Err(StoreError::UnsupportedSchemaVersion(ver))
+        return Ok(false);
     }
+    if ver > SCHEMA_VERSION {
+        let meta_min = read_min_reader_schema_from_meta(conn, ver);
+        let eff_min = match (manifest_min_reader_schema, meta_min) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        if let Some(min_reader) = eff_min {
+            if min_reader <= SCHEMA_VERSION {
+                return Ok(true);
+            }
+        }
+    }
+    Err(StoreError::UnsupportedSchemaVersion(ver))
 }

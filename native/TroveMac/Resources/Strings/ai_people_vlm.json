@@ -1,0 +1,4014 @@
+{
+  "wemm.long": {
+    "en": "Shorten the search query and try again.",
+    "zh-Hans": "查询过长，请缩短描述。"
+  },
+  "wemm.worker_error": {
+    "en": "The local encoder timed out or exited. Check the model and available memory.",
+    "zh-Hans": "本地推理程序超时或退出，请检查模型和可用内存。"
+  },
+  "wemm.invalid": {
+    "en": "Invalid embedding returned by the encoder.",
+    "zh-Hans": "模型返回的向量无效。"
+  },
+  "wemm.setup": {
+    "en": "Requires Command Line Tools and CMake. Run Prepare-WeMM.command, check the installation, then choose the weights to download.",
+    "zh-Hans": "需安装命令行工具和 CMake。运行 Prepare-WeMM.command，再检查安装并选择要下载的权重。"
+  },
+  "kprpe.setup": {
+    "en": "Review the dataset terms. Commercial use requires a separate license. Install uv, run Prepare-AdaFace.command to convert locally, then check the installation.",
+    "zh-Hans": "请先核对训练数据许可。商业使用需另行授权。安装 uv 后运行 Prepare-AdaFace.command，在本机转换，再点按「检查安装」。"
+  },
+  "wemm.4b.desc": {
+    "en": "Detailed image and text search · Complex descriptions · 16 GB memory or more recommended",
+    "zh-Hans": "图文检索 · 适合复杂描述 · 建议 16 GB 内存及以上"
+  },
+  "wemm.2b.desc": {
+    "en": "Compact image and text search · Lower memory and storage requirements",
+    "zh-Hans": "轻量图文检索 · 更少的内存和磁盘占用"
+  },
+  "kprpe.desc": {
+    "en": "Joint face and landmark encoding · WebFace4M · Separate conversion required",
+    "zh-Hans": "五点关键点与人脸联合编码 · WebFace4M · 需单独转换"
+  },
+  "wemm.install": {
+    "en": "Installing local WeMM weights…",
+    "zh-Hans": "正在安装本地 WeMM 权重…"
+  },
+  "models.upstream": {
+    "en": "Model and downloads",
+    "zh-Hans": "上游模型与下载"
+  },
+  "models.terms": {
+    "en": "License terms",
+    "zh-Hans": "使用许可"
+  },
+  "models.show_setup": {
+    "en": "Show setup tools",
+    "zh-Hans": "显示准备工具"
+  },
+  "models.missing_setup": {
+    "en": "Place the Trove-Model-Setup folder beside the app.",
+    "zh-Hans": "请将 Trove-Model-Setup 文件夹放在应用旁边。"
+  },
+  "models.refresh": {
+    "en": "Check installation",
+    "zh-Hans": "检查安装"
+  },
+  "models.setup": {
+    "en": "Setup instructions",
+    "zh-Hans": "安装说明"
+  },
+  "models.quick_download": {
+    "en": "Download %@ (about %lld MB)",
+    "zh-Hans": "下载 %@（约 %lld MB）"
+  },
+  "agent.diff.badge.cull": {
+    "en": "Cull",
+    "zh-Hans": "审片"
+  },
+  "agent.diff.badge.folder": {
+    "en": "Folder",
+    "zh-Hans": "归类"
+  },
+  "agent.diff.badge.rename": {
+    "en": "Rename",
+    "zh-Hans": "改名"
+  },
+  "agent.diff.badge.tag": {
+    "en": "Tag",
+    "zh-Hans": "标签"
+  },
+  "agent.diff.kind.cull": {
+    "en": "Rating & Cull",
+    "zh-Hans": "评分审片"
+  },
+  "agent.diff.kind.folder": {
+    "en": "Folder",
+    "zh-Hans": "目录"
+  },
+  "agent.diff.kind.moodboard": {
+    "en": "Moodboard",
+    "zh-Hans": "情绪板"
+  },
+  "agent.diff.kind.rename": {
+    "en": "Rename",
+    "zh-Hans": "重命名"
+  },
+  "agent.diff.kind.tag": {
+    "en": "Tag",
+    "zh-Hans": "标签"
+  },
+  "agent.diff.kind.update": {
+    "en": "Metadata",
+    "zh-Hans": "元数据"
+  },
+  "agent.diff.moodboard_target": {
+    "en": "Target Moodboard",
+    "zh-Hans": "目标情绪板"
+  },
+  "agent.proposals.btn.approve_all": {
+    "en": "Approve & Apply (⌘Z Undoable)",
+    "zh-Hans": "批准并应用（可 ⌘Z 撤销）"
+  },
+  "agent.proposals.btn.approve_help": {
+    "en": "Apply as a single atomic transaction undoable with ⌘Z",
+    "zh-Hans": "合并为单条原子事务写入资源库，随时可按 ⌘Z 撤销"
+  },
+  "agent.proposals.btn.approve_partial": {
+    "en": "Approve %lld of %lld Selected",
+    "zh-Hans": "批准已选 %lld / %lld 项"
+  },
+  "agent.proposals.btn.reject": {
+    "en": "Reject Proposal",
+    "zh-Hans": "驳回提案"
+  },
+  "agent.proposals.btn.reject_help": {
+    "en": "Reject this proposal and return feedback without touching the library",
+    "zh-Hans": "驳回当前提案并回传反馈，绝不改动资源库"
+  },
+  "agent.proposals.contact_sheet.count": {
+    "en": "Showing %lld of %lld affected",
+    "zh-Hans": "展示 %lld / 涉及 %lld 项"
+  },
+  "agent.proposals.contact_sheet.title": {
+    "en": "4×4 Visual Contact Sheet",
+    "zh-Hans": "4×4 视觉接触表"
+  },
+  "agent.proposals.empty.desc": {
+    "en": "When an external AI agent proposes tagging, filing, renaming, or moodboard changes, a 4×4 visual diff board appears here for review.",
+    "zh-Hans": "当外部 AI 代理提交打标、归类、重命名或情绪板排板建议时，会以 4×4 视觉对比板呈现在此。"
+  },
+  "agent.proposals.empty.title": {
+    "en": "No Pending Proposals",
+    "zh-Hans": "当前没有待审提案"
+  },
+  "agent.proposals.err.approve_failed": {
+    "en": "Could not approve proposal. Refresh and try again.",
+    "zh-Hans": "批准提案失败，请刷新后重试"
+  },
+  "agent.proposals.err.reject_failed": {
+    "en": "Could not reject proposal. Try again shortly.",
+    "zh-Hans": "驳回提案失败，请稍后重试"
+  },
+  "agent.proposals.feedback.a11y": {
+    "en": "Proposal review feedback",
+    "zh-Hans": "审批反馈意见"
+  },
+  "agent.proposals.feedback.label": {
+    "en": "Feedback for Agent (Optional)",
+    "zh-Hans": "给代理的审美或规则反馈（可选）"
+  },
+  "agent.proposals.feedback.placeholder": {
+    "en": "Example: Keep original filenames, add color tags only",
+    "zh-Hans": "例如：保留原始文件名，仅追加色彩标签"
+  },
+  "agent.proposals.leases_hint": {
+    "en": "Active agent leases: %lld (your manual edits always take priority)",
+    "zh-Hans": "活跃代理软租约：%lld 项（你的手动编辑始终优先并立即生效）"
+  },
+  "agent.proposals.loading": {
+    "en": "Refreshing proposal queue",
+    "zh-Hans": "正在刷新提案队列"
+  },
+  "agent.proposals.no_preview_assets": {
+    "en": "This proposal contains structural changes (such as folders or moodboards) without direct asset thumbnails.",
+    "zh-Hans": "此提案为纯结构变更（如新建目录或情绪板），无对应缩略图"
+  },
+  "agent.proposals.ops.deselect_all": {
+    "en": "Deselect All",
+    "zh-Hans": "取消全选"
+  },
+  "agent.proposals.ops.header": {
+    "en": "Changes (Before → After)",
+    "zh-Hans": "变更清单（Before → After）"
+  },
+  "agent.proposals.ops.item_count": {
+    "en": "%lld items",
+    "zh-Hans": "%lld 项"
+  },
+  "agent.proposals.ops.more_items": {
+    "en": "%lld more items included in this single undoable transaction",
+    "zh-Hans": "其余 %lld 项变更将一并纳入单次可撤销事务"
+  },
+  "agent.proposals.ops.select_all": {
+    "en": "Select All",
+    "zh-Hans": "全选"
+  },
+  "agent.proposals.pending_badge": {
+    "en": "%lld Pending",
+    "zh-Hans": "%lld 项待审"
+  },
+  "agent.proposals.refresh": {
+    "en": "Check Again",
+    "zh-Hans": "重新检查"
+  },
+  "agent.proposals.refresh_a11y": {
+    "en": "Refresh Proposals",
+    "zh-Hans": "刷新提案"
+  },
+  "agent.proposals.refresh_help": {
+    "en": "Refresh pending agent proposals",
+    "zh-Hans": "刷新待审提案列表"
+  },
+  "agent.proposals.reveal_asset": {
+    "en": "Reveal Asset",
+    "zh-Hans": "定位素材"
+  },
+  "agent.proposals.sheet.a11y": {
+    "en": "Agent Proposal Diff Review",
+    "zh-Hans": "代理变更提案审批"
+  },
+  "agent.proposals.subtitle": {
+    "en": "Agents propose by default and never write silently. Approved changes apply as one ⌘Z-undoable transaction.",
+    "zh-Hans": "默认仅提案不直写；批准后合并为单条事务，可按 ⌘Z 整批撤销。"
+  },
+  "agent.proposals.title": {
+    "en": "Agent Proposals",
+    "zh-Hans": "代理变更提案"
+  },
+  "agent.proposals.toast.approved": {
+    "en": "Approved and applied %lld operations (press ⌘Z to undo)",
+    "zh-Hans": "已批准并应用 %lld 项变更（按 ⌘Z 可整批撤销）"
+  },
+  "agent.proposals.toast.rejected": {
+    "en": "Proposal rejected; library unchanged",
+    "zh-Hans": "已驳回代理提案，未改动资源库"
+  },
+  "ai.banner.radar_similar": {
+    "en": "Visual Radar \"%@\" (Semantics %d%% · Layout %d%% · Color %d%% · %d items)",
+    "zh-Hans": "视觉雷达「%@」（语义%d%%·构图%d%%·配色%d%% · 共 %d 项）"
+  },
+  "ai.banner.region_similar": {
+    "en": "Region Match \"%@\" (%d items)",
+    "zh-Hans": "局部区域相似「%@」（共 %d 项）"
+  },
+  "ai.model.import_done_toast": {
+    "en": "Local AI model \"%@\" imported and compiled",
+    "zh-Hans": "本地 AI 模型「%@」已导入并编译就绪"
+  },
+  "ai.model.import_failed_toast": {
+    "en": "Failed to import local AI model: %@",
+    "zh-Hans": "本地 AI 模型导入失败：%@"
+  },
+  "ai.queue.cooling": {
+    "en": "Paused until your Mac cools down…",
+    "zh-Hans": "高温自动暂停，等待降温…"
+  },
+  "ai.queue.culling": {
+    "en": "Smart Culling · %@",
+    "zh-Hans": "静默审片评估：%@"
+  },
+  "ai.queue.face": {
+    "en": "People Recognition · %@",
+    "zh-Hans": "静默人物识别：%@"
+  },
+  "ai.queue.idle": {
+    "en": "Idle",
+    "zh-Hans": "待机中"
+  },
+  "ai.queue.ocr": {
+    "en": "Text Recognition · %@",
+    "zh-Hans": "静默文字识别：%@"
+  },
+  "ai.queue.off": {
+    "en": "Off",
+    "zh-Hans": "已关闭"
+  },
+  "ai.queue.paused": {
+    "en": "Paused (%d remaining)",
+    "zh-Hans": "已暂停（剩余 %d 项）"
+  },
+  "ai.queue.paused_count": {
+    "en": "Paused · %d",
+    "zh-Hans": "已暂停 · %d"
+  },
+  "ai.queue.pending": {
+    "en": "%d pending",
+    "zh-Hans": "待处理 %d 项"
+  },
+  "ai.queue.processing": {
+    "en": "Processing",
+    "zh-Hans": "处理中"
+  },
+  "ai.queue.processing_count": {
+    "en": "Processing · %d remaining",
+    "zh-Hans": "处理中 · 剩余 %d"
+  },
+  "ai.queue.queued_count": {
+    "en": "Queued · %d",
+    "zh-Hans": "排队 · %d"
+  },
+  "ai.queue.safe_mode": {
+    "en": "Paused in Safe Mode",
+    "zh-Hans": "安全模式已暂停"
+  },
+  "ai.queue.semantic": {
+    "en": "Semantic Indexing · %@",
+    "zh-Hans": "静默语义索引：%@"
+  },
+  "ai.queue.video": {
+    "en": "Video Keyframes · %@",
+    "zh-Hans": "闲时视频关键帧编码：%@"
+  },
+  "ai.queue.vlm": {
+    "en": "Local VLM Analysis · %@",
+    "zh-Hans": "闲时本地 VLM 理解：%@"
+  },
+  "ai.queue.waiting": {
+    "en": "Waiting for foreground indexing to finish…",
+    "zh-Hans": "等待前台批量索引完成…"
+  },
+  "ai.selected_asset_fallback": {
+    "en": "Selected Asset",
+    "zh-Hans": "所选素材"
+  },
+  "ai.sensitivity.balanced": {
+    "en": "Balanced",
+    "zh-Hans": "平衡"
+  },
+  "ai.sensitivity.broad": {
+    "en": "Broad",
+    "zh-Hans": "广泛"
+  },
+  "ai.sensitivity.strict": {
+    "en": "Precise",
+    "zh-Hans": "精准"
+  },
+  "ai.task.background": {
+    "en": "Background Task",
+    "zh-Hans": "后台任务"
+  },
+  "ai.task.batch": {
+    "en": "Batch Processing",
+    "zh-Hans": "批量处理"
+  },
+  "ai.task.cancel_download_a11y": {
+    "en": "Cancel Model Download",
+    "zh-Hans": "取消模型下载"
+  },
+  "ai.task.completed": {
+    "en": "Completed",
+    "zh-Hans": "已完成"
+  },
+  "ai.task.cooling": {
+    "en": "Paused to Cool Down",
+    "zh-Hans": "高温自动暂停"
+  },
+  "ai.task.cull_detail": {
+    "en": "Checking aesthetics, sharpness, and closed eyes…",
+    "zh-Hans": "正在评估美学、清晰度与闭眼状态…"
+  },
+  "ai.task.culling_pause_a11y": {
+    "en": "Pause AI Culling Analysis",
+    "zh-Hans": "暂停 AI 辅助审片"
+  },
+  "ai.task.culling_running": {
+    "en": "Running AI-Assisted Culling",
+    "zh-Hans": "正在执行 AI 辅助审片"
+  },
+  "ai.task.dismiss_error": {
+    "en": "Dismiss Error",
+    "zh-Hans": "关闭错误提示"
+  },
+  "ai.task.dismiss_error_a11y": {
+    "en": "Dismiss Download Error",
+    "zh-Hans": "关闭下载错误提示"
+  },
+  "ai.task.evaluated_n_of_m": {
+    "en": "Evaluated %@ / %@ items",
+    "zh-Hans": "已评估 %@ / %@ 项"
+  },
+  "ai.task.face_pause_a11y": {
+    "en": "Pause People Recognition Scan",
+    "zh-Hans": "暂停人物识别扫描"
+  },
+  "ai.task.face_pause_help": {
+    "en": "Pause and save checkpoint progress to resume automatically later",
+    "zh-Hans": "暂停并保存检查点进度，下次自动续扫"
+  },
+  "ai.task.face_scan": {
+    "en": "Scanning images and RAW files…",
+    "zh-Hans": "正在扫描图片与 RAW 素材…"
+  },
+  "ai.task.face_scanning": {
+    "en": "Recognizing People & Faces",
+    "zh-Hans": "正在识别人物与人脸"
+  },
+  "ai.task.full_speed": {
+    "en": "Full Speed",
+    "zh-Hans": "全速运行"
+  },
+  "ai.task.incremental": {
+    "en": "Background Index Updates",
+    "zh-Hans": "后台静默增量索引"
+  },
+  "ai.task.index_complete": {
+    "en": "Semantic index ready. %d items total, %d processed at %.1f images/s.",
+    "zh-Hans": "语义索引完成，共 %d 项（本次分析 %d 项，%.1f 张/秒）"
+  },
+  "ai.task.index_incomplete": {
+    "en": "%d indexed items kept. %d incomplete. %@",
+    "zh-Hans": "已保留 %d 项索引，%d 项未完成。%@"
+  },
+  "ai.task.index_progress": {
+    "en": "Indexed %d / %d items",
+    "zh-Hans": "已索引 %d / %d 项"
+  },
+  "ai.task.install_incomplete": {
+    "en": "Model Installation Incomplete",
+    "zh-Hans": "模型安装未完成"
+  },
+  "ai.task.install_incomplete_named": {
+    "en": "%@ Installation Incomplete",
+    "zh-Hans": "%@ 安装未完成"
+  },
+  "ai.task.interaction": {
+    "en": "Slowed During Interaction",
+    "zh-Hans": "交互降速"
+  },
+  "ai.task.item_progress": {
+    "en": "%d / %d items",
+    "zh-Hans": "%d / %d 项"
+  },
+  "ai.task.low_power": {
+    "en": "Slowed in Low Power Mode",
+    "zh-Hans": "低电量降速"
+  },
+  "ai.task.maintenance": {
+    "en": "Library Maintenance",
+    "zh-Hans": "资源库维护"
+  },
+  "ai.task.migrate": {
+    "en": "Migrating Library",
+    "zh-Hans": "迁移资源库"
+  },
+  "ai.task.ocr_pause_a11y": {
+    "en": "Pause Text Recognition",
+    "zh-Hans": "暂停文字识别"
+  },
+  "ai.task.ocr_pause_help": {
+    "en": "Pause and keep already recognized text",
+    "zh-Hans": "暂停并保存已识别的文字"
+  },
+  "ai.task.ocr_running": {
+    "en": "Recognizing Text in Images",
+    "zh-Hans": "正在识别图内文字"
+  },
+  "ai.task.ocr_scan": {
+    "en": "Scanning assets for text recognition…",
+    "zh-Hans": "正在扫描待识别素材…"
+  },
+  "ai.task.ocr_incomplete": {
+    "en": "Recognized text in %d new items. Could not read %d items. Run again to retry them.",
+    "zh-Hans": "新增识别 %d 项文字，%d 项未能识别。再次运行可重试失败项。"
+  },
+  "ai.task.ocr_skipped": {
+    "en": " (Skipped %d items due to privacy settings.)",
+    "zh-Hans": "（已按隐私规则跳过 %d 项）"
+  },
+  "ai.task.paused": {
+    "en": "Paused",
+    "zh-Hans": "已暂停"
+  },
+  "ai.task.power_saving": {
+    "en": "Saving Energy",
+    "zh-Hans": "节能限速"
+  },
+  "ai.task.preparing": {
+    "en": "Preparing the asset list…",
+    "zh-Hans": "正在准备素材列表…"
+  },
+  "ai.task.preparing_assets": {
+    "en": "Preparing asset list…",
+    "zh-Hans": "正在准备素材列表…"
+  },
+  "ai.task.preparing_build": {
+    "en": "Preparing build…",
+    "zh-Hans": "正在准备构建…"
+  },
+  "ai.task.preparing_scan": {
+    "en": "Preparing scan…",
+    "zh-Hans": "正在准备扫描…"
+  },
+  "ai.task.processed_n_of_m": {
+    "en": "Processed %@ / %@ items",
+    "zh-Hans": "已处理 %@ / %@ 项"
+  },
+  "ai.task.rate_pct": {
+    "en": "%.1f/s · %d%%",
+    "zh-Hans": "%.1f 项/秒 · %d%%"
+  },
+  "ai.task.running": {
+    "en": "Running",
+    "zh-Hans": "运行中"
+  },
+  "ai.task.saliency": {
+    "en": "Detecting Focal Points",
+    "zh-Hans": "智能构图显著性焦点分析"
+  },
+  "ai.task.scan": {
+    "en": "Scanning assets…",
+    "zh-Hans": "正在扫描素材…"
+  },
+  "ai.task.scanned_n_of_m": {
+    "en": "Scanned %@ / %@ items",
+    "zh-Hans": "已扫描 %@ / %@ 项"
+  },
+  "ai.task.semantic_building": {
+    "en": "Building Semantic Index",
+    "zh-Hans": "正在建立语义索引"
+  },
+  "ai.task.semantic_index": {
+    "en": "Building the Visual Semantic Index",
+    "zh-Hans": "建立画面语义索引"
+  },
+  "ai.task.semantic_pause_a11y": {
+    "en": "Pause Semantic Indexing",
+    "zh-Hans": "暂停语义索引构建"
+  },
+  "ai.task.semantic_pause_help": {
+    "en": "Pause and keep completed index progress",
+    "zh-Hans": "暂停并保存已完成的索引进度"
+  },
+  "ai.task.thumbnails": {
+    "en": "Preparing L0 Thumbnails",
+    "zh-Hans": "L0 缩略图烘焙"
+  },
+  "ai.task.understood_n_of_m": {
+    "en": "Analyzed %@ / %@ items",
+    "zh-Hans": "已理解 %@ / %@ 项"
+  },
+  "ai.task.video_index": {
+    "en": "Indexing Video Keyframes",
+    "zh-Hans": "视频关键帧语义编码"
+  },
+  "ai.task.video_kf_encoding": {
+    "en": "Encoding Video Keyframes",
+    "zh-Hans": "正在编码视频关键帧语义"
+  },
+  "ai.task.video_kf_pause_a11y": {
+    "en": "Pause Video Keyframe Encoding",
+    "zh-Hans": "暂停视频关键帧编码"
+  },
+  "ai.task.video_pending": {
+    "en": "Videos pending · %d",
+    "zh-Hans": "待处理 %d 个视频"
+  },
+  "ai.task.video_progress": {
+    "en": "%d/%d videos · %d keyframes",
+    "zh-Hans": "%d/%d 个视频 · %d 关键帧"
+  },
+  "ai.task.video_scan": {
+    "en": "Scanning scene changes and keyframes…",
+    "zh-Hans": "正在扫描视频切点与关键帧…"
+  },
+  "ai.task.vision": {
+    "en": "Indexing Visual Features (%@)",
+    "zh-Hans": "构建离线视觉特征 (%@)"
+  },
+  "ai.task.vision_building": {
+    "en": "Building Visual Similarity Index",
+    "zh-Hans": "正在构建离线视觉特征"
+  },
+  "ai.task.vision_pause_a11y": {
+    "en": "Pause Visual Feature Build",
+    "zh-Hans": "暂停离线视觉特征构建"
+  },
+  "ai.task.vision_pause_help": {
+    "en": "Pause and save built features",
+    "zh-Hans": "暂停并保存已构建的特征"
+  },
+  "ai.task.vlm": {
+    "en": "Local VLM Analysis",
+    "zh-Hans": "Local VLM 理解"
+  },
+  "ai.task.vlm_connecting": {
+    "en": "Connecting to on-device vision model…",
+    "zh-Hans": "正在连接本机视觉模型…"
+  },
+  "ai.task.vlm_detail": {
+    "en": "%@ (%@) · Analyzing %d items…",
+    "zh-Hans": "使用 %@ (%@) 分析 %d 项…"
+  },
+  "ai.task.vlm_pause_a11y": {
+    "en": "Pause On-Device Vision Analysis",
+    "zh-Hans": "暂停本地视觉理解"
+  },
+  "ai.task.vlm_progress": {
+    "en": "%d / %d items (%d succeeded)",
+    "zh-Hans": "%d / %d 项（成功 %d）"
+  },
+  "ai.task.vlm_running": {
+    "en": "Understanding Scenes On-Device",
+    "zh-Hans": "正在本地理解画面语义"
+  },
+  "ai.toast.privacy_blocked_radar": {
+    "en": "This asset is protected by privacy rules and excluded from Visual Radar",
+    "zh-Hans": "该素材受隐私规则保护，未执行多维视觉雷达检索"
+  },
+  "ai.toast.privacy_blocked_region": {
+    "en": "This asset is protected by privacy rules and excluded from Region Search",
+    "zh-Hans": "该素材受隐私规则保护，未执行局部区域检索"
+  },
+  "ai.toast.privacy_blocked_semantic": {
+    "en": "This asset is protected by privacy rules and excluded from Semantic Search",
+    "zh-Hans": "该素材受隐私规则保护，未执行 AI 语义搜图"
+  },
+  "ai.toast.radar_no_hits": {
+    "en": "No additional visually similar assets found",
+    "zh-Hans": "未找到更多多维视觉相似素材"
+  },
+  "ai.toast.radar_searching": {
+    "en": "Running Visual Radar search…",
+    "zh-Hans": "正在执行多维视觉雷达检索…"
+  },
+  "ai.toast.region_failed": {
+    "en": "Region search failed: %@",
+    "zh-Hans": "局部区域检索失败：%@"
+  },
+  "ai.toast.region_no_hits": {
+    "en": "No similar assets matched this cropped region",
+    "zh-Hans": "未找到匹配该局部区域的相似素材"
+  },
+  "ai.toast.region_searching": {
+    "en": "Searching similar visuals for region in \"%@\"…",
+    "zh-Hans": "正在检索「%@」局部区域相似画面…"
+  },
+  "aimodel.s2.compat.ane_intel_advisory": {
+    "en": "Optimized for Apple Silicon ANE INT8; AuraFace-v1 is recommended on Intel Macs",
+    "zh-Hans": "针对 Apple 芯片 ANE INT8 优化，Intel Mac 推荐使用 AuraFace-v1"
+  },
+  "aimodel.s2.compat.requires_apple_silicon": {
+    "en": "Requires Apple Silicon Mac",
+    "zh-Hans": "仅支持 Apple 芯片（Apple Silicon）Mac"
+  },
+  "aimodel.s2.compat.requires_macos": {
+    "en": "Requires macOS %lld or later",
+    "zh-Hans": "需要 macOS %lld 或更高版本"
+  },
+  "aimodel.s2.err.archive_abs_path": {
+    "en": "Security block: Archive contains an illegal absolute path or backslash entry (%@)",
+    "zh-Hans": "安全拦截：压缩包包含非法绝对路径或反斜杠条目（%@）"
+  },
+  "aimodel.s2.err.archive_escape": {
+    "en": "Security block: Archive entry escapes target directory (%@)",
+    "zh-Hans": "安全拦截：压缩包条目越出目标目录边界（%@）"
+  },
+  "aimodel.s2.err.archive_forbidden_entry": {
+    "en": "Security block: Archive contains a forbidden symlink, hardlink, or special entry (%@)",
+    "zh-Hans": "安全拦截：压缩包包含禁止的符号链接/硬链接或特殊条目（%@）"
+  },
+  "aimodel.s2.err.archive_inspect_failed": {
+    "en": "Unable to inspect archive contents (exit code %lld)",
+    "zh-Hans": "无法预检压缩包目录结构（退出码 %lld）"
+  },
+  "aimodel.s2.err.archive_symlink_escape": {
+    "en": "Security block: Extracted archive contains an out-of-bounds symlink (%@)",
+    "zh-Hans": "安全拦截：解压结果包含越界符号链接（%@）"
+  },
+  "aimodel.s2.err.archive_traversal": {
+    "en": "Security block: Archive contains a path traversal entry (%@)",
+    "zh-Hans": "安全拦截：压缩包包含路径穿越条目（%@）"
+  },
+  "aimodel.s2.err.connection_interrupted": {
+    "en": "Download interrupted; partial cache preserved (%lld/%lld bytes)",
+    "zh-Hans": "下载连接中断，已保留断点缓存（%lld/%lld 字节）"
+  },
+  "aimodel.s2.err.content_range_mismatch": {
+    "en": "Server returned mismatched Content-Range (%@)",
+    "zh-Hans": "服务器返回不匹配的 Content-Range（%@）"
+  },
+  "aimodel.s2.err.custom_mirror_https": {
+    "en": "Security block: Custom mirror URLs must use HTTPS (HTTP is only allowed for 127.0.0.1 / localhost)",
+    "zh-Hans": "安全拦截：自定义镜像地址必须使用 HTTPS（仅本地开发测试允许 http://127.0.0.1 / localhost）"
+  },
+  "aimodel.s2.err.download_failed": {
+    "en": "Download failed: %@",
+    "zh-Hans": "下载失败：%@"
+  },
+  "aimodel.s2.err.extract_targz_failed": {
+    "en": "Failed to extract tar.gz archive",
+    "zh-Hans": "解压 tar.gz 失败"
+  },
+  "aimodel.s2.err.extract_zip_failed": {
+    "en": "Failed to extract zip archive",
+    "zh-Hans": "解压 zip 失败"
+  },
+  "aimodel.s2.err.host_unsupported": {
+    "en": "This model is not supported on this Mac.",
+    "zh-Hans": "当前 Mac 不支持此模型包。"
+  },
+  "aimodel.s2.err.http_416": {
+    "en": "Invalid resume range for %@ (HTTP 416). Please try again.",
+    "zh-Hans": "%@ 断点范围无效（HTTP 416），请重试"
+  },
+  "aimodel.s2.err.invalid_http": {
+    "en": "Invalid HTTP response",
+    "zh-Hans": "无效的 HTTP 响应"
+  },
+  "aimodel.s2.err.invalid_mlmodelc": {
+    "en": "Precompiled CoreML bundle is invalid or empty: %@",
+    "zh-Hans": "预编译 CoreML 目录无效或为空：%@"
+  },
+  "aimodel.s2.err.lfs_or_corrupt": {
+    "en": "Verification failed for %@ (%lld bytes; likely a Git LFS pointer or error page)",
+    "zh-Hans": "%@ 校验失败（体积 %lld 字节，疑似 Git LFS 指针或错误页面）"
+  },
+  "aimodel.s2.err.missing_coreml_target": {
+    "en": "CoreML model not found for “%@” (expected %@ or %@.mlmodelc)",
+    "zh-Hans": "未找到「%@」对应的 CoreML 模型文件（期望 %@ 或 %@.mlmodelc）"
+  },
+  "aimodel.s2.err.offline": {
+    "en": "Your Mac is offline and cannot download models. Check your connection and try again, or choose “⋯ → Import Local Folder…” to import offline.",
+    "zh-Hans": "当前设备处于离线状态，无法下载模型。请检查网络连接后重试，或点按「⋯ → 本地导入…」离线导入模型目录。"
+  },
+  "aimodel.s2.err.sha256_mismatch": {
+    "en": "SHA-256 mismatch for %@ (expected %@…, got %@…). Corrupted file removed.",
+    "zh-Hans": "%@ SHA-256 校验不匹配（预期 %@…，实际 %@…），已清理损坏文件"
+  },
+  "aimodel.s2.err.unknown_pack": {
+    "en": "Unknown model pack",
+    "zh-Hans": "未知模型包"
+  },
+  "aimodel.s2.mirror.auto": {
+    "en": "Auto (HF-Mirror first, HuggingFace fallback)",
+    "zh-Hans": "自动选路（HF-Mirror 优先 + HuggingFace 兜底）"
+  },
+  "aimodel.s2.mirror.concise.auto": {
+    "en": "Auto (Mirror first, Official fallback)",
+    "zh-Hans": "自动选择（镜像优先 + 官方兜底）"
+  },
+  "aimodel.s2.mirror.concise.custom": {
+    "en": "Custom URL",
+    "zh-Hans": "自定义地址"
+  },
+  "aimodel.s2.mirror.custom": {
+    "en": "Custom Mirror Base URL",
+    "zh-Hans": "自定义镜像基址"
+  },
+  "aimodel.s2.mirror.hf_mirror": {
+    "en": "Mirror only (hf-mirror.com)",
+    "zh-Hans": "仅国内镜像 (hf-mirror.com)"
+  },
+  "aimodel.s2.mirror.huggingface": {
+    "en": "Official only (huggingface.co)",
+    "zh-Hans": "仅官方源 (huggingface.co)"
+  },
+  "aimodel.s2.pack.adaface.desc": {
+    "en": "Optimized for blurry, candid, or low-resolution faces with a compact footprint",
+    "zh-Hans": "针对模糊、抓拍或低分辨率人像优化，占用空间小"
+  },
+  "aimodel.s2.pack.adaface.metrics": {
+    "en": "44.5 MB lightweight · High robustness on low-quality faces",
+    "zh-Hans": "44.5 MB 轻量快速 · 低画质鲁棒性突出"
+  },
+  "aimodel.s2.pack.adaface.name": {
+    "en": "AdaFace Low-Quality Enhanced",
+    "zh-Hans": "AdaFace 低画质增强"
+  },
+  "aimodel.s2.pack.adaface.subtitle": {
+    "en": "CVPR 2022 quality-adaptive margin · Built for blurry or low-res faces",
+    "zh-Hans": "CVPR 2022 质量自适应边缘损失 · 擅长模糊/抓拍/低分辨率人像"
+  },
+  "aimodel.s2.pack.approx_size": {
+    "en": "~%lld MB",
+    "zh-Hans": "约 %lld MB"
+  },
+  "aimodel.s2.pack.arcface.desc": {
+    "en": "Smaller footprint with stronger stability across side profiles and age changes",
+    "zh-Hans": "体积更小，对侧脸与跨年龄人像识别更稳定"
+  },
+  "aimodel.s2.pack.arcface.desc_intel": {
+    "en": "Optimized for Apple Silicon ANE INT8; AuraFace-v1 is recommended on Intel Macs",
+    "zh-Hans": "针对 Apple 芯片 ANE INT8 优化；Intel Mac 推荐使用 AuraFace-v1 以获得更佳性能"
+  },
+  "aimodel.s2.pack.arcface.name": {
+    "en": "ArcFace Lite",
+    "zh-Hans": "ArcFace 轻量版"
+  },
+  "aimodel.s2.pack.arcface.name_intel": {
+    "en": "ArcFace Compact (ANE INT8 · Apple Silicon Optimized)",
+    "zh-Hans": "ArcFace 轻量版（ANE INT8 · 适合 Apple 芯片）"
+  },
+  "aimodel.s2.pack.arcface.subtitle": {
+    "en": "Compact ONNX Model Zoo model · 48 MB · Stable across age & side profiles",
+    "zh-Hans": "ONNX Model Zoo 轻量高精版 · 48 MB 极小体积 · 跨年龄/侧脸更稳"
+  },
+  "aimodel.s2.pack.arcface.subtitle_intel": {
+    "en": "Apple Silicon ANE INT8 optimized · AuraFace-v1 is recommended on Intel Macs",
+    "zh-Hans": "针对 Apple 芯片 ANE INT8 优化 · Intel Mac 推荐使用 AuraFace-v1"
+  },
+  "aimodel.s2.pack.auraface.desc": {
+    "en": "Balanced accuracy and speed, ideal for most people albums and libraries",
+    "zh-Hans": "精度与速度均衡，适合绝大多数人物相册与图库"
+  },
+  "aimodel.s2.pack.auraface.metrics": {
+    "en": "LFW 99.65% · AgeDB-30 96.10% · CFP-FP 95.19% · CoreML/ONNX cos 0.99996",
+    "zh-Hans": "LFW 99.65% · AgeDB-30 96.10% · CFP-FP 95.19% · CoreML/ONNX 余弦 0.99996"
+  },
+  "aimodel.s2.pack.auraface.name": {
+    "en": "AuraFace Face Recognition",
+    "zh-Hans": "AuraFace 人像识别"
+  },
+  "aimodel.s2.pack.auraface.subtitle": {
+    "en": "Commercial-safe fal.ai ResNet-100 · 5-point ArcFace alignment · 512-D",
+    "zh-Hans": "fal.ai 商用合规 ResNet-100 · ArcFace 5 点对齐 · 512 维向量"
+  },
+  "aimodel.s2.pack.license.commercial": {
+    "en": "%@ (Commercial use allowed)",
+    "zh-Hans": "%@（允许商业使用）"
+  },
+  "aimodel.s2.pack.license.non_commercial": {
+    "en": "%@ (Non-commercial or research use only)",
+    "zh-Hans": "%@（仅限非商业或研究用途）"
+  },
+  "aimodel.s2.pack.siglip2.desc": {
+    "en": "Multilingual natural-language search, visual similarity, and smart tag suggestions",
+    "zh-Hans": "支持中文与多语言自然描述搜图、以图搜图与智能标签推荐"
+  },
+  "aimodel.s2.pack.siglip2.metrics": {
+    "en": "ImageNet-1k 76.76% · M5 ANE 202 img/s (4.95 ms) · 262 MB peak RAM",
+    "zh-Hans": "ImageNet-1k 76.76% · M5 ANE 202 张/秒 (4.95 ms) · 峰值内存 262 MB"
+  },
+  "aimodel.s2.pack.siglip2.metrics_intel": {
+    "en": "ImageNet-1k 76.76% · CoreML CPU/GPU local inference · 262 MB peak RAM",
+    "zh-Hans": "ImageNet-1k 76.76% · CoreML CPU/GPU 本地推理 · 峰值内存 262 MB"
+  },
+  "aimodel.s2.pack.siglip2.name": {
+    "en": "SigLIP 2 Multilingual Semantic",
+    "zh-Hans": "SigLIP 2 多语言语义模型"
+  },
+  "aimodel.s2.pack.siglip2.subtitle": {
+    "en": "Google multilingual vision-text encoder · 109 languages · ANE accelerated",
+    "zh-Hans": "Google 多语言图文双塔 · 109 种语言（含简繁中文/英文）· ANE 硬件加速"
+  },
+  "aimodel.s2.pack.siglip2.subtitle_intel": {
+    "en": "Google multilingual vision-text encoder · 109 languages · CoreML local acceleration",
+    "zh-Hans": "Google 多语言图文双塔 · 109 种语言（含简繁中文/英文）· CoreML 本地加速"
+  },
+  "aimodel.s2.phase.cancelled": {
+    "en": "Canceled",
+    "zh-Hans": "已取消"
+  },
+  "aimodel.s2.phase.cleaning": {
+    "en": "Cleaning up temporary weight cache…",
+    "zh-Hans": "正在清理临时权重缓存…"
+  },
+  "aimodel.s2.phase.compiling_coreml": {
+    "en": "Compiling CoreML model for Apple Neural Engine…",
+    "zh-Hans": "正在为 Apple Neural Engine 编译 CoreML 模型…"
+  },
+  "aimodel.s2.phase.compiling_coreml_mac": {
+    "en": "Compiling CoreML model for this Mac…",
+    "zh-Hans": "正在为本机编译 CoreML 模型…"
+  },
+  "aimodel.s2.phase.deploying_runtime": {
+    "en": "Verifying and deploying sandboxed runtime…",
+    "zh-Hans": "正在校验并部署沙箱运行时…"
+  },
+  "aimodel.s2.phase.downloading": {
+    "en": "Downloading model",
+    "zh-Hans": "正在下载模型"
+  },
+  "aimodel.s2.phase.downloading_pack": {
+    "en": "Downloading %@",
+    "zh-Hans": "正在下载 %@"
+  },
+  "aimodel.s2.phase.downloading_weights": {
+    "en": "Downloading model weights",
+    "zh-Hans": "正在下载模型权重"
+  },
+  "aimodel.s2.phase.failed": {
+    "en": "Failed",
+    "zh-Hans": "失败"
+  },
+  "aimodel.s2.phase.import_failed": {
+    "en": "Import Failed",
+    "zh-Hans": "导入失败"
+  },
+  "aimodel.s2.phase.importing": {
+    "en": "Importing local model…",
+    "zh-Hans": "正在导入本地模型…"
+  },
+  "aimodel.s2.phase.importing_pack": {
+    "en": "Importing %@…",
+    "zh-Hans": "正在导入 %@…"
+  },
+  "aimodel.s2.phase.optimizing": {
+    "en": "Optimizing model for Apple Silicon…",
+    "zh-Hans": "正在为 Apple 芯片优化模型…"
+  },
+  "aimodel.s2.phase.optimizing_mac": {
+    "en": "Optimizing model for this Mac…",
+    "zh-Hans": "正在为本机优化模型…"
+  },
+  "aimodel.s2.phase.optimizing_pack": {
+    "en": "Optimizing %@ for Apple Silicon…",
+    "zh-Hans": "正在为 Apple 芯片优化 %@…"
+  },
+  "aimodel.s2.phase.optimizing_pack_mac": {
+    "en": "Optimizing %@ for this Mac…",
+    "zh-Hans": "正在为本机优化 %@…"
+  },
+  "aimodel.s2.phase.preparing": {
+    "en": "Preparing download…",
+    "zh-Hans": "正在准备下载…"
+  },
+  "aimodel.s2.phase.preparing_pack": {
+    "en": "Preparing to download %@…",
+    "zh-Hans": "正在准备下载 %@…"
+  },
+  "aimodel.s2.phase.preparing_pack_short": {
+    "en": "Preparing %@…",
+    "zh-Hans": "准备下载 %@…"
+  },
+  "aimodel.s2.phase.processing": {
+    "en": "Processing…",
+    "zh-Hans": "正在处理…"
+  },
+  "aimodel.s2.phase.ready": {
+    "en": "Ready",
+    "zh-Hans": "就绪"
+  },
+  "aimodel.s2.phase.resuming": {
+    "en": "Resuming model download",
+    "zh-Hans": "正在断点续传模型"
+  },
+  "aimodel.s2.phase.resuming_pack": {
+    "en": "Resuming download for %@",
+    "zh-Hans": "正在断点续传 %@"
+  },
+  "aimodel.s2.phase.resuming_weights": {
+    "en": "Resuming model weights download",
+    "zh-Hans": "正在断点续传模型权重"
+  },
+  "aimodel.s2.phase.verify_existing_integrity": {
+    "en": "Verifying existing file integrity and recording SHA-256",
+    "zh-Hans": "校验已有文件完整性并记录 SHA-256"
+  },
+  "aimodel.s2.phase.verify_existing_sha": {
+    "en": "Verifying existing file (SHA-256)",
+    "zh-Hans": "校验已有文件 (SHA-256)"
+  },
+  "aimodel.s2.phase.verifying_integrity": {
+    "en": "Verifying download integrity and recording SHA-256…",
+    "zh-Hans": "正在执行下载完整性与格式校验（计算并记录 SHA-256）…"
+  },
+  "aimodel.s2.phase.verifying_pinned": {
+    "en": "Verifying pinned SHA-256 digest…",
+    "zh-Hans": "正在比对模型固定 SHA-256 摘要…"
+  },
+  "aimodel.s2.specs.audio": {
+    "en": "On-device Audio · %@",
+    "zh-Hans": "端侧声学模型 · %@"
+  },
+  "aimodel.s2.specs.runtime": {
+    "en": "Sandboxed On-Demand Runtime · %@",
+    "zh-Hans": "沙箱按需运行时 · %@"
+  },
+  "aimodel.s2.specs.speech": {
+    "en": "On-device Speech · %@",
+    "zh-Hans": "端侧语音模型 · %@"
+  },
+  "aimodel.s2.specs.vector": {
+    "en": "%lld-D embeddings · %@",
+    "zh-Hans": "%lld 维特征 · %@"
+  },
+  "aimodel.s2.specs.vlm": {
+    "en": "On-device CoreML · %@",
+    "zh-Hans": "端侧 CoreML · %@"
+  },
+  "aimodel.s2.task.download_title": {
+    "en": "Download Local Models",
+    "zh-Hans": "下载本地模型"
+  },
+  "aistudio.aigc.reconcile_btn": {
+    "en": "Reconcile Lineage",
+    "zh-Hans": "血缘对账"
+  },
+  "aistudio.aigc.reconcile_done": {
+    "en": "AIGC lineage reconciled: created %d links (%d skipped)",
+    "zh-Hans": "AIGC 血缘对账完成：新建 %d 条链接（已跳过 %d 条）"
+  },
+  "aistudio.aigc.reconcile_failed": {
+    "en": "AIGC lineage reconciliation returned no result",
+    "zh-Hans": "AIGC 血缘对账未返回有效结果"
+  },
+  "aistudio.aigc.reconcile_help": {
+    "en": "Scan AI generation metadata and automatically link prompts, workflows, and outputs",
+    "zh-Hans": "扫描素材 AI 生成参数并自动补建 Prompt / 工作流 / 产物血缘链接"
+  },
+  "aistudio.aigc.reconcile_none": {
+    "en": "AIGC lineage is up to date (%d skipped)",
+    "zh-Hans": "AIGC 血缘对账完成：所有血缘链接均为最新（已跳过 %d 条）"
+  },
+  "aistudio.aigc.reconciled_stat": {
+    "en": "Last automatic reconciliation created %d AIGC lineage links",
+    "zh-Hans": "最近一次自动对账已新建 %d 条 AIGC 血缘链接"
+  },
+  "aistudio.aigc.sqlite_only": {
+    "en": "SQLite lineage reconciliation is available for .trovelib and In-Place libraries only",
+    "zh-Hans": "当前为旧版 Eagle 资源库，仅 .trovelib / 原位库支持 SQLite 血缘对账"
+  },
+  "aistudio.badge.builtin": {
+    "en": "0 MB Built-In",
+    "zh-Hans": "0 MB 系统内置"
+  },
+  "aistudio.badge.enabled": {
+    "en": "Enabled",
+    "zh-Hans": "已启用"
+  },
+  "aistudio.badge.local_privacy": {
+    "en": "100% Local",
+    "zh-Hans": "100% 本地隐私"
+  },
+  "aistudio.badge.mmap_vec": {
+    "en": "Rust mmap VecIndex",
+    "zh-Hans": "Rust mmap 向量分区"
+  },
+  "aistudio.badge.noncomm": {
+    "en": "Non-Commercial",
+    "zh-Hans": "非商用"
+  },
+  "aistudio.badge.rec": {
+    "en": "Recommended",
+    "zh-Hans": "推荐"
+  },
+  "aistudio.badge.resumable": {
+    "en": "Resumable",
+    "zh-Hans": "可续传"
+  },
+  "aistudio.badge.sqlite_fts": {
+    "en": "Time-Coded FTS5",
+    "zh-Hans": "时间码 FTS5 落库"
+  },
+  "aistudio.clear": {
+    "en": "Clear",
+    "zh-Hans": "清空"
+  },
+  "aistudio.clear_all": {
+    "en": "Clear All",
+    "zh-Hans": "全部清空"
+  },
+  "aistudio.clear_all.msg": {
+    "en": "Removes semantic indexes, people groups and names, OCR text, offline visual features, Smart Culling scores, and Local VLM descriptions for this library. Original asset files are never affected.",
+    "zh-Hans": "将移除当前库的语义索引、人脸分组与已命名记录、图内文字缓存、离线特征、AI 审片评分与 Local VLM 描述。绝不影响原始素材文件。"
+  },
+  "aistudio.clear_all.title": {
+    "en": "Clear All Intelligence Caches?",
+    "zh-Hans": "确定清空当前资源库的全部智能缓存？"
+  },
+  "aistudio.clear_all.toast": {
+    "en": "Cleared all intelligence caches for this library",
+    "zh-Hans": "已清空当前资源库的全部智能缓存"
+  },
+  "aistudio.clear_cull.msg": {
+    "en": "Removes aesthetic, sharpness, and blink-evaluation caches only. Existing Pick and Reject flags are preserved.",
+    "zh-Hans": "仅移除美学、清晰度与闭眼评估缓存，不影响已标记的精选/淘汰审片结果。"
+  },
+  "aistudio.clear_cull.title": {
+    "en": "Clear Smart Culling Cache?",
+    "zh-Hans": "确定清空当前库的 AI 辅助审片缓存？"
+  },
+  "aistudio.clear_cull.toast": {
+    "en": "Cleared Smart Culling cache",
+    "zh-Hans": "已清空 AI 辅助审片缓存"
+  },
+  "aistudio.clear_face.msg": {
+    "en": "Removes local face embeddings, people clusters, and assigned names. Original assets are unaffected.",
+    "zh-Hans": "将移除本地人脸索引、人物分组与已命名记录，不会影响资源库中的原始素材。"
+  },
+  "aistudio.clear_face.title": {
+    "en": "Clear People & Face Cache?",
+    "zh-Hans": "确定清空当前库的人物与头像缓存？"
+  },
+  "aistudio.clear_face.toast": {
+    "en": "Cleared people and face cache",
+    "zh-Hans": "已清空人物与头像缓存"
+  },
+  "aistudio.clear_item_a11y": {
+    "en": "Clear %@",
+    "zh-Hans": "清空%@"
+  },
+  "aistudio.clear_ocr.msg": {
+    "en": "Search will stop matching text inside images until you scan again.",
+    "zh-Hans": "清空后搜索栏将不再匹配图内文字，后续可随时重新扫描。"
+  },
+  "aistudio.clear_ocr.title": {
+    "en": "Clear Text Recognition (OCR) Cache?",
+    "zh-Hans": "确定清空当前库的图片文字 (OCR) 缓存？"
+  },
+  "aistudio.clear_ocr.toast": {
+    "en": "Cleared OCR text cache",
+    "zh-Hans": "已清空图片文字缓存"
+  },
+  "aistudio.clear_sem.msg": {
+    "en": "Removes local semantic embeddings only. Original assets are unaffected.",
+    "zh-Hans": "仅移除本地语义向量数据，不会影响资源库中的原始素材。"
+  },
+  "aistudio.clear_sem.title": {
+    "en": "Clear Semantic Index?",
+    "zh-Hans": "确定清空当前库的语义索引？"
+  },
+  "aistudio.clear_sem.toast": {
+    "en": "Cleared semantic index",
+    "zh-Hans": "已清空语义索引"
+  },
+  "aistudio.clear_tr.msg": {
+    "en": "Clears on-device speech transcripts and acoustic tags under thumbcache/transcripts. Original audio and video files are never modified.",
+    "zh-Hans": "将清空应用数据目录（thumbcache/transcripts）下的端侧语音转写与声学标签缓存，不会修改任何原始音频或视频文件。"
+  },
+  "aistudio.clear_tr.title": {
+    "en": "Clear Speech Transcript Cache?",
+    "zh-Hans": "确定清空音频语音转写缓存？"
+  },
+  "aistudio.clear_tr.toast": {
+    "en": "Cleared speech transcript cache",
+    "zh-Hans": "已清空音频语音转写缓存"
+  },
+  "aistudio.clear_vis.msg": {
+    "en": "Removes FeaturePrint Rev 2 binary cache only. Original assets and semantic indexes are unaffected.",
+    "zh-Hans": "仅移除 FeaturePrint Rev 2 二进制特征缓存，不影响原始素材或语义索引。"
+  },
+  "aistudio.clear_vis.title": {
+    "en": "Clear Offline Visual Features?",
+    "zh-Hans": "确定清空当前库的离线视觉特征？"
+  },
+  "aistudio.clear_vis.toast": {
+    "en": "Cleared offline visual features",
+    "zh-Hans": "已清空离线视觉特征"
+  },
+  "aistudio.clear_vlm.msg": {
+    "en": "Removes structured descriptions generated by Local VLM only. Manual tags and notes are preserved.",
+    "zh-Hans": "仅移除本地 VLM 生成的结构化画面描述，不会删除你手工添加的标签与注释。"
+  },
+  "aistudio.clear_vlm.title": {
+    "en": "Clear Local VLM Description Cache?",
+    "zh-Hans": "确定清空当前库的 Local VLM 描述缓存？"
+  },
+  "aistudio.clear_vlm.toast": {
+    "en": "Cleared Local VLM description cache",
+    "zh-Hans": "已清空 Local VLM 描述缓存"
+  },
+  "aistudio.close_a11y": {
+    "en": "Close AI Studio",
+    "zh-Hans": "关闭智能中心"
+  },
+  "aistudio.cold.custom": {
+    "en": "Choose Models…",
+    "zh-Hans": "自定义模型…"
+  },
+  "aistudio.cold.desc_all": {
+    "en": "Install recommended models for semantic search and face recognition in one click — all running offline on this Mac.",
+    "zh-Hans": "一键安装语义搜图与人物识别推荐模型，全部在本机 Mac 上离线运行。"
+  },
+  "aistudio.cold.desc_missing": {
+    "en": "Missing %@. Install to enable full offline intelligence.",
+    "zh-Hans": "还缺少「%@」，安装完成后即可完全离线使用。"
+  },
+  "aistudio.cold.install_a11y": {
+    "en": "Install recommended local models",
+    "zh-Hans": "一键安装推荐本地模型"
+  },
+  "aistudio.cold.install_btn": {
+    "en": "Install Recommended (~%d MB)",
+    "zh-Hans": "一键安装推荐（约 %d MB）"
+  },
+  "aistudio.cold.title_all": {
+    "en": "Install Recommended Local Models",
+    "zh-Hans": "安装推荐本地模型"
+  },
+  "aistudio.cold.title_partial": {
+    "en": "Complete Recommended Local Models",
+    "zh-Hans": "补全推荐本地模型"
+  },
+  "aistudio.cull.apply_triage": {
+    "en": "Apply Triage Suggestions (Pick Best / Reject Blurry & Closed Eyes)",
+    "zh-Hans": "应用审片建议（精选最佳帧 / 淘汰模糊闭眼）"
+  },
+  "aistudio.cull.banner": {
+    "en": "Smart Culling · %@ (%d items)",
+    "zh-Hans": "AI 审片 · %@（共 %d 项）"
+  },
+  "aistudio.cull.best_shots": {
+    "en": "Best Shots",
+    "zh-Hans": "连拍最佳帧"
+  },
+  "aistudio.cull.blur": {
+    "en": "Blur Alerts",
+    "zh-Hans": "模糊预警"
+  },
+  "aistudio.cull.desc": {
+    "en": "Automatically selects the best burst shot using Apple Vision aesthetics, eye-blink detection, and Laplacian sharpness",
+    "zh-Hans": "基于 Apple Vision 美学评分、眼部 EAR 闭眼检测与拉普拉斯清晰度自动选出连拍最佳帧"
+  },
+  "aistudio.cull.empty": {
+    "en": "Smart Culling has not been run on this library yet",
+    "zh-Hans": "尚未对当前资源库执行 AI 审片评估"
+  },
+  "aistudio.cull.eyes_closed": {
+    "en": "Closed Eyes",
+    "zh-Hans": "闭眼预警"
+  },
+  "aistudio.cull.more_help": {
+    "en": "More Smart Culling options",
+    "zh-Hans": "更多 AI 审片选项"
+  },
+  "aistudio.cull.no_lib": {
+    "en": "No model download required; open a library to analyze",
+    "zh-Hans": "无需下载模型，打开资源库后即可分析"
+  },
+  "aistudio.cull.progress": {
+    "en": "Evaluating %@ / %@ items…",
+    "zh-Hans": "正在评估 %@ / %@ 项…"
+  },
+  "aistudio.cull.run_all": {
+    "en": "Analyze Entire Library",
+    "zh-Hans": "全库审片分析"
+  },
+  "aistudio.cull.run_view": {
+    "en": "Cull Current View",
+    "zh-Hans": "审片当前视图"
+  },
+  "aistudio.cull.run_view_a11y": {
+    "en": "Run Smart Culling on current view",
+    "zh-Hans": "对当前视图素材执行 AI 辅助审片"
+  },
+  "aistudio.cull.stats": {
+    "en": "Evaluated %@ · %d bursts · %d blurry · %d closed eyes · %d utility",
+    "zh-Hans": "已评估 %@ 项 · 连拍组 %d · 模糊 %d · 闭眼 %d · 实用图 %d"
+  },
+  "aistudio.cull.title": {
+    "en": "Smart Culling",
+    "zh-Hans": "AI 辅助审片 (Smart Culling)"
+  },
+  "aistudio.cull.to_stacks": {
+    "en": "Group Bursts into Stacks (Best Shot as Cover)",
+    "zh-Hans": "将连拍组转为叠放组（封面设最佳帧）"
+  },
+  "aistudio.cull.utility": {
+    "en": "Screenshots & Utility Images",
+    "zh-Hans": "截图 / 实用图"
+  },
+  "aistudio.face.desc": {
+    "en": "Supports RAW images, 500-photo resume checkpoints, sparse k-NN graph clustering, and best frontal cover selection",
+    "zh-Hans": "支持 RAW 与 500 张检查点续扫、稀疏近邻图聚类与正脸封面优选"
+  },
+  "aistudio.face.empty": {
+    "en": "This library has not been scanned yet",
+    "zh-Hans": "尚未扫描当前资源库"
+  },
+  "aistudio.face.manage_models": {
+    "en": "Manage Face Models…",
+    "zh-Hans": "管理人脸模型…"
+  },
+  "aistudio.face.mismatch": {
+    "en": "Switched to %@. Rescan to apply the new model.",
+    "zh-Hans": "已切换至「%@」，重新识别后生效。"
+  },
+  "aistudio.face.more_help": {
+    "en": "More people recognition options",
+    "zh-Hans": "更多人物识别选项"
+  },
+  "aistudio.face.no_lib": {
+    "en": "Open a library to detect and group people",
+    "zh-Hans": "打开资源库后可识别人物并自动分组"
+  },
+  "aistudio.face.no_model": {
+    "en": "Face recognition model not installed",
+    "zh-Hans": "尚未安装人脸识别模型"
+  },
+  "aistudio.face.open_people": {
+    "en": "View People",
+    "zh-Hans": "前往人物"
+  },
+  "aistudio.face.open_people_page": {
+    "en": "Open People View",
+    "zh-Hans": "前往人物页面"
+  },
+  "aistudio.face.progress": {
+    "en": "Scanning %@ / %@ items",
+    "zh-Hans": "正在扫描 %@ / %@ 项"
+  },
+  "aistudio.face.rescan": {
+    "en": "Rescan",
+    "zh-Hans": "重新识别"
+  },
+  "aistudio.face.rescan_all": {
+    "en": "Rescan Full Library",
+    "zh-Hans": "重新全量识别"
+  },
+  "aistudio.face.scanned": {
+    "en": "Scanned %@ photos · %@ people",
+    "zh-Hans": "已扫描 %@ 张图片 · %@ 位人物"
+  },
+  "aistudio.face.scanned_named": {
+    "en": "Scanned %@ photos · %@ people (%@ named)",
+    "zh-Hans": "已扫描 %@ 张图片 · %@ 位人物（%@ 位已命名）"
+  },
+  "aistudio.face.start": {
+    "en": "Start Scan",
+    "zh-Hans": "开始识别"
+  },
+  "aistudio.face.title": {
+    "en": "People Recognition & Clustering",
+    "zh-Hans": "人物识别与聚类"
+  },
+  "aistudio.face.update": {
+    "en": "Update Scan",
+    "zh-Hans": "更新识别"
+  },
+  "aistudio.fp.badge": {
+    "en": "Compact Binary",
+    "zh-Hans": "紧凑二进制"
+  },
+  "aistudio.fp.build_all": {
+    "en": "Build Library",
+    "zh-Hans": "全库构建"
+  },
+  "aistudio.fp.build_view": {
+    "en": "Build Current View Only",
+    "zh-Hans": "仅构建当前视图"
+  },
+  "aistudio.fp.cached": {
+    "en": "Cached %@ visual features",
+    "zh-Hans": "已缓存 %@ 项视觉特征"
+  },
+  "aistudio.fp.desc": {
+    "en": "Powers visual composition radar and zero-download similarity search when no semantic model is installed",
+    "zh-Hans": "支持多维视觉雷达的构图维度，及未安装语义模型时的零下载相似检索兜底"
+  },
+  "aistudio.fp.more_help": {
+    "en": "More offline visual feature options",
+    "zh-Hans": "更多离线视觉特征选项"
+  },
+  "aistudio.fp.preparing": {
+    "en": "Preparing build…",
+    "zh-Hans": "正在准备构建…"
+  },
+  "aistudio.fp.progress": {
+    "en": "Building %@ / %@ items",
+    "zh-Hans": "正在构建 %@ / %@ 项"
+  },
+  "aistudio.fp.title": {
+    "en": "Built-in Visual Similarity Matching (No Model Download)",
+    "zh-Hans": "系统视觉特征相似度比对（免下载模型）"
+  },
+  "aistudio.install_model": {
+    "en": "Install Model…",
+    "zh-Hans": "安装模型…"
+  },
+  "aistudio.list_sep": {
+    "en": ", ",
+    "zh-Hans": "、"
+  },
+  "aistudio.models.dl_footer": {
+    "en": "Supports system-proxy priority, HTTP Range resume, SHA-256 integrity checks, and zip-slip protection. Temporary raw weights are automatically removed after CoreML compilation, saving about 50% disk space.",
+    "zh-Hans": "支持系统代理优先连接、HTTP Range 断点续传、SHA-256 完整性校验与 zip-slip 解压防护。CoreML 编译完成后会自动清理 raw 临时权重，节省约 50% 本地空间。"
+  },
+  "aistudio.models.dl_integrity_desc": {
+    "en": "Uses the system proxy first with direct fallback, resumes interrupted .part downloads, and verifies file size, format, and SHA-256 digests on disk",
+    "zh-Hans": "优先走系统代理（失败自动回退直连），中断保留 .part 分片续传。落盘时校验体积与格式，并核对 SHA-256 摘要。"
+  },
+  "aistudio.models.dl_integrity_title": {
+    "en": "HTTP Range Resume & Integrity Verification",
+    "zh-Hans": "HTTP Range 断点续传与下载完整性校验"
+  },
+  "aistudio.models.legacy_badge": {
+    "en": "Installed · Removable",
+    "zh-Hans": "已安装 · 可移除"
+  },
+  "aistudio.models.legacy_desc": {
+    "en": "Using %@ · Switch to local Ollama or LM Studio and remove to free space",
+    "zh-Hans": "已占用 %@ · 建议改用本机 Ollama / LM Studio 后删除以释放空间"
+  },
+  "aistudio.models.legacy_removed": {
+    "en": "Removed experimental FastVLM local weights",
+    "zh-Hans": "已移除实验性 FastVLM 本地权重"
+  },
+  "aistudio.models.mirror": {
+    "en": "Download Source",
+    "zh-Hans": "下载源"
+  },
+  "aistudio.models.mirror_a11y": {
+    "en": "Select model download mirror",
+    "zh-Hans": "选择模型下载镜像源"
+  },
+  "aistudio.models.mirror_https": {
+    "en": "Use a valid HTTPS mirror URL. HTTP is allowed only for local testing on 127.0.0.1 or localhost.",
+    "zh-Hans": "仅允许 HTTPS 镜像地址（本机 127.0.0.1 / localhost 调试除外），无效或明文 HTTP 地址将被拦截。"
+  },
+  "aistudio.models.mirror_url": {
+    "en": "Mirror URL",
+    "zh-Hans": "镜像地址"
+  },
+  "aistudio.models.remove_weights": {
+    "en": "Remove Weights",
+    "zh-Hans": "移除权重"
+  },
+  "aistudio.models.resumed_from": {
+    "en": "Resumed from %@",
+    "zh-Hans": "已从 %@ 续传"
+  },
+  "aistudio.models.sec_dl": {
+    "en": "Download Security & Storage",
+    "zh-Hans": "下载安全与瘦身设置"
+  },
+  "aistudio.models.sec_face": {
+    "en": "Face Recognition Models",
+    "zh-Hans": "人物识别模型"
+  },
+  "aistudio.models.sec_face_sub": {
+    "en": "AuraFace is the default. You can switch models at any time.",
+    "zh-Hans": "默认推荐 AuraFace，其他模型可按需选择"
+  },
+  "aistudio.models.sec_sem": {
+    "en": "Semantic Search Models",
+    "zh-Hans": "语义搜图模型"
+  },
+  "aistudio.models.sec_vlm": {
+    "en": "On-Device Multimodal (Local VLM)",
+    "zh-Hans": "端侧多模态理解 (Local VLM)"
+  },
+  "aistudio.models.sec_vlm_sub": {
+    "en": "Local servers or system on-device engine · Zero cloud uploads",
+    "zh-Hans": "推荐本机服务或系统端侧引擎 · 零云端上传"
+  },
+  "aistudio.models.vlm_rec_desc_v2": {
+    "en": "Connect directly to a local 127.0.0.1:11434 Ollama vision model (e.g., qwen2.5vl, qwen3-vl, gemma3, llama3.2-vision) in Settings & Storage. Zero cloud uploads.",
+    "zh-Hans": "在「设置与存储」即可直连本机 127.0.0.1:11434 Ollama 视觉模型（如 qwen2.5vl / qwen3-vl / gemma3 / llama3.2-vision），绝不上传云端。"
+  },
+  "aistudio.models.vlm_rec_title_v2": {
+    "en": "Connect directly to local Ollama (also supports LM Studio & mlx-vlm)",
+    "zh-Hans": "直连本机 Ollama（亦兼容 LM Studio · mlx-vlm）"
+  },
+  "aistudio.models.vlm_rec_title_v2_intel": {
+    "en": "Connect directly to local Ollama (also supports LM Studio)",
+    "zh-Hans": "直连本机 Ollama（亦兼容 LM Studio）"
+  },
+  "aistudio.no_lib.desc": {
+    "en": "Open a library to build local indexes, or preinstall models in Local Models.",
+    "zh-Hans": "打开资源库后可建立本地索引；你也可以先在「本地模型」中预装模型。"
+  },
+  "aistudio.no_lib.title": {
+    "en": "No Library Open",
+    "zh-Hans": "当前未打开资源库"
+  },
+  "aistudio.ocr.count": {
+    "en": "Recognized text in %@ items",
+    "zh-Hans": "已识别 %@ 项素材文字"
+  },
+  "aistudio.ocr.desc": {
+    "en": "Extracts text from images (≤ 2048 px), up to 20 PDF pages (native or scanned), and 3 video keyframes",
+    "zh-Hans": "支持图片（≤ 2048 px）、20 页 PDF 原生/扫描件与视频 3 关键帧多模态文字提取"
+  },
+  "aistudio.ocr.more_help": {
+    "en": "More OCR options",
+    "zh-Hans": "更多文字识别选项"
+  },
+  "aistudio.ocr.no_lib": {
+    "en": "No model download required; open a library to start scanning",
+    "zh-Hans": "无需下载模型，打开资源库后即可扫描"
+  },
+  "aistudio.ocr.progress": {
+    "en": "Recognizing %@ / %@ items",
+    "zh-Hans": "正在识别 %@ / %@ 项"
+  },
+  "aistudio.ocr.scan_all": {
+    "en": "Scan Library",
+    "zh-Hans": "全库扫描"
+  },
+  "aistudio.ocr.scan_view": {
+    "en": "Scan Current View Only",
+    "zh-Hans": "仅扫描当前视图"
+  },
+  "aistudio.ocr.title": {
+    "en": "Text Recognition (OCR)",
+    "zh-Hans": "图内文字识别 (OCR)"
+  },
+  "aistudio.open_lib_a11y": {
+    "en": "Open Library",
+    "zh-Hans": "打开资源库"
+  },
+  "aistudio.pack.del_msg": {
+    "en": "Deleting frees local disk space. You can redownload the model at any time.",
+    "zh-Hans": "删除后将释放本地磁盘空间，后续可随时重新下载。"
+  },
+  "aistudio.pack.del_title": {
+    "en": "Delete \"%@\"?",
+    "zh-Hans": "确定删除「%@」？"
+  },
+  "aistudio.pack.del_toast": {
+    "en": "Deleted local model",
+    "zh-Hans": "已删除本地模型"
+  },
+  "aistudio.pack.delete": {
+    "en": "Delete Model",
+    "zh-Hans": "删除模型"
+  },
+  "aistudio.pack.download": {
+    "en": "Download",
+    "zh-Hans": "下载"
+  },
+  "aistudio.pack.hide_specs": {
+    "en": "Hide Technical Specs",
+    "zh-Hans": "隐藏技术规格"
+  },
+  "aistudio.pack.import_btn": {
+    "en": "Import",
+    "zh-Hans": "导入"
+  },
+  "aistudio.pack.import_err": {
+    "en": "Import failed: %@",
+    "zh-Hans": "导入失败：%@"
+  },
+  "aistudio.pack.import_local": {
+    "en": "Import Local Folder…",
+    "zh-Hans": "本地导入…"
+  },
+  "aistudio.pack.import_ok": {
+    "en": "Local model imported",
+    "zh-Hans": "本地模型导入完成"
+  },
+  "aistudio.pack.import_panel_msg": {
+    "en": "Select a folder containing the local model and tokenizer files",
+    "zh-Hans": "选择包含本地模型文件与词表文件的文件夹"
+  },
+  "aistudio.pack.in_use": {
+    "en": "Active",
+    "zh-Hans": "使用中"
+  },
+  "aistudio.pack.installing": {
+    "en": "Installing…",
+    "zh-Hans": "安装中…"
+  },
+  "aistudio.pack.more_a11y": {
+    "en": "More options for %@",
+    "zh-Hans": "更多选项：%@"
+  },
+  "aistudio.pack.more_help": {
+    "en": "More options & local import",
+    "zh-Hans": "更多选项与本地导入"
+  },
+  "aistudio.pack.partial_size": {
+    "en": "%@ · %@ cached (resumable)",
+    "zh-Hans": "%@ · 已缓存 %@ 可续传"
+  },
+  "aistudio.pack.queued": {
+    "en": "Queued",
+    "zh-Hans": "排队中"
+  },
+  "aistudio.pack.resume_dl": {
+    "en": "Resume",
+    "zh-Hans": "继续下载"
+  },
+  "aistudio.pack.show_specs": {
+    "en": "View Technical Specs",
+    "zh-Hans": "查看技术规格"
+  },
+  "aistudio.pack.spec_license": {
+    "en": "License: %@",
+    "zh-Hans": "使用许可：%@"
+  },
+  "aistudio.pack.spec_privacy_cloud": {
+    "en": "Privacy: Optional cloud",
+    "zh-Hans": "隐私属性：可选云端"
+  },
+  "aistudio.pack.spec_privacy_local": {
+    "en": "Privacy: 100% offline on Apple silicon, no cloud upload",
+    "zh-Hans": "隐私属性：100% 本机 Apple Silicon 离线推理，无云端传输"
+  },
+  "aistudio.pack.spec_privacy_local_intel": {
+    "en": "Privacy: 100% offline on this Mac, no cloud upload",
+    "zh-Hans": "隐私属性：100% 本机 Mac 离线推理，无云端传输"
+  },
+  "aistudio.pack.spec_repo": {
+    "en": "Repository: %@",
+    "zh-Hans": "模型仓库：%@"
+  },
+  "aistudio.pack.spec_tech": {
+    "en": "Specs: %@",
+    "zh-Hans": "技术规格：%@"
+  },
+  "aistudio.pack.switched_face": {
+    "en": "Switched to %@. Rescan people to apply.",
+    "zh-Hans": "已切换至「%@」，重新识别人物后生效"
+  },
+  "aistudio.pack.switched_sem": {
+    "en": "Switched to %@. Rebuild the semantic index to apply.",
+    "zh-Hans": "已切换至「%@」，重新建立索引后生效"
+  },
+  "aistudio.pack.use": {
+    "en": "Use",
+    "zh-Hans": "切换使用"
+  },
+  "aistudio.pack.used_size": {
+    "en": "Using %@",
+    "zh-Hans": "已占用 %@"
+  },
+  "aistudio.pref.cluster_a11y": {
+    "en": "People clustering sensitivity",
+    "zh-Hans": "人物聚类灵敏度"
+  },
+  "aistudio.pref.cluster_sens": {
+    "en": "Clustering Sensitivity",
+    "zh-Hans": "聚类灵敏度"
+  },
+  "aistudio.pref.face_desc": {
+    "en": "Can also be adjusted live from the top right of the People view",
+    "zh-Hans": "也可在「人物」页右上角实时调整"
+  },
+  "aistudio.pref.face_title": {
+    "en": "People Recognition Parameters",
+    "zh-Hans": "人物识别参数"
+  },
+  "aistudio.pref.face_toggle_a11y": {
+    "en": "Expand or collapse people recognition parameters",
+    "zh-Hans": "展开或折叠人物识别参数"
+  },
+  "aistudio.pref.keep_more": {
+    "en": "Keep More",
+    "zh-Hans": "保留更多"
+  },
+  "aistudio.pref.looser": {
+    "en": "Looser",
+    "zh-Hans": "更宽松"
+  },
+  "aistudio.pref.min_quality": {
+    "en": "Minimum Face Sharpness",
+    "zh-Hans": "最小人脸清晰度"
+  },
+  "aistudio.pref.quality_note": {
+    "en": "Takes effect on the next scan or rescan.",
+    "zh-Hans": "调整后在下次扫描或重新识别时生效。"
+  },
+  "aistudio.pref.recluster": {
+    "en": "Recluster Now",
+    "zh-Hans": "立即重聚类"
+  },
+  "aistudio.pref.sec": {
+    "en": "Search & Recognition",
+    "zh-Hans": "搜索与识别偏好"
+  },
+  "aistudio.pref.sem_range": {
+    "en": "Default Semantic Match Range",
+    "zh-Hans": "默认语义匹配范围"
+  },
+  "aistudio.pref.sem_range_desc": {
+    "en": "Controls default semantic search strictness; can also be adjusted temporarily in the search bar",
+    "zh-Hans": "控制语义搜图的默认宽松度，也可在搜索栏临时切换"
+  },
+  "aistudio.pref.sharp_only": {
+    "en": "Sharp Faces Only",
+    "zh-Hans": "仅清晰人像"
+  },
+  "aistudio.pref.stricter": {
+    "en": "Stricter",
+    "zh-Hans": "更严格"
+  },
+  "aistudio.preparing_scan": {
+    "en": "Preparing scan…",
+    "zh-Hans": "正在准备扫描…"
+  },
+  "aistudio.privacy_note": {
+    "en": "All AI analysis runs offline on this Mac, strictly respects folder privacy boundaries, never uploads assets, and never modifies original files.",
+    "zh-Hans": "所有智能分析均在本机 Mac 上离线完成，严守文件夹隐私边界，不会上传任何素材，也不会修改原始资产文件。"
+  },
+  "aistudio.queue.desc": {
+    "en": "Runs silently after imports, watch folders, and browser captures without download prompts. Adjust policies in Settings & Storage.",
+    "zh-Hans": "新素材导入 / Watch / 浏览器采集后自动静默执行（绝不弹窗下载），详细策略可在「设置与存储」调整"
+  },
+  "aistudio.queue.session_stats": {
+    "en": "Processed %d items this session (%d skipped by privacy)",
+    "zh-Hans": "本会话已静默处理 %d 项（隐私跳过 %d 项）"
+  },
+  "aistudio.queue.settings": {
+    "en": "Scheduling…",
+    "zh-Hans": "调度设置…"
+  },
+  "aistudio.queue.title": {
+    "en": "Silent Post-Import Queue",
+    "zh-Hans": "入库后静默增量队列"
+  },
+  "aistudio.remove": {
+    "en": "Remove",
+    "zh-Hans": "移除"
+  },
+  "aistudio.reset_default": {
+    "en": "Reset Default",
+    "zh-Hans": "恢复默认"
+  },
+  "aistudio.resume": {
+    "en": "Resume",
+    "zh-Hans": "继续"
+  },
+  "aistudio.sched.enqueue_a11y": {
+    "en": "Auto-enqueue incremental AI tasks after import and capture",
+    "zh-Hans": "导入和采集后自动增量入队开关"
+  },
+  "aistudio.sched.enqueue_desc": {
+    "en": "Automatically debounces newly added assets and runs the selected incremental tasks",
+    "zh-Hans": "新素材入库后自动防抖并触发选中的增量索引任务"
+  },
+  "aistudio.sched.enqueue_title": {
+    "en": "Auto-Enqueue After Import, Watch, or Capture",
+    "zh-Hans": "导入 / Watch / 浏览器采集后自动增量入队"
+  },
+  "aistudio.sched.interact_a11y": {
+    "en": "Throttle background AI during scrolling and zooming",
+    "zh-Hans": "交互滚动期自动限速后台 AI"
+  },
+  "aistudio.sched.interact_desc": {
+    "en": "Apple Neural Engine preferred to avoid competing with canvas rendering",
+    "zh-Hans": "Apple 神经网络引擎优先，避免争抢画布渲染队列"
+  },
+  "aistudio.sched.interact_desc_intel": {
+    "en": "Automatically lowers background concurrency during interaction to keep canvas rendering smooth",
+    "zh-Hans": "交互期间自动降低后台计算并发，避免争抢画布渲染队列"
+  },
+  "aistudio.sched.interact_title": {
+    "en": "Yield During 120 Hz Scrolling & Zooming",
+    "zh-Hans": "120 Hz 滚动与缩放交互期间自动让路"
+  },
+  "aistudio.sched.low_power_badge": {
+    "en": "Low Power Mode",
+    "zh-Hans": "低电量模式"
+  },
+  "aistudio.sched.lpm_a11y": {
+    "en": "Throttle background concurrency in Low Power Mode",
+    "zh-Hans": "低电量模式限制后台并发"
+  },
+  "aistudio.sched.lpm_desc": {
+    "en": "Limits background tasks to single-lane execution in Low Power Mode to extend battery life",
+    "zh-Hans": "开启低电量模式时降为单路节流，显著延长续航"
+  },
+  "aistudio.sched.lpm_title": {
+    "en": "Throttle Concurrency in Low Power Mode",
+    "zh-Hans": "低电量模式下限制后台并发"
+  },
+  "aistudio.sched.opt_cull": {
+    "en": "Smart Culling",
+    "zh-Hans": "AI 辅助审片"
+  },
+  "aistudio.sched.opt_face": {
+    "en": "Face Detection (if installed)",
+    "zh-Hans": "人物人脸检测（仅已装模型）"
+  },
+  "aistudio.sched.opt_ocr": {
+    "en": "Text Recognition (OCR)",
+    "zh-Hans": "图内文字 (OCR)"
+  },
+  "aistudio.sched.opt_sem": {
+    "en": "Visual Semantic Index (if installed)",
+    "zh-Hans": "画面语义索引（仅已装模型）"
+  },
+  "aistudio.sched.opt_vidkf": {
+    "en": "Video Shot-Cut Keyframes (Idle)",
+    "zh-Hans": "视频切点关键帧（闲时）"
+  },
+  "aistudio.sched.opt_vlm": {
+    "en": "Local VLM Enrichment (Idle)",
+    "zh-Hans": "Local VLM 理解（闲时）"
+  },
+  "aistudio.sched.sec": {
+    "en": "Thermal Control & Auto-Scheduling",
+    "zh-Hans": "后台热控与自动增量调度"
+  },
+  "aistudio.sched.thermal_a11y": {
+    "en": "Auto-pause background AI under high thermal pressure",
+    "zh-Hans": "高热状态自动暂停后台 AI"
+  },
+  "aistudio.sched.thermal_desc": {
+    "en": "Monitors Apple silicon thermal state and pauses automatically when hot, resuming once cooled",
+    "zh-Hans": "实时监听 Apple Silicon 温度状态，过热时自动暂停并在降温后恢复"
+  },
+  "aistudio.sched.thermal_desc_intel": {
+    "en": "Monitors Mac thermal state and pauses automatically when hot, resuming once cooled",
+    "zh-Hans": "实时监听 Mac 温度状态，过热时自动暂停并在降温后恢复"
+  },
+  "aistudio.sched.thermal_title": {
+    "en": "Pause Background AI Under High Thermal Pressure",
+    "zh-Hans": "高热状态 (.serious / .critical) 自动暂停后台 AI"
+  },
+  "aistudio.sec.culling_vlm": {
+    "en": "Smart Culling & Multimodal Understanding",
+    "zh-Hans": "智能审片与多模态理解"
+  },
+  "aistudio.sec.people": {
+    "en": "People",
+    "zh-Hans": "人物相册"
+  },
+  "aistudio.sec.search": {
+    "en": "Search Enhancement",
+    "zh-Hans": "搜索增强"
+  },
+  "aistudio.section_picker": {
+    "en": "Section",
+    "zh-Hans": "模块"
+  },
+  "aistudio.sem.desc": {
+    "en": "Multimodal embeddings across images, video keyframes, PDF, PSD/RAW, and 3D with scope-filtered RRF hybrid search",
+    "zh-Hans": "支持图片、视频关键帧、PDF、PSD/RAW 与 3D 全模态语义，及 Scope 预过滤 RRF 混合检索"
+  },
+  "aistudio.sem.indexed": {
+    "en": "Indexed %@ / %@ items",
+    "zh-Hans": "已索引 %@ / %@ 项"
+  },
+  "aistudio.sem.indexed_vid": {
+    "en": "Indexed %@ / %@ items · %@ video keyframes",
+    "zh-Hans": "已索引 %@ / %@ 项 · 视频关键帧 %@ 帧"
+  },
+  "aistudio.sem.manage_models": {
+    "en": "Manage Semantic Models…",
+    "zh-Hans": "管理语义模型…"
+  },
+  "aistudio.sem.mismatch": {
+    "en": "This index was built with a previous semantic model. Rebuild the index to match the active model.",
+    "zh-Hans": "当前索引由旧语义模型构建，建议重新全量分析以匹配新模型。"
+  },
+  "aistudio.sem.more_help": {
+    "en": "More semantic index options",
+    "zh-Hans": "更多语义索引选项"
+  },
+  "aistudio.sem.no_lib": {
+    "en": "Open a library to build a local semantic index",
+    "zh-Hans": "打开资源库后可建立本地语义索引"
+  },
+  "aistudio.sem.no_model": {
+    "en": "Semantic search model not installed",
+    "zh-Hans": "尚未安装语义搜图模型"
+  },
+  "aistudio.sem.open_search": {
+    "en": "Semantic Search",
+    "zh-Hans": "去语义搜图"
+  },
+  "aistudio.sem.preparing": {
+    "en": "Preparing semantic analysis…",
+    "zh-Hans": "正在准备语义分析…"
+  },
+  "aistudio.sem.progress": {
+    "en": "Analyzing %@ / %@ items",
+    "zh-Hans": "正在分析 %@ / %@ 项"
+  },
+  "aistudio.sem.quick_count": {
+    "en": "%@ images use quick indexing. Small text and objects may be harder to find.",
+    "zh-Hans": "%@ 张图片使用快速索引，小字或细小物体可能较难搜到。"
+  },
+  "aistudio.sem.quick_fill": {
+    "en": "Quick Fill Images (384 px, Less Detail)",
+    "zh-Hans": "快速补齐图片（384 px，细节较少）"
+  },
+  "aistudio.sem.rate_eta": {
+    "en": "%.1f items/s · ~%d s left",
+    "zh-Hans": "%.1f 项/秒 · 剩余约 %d 秒"
+  },
+  "aistudio.sem.reanalyze": {
+    "en": "Reanalyze",
+    "zh-Hans": "重新分析"
+  },
+  "aistudio.sem.rebuild_all": {
+    "en": "Rebuild Full Index",
+    "zh-Hans": "重新全量分析"
+  },
+  "aistudio.sem.refine": {
+    "en": "Update at Standard Detail",
+    "zh-Hans": "更新并恢复标准精度"
+  },
+  "aistudio.sem.retry_missing": {
+    "en": "Scan Remaining",
+    "zh-Hans": "补全扫描"
+  },
+  "aistudio.sem.start": {
+    "en": "Start Analysis",
+    "zh-Hans": "开始分析"
+  },
+  "aistudio.sem.title": {
+    "en": "Visual Semantic Search",
+    "zh-Hans": "画面语义搜图"
+  },
+  "aistudio.sem.unindexed_explain": {
+    "en": "%@ items not indexed: non-visual files (fonts, audio, archives), undownloaded iCloud placeholders, or privacy-protected folders are automatically skipped.",
+    "zh-Hans": "尚有 %@ 项未建立索引：非视觉格式（字体/音频/压缩包）、云端未下载文件或隐私保护目录会自动跳过。"
+  },
+  "aistudio.sem.update": {
+    "en": "Update Index",
+    "zh-Hans": "更新索引"
+  },
+  "aistudio.sem.video_kf": {
+    "en": "Index Video Keyframes (8–16 Frames)…",
+    "zh-Hans": "编码视频关键帧语义 (8–16 帧)…"
+  },
+  "aistudio.sem.video_kf_idle": {
+    "en": "Queue Selected / Current View Videos for Idle Keyframes",
+    "zh-Hans": "将已选/当前视图视频加入闲时切点队列"
+  },
+  "aistudio.sem.video_kf_idle_toast": {
+    "en": "Queued %d items for idle shot-cut keyframe indexing",
+    "zh-Hans": "已将 %d 项加入闲时切点关键帧队列"
+  },
+  "aistudio.size_zero_approx": {
+    "en": "~0 B",
+    "zh-Hans": "约 0 B"
+  },
+  "aistudio.store.cull_cached": {
+    "en": "Evaluated %@ items · %d burst groups",
+    "zh-Hans": "已评估 %@ 项 · %d 个连拍组"
+  },
+  "aistudio.store.cull_empty": {
+    "en": "No culling cache",
+    "zh-Hans": "暂无审片缓存"
+  },
+  "aistudio.store.cull_title": {
+    "en": "Smart Culling Scores",
+    "zh-Hans": "AI 辅助审片评分"
+  },
+  "aistudio.store.face_cached": {
+    "en": "%@ people · %@ faces",
+    "zh-Hans": "%@ 位人物 · %@ 张人脸"
+  },
+  "aistudio.store.face_empty": {
+    "en": "No people cache",
+    "zh-Hans": "暂无人物缓存"
+  },
+  "aistudio.store.face_title": {
+    "en": "People & Face Thumbnails",
+    "zh-Hans": "人物与头像缓存"
+  },
+  "aistudio.store.fastvlm_desc": {
+    "en": "No longer recommended by default. Remove anytime to reclaim disk space.",
+    "zh-Hans": "该包已移出默认推荐，可随时删除以释放磁盘空间"
+  },
+  "aistudio.store.fastvlm_removed": {
+    "en": "Removed experimental FastVLM weights",
+    "zh-Hans": "已移除实验性 FastVLM 权重"
+  },
+  "aistudio.store.fastvlm_title": {
+    "en": "Installed Experimental FastVLM 0.5B Weights",
+    "zh-Hans": "已安装的实验性 FastVLM 0.5B 权重"
+  },
+  "aistudio.store.footer": {
+    "en": "All models and derived indexes are stored outside your library in Application Support. Clearing caches never deletes original assets.",
+    "zh-Hans": "所有模型与派生索引均存放在库外应用专属目录中，清理缓存不会删除任何原始素材文件。"
+  },
+  "aistudio.store.lib_desc": {
+    "en": "Total %@ · Stored outside the library; never modifies original assets",
+    "zh-Hans": "缓存合计 %@ · 存于库外专属目录，绝不修改原始素材"
+  },
+  "aistudio.store.lib_title": {
+    "en": "Current Library Caches",
+    "zh-Hans": "当前资源库缓存"
+  },
+  "aistudio.store.models_desc": {
+    "en": "Shared across all libraries in Application Support (temporary weights are cleaned up after compilation)",
+    "zh-Hans": "所有资源库共用，保存于应用本地支持目录（编译后已自动清理临时权重）"
+  },
+  "aistudio.store.models_title": {
+    "en": "Shared Model Files",
+    "zh-Hans": "共享模型文件"
+  },
+  "aistudio.store.no_lib": {
+    "en": "No library open. Open a library to view or clear its derived caches.",
+    "zh-Hans": "未打开资源库，打开后可查看与清理当前库的派生缓存。"
+  },
+  "aistudio.store.ocr_cached": {
+    "en": "Cached text for %@ items",
+    "zh-Hans": "已缓存 %@ 项素材文字"
+  },
+  "aistudio.store.ocr_empty": {
+    "en": "No OCR cache",
+    "zh-Hans": "暂无文字缓存"
+  },
+  "aistudio.store.ocr_title": {
+    "en": "OCR Text Cache",
+    "zh-Hans": "图片文字 (OCR) 缓存"
+  },
+  "aistudio.store.sec": {
+    "en": "Local Storage",
+    "zh-Hans": "本机存储空间"
+  },
+  "aistudio.store.sem_cached": {
+    "en": "Saved %@ embeddings",
+    "zh-Hans": "已保存 %@ 项向量"
+  },
+  "aistudio.store.sem_empty": {
+    "en": "No index data",
+    "zh-Hans": "暂无索引数据"
+  },
+  "aistudio.store.sem_title": {
+    "en": "Semantic Index",
+    "zh-Hans": "语义索引"
+  },
+  "aistudio.store.tr_cached": {
+    "en": "Cached %@ transcripts & acoustic tags (thumbcache/transcripts)",
+    "zh-Hans": "已缓存 %@ 条音视频转写与声学标签（thumbcache/transcripts）"
+  },
+  "aistudio.store.tr_empty": {
+    "en": "No cached transcripts (thumbcache/transcripts)",
+    "zh-Hans": "暂无转写缓存（thumbcache/transcripts）"
+  },
+  "aistudio.store.tr_title": {
+    "en": "Speech Transcript Cache",
+    "zh-Hans": "音频语音转写缓存"
+  },
+  "aistudio.store.unused": {
+    "en": "None",
+    "zh-Hans": "未占用"
+  },
+  "aistudio.store.vis_empty": {
+    "en": "No visual feature cache",
+    "zh-Hans": "暂无视觉特征缓存"
+  },
+  "aistudio.store.vis_title": {
+    "en": "Offline Visual Features (Rev 2 Binary)",
+    "zh-Hans": "离线视觉特征 (Rev 2 二进制)"
+  },
+  "aistudio.store.vlm_cached": {
+    "en": "Cached %@ visual descriptions",
+    "zh-Hans": "已缓存 %@ 项画面描述"
+  },
+  "aistudio.store.vlm_empty": {
+    "en": "No description cache",
+    "zh-Hans": "暂无描述缓存"
+  },
+  "aistudio.store.vlm_title": {
+    "en": "Local VLM Descriptions",
+    "zh-Hans": "Local VLM 结构化描述"
+  },
+  "aistudio.tabs_a11y": {
+    "en": "Switch AI Studio tabs",
+    "zh-Hans": "切换智能中心标签页"
+  },
+  "aistudio.title": {
+    "en": "AI Studio",
+    "zh-Hans": "智能中心"
+  },
+  "aistudio.tr.batch_progress": {
+    "en": "Transcribing %d / %d (%@)",
+    "zh-Hans": "正在批量转写 %d / %d（%@）"
+  },
+  "aistudio.tr.batch_sel": {
+    "en": "Transcribe Selected (%d)",
+    "zh-Hans": "转写已选 (%d)"
+  },
+  "aistudio.tr.batch_view": {
+    "en": "Transcribe View",
+    "zh-Hans": "转写当前视图"
+  },
+  "aistudio.tr.desc": {
+    "en": "Batch on-device time-coded transcription into SQLite FTS5, plus automatic AIGC prompt/workflow lineage reconciliation",
+    "zh-Hans": "支持音频与视频批量时间码转写直写 SQLite 全文索引，并自动关联提示词、工作流与生成产物血缘"
+  },
+  "aistudio.tr.idle_hint": {
+    "en": "Queue audio/video transcription or run library-wide AIGC lineage reconciliation",
+    "zh-Hans": "可批量队列转写音视频，或触发全库 AIGC 血缘对账"
+  },
+  "aistudio.tr.title": {
+    "en": "On-Device Transcription & AIGC Lineage",
+    "zh-Hans": "端侧语音转写与 AIGC 血缘对账"
+  },
+  "aistudio.vlm.config_btn": {
+    "en": "Configure Engine…",
+    "zh-Hans": "配置引擎…"
+  },
+  "aistudio.vlm.desc_v2": {
+    "en": "Connect directly to local Ollama, LM Studio, or mlx-vlm (127.0.0.1 loopback) for structured visual descriptions and Shadow Tags",
+    "zh-Hans": "直连本机 Ollama · LM Studio · mlx-vlm（127.0.0.1 回环），生成独立画面描述与 Shadow Tags"
+  },
+  "aistudio.vlm.desc_v2_intel": {
+    "en": "Connect directly to local Ollama or LM Studio (127.0.0.1 loopback) for structured visual descriptions and Shadow Tags",
+    "zh-Hans": "直连本机 Ollama · LM Studio（127.0.0.1 回环），富化直写 SQLite 并驱动 4 条确定性创意流水线"
+  },
+  "aistudio.vlm.enrich_sel": {
+    "en": "Enrich Selected (%d)",
+    "zh-Hans": "理解已选 (%d)"
+  },
+  "aistudio.vlm.enrich_sel_a11y": {
+    "en": "Analyze selected assets with Local VLM",
+    "zh-Hans": "使用 Local VLM 分析当前选中的素材"
+  },
+  "aistudio.vlm.enriched": {
+    "en": "Enriched %@ items with structured metadata (manual tags untouched)",
+    "zh-Hans": "已结构化理解 %@ 项素材（不污染手工标签）"
+  },
+  "aistudio.vlm.idle_enqueue": {
+    "en": "Queue Selected / Current View for Idle VLM Enrichment",
+    "zh-Hans": "将已选/当前视图加入闲时 VLM 队列"
+  },
+  "aistudio.vlm.idle_enqueue_toast": {
+    "en": "Queued %d items for idle VLM enrichment",
+    "zh-Hans": "已将 %d 项加入闲时 VLM 富化队列"
+  },
+  "aistudio.vlm.more_help": {
+    "en": "More Local VLM and Creative Copilot options",
+    "zh-Hans": "更多端侧 VLM 与创意副驾选项"
+  },
+  "aistudio.vlm.open_copilot": {
+    "en": "Creative Copilot…",
+    "zh-Hans": "创意副驾…"
+  },
+  "aistudio.vlm.open_copilot_a11y": {
+    "en": "Open On-Device VLM Creative Copilot",
+    "zh-Hans": "打开端侧 VLM 创意副驾"
+  },
+  "aistudio.vlm.privacy": {
+    "en": "Local loopback and on-device inference only; respects privacy boundaries",
+    "zh-Hans": "仅限本机回环与端侧推理，严守隐私边界"
+  },
+  "aistudio.vlm.title": {
+    "en": "On-Device VLM Understanding",
+    "zh-Hans": "端侧多模态 VLM 理解"
+  },
+  "aistudio.vlmcfg.backend": {
+    "en": "Inference Backend",
+    "zh-Hans": "推理后端"
+  },
+  "aistudio.vlmcfg.backend_a11y": {
+    "en": "Select Local VLM inference backend",
+    "zh-Hans": "选择 Local VLM 推理后端"
+  },
+  "aistudio.vlmcfg.endpoint": {
+    "en": "Local Endpoint",
+    "zh-Hans": "本机端点"
+  },
+  "aistudio.vlmcfg.endpoint_a11y": {
+    "en": "Local VLM loopback endpoint URL",
+    "zh-Hans": "Local VLM 本机回环服务地址"
+  },
+  "aistudio.vlmcfg.found": {
+    "en": "Found (%d)",
+    "zh-Hans": "已发现 (%d)"
+  },
+  "aistudio.vlmcfg.found_help": {
+    "en": "Pick a detected local model, or enter a custom model name in the field on the left",
+    "zh-Hans": "从本机探测到的模型中快速选择，也可在左侧输入框自由填写自定义模型名"
+  },
+  "aistudio.vlmcfg.loopback_blocked": {
+    "en": "Non-Local Blocked",
+    "zh-Hans": "非本机已拦截"
+  },
+  "aistudio.vlmcfg.loopback_ok": {
+    "en": "Loopback Safe",
+    "zh-Hans": "回环安全"
+  },
+  "aistudio.vlmcfg.mlx_apple_silicon_only": {
+    "en": "mlx-vlm (Apple silicon only)",
+    "zh-Hans": "mlx-vlm（仅限 Apple Silicon）"
+  },
+  "aistudio.vlmcfg.model": {
+    "en": "Vision Model",
+    "zh-Hans": "视觉模型"
+  },
+  "aistudio.vlmcfg.model_a11y": {
+    "en": "Custom or selected Local VLM model name",
+    "zh-Hans": "自定义或已选 Local VLM 模型名称"
+  },
+  "aistudio.vlmcfg.model_ph": {
+    "en": "Model name, e.g. qwen2.5vl, llava, gemma3",
+    "zh-Hans": "输入模型名，如 qwen2.5vl / llava / gemma3"
+  },
+  "aistudio.vlmcfg.probe": {
+    "en": "Detect Servers",
+    "zh-Hans": "探测服务"
+  },
+  "aistudio.vlmcfg.probe_a11y": {
+    "en": "Detect local Ollama, LM Studio, and mlx-vlm servers",
+    "zh-Hans": "自动探测本机 Ollama、LM Studio 和 mlx-vlm 服务"
+  },
+  "aistudio.vlmcfg.probe_a11y_intel": {
+    "en": "Detect local Ollama and LM Studio servers",
+    "zh-Hans": "自动探测本机 Ollama 和 LM Studio 服务"
+  },
+  "aistudio.vlmcfg.sec": {
+    "en": "Local VLM Engine",
+    "zh-Hans": "Local VLM 引擎配置"
+  },
+  "aistudio.vlmcfg.sec_sub_v2": {
+    "en": "Focused on local Ollama (127.0.0.1:11434), with loopback support for LM Studio & mlx-vlm · Zero cloud uploads",
+    "zh-Hans": "聚焦本机 Ollama（127.0.0.1:11434），亦支持 LM Studio 与 mlx-vlm 回环服务，零云端上传"
+  },
+  "aistudio.vlmcfg.sec_sub_v2_intel": {
+    "en": "Focused on local Ollama (127.0.0.1:11434), with loopback support for LM Studio · Zero cloud uploads (mlx-vlm requires Apple silicon)",
+    "zh-Hans": "聚焦本机 Ollama（127.0.0.1:11434），亦支持 LM Studio 回环服务，零云端上传（mlx-vlm 仅限 Apple Silicon）"
+  },
+  "aistudio.vlmcfg.shadow_desc": {
+    "en": "Stored separately for semantic and keyword search; never modifies your manual tags",
+    "zh-Hans": "单独用于语义与检索扩展，绝不修改或污染你的手工标签"
+  },
+  "aistudio.vlmcfg.shadow_title": {
+    "en": "Write Separate Shadow Tags Automatically",
+    "zh-Hans": "分析后自动写入独立 Shadow Tags"
+  },
+  "aistudio.vlmcfg.srv_models": {
+    "en": "%@: %d models",
+    "zh-Hans": "%@: %d 模型"
+  },
+  "aistudio.vlmcfg.srv_offline": {
+    "en": "%@: Offline",
+    "zh-Hans": "%@: 未运行"
+  },
+  "aistudio.vlmcfg.test": {
+    "en": "Test Connection",
+    "zh-Hans": "测试连接"
+  },
+  "aistudio.vlmcfg.test_a11y": {
+    "en": "Test current Local VLM server connection",
+    "zh-Hans": "测试当前 Local VLM 服务连接"
+  },
+  "audio.ai.dictation_settings": {
+    "en": "Open Dictation Settings…",
+    "zh-Hans": "打开系统听写设置…"
+  },
+  "audio.ai.speech_privacy_settings": {
+    "en": "Open Speech Recognition Privacy Settings…",
+    "zh-Hans": "打开语音识别权限设置…"
+  },
+  "intelligence.popover.btn.cull": {
+    "en": "Analyze",
+    "zh-Hans": "审片"
+  },
+  "intelligence.popover.btn.index": {
+    "en": "Index",
+    "zh-Hans": "索引"
+  },
+  "intelligence.popover.btn.install": {
+    "en": "Install",
+    "zh-Hans": "安装"
+  },
+  "intelligence.popover.btn.pause": {
+    "en": "Pause",
+    "zh-Hans": "暂停"
+  },
+  "intelligence.popover.btn.rescan": {
+    "en": "Rescan",
+    "zh-Hans": "重扫"
+  },
+  "intelligence.popover.btn.scan": {
+    "en": "Scan",
+    "zh-Hans": "扫描"
+  },
+  "intelligence.popover.btn.update": {
+    "en": "Update",
+    "zh-Hans": "更新"
+  },
+  "intelligence.popover.cold_desc": {
+    "en": "Runs offline on this Mac to enable semantic search and face recognition",
+    "zh-Hans": "在本机 Mac 上离线运行，开启语义搜图与人物识别"
+  },
+  "intelligence.popover.cold_title": {
+    "en": "Install Recommended On-Device Models",
+    "zh-Hans": "安装本地推荐模型"
+  },
+  "intelligence.popover.cull.idle": {
+    "en": "Built-in offline analysis · Aesthetics, closed eyes, blur & best shots",
+    "zh-Hans": "系统内置离线分析 · 美学 / 闭眼 / 模糊 / 最佳帧"
+  },
+  "intelligence.popover.cull.running": {
+    "en": "Analyzing aesthetics & sharpness…",
+    "zh-Hans": "正在分析美学与清晰度…"
+  },
+  "intelligence.popover.cull.summary": {
+    "en": "%@ rated · %d bursts · %d eyes closed",
+    "zh-Hans": "已评 %@ 项 · 连拍 %d 组 · 闭眼 %d"
+  },
+  "intelligence.popover.cull.title": {
+    "en": "AI-Assisted Culling",
+    "zh-Hans": "AI 辅助审片"
+  },
+  "intelligence.popover.install_incomplete": {
+    "en": "Install Incomplete",
+    "zh-Hans": "安装未完成"
+  },
+  "intelligence.popover.install_recommended_a11y": {
+    "en": "Install recommended local models for semantic search and people recognition",
+    "zh-Hans": "一键安装语义与人脸推荐本地模型"
+  },
+  "intelligence.popover.install_recommended_mb": {
+    "en": "Install Recommended Models (~%d MB)",
+    "zh-Hans": "一键安装推荐模型（约 %d MB）"
+  },
+  "intelligence.popover.local_offline": {
+    "en": "100% On-Device",
+    "zh-Hans": "全本地离线"
+  },
+  "intelligence.popover.model_not_installed": {
+    "en": "Model Not Installed",
+    "zh-Hans": "未安装模型"
+  },
+  "intelligence.popover.no_library": {
+    "en": "No Library Open",
+    "zh-Hans": "未打开资源库"
+  },
+  "intelligence.popover.ocr.done": {
+    "en": "%@ indexed · High-accuracy on-device OCR",
+    "zh-Hans": "已识别 %@ 项 · 高精度本地识别"
+  },
+  "intelligence.popover.ocr.running": {
+    "en": "Recognizing text · See progress above",
+    "zh-Hans": "正在识别文字 · 详见上方进度"
+  },
+  "intelligence.popover.ocr.title": {
+    "en": "Text Recognition (OCR)",
+    "zh-Hans": "图内文字识别 (OCR)"
+  },
+  "intelligence.popover.open_studio": {
+    "en": "Open Intelligence Studio…",
+    "zh-Hans": "打开智能中心…"
+  },
+  "intelligence.popover.people.idle": {
+    "en": "Organize and browse photos by people",
+    "zh-Hans": "按人物整理与浏览照片"
+  },
+  "intelligence.popover.people.mismatch": {
+    "en": "Model changed · Rescan recommended",
+    "zh-Hans": "已切换模型 · 待重新识别"
+  },
+  "intelligence.popover.people.running": {
+    "en": "Recognizing people · See progress above",
+    "zh-Hans": "正在识别人物 · 详见上方进度"
+  },
+  "intelligence.popover.people.summary": {
+    "en": "%@ people · %@ faces",
+    "zh-Hans": "%@ 位人物 · %@ 张人脸"
+  },
+  "intelligence.popover.people.title": {
+    "en": "People Recognition",
+    "zh-Hans": "人物识别"
+  },
+  "intelligence.popover.processing_n": {
+    "en": "Running · %d tasks",
+    "zh-Hans": "处理中 · %d 项"
+  },
+  "intelligence.popover.sem.active": {
+    "en": "Semantic search active · Click again to exit",
+    "zh-Hans": "已开启语义模式 · 再次点按返回"
+  },
+  "intelligence.popover.sem.building": {
+    "en": "Indexing · See progress above",
+    "zh-Hans": "正在建立索引 · 详见上方进度"
+  },
+  "intelligence.popover.sem.gap_help": {
+    "en": "Non-visual formats (fonts, audio, archives), undownloaded iCloud files, or privacy-protected folders are skipped automatically.",
+    "zh-Hans": "非视觉格式（字体/音频/压缩包）、云端未下载文件或隐私保护文件夹会自动跳过。"
+  },
+  "intelligence.popover.sem.indexed": {
+    "en": "Indexed %@ / %@ items",
+    "zh-Hans": "已索引 %@ / %@ 项"
+  },
+  "intelligence.popover.sem.indexed_with_gap": {
+    "en": "Indexed %@ / %@ (%d skipped or pending)",
+    "zh-Hans": "已索引 %@ / %@ 项（%d 项跳过或待扫）"
+  },
+  "intelligence.popover.sem.mismatch": {
+    "en": "Model changed · Re-index recommended",
+    "zh-Hans": "已切换模型 · 待重新分析"
+  },
+  "intelligence.popover.sem.title": {
+    "en": "Visual Semantic Search",
+    "zh-Hans": "画面语义搜图"
+  },
+  "intelligence.popover.thermal_paused": {
+    "en": "Paused (Thermal)",
+    "zh-Hans": "高温暂停"
+  },
+  "intelligence.popover.title": {
+    "en": "On-Device Intelligence",
+    "zh-Hans": "本地智能"
+  },
+  "people.action.all_people": {
+    "en": "All People",
+    "zh-Hans": "返回全部人物"
+  },
+  "people.action.back_to_all": {
+    "en": "Back to All",
+    "zh-Hans": "返回全部"
+  },
+  "people.action.clear_filter": {
+    "en": "Clear Filter",
+    "zh-Hans": "清除筛选"
+  },
+  "people.action.favorite": {
+    "en": "Favorite Person",
+    "zh-Hans": "设为收藏人物"
+  },
+  "people.action.hide": {
+    "en": "Hide Person",
+    "zh-Hans": "隐藏此人物"
+  },
+  "people.action.install_model": {
+    "en": "Install Model…",
+    "zh-Hans": "安装模型…"
+  },
+  "people.action.manage_faces": {
+    "en": "Manage Faces",
+    "zh-Hans": "管理人脸"
+  },
+  "people.action.manage_faces_count": {
+    "en": "Manage All Faces (%d)…",
+    "zh-Hans": "管理全部人脸 (%d 张)…"
+  },
+  "people.action.manage_faces_help": {
+    "en": "Review, split, change cover, or ignore misdetected faces",
+    "zh-Hans": "查看、拆分、更换封面或忽略误检人脸"
+  },
+  "people.action.merge_ellipsis": {
+    "en": "Merge Into Another Person…",
+    "zh-Hans": "合并到其他人物…"
+  },
+  "people.action.more": {
+    "en": "More Person Actions",
+    "zh-Hans": "更多人物操作"
+  },
+  "people.action.rename_ellipsis": {
+    "en": "Rename…",
+    "zh-Hans": "重命名…"
+  },
+  "people.action.rename_help": {
+    "en": "Rename this person",
+    "zh-Hans": "重命名此人物"
+  },
+  "people.action.rename_short": {
+    "en": "Rename",
+    "zh-Hans": "重命名"
+  },
+  "people.action.rescan": {
+    "en": "Rescan",
+    "zh-Hans": "重新识别"
+  },
+  "people.action.select": {
+    "en": "Select",
+    "zh-Hans": "选择"
+  },
+  "people.action.start_scan": {
+    "en": "Start Recognition",
+    "zh-Hans": "开始识别"
+  },
+  "people.action.unfavorite": {
+    "en": "Remove Favorite",
+    "zh-Hans": "取消收藏"
+  },
+  "people.action.unhide": {
+    "en": "Show Person",
+    "zh-Hans": "恢复显示"
+  },
+  "people.action.update_scan": {
+    "en": "Update Recognition",
+    "zh-Hans": "更新识别"
+  },
+  "people.action.view_hidden": {
+    "en": "View Hidden People",
+    "zh-Hans": "查看已隐藏人物"
+  },
+  "people.action.write_tag_fmt": {
+    "en": "Write Name to Asset Tags (#%@)",
+    "zh-Hans": "将姓名写入素材标签 (#%@)"
+  },
+  "people.banner.hidden_count_fmt": {
+    "en": "Hidden People · %d",
+    "zh-Hans": "已隐藏人物 · %d 位"
+  },
+  "people.banner.model_mismatch_fmt": {
+    "en": "Switched to “%@”. Rescan to apply.",
+    "zh-Hans": "已切换至「%@」，重新识别后生效"
+  },
+  "people.banner.single_count_fmt": {
+    "en": "Single-Face People · %d",
+    "zh-Hans": "仅看单张脸 · %d 位"
+  },
+  "people.batch.clear_selection": {
+    "en": "Clear Selection",
+    "zh-Hans": "取消选择"
+  },
+  "people.batch.hide_a11y": {
+    "en": "Hide selected people",
+    "zh-Hans": "隐藏所选人物"
+  },
+  "people.batch.hide_selected": {
+    "en": "Hide Selected",
+    "zh-Hans": "隐藏所选"
+  },
+  "people.batch.merge_selected": {
+    "en": "Merge Selected",
+    "zh-Hans": "合并所选"
+  },
+  "people.batch.selected_fmt": {
+    "en": "%d people selected",
+    "zh-Hans": "已选 %d 位人物"
+  },
+  "people.batch.unhide_a11y": {
+    "en": "Restore selected people",
+    "zh-Hans": "恢复显示所选人物"
+  },
+  "people.count_fmt": {
+    "en": "%d people",
+    "zh-Hans": "%d 位人物"
+  },
+  "people.ctx.filter_assets": {
+    "en": "Filter Assets by This Person",
+    "zh-Hans": "在图墙中筛选此人物素材"
+  },
+  "people.download.cancel_help": {
+    "en": "Cancel model download",
+    "zh-Hans": "取消当前模型下载"
+  },
+  "people.empty.all_hidden_desc": {
+    "en": "All people are currently hidden. Open Hidden People to restore them.",
+    "zh-Hans": "所有人物当前均已隐藏，可查看已隐藏人物以恢复显示。"
+  },
+  "people.empty.desc": {
+    "en": "Scan photos in your library to detect and group people locally on device.",
+    "zh-Hans": "扫描资源库中的照片，自动在本地识别并聚合相同人物。"
+  },
+  "people.empty.filtered_desc": {
+    "en": "Switch to another tab or scan the library to update people.",
+    "zh-Hans": "可以切换到其他视图，或扫描资源库以更新人物列表。"
+  },
+  "people.empty.filtered_title": {
+    "en": "No Matching People",
+    "zh-Hans": "暂无符合条件的人物"
+  },
+  "people.empty.search_desc": {
+    "en": "Try a different name or clear the current filter.",
+    "zh-Hans": "请尝试其他姓名关键词，或清除筛选条件。"
+  },
+  "people.empty.search_title": {
+    "en": "No People Found",
+    "zh-Hans": "未找到匹配的人物"
+  },
+  "people.empty.title": {
+    "en": "No People Yet",
+    "zh-Hans": "尚无人物"
+  },
+  "people.face.ignored": {
+    "en": "Ignored",
+    "zh-Hans": "已忽略"
+  },
+  "people.faces.clear_selection": {
+    "en": "Clear Selection",
+    "zh-Hans": "取消选择"
+  },
+  "people.faces.cover_badge": {
+    "en": "Cover",
+    "zh-Hans": "封面"
+  },
+  "people.faces.deselect_all": {
+    "en": "Deselect All",
+    "zh-Hans": "取消全选"
+  },
+  "people.faces.empty_desc": {
+    "en": "This person has no valid face records.",
+    "zh-Hans": "此人物当前没有有效人脸记录。"
+  },
+  "people.faces.empty_title": {
+    "en": "No Faces to Display",
+    "zh-Hans": "暂无可显示的人脸"
+  },
+  "people.faces.hint_default": {
+    "en": "Click to select, double-click or use preview icon to view original",
+    "zh-Hans": "点按多选，双击或点按预览图标查看原图"
+  },
+  "people.faces.hint_outlier": {
+    "en": "Outliers furthest from centroid appear first for quick cleanup",
+    "zh-Hans": "与质心差异最大的人脸排在最前，便于快速剔除误聚"
+  },
+  "people.faces.ignore_false_positive": {
+    "en": "Ignore False Positive",
+    "zh-Hans": "忽略误检"
+  },
+  "people.faces.move_a11y": {
+    "en": "Move selected faces to another person",
+    "zh-Hans": "将选中人脸移至其他人物"
+  },
+  "people.faces.move_action": {
+    "en": "Move Here",
+    "zh-Hans": "移入"
+  },
+  "people.faces.move_ellipsis": {
+    "en": "Move to…",
+    "zh-Hans": "移至…"
+  },
+  "people.faces.move_single_title": {
+    "en": "Move Face to…",
+    "zh-Hans": "将此人脸移至…"
+  },
+  "people.faces.move_title_fmt": {
+    "en": "Move %d Faces to…",
+    "zh-Hans": "将 %d 张人脸移至…"
+  },
+  "people.faces.move_to_other": {
+    "en": "Move to Another Person…",
+    "zh-Hans": "移至其他人物…"
+  },
+  "people.faces.quick_preview_help": {
+    "en": "View original photo in Lightbox",
+    "zh-Hans": "在灯箱中查看原图"
+  },
+  "people.faces.rename_a11y_fmt": {
+    "en": "Rename person %@",
+    "zh-Hans": "重命名人物 %@"
+  },
+  "people.faces.select_all": {
+    "en": "Select All",
+    "zh-Hans": "全选"
+  },
+  "people.faces.selected_count_fmt": {
+    "en": "%d selected",
+    "zh-Hans": "已选 %d 张"
+  },
+  "people.faces.set_cover": {
+    "en": "Set as Cover",
+    "zh-Hans": "设为封面"
+  },
+  "people.faces.sort.outlier": {
+    "en": "Check unusual faces first",
+    "zh-Hans": "优先检查可疑人脸"
+  },
+  "people.faces.sort.quality": {
+    "en": "Clearest first",
+    "zh-Hans": "最清晰"
+  },
+  "people.faces.sort_a11y": {
+    "en": "Face list sort order",
+    "zh-Hans": "人脸列表排序方式"
+  },
+  "people.faces.sort_label": {
+    "en": "Sort order",
+    "zh-Hans": "排序方式"
+  },
+  "people.faces.split_confirm": {
+    "en": "Split",
+    "zh-Hans": "拆分"
+  },
+  "people.faces.split_new": {
+    "en": "Split as New Person",
+    "zh-Hans": "拆分为新人物"
+  },
+  "people.faces.split_new_ellipsis": {
+    "en": "Split as New Person…",
+    "zh-Hans": "拆分为新人物…"
+  },
+  "people.faces.split_placeholder": {
+    "en": "Enter name (optional)",
+    "zh-Hans": "输入姓名（可留空）"
+  },
+  "people.faces.tooltip_actions": {
+    "en": "Click to select · Double-click for original",
+    "zh-Hans": "点按选择 · 双击查看原图"
+  },
+  "people.faces.tooltip_cover": {
+    "en": "Current cover",
+    "zh-Hans": "当前封面"
+  },
+  "people.faces.tooltip_pinned": {
+    "en": "Pinned",
+    "zh-Hans": "已锁定"
+  },
+  "people.faces.tooltip_quality_fmt": {
+    "en": "Sharpness %d%%",
+    "zh-Hans": "清晰度 %d%%"
+  },
+  "people.faces.tooltip_similarity_fmt": {
+    "en": "Match to this group %d%%",
+    "zh-Hans": "与这组人脸的相似度 %d%%"
+  },
+  "people.faces.view_in_lightbox": {
+    "en": "View Original in Lightbox",
+    "zh-Hans": "在灯箱中查看原图"
+  },
+  "people.faces.view_in_wall": {
+    "en": "View in Wall",
+    "zh-Hans": "在图墙查看"
+  },
+  "people.faces.view_in_wall_a11y": {
+    "en": "View all assets of this person in the wall",
+    "zh-Hans": "在图墙中查看此人物的全部素材"
+  },
+  "people.filter.category_a11y": {
+    "en": "People Category",
+    "zh-Hans": "人物分类"
+  },
+  "people.menu.ignored_trash_fmt": {
+    "en": "Ignored Faces Trash (%d)…",
+    "zh-Hans": "已忽略人脸回收站 (%d)…"
+  },
+  "people.menu.manage_models": {
+    "en": "Manage Models…",
+    "zh-Hans": "管理模型…"
+  },
+  "people.menu.more_help": {
+    "en": "More Options",
+    "zh-Hans": "更多选项"
+  },
+  "people.menu.options": {
+    "en": "Recognition & Clustering Options…",
+    "zh-Hans": "识别与聚类选项…"
+  },
+  "people.menu.single_only_fmt": {
+    "en": "Single Face Only (%d)",
+    "zh-Hans": "仅看单张脸 (%d)"
+  },
+  "people.menu.sort": {
+    "en": "Sort By",
+    "zh-Hans": "排序方式"
+  },
+  "people.menu.view_hidden_fmt": {
+    "en": "View Hidden People (%d)",
+    "zh-Hans": "查看已隐藏人物 (%d)"
+  },
+  "people.merge.action": {
+    "en": "Merge Here",
+    "zh-Hans": "合并到此人"
+  },
+  "people.merge.choose_name_desc": {
+    "en": "Multiple named people are selected. Choose which name to keep after merging (all other faces will be moved into this person).",
+    "zh-Hans": "所选人物中包含多位已命名人物，请选择合并后的目标姓名（其余人脸将一并归入此人）。"
+  },
+  "people.merge.choose_name_title": {
+    "en": "Choose Name to Keep",
+    "zh-Hans": "选择合并后保留的姓名"
+  },
+  "people.merge.keep_name": {
+    "en": "Keep Name",
+    "zh-Hans": "保留此姓名"
+  },
+  "people.merge.title_fmt": {
+    "en": "Merge \"%@\" (%d) Into…",
+    "zh-Hans": "将「%@」(%d 张) 合并到…"
+  },
+  "people.model.choose_model": {
+    "en": "Choose Model…",
+    "zh-Hans": "选择模型…"
+  },
+  "people.model.installing_title": {
+    "en": "Installing Face Recognition Model",
+    "zh-Hans": "正在安装人物识别模型"
+  },
+  "people.model.not_ready_desc": {
+    "en": "Install a local face recognition model to cluster and manage people offline.",
+    "zh-Hans": "安装本地人脸识别模型后，即可离线聚类与管理人物。"
+  },
+  "people.model.not_ready_title": {
+    "en": "People Recognition Not Ready",
+    "zh-Hans": "人物识别尚未就绪"
+  },
+  "people.model.open_ai_studio": {
+    "en": "Open Intelligence Hub…",
+    "zh-Hans": "前往智能中心…"
+  },
+  "people.model.queue_fmt": {
+    "en": "Queue %@",
+    "zh-Hans": "队列 %@"
+  },
+  "people.model.quick_download_fmt": {
+    "en": "Download Recommended Model (~%d MB)",
+    "zh-Hans": "快速下载推荐模型（约 %d MB）"
+  },
+  "people.options.keep_more": {
+    "en": "Keep More",
+    "zh-Hans": "保留更多"
+  },
+  "people.options.looser": {
+    "en": "Looser",
+    "zh-Hans": "更宽松"
+  },
+  "people.options.min_quality": {
+    "en": "Minimum Face Sharpness",
+    "zh-Hans": "最小人脸清晰度"
+  },
+  "people.options.min_quality_desc": {
+    "en": "Takes effect on the next scan or full rescan.",
+    "zh-Hans": "调整后在下次扫描或重新识别时生效。"
+  },
+  "people.options.model": {
+    "en": "Recognition Model",
+    "zh-Hans": "识别模型"
+  },
+  "people.options.no_model": {
+    "en": "No face recognition model installed",
+    "zh-Hans": "尚未安装人物识别模型"
+  },
+  "people.options.recluster_help": {
+    "en": "Recluster in memory without rescanning images",
+    "zh-Hans": "纯内存重新聚类，无需重新扫描图片"
+  },
+  "people.options.recluster_now": {
+    "en": "Recluster Now",
+    "zh-Hans": "立即重聚类"
+  },
+  "people.options.reset_default": {
+    "en": "Reset Default",
+    "zh-Hans": "恢复默认"
+  },
+  "people.options.sensitivity": {
+    "en": "Clustering Sensitivity",
+    "zh-Hans": "聚类灵敏度"
+  },
+  "people.options.sensitivity_desc": {
+    "en": "Looser merges varying angles and lighting; stricter separates similar faces while preserving named people.",
+    "zh-Hans": "更宽松会将不同角度与光线归为同一人；更严格会细致区分相似面孔，且保留已命名人物。"
+  },
+  "people.options.sharp_only": {
+    "en": "Sharp Only",
+    "zh-Hans": "仅清晰人像"
+  },
+  "people.options.stricter": {
+    "en": "Stricter",
+    "zh-Hans": "更严格"
+  },
+  "people.picker.clear_search": {
+    "en": "Clear search",
+    "zh-Hans": "清除搜索词"
+  },
+  "people.picker.count_fmt": {
+    "en": "%d people",
+    "zh-Hans": "%d 位"
+  },
+  "people.picker.empty": {
+    "en": "No matching people",
+    "zh-Hans": "没有匹配的人物"
+  },
+  "people.picker.row_a11y_fmt": {
+    "en": "%@ %@, %d faces",
+    "zh-Hans": "%@ %@，共 %d 张人脸"
+  },
+  "people.picker.search_a11y": {
+    "en": "Search target person",
+    "zh-Hans": "搜索目标人物"
+  },
+  "people.picker.search_placeholder": {
+    "en": "Search by name or ID…",
+    "zh-Hans": "搜索人物姓名或编号…"
+  },
+  "people.picker.select": {
+    "en": "Select",
+    "zh-Hans": "选择"
+  },
+  "people.rename.clear_name": {
+    "en": "Clear Name",
+    "zh-Hans": "清除姓名"
+  },
+  "people.rename.collision_desc": {
+    "en": "Merge all faces into this person, or choose a different name.",
+    "zh-Hans": "可将当前人物的全部人脸合并到该人物，或改用其他姓名。"
+  },
+  "people.rename.collision_title_fmt": {
+    "en": "“%@” already exists",
+    "zh-Hans": "已存在同名人物「%@」"
+  },
+  "people.rename.desc": {
+    "en": "Naming locks this person's face assignments. If the name matches an existing person, you can confirm whether to merge.",
+    "zh-Hans": "命名后将锁定此人物的人脸分配；若与已有姓名重复，可确认是否合并。"
+  },
+  "people.rename.merge_into_fmt": {
+    "en": "Merge into “%@”",
+    "zh-Hans": "合并到「%@」"
+  },
+  "people.rename.placeholder": {
+    "en": "Enter person's name",
+    "zh-Hans": "输入人物姓名"
+  },
+  "people.rename.title_fmt": {
+    "en": "Rename \"%@\"",
+    "zh-Hans": "重命名「%@」"
+  },
+  "people.scan.empty_desc": {
+    "en": "Detecting and clustering faces locally across your library…",
+    "zh-Hans": "正在本地识别并聚类资源库中的人脸，请稍候…"
+  },
+  "people.scan.empty_title": {
+    "en": "Scanning People",
+    "zh-Hans": "正在扫描人物"
+  },
+  "people.scan.pause": {
+    "en": "Pause Scan",
+    "zh-Hans": "暂停扫描"
+  },
+  "people.scan.pause_a11y": {
+    "en": "Pause people scan",
+    "zh-Hans": "暂停人物扫描"
+  },
+  "people.scan.pause_help": {
+    "en": "Pause scanning and save checkpoint to resume automatically later",
+    "zh-Hans": "暂停当前扫描并保存检查点，下次自动续扫"
+  },
+  "people.scan.preparing": {
+    "en": "Preparing",
+    "zh-Hans": "准备中"
+  },
+  "people.scope.faces_count": {
+    "en": "%d faces",
+    "zh-Hans": "%d 张人脸"
+  },
+  "people.scope.hidden_badge": {
+    "en": "Hidden",
+    "zh-Hans": "已隐藏"
+  },
+  "people.scope.syncing": {
+    "en": "Syncing person…",
+    "zh-Hans": "正在同步人物信息…"
+  },
+  "people.scope.unavailable": {
+    "en": "Person data updating",
+    "zh-Hans": "人物信息正在更新"
+  },
+  "people.search.a11y": {
+    "en": "Filter people field",
+    "zh-Hans": "筛选人物输入框"
+  },
+  "people.search.placeholder": {
+    "en": "Filter people…",
+    "zh-Hans": "筛选人物…"
+  },
+  "people.section.single_face": {
+    "en": "Single Face",
+    "zh-Hans": "单张人脸"
+  },
+  "people.sort.face_count": {
+    "en": "Face Count",
+    "zh-Hans": "人脸数量"
+  },
+  "people.sort.help_fmt": {
+    "en": "Sort By: %@",
+    "zh-Hans": "排序方式：%@"
+  },
+  "people.sort.name": {
+    "en": "Person Name",
+    "zh-Hans": "人物姓名"
+  },
+  "people.sort.seq": {
+    "en": "Order Discovered",
+    "zh-Hans": "发现顺序"
+  },
+  "people.suggestions.and": {
+    "en": "&",
+    "zh-Hans": "与"
+  },
+  "people.suggestions.dismiss": {
+    "en": "Dismiss",
+    "zh-Hans": "忽略"
+  },
+  "people.suggestions.inspect_help_fmt": {
+    "en": "View assets of “%@”",
+    "zh-Hans": "查看「%@」的素材"
+  },
+  "people.suggestions.merge": {
+    "en": "Merge",
+    "zh-Hans": "合并"
+  },
+  "people.suggestions.meta_fmt": {
+    "en": "%d%% match · %d faces total",
+    "zh-Hans": "相似度 %d%% · 共 %d 张人脸"
+  },
+  "people.suggestions.title": {
+    "en": "Possible Same Person",
+    "zh-Hans": "可能为同一人"
+  },
+  "people.tab.all": {
+    "en": "All",
+    "zh-Hans": "全部"
+  },
+  "people.tab.favorite": {
+    "en": "Favorites",
+    "zh-Hans": "收藏"
+  },
+  "people.tab.hidden": {
+    "en": "Hidden",
+    "zh-Hans": "已隐藏"
+  },
+  "people.tab.named": {
+    "en": "Named",
+    "zh-Hans": "已命名"
+  },
+  "people.tab.single": {
+    "en": "One face only",
+    "zh-Hans": "仅一张人脸"
+  },
+  "people.tab.unnamed": {
+    "en": "Unnamed",
+    "zh-Hans": "未命名"
+  },
+  "people.toast.hidden_one": {
+    "en": "Hidden “%@” (restore via ⋯ → View Hidden People)",
+    "zh-Hans": "已隐藏「%@」（可在「⋯ → 查看已隐藏人物」中恢复）"
+  },
+  "people.toast.name_cleared": {
+    "en": "Cleared name for “%@”",
+    "zh-Hans": "已清除「%@」的姓名"
+  },
+  "people.toast.name_collision": {
+    "en": "“%@” already exists (%d faces). Not merged automatically—click the button or use Merge.",
+    "zh-Hans": "已存在名为「%@」的人物（%d 张），未自动合并；如需合并请点按右侧按钮或使用「合并」功能"
+  },
+  "people.toast.reclustered": {
+    "en": "Reclustered at threshold %.2f: %d people",
+    "zh-Hans": "已按阈值 %.2f 重新聚类：%d 位人物"
+  },
+  "people.toast.renamed": {
+    "en": "Named person “%@”",
+    "zh-Hans": "已将人物命名为「%@」"
+  },
+  "people.toast.unhidden_one": {
+    "en": "Restored “%@”",
+    "zh-Hans": "已恢复显示「%@」"
+  },
+  "people.trash.empty_desc": {
+    "en": "Faces marked as “Ignore False Positive” appear here and can be restored anytime.",
+    "zh-Hans": "你在人物管理中标记为「忽略误检」的人脸会暂存在此，随时可以恢复。"
+  },
+  "people.trash.empty_title": {
+    "en": "Ignored Faces Trash Is Empty",
+    "zh-Hans": "已忽略人脸回收站为空"
+  },
+  "people.trash.restore_auto": {
+    "en": "Restore & Auto-Group",
+    "zh-Hans": "恢复并自动归类"
+  },
+  "people.trash.restore_picker_action": {
+    "en": "Restore Here",
+    "zh-Hans": "恢复移入"
+  },
+  "people.trash.restore_picker_title_fmt": {
+    "en": "Restore %d Faces to…",
+    "zh-Hans": "恢复 %d 张人脸到…"
+  },
+  "people.trash.restore_to": {
+    "en": "Restore to…",
+    "zh-Hans": "恢复并移至…"
+  },
+  "people.trash.subtitle_fmt": {
+    "en": "%d ignored faces · Restore and auto-group or assign to a specific person anytime",
+    "zh-Hans": "共 %d 张被忽略的人脸 · 可随时恢复并自动归类或移入指定人物"
+  },
+  "people.trash.tile_a11y_fmt": {
+    "en": "Ignored face, sharpness %d%%",
+    "zh-Hans": "已忽略人脸，清晰度 %d%%"
+  },
+  "people.trash.tile_help_fmt": {
+    "en": "Sharpness %d%% · Click to select, double-click for original",
+    "zh-Hans": "清晰度 %d%% · 点按选择，双击查看原图"
+  },
+  "people.trash.title": {
+    "en": "Ignored Faces Trash",
+    "zh-Hans": "已忽略人脸回收站"
+  },
+  "prompt.badge.c2pa": {
+    "en": "C2PA Content Credentials",
+    "zh-Hans": "C2PA 内容凭证"
+  },
+  "prompt.body_label": {
+    "en": "Body",
+    "zh-Hans": "正文内容"
+  },
+  "prompt.cloud_dataless": {
+    "en": "This text file is stored in iCloud; download it to view contents",
+    "zh-Hans": "该文本文件位于 iCloud 云端，下载后可查看内容"
+  },
+  "prompt.copy_model": {
+    "en": "Click to copy model name",
+    "zh-Hans": "点按复制模型名"
+  },
+  "prompt.copy_rendered": {
+    "en": "Copy Rendered",
+    "zh-Hans": "复制渲染结果"
+  },
+  "prompt.copy_seed": {
+    "en": "Click to copy seed",
+    "zh-Hans": "点按复制 Seed"
+  },
+  "prompt.default_title": {
+    "en": "Prompt / Copy Card",
+    "zh-Hans": "Prompt / 文案卡片"
+  },
+  "prompt.edit_help": {
+    "en": "Edit Prompt / Copy in place (supports ⌘Z undo)",
+    "zh-Hans": "就地编辑 Prompt / 文案（支持 ⌘Z 撤销）"
+  },
+  "prompt.edit_shortcut_hint": {
+    "en": "Editing · ⌘S Save · Esc Cancel",
+    "zh-Hans": "编辑模式 · ⌘S 保存 · Esc 取消"
+  },
+  "prompt.empty_body": {
+    "en": "(Empty)",
+    "zh-Hans": "（空文案）"
+  },
+  "prompt.links_header": {
+    "en": "Linked Assets (asset_links · %d)",
+    "zh-Hans": "双向关联资产（asset_links · %d）"
+  },
+  "prompt.metrics_summary": {
+    "en": "%d chars · %d words · ~%d tokens",
+    "zh-Hans": "%d 字符 · %d 词 · ~%d tokens"
+  },
+  "prompt.mode_raw": {
+    "en": "Source",
+    "zh-Hans": "源码"
+  },
+  "prompt.mode_rendered": {
+    "en": "Rendered",
+    "zh-Hans": "渲染"
+  },
+  "prompt.negative_label": {
+    "en": "Negative Prompt",
+    "zh-Hans": "反向提示词 (Negative Prompt)"
+  },
+  "prompt.rendered_label": {
+    "en": "Live Rendered Preview",
+    "zh-Hans": "实时渲染预览"
+  },
+  "prompt.reset_vars": {
+    "en": "Reset Variables",
+    "zh-Hans": "重置变量"
+  },
+  "prompt.slots_header": {
+    "en": "Template Variables (%d slots)",
+    "zh-Hans": "模板变量填空（%d 槽位）"
+  },
+  "prompt.truncated_badge": {
+    "en": "· Truncated to first 512 KB",
+    "zh-Hans": "· 已截断至前 512 KB"
+  },
+  "visual_radar.axis.color": {
+    "en": "Color & Mood",
+    "zh-Hans": "色彩氛围"
+  },
+  "visual_radar.axis.color_a11y": {
+    "en": "Color palette similarity weight",
+    "zh-Hans": "色彩搭配权重"
+  },
+  "visual_radar.axis.color_tip": {
+    "en": "Matches dominant palette and tonal harmony (perceptual OKLab)",
+    "zh-Hans": "匹配主色板与整体配色倾向（OKLab 感知色空间）"
+  },
+  "visual_radar.axis.composition": {
+    "en": "Layout & Structure",
+    "zh-Hans": "构图结构"
+  },
+  "visual_radar.axis.composition_a11y": {
+    "en": "Composition and layout similarity weight",
+    "zh-Hans": "构图版式权重"
+  },
+  "visual_radar.axis.composition_tip": {
+    "en": "Matches framing, shapes, and composition (Apple FeaturePrint)",
+    "zh-Hans": "匹配画面布局与轮廓结构（FeaturePrint 视觉特征）"
+  },
+  "visual_radar.axis.semantic": {
+    "en": "Subject & Meaning",
+    "zh-Hans": "画面语义"
+  },
+  "visual_radar.axis.semantic_a11y": {
+    "en": "Subject semantic similarity weight",
+    "zh-Hans": "主体语义权重"
+  },
+  "visual_radar.axis.semantic_tip": {
+    "en": "Matches scene content and concepts (on-device semantic engine)",
+    "zh-Hans": "理解画面内容与主题（本地语义引擎）"
+  },
+  "visual_radar.fallback_no_semantic_hint": {
+    "en": "Until the semantic index is ready, search uses composition and color weights.",
+    "zh-Hans": "尚未建立语义索引，搜索将按构图和色彩的权重计算相似度。"
+  },
+  "visual_radar.fallback_oklab_hint": {
+    "en": "Using OKLab color channel now; build Semantic or Vision index in AI Studio to unlock full 3-axis fusion.",
+    "zh-Hans": "当前将使用 OKLab 色彩通道检索；在智能中心建立语义或构图索引后可解锁全三轴融合。"
+  },
+  "visual_radar.mode.radar": {
+    "en": "Visual Radar",
+    "zh-Hans": "多维雷达"
+  },
+  "visual_radar.mode.recipe": {
+    "en": "Visual Recipe",
+    "zh-Hans": "视觉配方"
+  },
+  "visual_radar.mode_picker": {
+    "en": "Retrieval Mode",
+    "zh-Hans": "检索模式"
+  },
+  "visual_radar.preset.balanced": {
+    "en": "Balanced",
+    "zh-Hans": "均衡融合"
+  },
+  "visual_radar.preset.layout": {
+    "en": "Layout",
+    "zh-Hans": "重构图版式"
+  },
+  "visual_radar.preset.palette": {
+    "en": "Palette",
+    "zh-Hans": "重色彩搭配"
+  },
+  "visual_radar.preset.subject": {
+    "en": "Subject",
+    "zh-Hans": "重主体语义"
+  },
+  "visual_radar.privacy_blocked": {
+    "en": "Blocked by folder privacy rules; Visual Radar search is disabled for this asset.",
+    "zh-Hans": "受文件夹隐私边界限制，已禁止对该素材执行多维视觉雷达检索。"
+  },
+  "visual_radar.reset": {
+    "en": "Reset",
+    "zh-Hans": "重置"
+  },
+  "visual_radar.reset_help": {
+    "en": "Restore default balanced weights (50% · 30% · 20%)",
+    "zh-Hans": "恢复默认均衡权重（50% · 30% · 20%）"
+  },
+  "visual_radar.search_btn": {
+    "en": "Search by Radar",
+    "zh-Hans": "按雷达权重检索"
+  },
+  "visual_radar.search_help": {
+    "en": "Find similar assets fusing %lld%% Subject · %lld%% Composition · %lld%% Palette",
+    "zh-Hans": "融合语义 %lld%% · 构图 %lld%% · 色彩 %lld%% 查找相似素材"
+  },
+  "visual_radar.title": {
+    "en": "Visual Radar",
+    "zh-Hans": "多维视觉雷达"
+  },
+  "visual_radar.v100.hide_sliders": {
+    "en": "Hide Sliders",
+    "zh-Hans": "收起微调"
+  },
+  "visual_radar.v100.live_drag": {
+    "en": "Live Drag Search",
+    "zh-Hans": "拖拽实时联动"
+  },
+  "visual_radar.v100.live_drag_help": {
+    "en": "Automatically refresh results while dragging the barycentric puck",
+    "zh-Hans": "在重心三角内拖动指针时自动按当前权重刷新检索结果"
+  },
+  "visual_radar.v100.pad_a11y": {
+    "en": "Barycentric triangle multi-axis visual radar pad",
+    "zh-Hans": "重心三角多维视觉权重画板"
+  },
+  "visual_radar.v100.pad_value": {
+    "en": "Semantic %lld%%, Composition %lld%%, Color %lld%%",
+    "zh-Hans": "语义 %lld%%，构图 %lld%%，色彩 %lld%%"
+  },
+  "visual_radar.v100.show_sliders": {
+    "en": "Fine Sliders",
+    "zh-Hans": "精确滑块"
+  },
+  "visual_radar.v100.vertex.col": {
+    "en": "Color %lld%%",
+    "zh-Hans": "色彩 %lld%%"
+  },
+  "visual_radar.v100.vertex.comp": {
+    "en": "Layout %lld%%",
+    "zh-Hans": "构图 %lld%%"
+  },
+  "visual_radar.v100.vertex.sem": {
+    "en": "Semantic %lld%%",
+    "zh-Hans": "语义 %lld%%"
+  },
+  "visual_radar.v100.warburg.antipode": {
+    "en": "Contrast",
+    "zh-Hans": "视觉反差"
+  },
+  "visual_radar.v100.warburg.empty": {
+    "en": "Not enough semantic vectors for resonance contrast",
+    "zh-Hans": "当前素材暂无足够语义向量形成共振对照"
+  },
+  "visual_radar.v100.warburg.help": {
+    "en": "Explore nearby visual inspiration or contrasting compositions automatically",
+    "zh-Hans": "自动探索视觉语义相近的延伸灵感，或情绪与构图形成鲜明对照的素材"
+  },
+  "visual_radar.v100.warburg.loading": {
+    "en": "Computing diversified resonance…",
+    "zh-Hans": "正在计算多样化共振…"
+  },
+  "visual_radar.v100.warburg.need_vec": {
+    "en": "Build semantic index to unlock Good Neighbors & Antipode resonance",
+    "zh-Hans": "建立语义索引后可解锁好邻居与反题共振带"
+  },
+  "visual_radar.v100.warburg.neighbors": {
+    "en": "Related",
+    "zh-Hans": "延伸灵感"
+  },
+  "visual_radar.v100.warburg.open_help": {
+    "en": "Open \"%@\"",
+    "zh-Hans": "点按跳转查看「%@」"
+  },
+  "visual_radar.v100.warburg.pole_picker": {
+    "en": "Association Mode",
+    "zh-Hans": "联想方向"
+  },
+  "visual_radar.v100.warburg.title": {
+    "en": "Visual Associations",
+    "zh-Hans": "视觉联想"
+  },
+  "visual_recipe.add_multi": {
+    "en": "Add %d Selected Items as Positive (+)",
+    "zh-Hans": "批量加入已选 %d 项为正向参考"
+  },
+  "visual_recipe.add_neg": {
+    "en": "- Add Negative",
+    "zh-Hans": "- 加入负向"
+  },
+  "visual_recipe.add_neg_help": {
+    "en": "Add current asset as a negative reference (-C) to suppress similar traits",
+    "zh-Hans": "将当前素材加入负向参考（-C，排除该类特征）"
+  },
+  "visual_recipe.add_pos": {
+    "en": "+ Add Positive",
+    "zh-Hans": "+ 加入正向"
+  },
+  "visual_recipe.add_pos_help": {
+    "en": "Add current asset as a positive reference (+A) to emphasize similar traits",
+    "zh-Hans": "将当前素材加入正向参考（+A，增强相似特征）"
+  },
+  "visual_recipe.banner": {
+    "en": "Visual Recipe %@ (%lld items)",
+    "zh-Hans": "视觉配方 %@（共 %lld 项）"
+  },
+  "visual_recipe.clear_btn": {
+    "en": "Clear",
+    "zh-Hans": "清空"
+  },
+  "visual_recipe.clear_help": {
+    "en": "Clear all reference items and text overlay from the visual recipe",
+    "zh-Hans": "清空视觉配方中的所有参考素材与叠加词"
+  },
+  "visual_recipe.dock.cycle_weight_help": {
+    "en": "Click to cycle weight (0.5× / 1.0× / 1.5×)",
+    "zh-Hans": "点按循环切换权重（0.5× / 1.0× / 1.5×）"
+  },
+  "visual_recipe.dock.flip_sign_help": {
+    "en": "Click to toggle Positive (+) or Exclude (−)",
+    "zh-Hans": "点按切换正向参考（+）或负向排除（−）"
+  },
+  "visual_recipe.dock.remove_a11y": {
+    "en": "Remove reference %@",
+    "zh-Hans": "移出参考项 %@"
+  },
+  "visual_recipe.dock.run": {
+    "en": "Blend Search",
+    "zh-Hans": "合成检索"
+  },
+  "visual_recipe.dock.title": {
+    "en": "Visual Recipe",
+    "zh-Hans": "视觉配方"
+  },
+  "visual_recipe.empty_hint": {
+    "en": "Combine multiple references (such as +A +B -C) with adjustable weights and optional concept text to search the entire library.",
+    "zh-Hans": "组合多张参考图（如 +A +B -C）调节正负权重，还可叠加文本语义词一键反查全库。"
+  },
+  "visual_recipe.exclude_self": {
+    "en": "Exclude reference items from results",
+    "zh-Hans": "结果中排除参考图自身"
+  },
+  "visual_recipe.need_semantic_hint": {
+    "en": "Visual Recipes use the local semantic index. Build it first in Intelligence Studio.",
+    "zh-Hans": "视觉配方需要本地语义索引，请先在智能中心建立语义索引。"
+  },
+  "visual_recipe.remove_term_a11y": {
+    "en": "Remove reference %@",
+    "zh-Hans": "移除参考图 %@"
+  },
+  "visual_recipe.remove_term_help": {
+    "en": "Remove this reference from the visual recipe",
+    "zh-Hans": "从视觉配方移除该参考图"
+  },
+  "visual_recipe.search_btn": {
+    "en": "Search Library by Recipe",
+    "zh-Hans": "按视觉配方反查全库"
+  },
+  "visual_recipe.search_help": {
+    "en": "Run weighted positive/negative vector search across the library",
+    "zh-Hans": "执行正负向向量线性组合并检索全库最匹配素材"
+  },
+  "visual_recipe.searching_btn": {
+    "en": "Searching Recipe…",
+    "zh-Hans": "配方检索中…"
+  },
+  "visual_recipe.text_a11y": {
+    "en": "Optional concept text overlay",
+    "zh-Hans": "视觉配方叠加文本词"
+  },
+  "visual_recipe.text_ph": {
+    "en": "Optional concept text (e.g. warm sunset, minimal)",
+    "zh-Hans": "可选叠加语义词（如：暖阳、极简留白）"
+  },
+  "visual_recipe.text_weight": {
+    "en": "Text Weight",
+    "zh-Hans": "文本权重"
+  },
+  "visual_recipe.title": {
+    "en": "Positive/Negative Visual Recipe",
+    "zh-Hans": "正负向视觉配方"
+  },
+  "visual_recipe.toast.added_batch_neg": {
+    "en": "Added %d items as negative exclusions",
+    "zh-Hans": "已将 %d 项加入视觉配方负向排除"
+  },
+  "visual_recipe.toast.added_batch_pos": {
+    "en": "Added %d items as positive references",
+    "zh-Hans": "已将 %d 项加入视觉配方正向参考"
+  },
+  "visual_recipe.toast.added_neg": {
+    "en": "Added \"%@\" as negative exclusion",
+    "zh-Hans": "已加入负向排除「%@」"
+  },
+  "visual_recipe.toast.added_pos": {
+    "en": "Added \"%@\" as positive reference",
+    "zh-Hans": "已加入正向参考「%@」"
+  },
+  "visual_recipe.toast.empty_recipe": {
+    "en": "Add at least one reference item or enter a concept keyword",
+    "zh-Hans": "请至少添加一项正向/负向参考素材或输入文本叠加词"
+  },
+  "visual_recipe.toast.failed": {
+    "en": "Visual recipe search failed: %@",
+    "zh-Hans": "视觉配方检索失败：%@"
+  },
+  "visual_recipe.toast.missing_vectors": {
+    "en": "%d recipe items do not have semantic vectors yet. Update the semantic index first.",
+    "zh-Hans": "配方中 %d 项参考素材尚未建立语义向量，请先更新语义索引"
+  },
+  "visual_recipe.toast.need_index": {
+    "en": "Build the semantic index in AI Studio first",
+    "zh-Hans": "请先在智能中心建立当前资源库的语义索引"
+  },
+  "visual_recipe.toast.need_model": {
+    "en": "Install a semantic search model in AI Studio first",
+    "zh-Hans": "请先在智能中心安装语义搜图模型"
+  },
+  "visual_recipe.toast.no_hits": {
+    "en": "No matching assets found for the current visual recipe",
+    "zh-Hans": "未找到符合当前视觉配方的匹配素材"
+  },
+  "visual_recipe.toast.partial_missing": {
+    "en": "Found %d matches (%d unindexed recipe items were skipped)",
+    "zh-Hans": "已命中 %d 项（配方中 %d 项参考图尚未编码向量，已自动跳过）"
+  },
+  "visual_recipe.toast.privacy_blocked": {
+    "en": "This asset is protected by privacy rules and was not added to the recipe",
+    "zh-Hans": "该素材受隐私规则保护，未加入视觉配方"
+  },
+  "visual_recipe.toggle_sign_a11y": {
+    "en": "Toggle positive or negative polarity for %@",
+    "zh-Hans": "切换 %@ 的正向或负向极性"
+  },
+  "visual_recipe.toggle_sign_help": {
+    "en": "Toggle positive (+) or negative (-) polarity",
+    "zh-Hans": "切换正向 (+) / 负向 (-) 参考极性"
+  },
+  "visual_recipe.v100.ortho_banner": {
+    "en": "Orthogonal Recipe ⊥ \"%@\" (%lld items)",
+    "zh-Hans": "正交配方 ⊥「%@」（%lld 项）"
+  },
+  "visual_recipe.v100.orthogonal": {
+    "en": "Clean Concept Subtraction",
+    "zh-Hans": "纯净概念排除"
+  },
+  "visual_recipe.v100.orthogonal_help": {
+    "en": "Cleanly removes negative reference traits via orthogonal projection (Gram-Schmidt) without drifting the main subject",
+    "zh-Hans": "以正交投影精确去除负向参考特征（Gram-Schmidt），避免直接相减造成画面主题偏移"
+  },
+  "visual_recipe.weight_a11y": {
+    "en": "Weight for %@",
+    "zh-Hans": "%@ 权重"
+  },
+  "vlm.backend.lmstudio": {
+    "en": "LM Studio (OpenAI-compatible · 127.0.0.1:1234)",
+    "zh-Hans": "LM Studio（OpenAI 兼容 · 127.0.0.1:1234）"
+  },
+  "vlm.backend.lmstudio_intel": {
+    "en": "LM Studio / llama.cpp (OpenAI-Compatible · 127.0.0.1:1234)",
+    "zh-Hans": "LM Studio / llama.cpp（OpenAI 兼容 · 127.0.0.1:1234）"
+  },
+  "vlm.backend.mlx": {
+    "en": "mlx-vlm (OpenAI-compatible · 127.0.0.1:8080)",
+    "zh-Hans": "mlx-vlm（OpenAI 兼容 · 127.0.0.1:8080）"
+  },
+  "vlm.backend.mlx_apple_silicon_only": {
+    "en": "mlx-vlm (Apple Silicon Only · 127.0.0.1:8080)",
+    "zh-Hans": "mlx-vlm（仅限 Apple 芯片 · 127.0.0.1:8080）"
+  },
+  "vlm.backend.ollama": {
+    "en": "Ollama (Recommended · 127.0.0.1:11434)",
+    "zh-Hans": "Ollama（推荐 · 本机 127.0.0.1:11434）"
+  },
+  "vlm.brief.copy_md": {
+    "en": "Copy Markdown",
+    "zh-Hans": "复制 Markdown"
+  },
+  "vlm.brief.current_sel": {
+    "en": "Current Selection (%d items)",
+    "zh-Hans": "当前选中素材（%d 项）"
+  },
+  "vlm.brief.empty_hint": {
+    "en": "Create a moodboard or select at least 1 reference asset first",
+    "zh-Hans": "请先创建情绪板或在画布中选中至少 1 项参考素材"
+  },
+  "vlm.brief.generate_btn": {
+    "en": "Generate Art Direction Brief",
+    "zh-Hans": "生成视觉指导卡"
+  },
+  "vlm.brief.goal_a11y": {
+    "en": "Optional design goal",
+    "zh-Hans": "设计目标补充"
+  },
+  "vlm.brief.goal_ph": {
+    "en": "Optional design goal (e.g. product launch key visual or 3D material guide)",
+    "zh-Hans": "可选设计目标（如：新品发布会主视觉规范 / 移动端设计语言指南）"
+  },
+  "vlm.brief.save_virtual": {
+    "en": "Save as Virtual Asset",
+    "zh-Hans": "存为虚拟资产"
+  },
+  "vlm.brief.sec.color": {
+    "en": "Color Strategy",
+    "zh-Hans": "色彩策略"
+  },
+  "vlm.brief.sec.deliverable": {
+    "en": "Deliverables & Next Steps",
+    "zh-Hans": "交付与后续建议"
+  },
+  "vlm.brief.sec.lighting": {
+    "en": "Lighting & Atmosphere",
+    "zh-Hans": "光影与氛围"
+  },
+  "vlm.brief.sec.material": {
+    "en": "Materials & Textures",
+    "zh-Hans": "材质与纹理参考"
+  },
+  "vlm.brief.sec.typography": {
+    "en": "Typography Guidance",
+    "zh-Hans": "字体与排版建议"
+  },
+  "vlm.brief.selection_board": {
+    "en": "Current Selection",
+    "zh-Hans": "当前选中素材集"
+  },
+  "vlm.brief.source_label": {
+    "en": "Source",
+    "zh-Hans": "素材来源"
+  },
+  "vlm.brief.source_sec": {
+    "en": "Choose Moodboard & Design Goal",
+    "zh-Hans": "选择情绪板与设计目标"
+  },
+  "vlm.brief.source_sub": {
+    "en": "Aggregates board contact sheet, swatches, fonts, materials, VLM records, and notes",
+    "zh-Hans": "自动汇总画板素材拼图、色板、字体、材质、VLM 理解与便签"
+  },
+  "vlm.brief.toast_copied": {
+    "en": "Copied Art Direction Brief Markdown to clipboard",
+    "zh-Hans": "已复制视觉指导卡 Markdown 到剪贴板"
+  },
+  "vlm.copilot.footer_privacy": {
+    "en": "Loopback 127.0.0.1 deterministic JSON pipelines · Zero cloud upload · Folder privacy enforced",
+    "zh-Hans": "纯 127.0.0.1 本机确定性 JSON 管线 · 零云端上传 · 严守文件夹隐私边界"
+  },
+  "vlm.copilot.loopback_err": {
+    "en": "Current endpoint is outside 127.0.0.1 / localhost loopback and has been blocked.",
+    "zh-Hans": "当前端点不在 127.0.0.1 / localhost 回环地址范围内，已拦截外发请求。"
+  },
+  "vlm.copilot.open_settings": {
+    "en": "Configure local VLM engine and model",
+    "zh-Hans": "前往配置本机 VLM 引擎与模型"
+  },
+  "vlm.copilot.picker": {
+    "en": "Choose Workflow",
+    "zh-Hans": "选择工作流"
+  },
+  "vlm.copilot.reset_result": {
+    "en": "Clear Result",
+    "zh-Hans": "清空结果"
+  },
+  "vlm.copilot.server_offline": {
+    "en": "No running local Ollama, LM Studio, or mlx-vlm server detected. Start one and probe again.",
+    "zh-Hans": "尚未探测到运行中的本机 Ollama / LM Studio / mlx-vlm 服务，请启动后重新探测。"
+  },
+  "vlm.copilot.server_offline_intel": {
+    "en": "No running local Ollama or LM Studio server detected. Start one and probe again.",
+    "zh-Hans": "尚未探测到运行中的本机 Ollama 或 LM Studio 服务，请启动后重新探测。"
+  },
+  "vlm.copilot.smart_query.banner": {
+    "en": "VLM Filter \"%@\" (%lld items)",
+    "zh-Hans": "VLM 筛选「%@」（共 %lld 项）"
+  },
+  "vlm.copilot.smart_query.need_rules": {
+    "en": "Keep at least one validated attribute rule",
+    "zh-Hans": "请至少保留一条校验通过的属性条件"
+  },
+  "vlm.copilot.title": {
+    "en": "On-Device VLM Creative Copilot",
+    "zh-Hans": "端侧 VLM 创意副驾"
+  },
+  "vlm.copilot.wf.brief": {
+    "en": "Art Direction Brief",
+    "zh-Hans": "情绪板视觉指导卡"
+  },
+  "vlm.copilot.wf.brief.sub": {
+    "en": "Synthesize moodboard visuals, swatches, fonts, and materials into a copyable or virtual-asset brief",
+    "zh-Hans": "汇总情绪板画面、色板、字体与材质元数据，生成可复制或存为虚拟资产的 Art Direction Brief"
+  },
+  "vlm.copilot.wf.rename": {
+    "en": "Semantic Batch Rename",
+    "zh-Hans": "语义批量重命名"
+  },
+  "vlm.copilot.wf.rename.sub": {
+    "en": "Extract subject, lighting, and composition into a template diff preview; In-Place updates alias only with ⌘Z undo",
+    "zh-Hans": "提取主体 / 光影 / 构图按模板生成命名对比表，原位库仅改标题且支持 ⌘Z 撤销"
+  },
+  "vlm.copilot.wf.smart_query": {
+    "en": "Natural Language Filter",
+    "zh-Hans": "自然语言筛选"
+  },
+  "vlm.copilot.wf.smart_query.sub": {
+    "en": "Create filter rules in natural language and preview the match count as you type",
+    "zh-Hans": "用自然语言创建筛选规则，实时预览匹配数量"
+  },
+  "vlm.copilot.wf.summary": {
+    "en": "Long Media Summary",
+    "zh-Hans": "长媒体一键摘要"
+  },
+  "vlm.copilot.wf.summary.sub": {
+    "en": "Summarize video shot-cut contact sheets, PDF outlines, or time-coded transcripts directly into AI enrichment",
+    "zh-Hans": "汇总长视频关键帧拼图、PDF 目录文本或时间码转写稿，一键生成摘要并写入 AI 富化库"
+  },
+  "vlm.probe.none_intel": {
+    "en": "No running local Ollama or LM Studio server detected (mlx-vlm requires Apple Silicon; on Intel Macs use Ollama, LM Studio, or llama.cpp, e.g. ollama pull qwen2.5vl)",
+    "zh-Hans": "未探测到运行中的本机 Ollama / LM Studio 服务（mlx-vlm 仅支持 Apple 芯片；Intel Mac 推荐使用 Ollama、LM Studio 或 llama.cpp，如 ollama pull qwen2.5vl）"
+  },
+  "vlm.rename.apply_btn": {
+    "en": "Apply Semantic Rename (%d)",
+    "zh-Hans": "应用语义重命名（%d 项）"
+  },
+  "vlm.rename.diff_title": {
+    "en": "Rename Diff Preview (%d / %d will change)",
+    "zh-Hans": "命名对比预览（将更新 %d / %d 项）"
+  },
+  "vlm.rename.force_vlm": {
+    "en": "Force fresh local VLM call (ignore cached records)",
+    "zh-Hans": "强制调用本机 VLM 重新识别（忽略已有缓存）"
+  },
+  "vlm.rename.gen_btn": {
+    "en": "Generate Preview",
+    "zh-Hans": "生成命名预览"
+  },
+  "vlm.rename.gen_prog": {
+    "en": "Analyzing %d / %d…",
+    "zh-Hans": "分析中 %d / %d…"
+  },
+  "vlm.rename.inplace_guard": {
+    "en": "In-Place Safety Guard: rename_disk = false is locked. Only Trove display aliases change; files on disk remain untouched and ⌘Z undo is supported.",
+    "zh-Hans": "原位库安全守卫：始终锁定 rename_disk = false，仅修改 Trove 显示标题（alias），原始磁盘文件名零变动，并支持 ⌘Z 撤销。"
+  },
+  "vlm.rename.new_name_a11y": {
+    "en": "New title for %@",
+    "zh-Hans": "%@ 的新标题"
+  },
+  "vlm.rename.scope_sel": {
+    "en": "Target: %d selected items (up to 32 per batch)",
+    "zh-Hans": "目标：当前已选 %d 项（单批上限 32 项）"
+  },
+  "vlm.rename.scope_view": {
+    "en": "No selection; previewing first %d items in current view",
+    "zh-Hans": "未选中素材，将预览当前视图前 %d 项"
+  },
+  "vlm.rename.select_all": {
+    "en": "Select All",
+    "zh-Hans": "全选"
+  },
+  "vlm.rename.select_none": {
+    "en": "Select None",
+    "zh-Hans": "全不选"
+  },
+  "vlm.rename.sep": {
+    "en": "Separator",
+    "zh-Hans": "分隔符"
+  },
+  "vlm.rename.sep_space": {
+    "en": "Space",
+    "zh-Hans": "空格"
+  },
+  "vlm.rename.src.cache": {
+    "en": "VLM Cache",
+    "zh-Hans": "VLM 缓存"
+  },
+  "vlm.rename.src.skipped": {
+    "en": "Unreadable",
+    "zh-Hans": "不可解码"
+  },
+  "vlm.rename.toast.done": {
+    "en": "Renamed %lld items using semantic template (press ⌘Z to undo)",
+    "zh-Hans": "已按语义模板批量重命名 %lld 项（可按 ⌘Z 撤销）"
+  },
+  "vlm.rename.toast.done_inplace": {
+    "en": "Updated %lld display aliases (disk filenames unchanged; press ⌘Z to undo)",
+    "zh-Hans": "已按语义模板更新 %lld 项显示标题（原位磁盘文件零改动，可按 ⌘Z 撤销）"
+  },
+  "vlm.rename.tokens_hint": {
+    "en": "Tokens: {subject} · {lighting} · {composition} · {style} · {mood} · {seq} · {orig}",
+    "zh-Hans": "可用占位符：{subject} 主体 · {lighting} 光影 · {composition} 构图 · {style} 风格 · {mood} 氛围 · {seq} 序号 · {orig} 原名"
+  },
+  "vlm.rename.tpl_a11y": {
+    "en": "Semantic rename template",
+    "zh-Hans": "语义重命名模板"
+  },
+  "vlm.rename.tpl_sec": {
+    "en": "Semantic Naming Template",
+    "zh-Hans": "语义命名模板"
+  },
+  "vlm.rename.undo_note": {
+    "en": "Supports ⌘Z undo. You can fine-tune any target title directly above.",
+    "zh-Hans": "支持 ⌘Z 撤销；可直接在上方微调任意单条目标标题。"
+  },
+  "vlm.sq.catalog_count": {
+    "en": "%d filter attributes available",
+    "zh-Hans": "可用筛选属性 %d 项"
+  },
+  "vlm.sq.counting": {
+    "en": "Counting matches…",
+    "zh-Hans": "计算命中数…"
+  },
+  "vlm.sq.dsl_label": {
+    "en": "Query DSL",
+    "zh-Hans": "查询 DSL"
+  },
+  "vlm.sq.dsl_ph": {
+    "en": "Optional keyword or DSL tokens (e.g. aesthetic>=0.75 is:notblur)",
+    "zh-Hans": "可选补充搜索词或 DSL（如 aesthetic>=0.75 is:notblur）"
+  },
+  "vlm.sq.folder_name": {
+    "en": "Smart Folder Name",
+    "zh-Hans": "智能文件夹名"
+  },
+  "vlm.sq.folder_name_ph": {
+    "en": "Enter Smart Folder name",
+    "zh-Hans": "输入智能文件夹名称"
+  },
+  "vlm.sq.generate_btn": {
+    "en": "Translate & Validate",
+    "zh-Hans": "转译并校验规则"
+  },
+  "vlm.sq.hit_count": {
+    "en": "Live Preview: %@ matches",
+    "zh-Hans": "实时预览：命中 %@ 项"
+  },
+  "vlm.sq.input_a11y": {
+    "en": "Enter natural language filter request",
+    "zh-Hans": "输入自然语言筛选需求"
+  },
+  "vlm.sq.input_ph": {
+    "en": "e.g. High-aesthetic warm portraits without blur or closed eyes added in the last 30 days",
+    "zh-Hans": "例如：高美学评分的暖色调人像，不要模糊与闭眼，且近 30 天新增"
+  },
+  "vlm.sq.input_sec": {
+    "en": "Describe Your Filter",
+    "zh-Hans": "描述筛选条件"
+  },
+  "vlm.sq.input_sub": {
+    "en": "Filter by attributes such as aesthetics, sharpness, closed eyes, provenance, video, fonts or audio",
+    "zh-Hans": "可按美学评分、清晰度、闭眼、素材来源、视频、字体或音频等属性筛选"
+  },
+  "vlm.sq.match_and": {
+    "en": "Match All (AND)",
+    "zh-Hans": "满足全部 (AND)"
+  },
+  "vlm.sq.match_mode": {
+    "en": "Match Logic",
+    "zh-Hans": "逻辑关系"
+  },
+  "vlm.sq.match_or": {
+    "en": "Match Any (OR)",
+    "zh-Hans": "满足任一 (OR)"
+  },
+  "vlm.sq.no_rules": {
+    "en": "No validated attribute rules generated. Refine your description or add Query DSL below.",
+    "zh-Hans": "未生成有效属性规则，可补充下方查询 DSL 或调整描述后重新转译。"
+  },
+  "vlm.sq.remove_rule": {
+    "en": "Remove filter rule",
+    "zh-Hans": "移除此筛选条件"
+  },
+  "vlm.sq.rules_count": {
+    "en": "%d rules",
+    "zh-Hans": "%d 条规则"
+  },
+  "vlm.sq.run_wall": {
+    "en": "Filter on Canvas",
+    "zh-Hans": "主画布执行筛选"
+  },
+  "vlm.sq.save_sf": {
+    "en": "Save as Smart Folder",
+    "zh-Hans": "存为智能文件夹"
+  },
+  "vlm.sq.validated_title": {
+    "en": "Validated Structured Rules",
+    "zh-Hans": "已校验的结构化条件"
+  },
+  "vlm.summary.caption_ph": {
+    "en": "Core visual or editorial summary",
+    "zh-Hans": "核心画面 / 内容摘要"
+  },
+  "vlm.summary.chapters_sec": {
+    "en": "Key Chapters & Timestamps",
+    "zh-Hans": "关键章节 / 时间点"
+  },
+  "vlm.summary.copy_btn": {
+    "en": "Copy Summary",
+    "zh-Hans": "复制摘要"
+  },
+  "vlm.summary.generate_btn": {
+    "en": "Generate Structured Summary",
+    "zh-Hans": "生成结构化摘要"
+  },
+  "vlm.summary.mode.auto": {
+    "en": "Auto",
+    "zh-Hans": "自动识别"
+  },
+  "vlm.summary.mode.pdf": {
+    "en": "PDF Outline & Text",
+    "zh-Hans": "PDF 目录与正文"
+  },
+  "vlm.summary.mode.transcript": {
+    "en": "Time-Coded Transcript",
+    "zh-Hans": "时间码转写稿"
+  },
+  "vlm.summary.mode.video": {
+    "en": "Video Contact Sheet",
+    "zh-Hans": "视频关键帧拼图"
+  },
+  "vlm.summary.mode_label": {
+    "en": "Source Pipeline",
+    "zh-Hans": "解析通道"
+  },
+  "vlm.summary.no_target": {
+    "en": "Select a video, PDF, or audio asset on the canvas first",
+    "zh-Hans": "请先在画布中选中一项视频、PDF 或音频素材"
+  },
+  "vlm.summary.persist_btn": {
+    "en": "Save to AI Enrichment",
+    "zh-Hans": "写入 AI 富化库"
+  },
+  "vlm.summary.saved_badge": {
+    "en": "Saved",
+    "zh-Hans": "已落库"
+  },
+  "vlm.summary.takeaways_sec": {
+    "en": "Key Takeaways",
+    "zh-Hans": "核心要点"
+  },
+  "vlm.summary.target_label": {
+    "en": "Target Asset",
+    "zh-Hans": "目标素材"
+  },
+  "vlm.summary.target_sec": {
+    "en": "Choose Long Media Asset & Pipeline",
+    "zh-Hans": "选择长媒体素材与摘要管线"
+  },
+  "vlm.summary.target_sub": {
+    "en": "Supports 3×3 video shot-cut contact sheets, PDF outlines & text, and time-coded transcripts",
+    "zh-Hans": "支持 3×3 视频切点拼图、PDF 目录与正文、时间码语音转写稿"
+  },
+  "vlm.summary.toast.saved": {
+    "en": "Saved summary for \"%@\" to asset_ai_enrichment and full-text search",
+    "zh-Hans": "已将「%@」摘要写入 asset_ai_enrichment 与全文索引"
+  },
+  "vlm.summary.toast_copied": {
+    "en": "Copied media summary to clipboard",
+    "zh-Hans": "已复制媒体摘要到剪贴板"
+  },
+  "vlm.test.mlx_intel_unsupported": {
+    "en": "mlx-vlm requires Apple Silicon (MLX) and is not available on Intel Macs. Switch to Ollama, LM Studio, or an OpenAI-compatible llama.cpp server.",
+    "zh-Hans": "mlx-vlm 仅支持 Apple 芯片（MLX），无法在 Intel Mac 上运行；请切换至 Ollama、LM Studio 或 OpenAI 兼容的 llama.cpp 服务。"
+  },
+  "people.grid.one_face": {
+    "en": "1 face",
+    "zh-Hans": "1 张人脸"
+  },
+  "people.grid.one_selected": {
+    "en": "1 person selected",
+    "zh-Hans": "已选 1 位人物"
+  },
+  "people.grid.portrait_help": {
+    "en": "Click to select · Double-click to view assets",
+    "zh-Hans": "点按选择 · 双击查看素材"
+  },
+  "people.grid.merged": {
+    "en": "Merged %d people",
+    "zh-Hans": "已合并 %d 位人物"
+  },
+  "people.grid.assets": {
+    "en": "Assets",
+    "zh-Hans": "素材"
+  },
+  "people.grid.faces": {
+    "en": "Faces",
+    "zh-Hans": "人脸"
+  },
+  "people.grid.content": {
+    "en": "Show assets or faces",
+    "zh-Hans": "显示素材或人脸"
+  },
+  "people.grid.view_assets": {
+    "en": "View assets",
+    "zh-Hans": "查看素材"
+  },
+  "people.grid.no_match": {
+    "en": "No matching people",
+    "zh-Hans": "没有符合条件的人物"
+  },
+  "people.grid.no_match_hint": {
+    "en": "Try a different name or clear your filters.",
+    "zh-Hans": "尝试其他姓名，或清除筛选。"
+  },
+  "people.grid.keep": {
+    "en": "Choose the person to keep",
+    "zh-Hans": "选择合并后保留的人物"
+  },
+  "people.grid.unnamed_single": {
+    "en": "Unnamed with one face",
+    "zh-Hans": "未命名的单张人物"
+  },
+  "people.grid.install_new": {
+    "en": "Install new model…",
+    "zh-Hans": "安装新模型…"
+  },
+  "people.grid.previous_index": {
+    "en": "You can still browse existing results. A new model uses separate groups and names.",
+    "zh-Hans": "仍可浏览已有结果。新模型会单独保存分组与姓名。"
+  },
+  "people.grid.rebuild_warning": {
+    "en": "Scan the whole library again? People may be grouped differently. Your original files will stay unchanged.",
+    "zh-Hans": "重新识别整个资源库？人物分组可能发生变化，原始素材不会更改。"
+  },
+  "people.grid.rescan_warning": {
+    "en": "Scan again? Groups and names from a different model won't carry over. Switch back to access them.",
+    "zh-Hans": "重新识别会使用新模型的分组与姓名。切回原模型可查看原来的结果。"
+  },
+  "people.grid.scanning": {
+    "en": "Looking for people…",
+    "zh-Hans": "正在识别人物…"
+  },
+  "people.grid.options": {
+    "en": "People view options",
+    "zh-Hans": "人物视图选项"
+  },
+  "people.grid.badges": {
+    "en": "Show cover, pin and similarity badges",
+    "zh-Hans": "显示封面、锁定和相似度标记"
+  },
+  "people.grid.grouped": {
+    "en": "Group by favorite and name status",
+    "zh-Hans": "按收藏和命名状态分组"
+  },
+  "people.grid.counts": {
+    "en": "Show face counts",
+    "zh-Hans": "显示人脸数量"
+  },
+  "people.grid.size": {
+    "en": "Thumbnail size",
+    "zh-Hans": "缩略图大小"
+  },
+  "people.grid.columns": {
+    "en": "%d columns",
+    "zh-Hans": "%d 列"
+  },
+  "people.grid.duplicate": {
+    "en": "That name is already in use. Choose another name or move the faces instead.",
+    "zh-Hans": "该姓名已存在。请换一个姓名，或移至已有的人物。"
+  },
+  "people.grid.face_hint": {
+    "en": "Double-click a face to see its source. Use Command or Shift to select multiple faces.",
+    "zh-Hans": "双击人脸查看原图。按住 ⌘ 或 ⇧ 可选择多张人脸。"
+  },
+  "people.review.title": {
+    "en": "To review",
+    "zh-Hans": "待核对"
+  },
+  "people.review.hint": {
+    "en": "Compare the examples on both sides. Open a sample to see the original. Skipped pairs will appear again next time.",
+    "zh-Hans": "对比两组人脸，点按样例查看原图。暂时跳过的建议会在下次核对时再次出现。"
+  },
+  "people.review.different": {
+    "en": "Different people",
+    "zh-Hans": "不是同一人"
+  },
+  "people.review.skip": {
+    "en": "Skip for now",
+    "zh-Hans": "暂时跳过"
+  },
+  "people.review.done": {
+    "en": "Review complete",
+    "zh-Hans": "核对完成"
+  },
+  "people.review.summary": {
+    "en": "Reviewed %d pairs, skipped %d",
+    "zh-Hans": "已处理 %d 组，暂时跳过 %d 组"
+  },
+  "ai.task.memory_pause": {
+    "en": "Paused due to memory pressure",
+    "zh-Hans": "内存压力较高，已暂停"
+  },
+  "people.index.write_failed": {
+    "en": "Could not save face vectors. Check available disk space.",
+    "zh-Hans": "未能保存人脸向量，请检查可用磁盘空间。"
+  },
+  "people.save.error": {
+    "en": "Could not save changes to people. %@",
+    "zh-Hans": "人物更改未能保存到磁盘。%@"
+  }
+}

@@ -1,0 +1,1614 @@
+{
+  "canvas.ctx.add_to_trail": {
+    "en": "Add to Current Visual Trail",
+    "zh-Hans": "加入当前探索轨迹"
+  },
+  "canvas.ctx.explore_visually": {
+    "en": "Explore Visually",
+    "zh-Hans": "以图探索"
+  },
+  "canvas.ctx.image_plus_text": {
+    "en": "Search by Image + Text…",
+    "zh-Hans": "以图加词语义搜图…"
+  },
+  "canvas.ctx.recipe_add_neg": {
+    "en": "− Exclude in Visual Recipe",
+    "zh-Hans": "− 加入视觉配方（负向排除）"
+  },
+  "canvas.ctx.recipe_add_pos": {
+    "en": "+ Add to Visual Recipe",
+    "zh-Hans": "+ 加入视觉配方（正向参考）"
+  },
+  "canvas.ctx.recipe_batch_neg": {
+    "en": "− Exclude Selection in Visual Recipe",
+    "zh-Hans": "− 将选中项排除出视觉配方"
+  },
+  "canvas.ctx.recipe_batch_pos": {
+    "en": "+ Add Selection to Visual Recipe",
+    "zh-Hans": "+ 将选中项加入视觉配方"
+  },
+  "canvas.ctx.visual_radar": {
+    "en": "Find with Visual Radar",
+    "zh-Hans": "多维视觉雷达搜图"
+  },
+  "cull.bar.all_n": {
+    "en": "All %d",
+    "zh-Hans": "全部 %d"
+  },
+  "cull.bar.pick_n": {
+    "en": "Picks %d",
+    "zh-Hans": "精选 %d"
+  },
+  "cull.bar.reject_n": {
+    "en": "Rejects %d",
+    "zh-Hans": "淘汰 %d"
+  },
+  "cull.bar.title": {
+    "en": "Quick Cull",
+    "zh-Hans": "快速审片"
+  },
+  "cull.bar.trash_rejects": {
+    "en": "Move Rejects (%d)",
+    "zh-Hans": "移出淘汰项 (%d)"
+  },
+  "cull.bar.trash_rejects_help": {
+    "en": "Select all rejected items in this view and safely remove them",
+    "zh-Hans": "选中当前视图全部淘汰项并执行安全移出"
+  },
+  "cull.bar.untriaged_n": {
+    "en": "Unflagged %d",
+    "zh-Hans": "未标 %d"
+  },
+  "cull.toast.no_rejects": {
+    "en": "No items marked as Rejected in this view",
+    "zh-Hans": "当前视图中没有已标记「淘汰」的素材"
+  },
+  "dsl.v095.cat.all": {
+    "en": "All Syntax",
+    "zh-Hans": "全部语法"
+  },
+  "dsl.v095.cat.dates": {
+    "en": "Relative Dates",
+    "zh-Hans": "相对日期"
+  },
+  "dsl.v095.cat.provenance": {
+    "en": "Lineage & C2PA",
+    "zh-Hans": "血缘与凭证"
+  },
+  "dsl.v095.cat.quality": {
+    "en": "Quality",
+    "zh-Hans": "画质"
+  },
+  "dsl.v095.cat.tech": {
+    "en": "Shorthand & Gear",
+    "zh-Hans": "速写与器材"
+  },
+  "dsl.v095.chip.remove_a11y": {
+    "en": "Remove search condition %@",
+    "zh-Hans": "移除搜索条件 %@"
+  },
+  "dsl.v095.chip.remove_tip": {
+    "en": "Remove this search condition",
+    "zh-Hans": "移除此搜索条件"
+  },
+  "dsl.v095.chip.toggle_a11y": {
+    "en": "Toggle include or exclude for %@",
+    "zh-Hans": "切换搜索条件 %@ 的包含或排除"
+  },
+  "dsl.v095.chip.toggle_tip": {
+    "en": "Click to toggle include or exclude (-)",
+    "zh-Hans": "点按切换包含或排除（-）"
+  },
+  "dsl.v095.close_a11y": {
+    "en": "Close search syntax guide",
+    "zh-Hans": "关闭搜索语法引导"
+  },
+  "dsl.v095.has.c2pa": {
+    "en": "Has C2PA Credentials",
+    "zh-Hans": "含 C2PA 内容凭证"
+  },
+  "dsl.v095.has.prompt": {
+    "en": "Has AI Prompt",
+    "zh-Hans": "含 AI 提示词"
+  },
+  "dsl.v095.insert_tip": {
+    "en": "Click to insert %@",
+    "zh-Hans": "点按插入条件 %@"
+  },
+  "dsl.v095.is.blur": {
+    "en": "Blurry Frame",
+    "zh-Hans": "模糊画面"
+  },
+  "dsl.v095.is.eyesclosed": {
+    "en": "Closed Eyes",
+    "zh-Hans": "闭眼人像"
+  },
+  "dsl.v095.is.utility": {
+    "en": "Utility / Screenshot",
+    "zh-Hans": "功能性杂图 / 截屏"
+  },
+  "dsl.v095.live_matches": {
+    "en": "Live Suggestions",
+    "zh-Hans": "实时匹配补全"
+  },
+  "dsl.v095.negate_tip": {
+    "en": "Prefix - to exclude",
+    "zh-Hans": "前加 - 排除"
+  },
+  "dsl.v095.recent_title": {
+    "en": "Recent Searches (%lld)",
+    "zh-Hans": "本库最近搜索 (%lld)"
+  },
+  "dsl.v095.remove_recent_a11y": {
+    "en": "Delete recent search %@",
+    "zh-Hans": "删除最近搜索 %@"
+  },
+  "dsl.v095.snip.aesthetic": {
+    "en": "High Aesthetic Score",
+    "zh-Hans": "高美学评分"
+  },
+  "dsl.v095.snip.at_person": {
+    "en": "Person Shorthand (@)",
+    "zh-Hans": "人物速写 (@)"
+  },
+  "dsl.v095.snip.blur_low": {
+    "en": "Low Blur",
+    "zh-Hans": "低模糊度"
+  },
+  "dsl.v095.snip.bpm": {
+    "en": "Audio Tempo BPM",
+    "zh-Hans": "音乐速度 BPM"
+  },
+  "dsl.v095.snip.c2pa_ai": {
+    "en": "C2PA AI Generated",
+    "zh-Hans": "C2PA AI 生成"
+  },
+  "dsl.v095.snip.c2pa_camera": {
+    "en": "C2PA Camera Original",
+    "zh-Hans": "C2PA 相机实拍"
+  },
+  "dsl.v095.snip.cam": {
+    "en": "Camera Model",
+    "zh-Hans": "相机型号"
+  },
+  "dsl.v095.snip.has_links": {
+    "en": "Has Lineage Links",
+    "zh-Hans": "含血缘关联"
+  },
+  "dsl.v095.snip.has_revs": {
+    "en": "Has Revisions",
+    "zh-Hans": "含历史版本"
+  },
+  "dsl.v095.snip.hash_tag": {
+    "en": "Tag Shorthand (#)",
+    "zh-Hans": "标签速写 (#)"
+  },
+  "dsl.v095.snip.lighting": {
+    "en": "VLM Lighting",
+    "zh-Hans": "布光方式"
+  },
+  "dsl.v095.snip.link": {
+    "en": "Link Kind",
+    "zh-Hans": "血缘关联类型"
+  },
+  "dsl.v095.snip.mood": {
+    "en": "VLM Mood",
+    "zh-Hans": "情绪氛围"
+  },
+  "dsl.v095.snip.not_blur": {
+    "en": "Exclude Blurry",
+    "zh-Hans": "排除模糊"
+  },
+  "dsl.v095.snip.not_eyes": {
+    "en": "Exclude Closed Eyes",
+    "zh-Hans": "排除闭眼"
+  },
+  "dsl.v095.snip.not_utility": {
+    "en": "Exclude Utility",
+    "zh-Hans": "排除功能杂图"
+  },
+  "dsl.v095.snip.revs_ge": {
+    "en": "Revisions ≥ 2",
+    "zh-Hans": "版本数 ≥ 2"
+  },
+  "dsl.v095.snip.sharp": {
+    "en": "High Sharpness",
+    "zh-Hans": "高锐度清晰"
+  },
+  "dsl.v095.snip.style": {
+    "en": "VLM Style",
+    "zh-Hans": "视觉风格"
+  },
+  "dsl.v095.snip.vlm": {
+    "en": "VLM Caption",
+    "zh-Hans": "VLM 描述词"
+  },
+  "dsl.v095.syntax_btn": {
+    "en": "Syntax",
+    "zh-Hans": "语法"
+  },
+  "dsl.v095.syntax_btn_help": {
+    "en": "Show or hide search syntax guide",
+    "zh-Hans": "展开或收起搜索语法引导卡"
+  },
+  "dsl.v095.title": {
+    "en": "Search Syntax & Live Completion",
+    "zh-Hans": "搜索语法引导与实时补全"
+  },
+  "dsl.v100.chip.exit_semantic_help": {
+    "en": "Switch back to exact lexical search (keeps structured DSL chips)",
+    "zh-Hans": "切回纯精确词法（保留结构化 DSL 胶囊）"
+  },
+  "dsl.v100.chip.semantic": {
+    "en": "Semantic: %@",
+    "zh-Hans": "语义: %@"
+  },
+  "dsl.v100.hybrid.active_title": {
+    "en": "Hybrid Semantic Search Active",
+    "zh-Hans": "混合语义检索已联动"
+  },
+  "dsl.v100.hybrid.hint": {
+    "en": "Mix natural language with DSL syntax (e.g. warm portrait #film aesthetic>=0.8)",
+    "zh-Hans": "可直接混输自然语言与 DSL 语法（如：暖阳肖像 #人像 aesthetic>=0.8）"
+  },
+  "dsl.v100.hybrid.lex_phrase": {
+    "en": "Keywords: \"%@\"",
+    "zh-Hans": "关键词：「%@」"
+  },
+  "dsl.v100.hybrid.mode_off": {
+    "en": "Enable Semantic",
+    "zh-Hans": "切换语义"
+  },
+  "dsl.v100.hybrid.mode_on": {
+    "en": "Hybrid Semantic",
+    "zh-Hans": "混合语义"
+  },
+  "dsl.v100.hybrid.pill_off": {
+    "en": "Add Semantic",
+    "zh-Hans": "叠加语义"
+  },
+  "dsl.v100.hybrid.pill_on": {
+    "en": "Semantic Fusion",
+    "zh-Hans": "语义融合"
+  },
+  "dsl.v100.hybrid.rule_count": {
+    "en": "%lld exact rules",
+    "zh-Hans": "%lld 条精确约束"
+  },
+  "dsl.v100.hybrid.sem_phrase": {
+    "en": "Semantic phrase \"%@\" fused with exact rules",
+    "zh-Hans": "语义短语：「%@」与精确约束并行生效"
+  },
+  "dsl.v100.hybrid.symbolic_title": {
+    "en": "Symbolic Exact Search (Hybrid-Ready)",
+    "zh-Hans": "符号精确检索（可混排语义词）"
+  },
+  "dsl.v100.hybrid.toggle_help": {
+    "en": "Toggle semantic vector fusion while keeping all structured DSL rules",
+    "zh-Hans": "在保留所有结构化 DSL 约束的同时，开启或关闭语义向量融合排序"
+  },
+  "dsl.v100.kbd_nav_hint": {
+    "en": "↑↓ Select · Tab / ↩ Complete",
+    "zh-Hans": "↑↓ 选择 · Tab / ↩ 补全"
+  },
+  "filter.all_domains_formats": {
+    "en": "All Domains & Formats",
+    "zh-Hans": "全部域与格式"
+  },
+  "filter.audio.bpm_all": {
+    "en": "Any BPM",
+    "zh-Hans": "不限 BPM"
+  },
+  "filter.audio.key_all": {
+    "en": "Any Key",
+    "zh-Hans": "不限调性"
+  },
+  "filter.audio.lufs_all": {
+    "en": "Any LUFS",
+    "zh-Hans": "不限响度"
+  },
+  "filter.audio.stems": {
+    "en": "Stems",
+    "zh-Hans": "多轨分轨"
+  },
+  "filter.audio.ucs_all": {
+    "en": "Any UCS",
+    "zh-Hans": "不限 UCS 分类"
+  },
+  "filter.domain_or_format": {
+    "en": "Domain / Format",
+    "zh-Hans": "域 / 格式"
+  },
+  "filter.formats": {
+    "en": "Format Buckets",
+    "zh-Hans": "格式桶"
+  },
+  "filter.motion.sequence": {
+    "en": "Image Sequence",
+    "zh-Hans": "图像序列"
+  },
+  "filter.save_smart_short": {
+    "en": "Save Smart",
+    "zh-Hans": "存为智能"
+  },
+  "filter.spatial3d.pbr_all": {
+    "en": "Any PBR Slot",
+    "zh-Hans": "不限 PBR 槽位"
+  },
+  "filter.spatial3d.tris": {
+    "en": "Triangles",
+    "zh-Hans": "面数"
+  },
+  "filter.spatial3d.tris_all": {
+    "en": "Any Triangles",
+    "zh-Hans": "不限面数"
+  },
+  "filter.textdoc.lang": {
+    "en": "Language",
+    "zh-Hans": "语言"
+  },
+  "filter.textdoc.lang_all": {
+    "en": "Any Language",
+    "zh-Hans": "不限代码语言"
+  },
+  "filter.textdoc.pages": {
+    "en": "Pages",
+    "zh-Hans": "页数"
+  },
+  "filter.textdoc.pages_all": {
+    "en": "Any Pages",
+    "zh-Hans": "不限页数"
+  },
+  "filter.tools.arch": {
+    "en": "Base Arch",
+    "zh-Hans": "基模"
+  },
+  "filter.tools.arch_all": {
+    "en": "Any Architecture",
+    "zh-Hans": "不限模型架构"
+  },
+  "filter.traits": {
+    "en": "Traits",
+    "zh-Hans": "特征标志"
+  },
+  "filter.webarchive.archive": {
+    "en": "Archive",
+    "zh-Hans": "归档"
+  },
+  "filter.webarchive.site": {
+    "en": "Site",
+    "zh-Hans": "站点"
+  },
+  "filter.webarchive.site_all": {
+    "en": "Any Source Site",
+    "zh-Hans": "不限来源站点"
+  },
+  "filterbar.adv": {
+    "en": "Advanced",
+    "zh-Hans": "高级"
+  },
+  "filterbar.adv.a11y": {
+    "en": "Advanced Filters",
+    "zh-Hans": "高级筛选抽屉"
+  },
+  "filterbar.adv.has_prompt": {
+    "en": "Has AI Prompt",
+    "zh-Hans": "含 AI 提示词"
+  },
+  "filterbar.adv.help": {
+    "en": "Show or hide advanced filters (EXIF, AI metadata, duration, date range, tags)",
+    "zh-Hans": "展开或收起高级筛选（EXIF / AIGC / 视频时长 / 日期区间 / 多标签）"
+  },
+  "filterbar.adv_count": {
+    "en": "Advanced %d",
+    "zh-Hans": "高级 %d"
+  },
+  "filterbar.ai_gen": {
+    "en": "AI Tool",
+    "zh-Hans": "AI 工具"
+  },
+  "filterbar.ai_gen.all": {
+    "en": "All Generators",
+    "zh-Hans": "全部生成器"
+  },
+  "filterbar.ai_gen.exclude_sub": {
+    "en": "Exclude AI Generator",
+    "zh-Hans": "排除 AI 生成器"
+  },
+  "filterbar.ai_gen.help_dual": {
+    "en": "Filter by AI generator (Option-click an item to exclude)",
+    "zh-Hans": "按 AI 生成器筛选（按住 ⌥ 点按选项可直接排除）"
+  },
+  "filterbar.ai_lora": {
+    "en": "LoRA / Keyword",
+    "zh-Hans": "LoRA/关键词"
+  },
+  "filterbar.ai_lora.a11y": {
+    "en": "Filter by LoRA or prompt",
+    "zh-Hans": "按 LoRA 或 Prompt 筛选"
+  },
+  "filterbar.ai_model": {
+    "en": "Model / Checkpoint",
+    "zh-Hans": "模型/Checkpoint"
+  },
+  "filterbar.ai_model.a11y": {
+    "en": "Filter by AI model name",
+    "zh-Hans": "按 AI 模型名称筛选"
+  },
+  "filterbar.aperture": {
+    "en": "Aperture",
+    "zh-Hans": "光圈"
+  },
+  "filterbar.aperture.any": {
+    "en": "Any Aperture",
+    "zh-Hans": "不限光圈"
+  },
+  "filterbar.camera": {
+    "en": "Camera",
+    "zh-Hans": "相机"
+  },
+  "filterbar.camera.a11y": {
+    "en": "Filter by camera model",
+    "zh-Hans": "按相机型号筛选"
+  },
+  "filterbar.chip.font_lens": {
+    "en": "Font Filters",
+    "zh-Hans": "字体筛选"
+  },
+  "filterbar.chip.remove_a11y": {
+    "en": "Remove filter %@",
+    "zh-Hans": "移除筛选条件 %@"
+  },
+  "filterbar.chip.video_lens": {
+    "en": "Video Filters",
+    "zh-Hans": "视频筛选"
+  },
+  "filterbar.clear_all": {
+    "en": "Clear All Filters",
+    "zh-Hans": "清除全部筛选条件"
+  },
+  "filterbar.cloud": {
+    "en": "Cloud",
+    "zh-Hans": "云端"
+  },
+  "filterbar.cloud.clear": {
+    "en": "Show all local and iCloud items",
+    "zh-Hans": "显示全部本地与云端素材"
+  },
+  "filterbar.cloud.help": {
+    "en": "Filter by iCloud download status",
+    "zh-Hans": "按 iCloud 本地/云端驻留状态筛选"
+  },
+  "filterbar.cloud.status": {
+    "en": "Cloud Status",
+    "zh-Hans": "云端状态"
+  },
+  "filterbar.color.a11y_fmt": {
+    "en": "Filter by color: %@",
+    "zh-Hans": "按色彩筛选：%@"
+  },
+  "filterbar.color.clear_all": {
+    "en": "Clear Color Filter & Exclusions",
+    "zh-Hans": "清除色彩筛选与排除"
+  },
+  "filterbar.color.clear_custom_excl_fmt": {
+    "en": "Remove excluded sampled color %@",
+    "zh-Hans": "取消排除自定义吸色 %@"
+  },
+  "filterbar.color.clear_custom_fmt": {
+    "en": "Clear sampled color %@",
+    "zh-Hans": "清除自定义吸色 %@"
+  },
+  "filterbar.color.excl_n": {
+    "en": "Excl. %d",
+    "zh-Hans": "排色 %d"
+  },
+  "filterbar.color.excluded_a11y_fmt": {
+    "en": "Excluded color: %@",
+    "zh-Hans": "已排除色彩：%@"
+  },
+  "filterbar.color.excluded_help_fmt": {
+    "en": "Excluded %@ (Right-click / Option-click to remove)",
+    "zh-Hans": "已排除 %@（右键 / ⌥点按取消排除）"
+  },
+  "filterbar.color.extract_selected_palette": {
+    "en": "Sample Palette from Selection",
+    "zh-Hans": "从选中素材吸取主色板"
+  },
+  "filterbar.color.eyedropper": {
+    "en": "Sample Color from Screen",
+    "zh-Hans": "屏幕吸色筛图"
+  },
+  "filterbar.color.eyedropper_dual": {
+    "en": "Sample Screen Color (Right-click / Option-click to exclude)",
+    "zh-Hans": "屏幕吸色筛图（右键 / ⌥点按吸色排除）"
+  },
+  "filterbar.color.filter_a11y": {
+    "en": "Filter by Color",
+    "zh-Hans": "按色彩筛选"
+  },
+  "filterbar.color.harmony_label": {
+    "en": "Color Harmony",
+    "zh-Hans": "配色组合"
+  },
+  "filterbar.color.harmony_shift_hint": {
+    "en": "⇧-click swatch to combine",
+    "zh-Hans": "⇧点按色块可叠加"
+  },
+  "filterbar.color.help_dual": {
+    "en": "%@ (Click to filter · Shift-click harmony · Right-click / Option to exclude)",
+    "zh-Hans": "%@（点按筛选 · ⇧点按叠加配色 · 右键 / ⌥ 排除）"
+  },
+  "filterbar.color.label": {
+    "en": "Color",
+    "zh-Hans": "色彩"
+  },
+  "filterbar.color.no_palette_toast": {
+    "en": "No dominant palette available for this asset",
+    "zh-Hans": "该素材暂无可提取的主色调信息"
+  },
+  "filterbar.color.popover_title": {
+    "en": "Color Filter",
+    "zh-Hans": "色彩筛选"
+  },
+  "filterbar.color.sampled_excl_toast": {
+    "en": "Excluded colors similar to %@",
+    "zh-Hans": "已排除吸色 %@ 相近色调"
+  },
+  "filterbar.color.sampled_toast": {
+    "en": "Filtering colors similar to %@",
+    "zh-Hans": "已按吸色 %@ 筛选相近色调"
+  },
+  "filterbar.criteria": {
+    "en": "Filters",
+    "zh-Hans": "条件"
+  },
+  "filterbar.date": {
+    "en": "Date",
+    "zh-Hans": "时间"
+  },
+  "filterbar.date.all": {
+    "en": "All Dates",
+    "zh-Hans": "全部时间"
+  },
+  "filterbar.date.clear_all": {
+    "en": "Clear Date Filter & Exclusions",
+    "zh-Hans": "清除时间筛选与排除"
+  },
+  "filterbar.date.excl_n": {
+    "en": "Excl. Date %d",
+    "zh-Hans": "排时间 %d"
+  },
+  "filterbar.date.from": {
+    "en": "From",
+    "zh-Hans": "起"
+  },
+  "filterbar.date.help_dual": {
+    "en": "Filter by import date (Click to include · Right-click / Option-click to exclude)",
+    "zh-Hans": "按导入时间筛选（弹窗内左键包含 · 右键 / ⌥点按排除）"
+  },
+  "filterbar.date.to": {
+    "en": "To",
+    "zh-Hans": "止"
+  },
+  "filterbar.dual_click_hint": {
+    "en": "Click to include · Right-click / ⌥-click to exclude",
+    "zh-Hans": "左键包含 · 右键 / ⌥点按排除"
+  },
+  "filterbar.dur.any": {
+    "en": "Any Duration",
+    "zh-Hans": "不限时长"
+  },
+  "filterbar.dur.label": {
+    "en": "Duration",
+    "zh-Hans": "视频时长"
+  },
+  "filterbar.dur.long": {
+    "en": "Long (≥ 5 min)",
+    "zh-Hans": "长视频 (≥ 5 分钟)"
+  },
+  "filterbar.dur.med": {
+    "en": "1 – 5 min",
+    "zh-Hans": "1 分钟 – 5 分钟"
+  },
+  "filterbar.dur.short": {
+    "en": "Short (≤ 15s)",
+    "zh-Hans": "短视频 (≤ 15s)"
+  },
+  "filterbar.excl": {
+    "en": "Exclude",
+    "zh-Hans": "排除"
+  },
+  "filterbar.excl.chip_invert_help": {
+    "en": "Click to switch to include \"%@\" only",
+    "zh-Hans": "点按切换为仅包含「%@」"
+  },
+  "filterbar.excl.chip_remove_help": {
+    "en": "Stop excluding \"%@\"",
+    "zh-Hans": "取消排除「%@」"
+  },
+  "filterbar.excl.chip_short_fmt": {
+    "en": "Excl. %@",
+    "zh-Hans": "排%@"
+  },
+  "filterbar.excl.clear_all_help": {
+    "en": "Clear all structured and semantic exclusions",
+    "zh-Hans": "清除全部结构化与语义排除条件"
+  },
+  "filterbar.excl.clear_n": {
+    "en": "Clear All Exclusions (%d)",
+    "zh-Hans": "清除全部排除项 (%d)"
+  },
+  "filterbar.excl.clear_short": {
+    "en": "Clear Excl.",
+    "zh-Hans": "清空排除"
+  },
+  "filterbar.excl.excluded_fmt": {
+    "en": "✓ Excluded %@",
+    "zh-Hans": "✓ 已排除 %@"
+  },
+  "filterbar.excl.exts": {
+    "en": "Exclude Extension",
+    "zh-Hans": "排除扩展名"
+  },
+  "filterbar.excl.hub_help": {
+    "en": "Library-wide semantic exclusion, tag/extension exclusions, and exclusion management",
+    "zh-Hans": "全库语义排除、标签/扩展名排除及全部排除项管理"
+  },
+  "filterbar.excl.hub_title": {
+    "en": "Exclusions & Semantic Filtering",
+    "zh-Hans": "排除与全库语义过滤"
+  },
+  "filterbar.excl.invert_to_excl": {
+    "en": "Switch to Exclude \"%@\"",
+    "zh-Hans": "改为排除「%@」"
+  },
+  "filterbar.excl.item_fmt": {
+    "en": "Exclude %@",
+    "zh-Hans": "排除 %@"
+  },
+  "filterbar.excl.no_exts": {
+    "en": "No extensions available",
+    "zh-Hans": "暂无可用扩展名"
+  },
+  "filterbar.excl.no_tags": {
+    "en": "No tags available",
+    "zh-Hans": "暂无可用标签"
+  },
+  "filterbar.excl.shapes": {
+    "en": "Exclude Aspect",
+    "zh-Hans": "排除版式"
+  },
+  "filterbar.excl.strip_title": {
+    "en": "Excluded",
+    "zh-Hans": "已排除"
+  },
+  "filterbar.excl.switch_shape": {
+    "en": "Exclude “%@” Instead",
+    "zh-Hans": "改为排除「%@」"
+  },
+  "filterbar.excl.tag_input_ph": {
+    "en": "Type tag & press Return…",
+    "zh-Hans": "输入标签回车…"
+  },
+  "filterbar.excl.tags": {
+    "en": "Exclude Tag",
+    "zh-Hans": "排除标签"
+  },
+  "filterbar.excl_n": {
+    "en": "Exclude %d",
+    "zh-Hans": "排除 %d"
+  },
+  "filterbar.fmt.clear_all": {
+    "en": "Clear Domain & Format Filter & Exclusions",
+    "zh-Hans": "清除域与格式筛选与排除"
+  },
+  "filterbar.fmt.excl_n": {
+    "en": "Excl. Format %d",
+    "zh-Hans": "排格式 %d"
+  },
+  "filterbar.fmt.help": {
+    "en": "Filter by domain, representation, or format",
+    "zh-Hans": "按资产域、载体形态或格式桶筛选"
+  },
+  "filterbar.fmt.help_dual": {
+    "en": "Filter by asset domain, representation, or format (Click to include · Right-click / Option-click to exclude)",
+    "zh-Hans": "按资产域、载体形态或格式桶筛选（弹窗内左键包含 · 右键 / ⌥点按排除）"
+  },
+  "filterbar.fmt.pinned_dom_help": {
+    "en": "Domain “%@” is pinned in the sidebar; refine by representation or format",
+    "zh-Hans": "侧边栏已固定资产域「%@」，可继续按载体形态或格式桶细分"
+  },
+  "filterbar.fmt.pinned_fmt": {
+    "en": "Pinned in Sidebar: %@",
+    "zh-Hans": "侧边栏已固定：%@"
+  },
+  "filterbar.fmt.pinned_fmt_help": {
+    "en": "Format “%@” is pinned in the sidebar; refine by domain or representation",
+    "zh-Hans": "侧边栏已固定格式「%@」，可继续按资产域或载体形态细分"
+  },
+  "filterbar.fmt.quick_excl_ext": {
+    "en": "Quick Exclude by Extension",
+    "zh-Hans": "按扩展名快速排除"
+  },
+  "filterbar.has_prompt": {
+    "en": "Has Prompt",
+    "zh-Hans": "含 Prompt"
+  },
+  "filterbar.has_prompt.help_dual": {
+    "en": "Click to filter assets with AI prompts · Right-click / Option-click to exclude them",
+    "zh-Hans": "点按筛选含 AI 提示词素材 · 右键 / ⌥点按排除含提示词素材"
+  },
+  "filterbar.iso.any": {
+    "en": "Any ISO",
+    "zh-Hans": "不限 ISO"
+  },
+  "filterbar.key.major": {
+    "en": "Major (1B – 12B)",
+    "zh-Hans": "大调 (1B – 12B)"
+  },
+  "filterbar.key.minor": {
+    "en": "Minor (1A – 12A)",
+    "zh-Hans": "小调 (1A – 12A)"
+  },
+  "filterbar.lens": {
+    "en": "Lens",
+    "zh-Hans": "镜头"
+  },
+  "filterbar.lens.a11y": {
+    "en": "Filter by lens model",
+    "zh-Hans": "按镜头型号筛选"
+  },
+  "filterbar.list_sep": {
+    "en": ", ",
+    "zh-Hans": "、"
+  },
+  "filterbar.lufs.ambient": {
+    "en": "≤ -20 LUFS (Ambient)",
+    "zh-Hans": "≤ -20 LUFS (环境/低噪)"
+  },
+  "filterbar.lufs.loud": {
+    "en": "> -14 LUFS (Loud)",
+    "zh-Hans": "> -14 LUFS (高响度)"
+  },
+  "filterbar.lufs.stream": {
+    "en": "≤ -14 LUFS (Streaming)",
+    "zh-Hans": "≤ -14 LUFS (流媒体标准)"
+  },
+  "filterbar.more": {
+    "en": "More",
+    "zh-Hans": "更多"
+  },
+  "filterbar.no_prompt": {
+    "en": "No Prompt",
+    "zh-Hans": "排除 Prompt"
+  },
+  "filterbar.pages.ge100": {
+    "en": "≥ 100 pages",
+    "zh-Hans": "≥ 100 页"
+  },
+  "filterbar.pages.le20": {
+    "en": "≤ 20 pages",
+    "zh-Hans": "≤ 20 页"
+  },
+  "filterbar.pages.mid": {
+    "en": "20 – 100 pages",
+    "zh-Hans": "20 – 100 页"
+  },
+  "filterbar.rating": {
+    "en": "Rating",
+    "zh-Hans": "评分"
+  },
+  "filterbar.rating.all": {
+    "en": "All Ratings",
+    "zh-Hans": "全部评分"
+  },
+  "filterbar.rating.clear_all": {
+    "en": "Clear Rating Filter & Exclusions",
+    "zh-Hans": "清除评分筛选与排除"
+  },
+  "filterbar.rating.excl_n": {
+    "en": "Excl. Star %d",
+    "zh-Hans": "排星 %d"
+  },
+  "filterbar.rating.excl_unrated": {
+    "en": "Exclude Unrated (Rated Only)",
+    "zh-Hans": "排除未评分（仅看已评分）"
+  },
+  "filterbar.rating.exclude_sub": {
+    "en": "Exclude Rating",
+    "zh-Hans": "排除评分"
+  },
+  "filterbar.rating.help_dual": {
+    "en": "Filter by star rating (Click to include · Right-click / Option-click to exclude)",
+    "zh-Hans": "按星级筛选（弹窗内左键包含 · 右键 / ⌥点按排除）"
+  },
+  "filterbar.rating.pill_help_fmt": {
+    "en": "%@ (%d) · Click to match exact rating · Right-click / Option-click to exclude",
+    "zh-Hans": "%@ (%d) · 左键仅看此星级 · 右键 / ⌥点按排除"
+  },
+  "filterbar.rating.unrated": {
+    "en": "Unrated",
+    "zh-Hans": "未评分"
+  },
+  "filterbar.rating.unrated_n": {
+    "en": "Unrated (%d)",
+    "zh-Hans": "未评分 (%d)"
+  },
+  "filterbar.rating.unrated_short": {
+    "en": "Unrated",
+    "zh-Hans": "未评"
+  },
+  "filterbar.req_tag.a11y": {
+    "en": "Add required tag",
+    "zh-Hans": "添加必需标签"
+  },
+  "filterbar.req_tag.ph": {
+    "en": "+ Tag (Return)",
+    "zh-Hans": "+必需标签 (回车)"
+  },
+  "filterbar.req_tag.ph_dual": {
+    "en": "+tag / -exclude tag (Return)",
+    "zh-Hans": "+标签 / -排除标签 (回车)"
+  },
+  "filterbar.res.all": {
+    "en": "All Resolutions",
+    "zh-Hans": "全部分辨率"
+  },
+  "filterbar.res.clear_all": {
+    "en": "Clear Resolution Filter & Exclusions",
+    "zh-Hans": "清除分辨率筛选与排除"
+  },
+  "filterbar.res.excl_n": {
+    "en": "Excl. Size %d",
+    "zh-Hans": "排尺寸 %d"
+  },
+  "filterbar.res.help_dual": {
+    "en": "Filter by resolution (Click to include · Right-click / Option-click to exclude)",
+    "zh-Hans": "按分辨率筛选（弹窗内左键包含 · 右键 / ⌥点按排除）"
+  },
+  "filterbar.res.small_n": {
+    "en": "Small <1280 (%d)",
+    "zh-Hans": "小图 <1280 (%d)"
+  },
+  "filterbar.save_smart": {
+    "en": "Save Smart Folder",
+    "zh-Hans": "存为智能文件夹"
+  },
+  "filterbar.save_smart.failed_toast": {
+    "en": "Couldn’t save smart folder",
+    "zh-Hans": "保存智能文件夹失败"
+  },
+  "filterbar.save_smart.help": {
+    "en": "Save current filters as a Smart Folder",
+    "zh-Hans": "将当前筛选保存为智能文件夹"
+  },
+  "filterbar.save_smart.need_condition": {
+    "en": "Turn on at least one filter condition first",
+    "zh-Hans": "请先开启至少一个结构化筛选条件"
+  },
+  "filterbar.save_smart.none_help": {
+    "en": "Only unsupported filters are active (%@). Smart Folders support rating, format, color, aspect, resolution, date, ISO, aperture, duration, required tags, and excluded shapes.",
+    "zh-Hans": "当前仅包含暂不支持保存为智能文件夹的筛选（%@）。支持保存的条件：评分、格式、色彩、比例、分辨率、时间、ISO、光圈、时长、必需标签与排除版式。"
+  },
+  "filterbar.save_smart.partial_help": {
+    "en": "Saves only Smart Folder–supported criteria (rating, format, color, aspect, resolution, date, ISO, aperture, duration, tags, excluded shapes). Excludes: %@",
+    "zh-Hans": "仅保存智能文件夹支持的结构化条件（评分/格式/色彩/比例/分辨率/时间/ISO/光圈/时长/标签/排除版式）；不包含：%@"
+  },
+  "filterbar.save_smart.partial_toast": {
+    "en": "Only Smart Folder–compatible criteria will be saved (excluding: %@)",
+    "zh-Hans": "保存时将仅保留智能文件夹支持的结构化条件（不含：%@）"
+  },
+  "filterbar.save_smart.saved_toast": {
+    "en": "Saved smart folder “%@”",
+    "zh-Hans": "已保存为智能文件夹「%@」"
+  },
+  "filterbar.sem_excl.chip_count_fmt": {
+    "en": "Sem. Excl.: %@ (%@)",
+    "zh-Hans": "语义排除: %@ (%@)"
+  },
+  "filterbar.sem_excl.chip_edit_help": {
+    "en": "Click to edit library-wide semantic exclusion terms or strength",
+    "zh-Hans": "点按编辑全库语义排除词或调整排除强度"
+  },
+  "filterbar.sem_excl.chip_fmt": {
+    "en": "Sem. Excl.: %@",
+    "zh-Hans": "语义排除: %@"
+  },
+  "filterbar.sem_excl.clear_help": {
+    "en": "Clear semantic exclusion",
+    "zh-Hans": "清除语义排除"
+  },
+  "filterbar.sem_excl.computing_chip": {
+    "en": "Sem. Excl.: %@…",
+    "zh-Hans": "语义排除: %@…"
+  },
+  "filterbar.sem_excl.count_fmt": {
+    "en": "%@ excl.",
+    "zh-Hans": "已排 %@"
+  },
+  "filterbar.sem_excl.count_trunc_fmt": {
+    "en": "%@+ excl.",
+    "zh-Hans": "已排 %@+"
+  },
+  "filterbar.sem_excl.input_a11y": {
+    "en": "Library-wide semantic exclusion input",
+    "zh-Hans": "全库语义排除输入框"
+  },
+  "filterbar.sem_excl.need_index": {
+    "en": "Build a semantic index to exclude visual concepts across your library",
+    "zh-Hans": "建立语义索引后即可全库排除指定画面内容"
+  },
+  "filterbar.sem_excl.need_model": {
+    "en": "Install a local semantic model to enable library-wide visual exclusion",
+    "zh-Hans": "安装本地语义模型后即可开启全库语义排除"
+  },
+  "filterbar.sem_excl.open_menu": {
+    "en": "Library-Wide Semantic Exclusion…",
+    "zh-Hans": "全库语义排除画面内容…"
+  },
+  "filterbar.sem_excl.pill_short": {
+    "en": "Sem. Excl.",
+    "zh-Hans": "语义排除"
+  },
+  "filterbar.sem_excl.section_desc": {
+    "en": "Works library-wide or with any filter without needing a semantic search query; separate multiple concepts with commas (e.g. text, watermark, monochrome)",
+    "zh-Hans": "无需输入语义搜索词，可直接对全库或当前筛选生效；多词用逗号或顿号分隔（如：文字、水印、黑白）"
+  },
+  "filterbar.sem_excl.section_title": {
+    "en": "Library-Wide Semantic Exclusion",
+    "zh-Hans": "全库语义排除画面内容"
+  },
+  "filterbar.sem_excl.strength": {
+    "en": "Exclusion Strength",
+    "zh-Hans": "排除强度"
+  },
+  "filterbar.shape": {
+    "en": "Aspect",
+    "zh-Hans": "比例"
+  },
+  "filterbar.shape.all": {
+    "en": "All Aspects",
+    "zh-Hans": "全部比例"
+  },
+  "filterbar.shape.clear_all": {
+    "en": "Clear Aspect Filter & Exclusions",
+    "zh-Hans": "清除比例筛选与排除"
+  },
+  "filterbar.shape.excl_n": {
+    "en": "Excl. Ratio %d",
+    "zh-Hans": "排比例 %d"
+  },
+  "filterbar.shape.help_dual": {
+    "en": "Filter by aspect ratio (Click to include · Right-click / Option-click to exclude)",
+    "zh-Hans": "按画面比例筛选（弹窗内左键包含 · 右键 / ⌥点按排除）"
+  },
+  "filterbar.smart.unsup_dsl": {
+    "en": "Domain Search Tokens",
+    "zh-Hans": "搜索栏域语法词"
+  },
+  "filterbar.smart.unsup_freetext": {
+    "en": "Free-text keywords",
+    "zh-Hans": "纯文本关键词"
+  },
+  "filterbar.smart.unsup_sem_excl": {
+    "en": "Semantic Exclusion",
+    "zh-Hans": "语义排除"
+  },
+  "filterbar.state.collapsed": {
+    "en": "Collapsed",
+    "zh-Hans": "已收起"
+  },
+  "filterbar.state.expanded": {
+    "en": "Expanded",
+    "zh-Hans": "已展开"
+  },
+  "filterbar.summary.expand": {
+    "en": "Filter Bar",
+    "zh-Hans": "筛选栏"
+  },
+  "filterbar.tag.remove_a11y": {
+    "en": "Remove tag %@",
+    "zh-Hans": "移除标签 %@"
+  },
+  "filterbar.trait.help_dual": {
+    "en": "Click to filter \"%@\" · Right-click / Option-click to exclude",
+    "zh-Hans": "点按筛选「%@」· 右键 / ⌥点按排除"
+  },
+  "filterbar.triage": {
+    "en": "Triage",
+    "zh-Hans": "审片"
+  },
+  "filterbar.triage.all": {
+    "en": "All Triage Flags",
+    "zh-Hans": "全部审片状态"
+  },
+  "filterbar.triage.clear_all": {
+    "en": "Clear Triage Filter & Exclusions",
+    "zh-Hans": "清除审片筛选与排除"
+  },
+  "filterbar.triage.excl_n": {
+    "en": "Excl. Triage %d",
+    "zh-Hans": "排审片 %d"
+  },
+  "filterbar.triage.excl_reject": {
+    "en": "Hide Rejected Assets",
+    "zh-Hans": "排除已淘汰素材"
+  },
+  "filterbar.triage.help_dual": {
+    "en": "Filter by triage status (Click to include · Right-click / Option-click to exclude, e.g. hide rejected)",
+    "zh-Hans": "按审片状态筛选（弹窗内左键包含 · 右键 / ⌥点按排除，如隐藏已淘汰）"
+  },
+  "filterbar.triage.pick": {
+    "en": "Pick",
+    "zh-Hans": "精选"
+  },
+  "filterbar.triage.pick_n": {
+    "en": "Picked Only (%d)",
+    "zh-Hans": "仅精选 (%d)"
+  },
+  "filterbar.triage.reject": {
+    "en": "Reject",
+    "zh-Hans": "淘汰"
+  },
+  "filterbar.triage.reject_n": {
+    "en": "Rejected Only (%d)",
+    "zh-Hans": "仅淘汰 (%d)"
+  },
+  "filterbar.triage.unexcl_reject": {
+    "en": "✓ Rejected Hidden",
+    "zh-Hans": "✓ 已隐藏淘汰项"
+  },
+  "filterbar.triage.unflagged": {
+    "en": "Unflagged",
+    "zh-Hans": "未标记"
+  },
+  "filterbar.triage.unflagged_only": {
+    "en": "Unflagged Only",
+    "zh-Hans": "仅未标记"
+  },
+  "filterbar.v100.mus.clear_search": {
+    "en": "Keep Filters · Clear Search",
+    "zh-Hans": "保留筛选 · 清空搜索词"
+  },
+  "filterbar.v100.mus.drop_ai": {
+    "en": "Remove AI Filters",
+    "zh-Hans": "移除 AI 条件"
+  },
+  "filterbar.v100.mus.drop_aperture": {
+    "en": "Any Aperture",
+    "zh-Hans": "不限光圈"
+  },
+  "filterbar.v100.mus.drop_camera": {
+    "en": "Remove Camera Filter",
+    "zh-Hans": "移除相机筛选"
+  },
+  "filterbar.v100.mus.drop_color": {
+    "en": "Remove Color Filter",
+    "zh-Hans": "移除色彩筛选"
+  },
+  "filterbar.v100.mus.drop_color_detail": {
+    "en": "Clear current color matching filter",
+    "zh-Hans": "解除当前色彩匹配条件"
+  },
+  "filterbar.v100.mus.drop_date": {
+    "en": "Any Date",
+    "zh-Hans": "不限时间"
+  },
+  "filterbar.v100.mus.drop_date_detail": {
+    "en": "Remove date range constraint",
+    "zh-Hans": "移除时间区间限制"
+  },
+  "filterbar.v100.mus.drop_duration": {
+    "en": "Any Duration",
+    "zh-Hans": "不限时长"
+  },
+  "filterbar.v100.mus.drop_excl": {
+    "en": "Clear Exclusions",
+    "zh-Hans": "清除排除项"
+  },
+  "filterbar.v100.mus.drop_excl_colors": {
+    "en": "Clear Color Exclusions",
+    "zh-Hans": "取消色彩排除"
+  },
+  "filterbar.v100.mus.drop_excl_dates": {
+    "en": "Clear Date Exclusions",
+    "zh-Hans": "取消时间排除"
+  },
+  "filterbar.v100.mus.drop_excl_formats": {
+    "en": "Clear Domain & Format Exclusions",
+    "zh-Hans": "取消域与格式排除"
+  },
+  "filterbar.v100.mus.drop_excl_ratings": {
+    "en": "Clear Rating Exclusions",
+    "zh-Hans": "取消评分排除"
+  },
+  "filterbar.v100.mus.drop_excl_res": {
+    "en": "Clear Resolution Exclusions",
+    "zh-Hans": "取消分辨率排除"
+  },
+  "filterbar.v100.mus.drop_excl_shapes": {
+    "en": "Clear Aspect Exclusions",
+    "zh-Hans": "取消比例排除"
+  },
+  "filterbar.v100.mus.drop_excl_triage": {
+    "en": "Clear Triage Exclusions",
+    "zh-Hans": "取消审片排除"
+  },
+  "filterbar.v100.mus.drop_format": {
+    "en": "Any Domain or Format",
+    "zh-Hans": "不限域与格式"
+  },
+  "filterbar.v100.mus.drop_format_detail": {
+    "en": "Clear domain, representation, and format filters",
+    "zh-Hans": "移除资产域、载体与格式桶限制"
+  },
+  "filterbar.v100.mus.drop_iso": {
+    "en": "Any ISO",
+    "zh-Hans": "不限 ISO"
+  },
+  "filterbar.v100.mus.drop_lens": {
+    "en": "Remove Lens Filter",
+    "zh-Hans": "移除镜头筛选"
+  },
+  "filterbar.v100.mus.drop_rating": {
+    "en": "Any Rating",
+    "zh-Hans": "不限评分"
+  },
+  "filterbar.v100.mus.drop_rating_detail": {
+    "en": "Clear star rating constraint",
+    "zh-Hans": "移除星级评分限制"
+  },
+  "filterbar.v100.mus.drop_res": {
+    "en": "Any Resolution",
+    "zh-Hans": "不限分辨率"
+  },
+  "filterbar.v100.mus.drop_res_detail": {
+    "en": "Clear resolution constraint",
+    "zh-Hans": "移除分辨率筛选条件"
+  },
+  "filterbar.v100.mus.drop_sem_excl": {
+    "en": "Remove Semantic Exclusion",
+    "zh-Hans": "移除语义排除"
+  },
+  "filterbar.v100.mus.drop_shape": {
+    "en": "Any Aspect Ratio",
+    "zh-Hans": "不限画面比例"
+  },
+  "filterbar.v100.mus.drop_shape_detail": {
+    "en": "Clear orientation and shape filter",
+    "zh-Hans": "移除横图/竖图/方图比例限制"
+  },
+  "filterbar.v100.mus.drop_token": {
+    "en": "Remove %@",
+    "zh-Hans": "移除 %@"
+  },
+  "filterbar.v100.mus.drop_token_detail": {
+    "en": "Remove \"%@\" from search bar",
+    "zh-Hans": "从搜索栏移除条件「%@」"
+  },
+  "filterbar.v100.mus.drop_triage": {
+    "en": "Any Triage Status",
+    "zh-Hans": "不限审片状态"
+  },
+  "filterbar.v100.mus.drop_triage_detail": {
+    "en": "Clear pick/reject triage filter",
+    "zh-Hans": "移除精选/淘汰审片条件"
+  },
+  "filterbar.v100.mus.multi_conflict": {
+    "en": "Multiple filters conflict simultaneously; reset filters to recover matches",
+    "zh-Hans": "多重条件同时冲突，可一键重置当前筛选"
+  },
+  "filterbar.v100.mus.probing": {
+    "en": "Checking filters you can relax…",
+    "zh-Hans": "正在分析可放宽的条件…"
+  },
+  "filterbar.v100.mus.relax_date": {
+    "en": "Expand Date to %@",
+    "zh-Hans": "时间放宽至%@"
+  },
+  "filterbar.v100.mus.relax_date_detail": {
+    "en": "Expand date range to %@",
+    "zh-Hans": "扩大时间区间至%@"
+  },
+  "filterbar.v100.mus.relax_exact_detail": {
+    "en": "Relax exact %d★ to ≥%d★",
+    "zh-Hans": "将精确 %d★ 放宽为 ≥%d★"
+  },
+  "filterbar.v100.mus.relax_rating": {
+    "en": "Relax Rating to ≥%d★",
+    "zh-Hans": "评分放宽至 ≥%d★"
+  },
+  "filterbar.v100.mus.relax_rating_detail": {
+    "en": "Relax minimum rating from ≥%d★ to ≥%d★",
+    "zh-Hans": "将最低评分从 ≥%d★ 放宽至 ≥%d★"
+  },
+  "filterbar.v100.mus.relax_res_hd": {
+    "en": "Relax Resolution to HD+",
+    "zh-Hans": "分辨率放宽至 HD+"
+  },
+  "filterbar.v100.mus.relax_res_hd_detail": {
+    "en": "Relax resolution threshold from 4K+ to HD+",
+    "zh-Hans": "从 4K+ 放宽至 HD+ 分辨率"
+  },
+  "filterbar.v100.mus.reset_all": {
+    "en": "Reset Filters",
+    "zh-Hans": "重置筛选"
+  },
+  "filterbar.v100.mus.title": {
+    "en": "0 Matches · Relax Suggestions",
+    "zh-Hans": "0 命中 · 松弛建议"
+  },
+  "filterbar.v100.mus.title_plain": {
+    "en": "Try relaxing one filter",
+    "zh-Hans": "试试放宽一项条件"
+  },
+  "filterbar.v100.scent.color_help": {
+    "en": "%@ · %@ items",
+    "zh-Hans": "%@ · %@ 项"
+  },
+  "filterbar.v100.scent.color_help_dual": {
+    "en": "%@ · %@ items (Click to filter · Shift-click harmony · Right-click / Option to exclude)",
+    "zh-Hans": "%@ · %@ 项（点按筛选 · ⇧点按叠加配色 · 右键 / ⌥ 排除）"
+  },
+  "search.clear": {
+    "en": "Clear Search",
+    "zh-Hans": "清空搜索"
+  },
+  "search.field.a11y_keyword": {
+    "en": "Asset Search Field",
+    "zh-Hans": "搜索素材输入框"
+  },
+  "search.field.a11y_semantic": {
+    "en": "Semantic Search Field",
+    "zh-Hans": "语义搜图输入框"
+  },
+  "search.field.help": {
+    "en": "Search assets, tags, text, or syntax (⌘F)",
+    "zh-Hans": "搜索素材、标签、文字或语法 (⌘F)"
+  },
+  "search.placeholder.keyword": {
+    "en": "Search assets, tags, or text…",
+    "zh-Hans": "搜索素材、标签或文字…"
+  },
+  "search.placeholder.semantic": {
+    "en": "Describe scene, style, or mood…",
+    "zh-Hans": "描述画面内容、风格或场景…"
+  },
+  "search.semantic_badge": {
+    "en": "Semantic",
+    "zh-Hans": "语义"
+  },
+  "search.semantic_toggle.a11y": {
+    "en": "Toggle Semantic Search",
+    "zh-Hans": "切换语义搜图"
+  },
+  "search.semantic_toggle.enter_help": {
+    "en": "Switch to Semantic Search — find assets by visual description (⇧⌘S)",
+    "zh-Hans": "切换为语义搜图 — 按画面描述查找素材 (⇧⌘S)"
+  },
+  "search.semantic_toggle.exit_help": {
+    "en": "Exit Semantic Search (⇧⌘S)",
+    "zh-Hans": "退出语义搜图 (⇧⌘S)"
+  },
+  "semantic.status.no_index": {
+    "en": "This library does not have a semantic index yet",
+    "zh-Hans": "当前资源库尚未建立语义索引"
+  },
+  "semantic.status.no_model": {
+    "en": "No local semantic search model installed",
+    "zh-Hans": "尚未安装语义搜索模型"
+  },
+  "tone.axis.high": {
+    "en": "High",
+    "zh-Hans": "高调"
+  },
+  "tone.axis.long": {
+    "en": "Long · Hard",
+    "zh-Hans": "长调 · 硬"
+  },
+  "tone.axis.low": {
+    "en": "Low",
+    "zh-Hans": "低调"
+  },
+  "tone.axis.medium_span": {
+    "en": "Medium",
+    "zh-Hans": "中跨度"
+  },
+  "tone.axis.mid": {
+    "en": "Mid",
+    "zh-Hans": "中调"
+  },
+  "tone.axis.short": {
+    "en": "Short · Soft",
+    "zh-Hans": "短调 · 柔"
+  },
+  "tone.cell.high_long": {
+    "en": "High-Long",
+    "zh-Hans": "高长调"
+  },
+  "tone.cell.high_mid": {
+    "en": "High-Mid",
+    "zh-Hans": "高中调"
+  },
+  "tone.cell.high_short": {
+    "en": "High-Short",
+    "zh-Hans": "高短调"
+  },
+  "tone.cell.low_long": {
+    "en": "Low-Long",
+    "zh-Hans": "低长调"
+  },
+  "tone.cell.low_mid": {
+    "en": "Low-Mid",
+    "zh-Hans": "低中调"
+  },
+  "tone.cell.low_short": {
+    "en": "Low-Short",
+    "zh-Hans": "低短调"
+  },
+  "tone.cell.mid_long": {
+    "en": "Mid-Long",
+    "zh-Hans": "中长调"
+  },
+  "tone.cell.mid_mid": {
+    "en": "Mid-Mid",
+    "zh-Hans": "中中调"
+  },
+  "tone.cell.mid_short": {
+    "en": "Mid-Short",
+    "zh-Hans": "中短调"
+  },
+  "tone.chroma.achromatic": {
+    "en": "B&W",
+    "zh-Hans": "黑白"
+  },
+  "tone.chroma.muted": {
+    "en": "Muted",
+    "zh-Hans": "淡雅"
+  },
+  "tone.chroma.natural": {
+    "en": "Natural",
+    "zh-Hans": "自然"
+  },
+  "tone.chroma.vivid": {
+    "en": "Vivid",
+    "zh-Hans": "浓郁"
+  },
+  "tone.cond.prop.black_lifted": {
+    "en": "Matte Lifted Blacks",
+    "zh-Hans": "胶片抬黑"
+  },
+  "tone.cond.prop.color_chroma": {
+    "en": "OKLCH Chroma (%)",
+    "zh-Hans": "OKLCH 彩度 (%)"
+  },
+  "tone.cond.prop.color_hue": {
+    "en": "OKLCH Hue (°)",
+    "zh-Hans": "OKLCH 色相 (°)"
+  },
+  "tone.cond.prop.color_temp": {
+    "en": "Color Temperature",
+    "zh-Hans": "色温冷暖"
+  },
+  "tone.cond.prop.split_tone": {
+    "en": "Split-Toning",
+    "zh-Hans": "分离色调"
+  },
+  "tone.cond.prop.tone_class": {
+    "en": "Photographic Tone",
+    "zh-Hans": "摄影影调"
+  },
+  "tone.cond.prop.tone_contrast": {
+    "en": "Tone Contrast (ΔL %)",
+    "zh-Hans": "影调反差 (ΔL %)"
+  },
+  "tone.cond.prop.tone_key": {
+    "en": "Luminance Key (%)",
+    "zh-Hans": "影调明暗 (Key %)"
+  },
+  "tone.custom_region": {
+    "en": "Custom Range",
+    "zh-Hans": "连续选区"
+  },
+  "tone.density.exact_progress_fmt": {
+    "en": "Exact %lld%%",
+    "zh-Hans": "精确 %lld%%"
+  },
+  "tone.hint.matrix": {
+    "en": "Click a cell to snap · Drag to draw a continuous tone region",
+    "zh-Hans": "点按九宫格精确筛选 · 拖拽拉选连续影调区间"
+  },
+  "tone.inspector.filter_cell_help": {
+    "en": "Click to filter by this photographic tone",
+    "zh-Hans": "点按按此影调筛选素材"
+  },
+  "tone.inspector.find_similar": {
+    "en": "Similar Tone",
+    "zh-Hans": "同影调"
+  },
+  "tone.inspector.find_similar_help": {
+    "en": "Find assets with a matching luminance histogram curve (1D-EMD)",
+    "zh-Hans": "按 1D-EMD 直方图曲线查找相近影调素材"
+  },
+  "tone.inspector.metrics_fmt": {
+    "en": "Key %lld%% · ΔL %lld%%",
+    "zh-Hans": "明暗 %lld%% · 反差 %lld%%"
+  },
+  "tone.inspector.zones": {
+    "en": "S/M/H",
+    "zh-Hans": "暗/中/亮"
+  },
+  "tone.pill.combined_label": {
+    "en": "Tone / Color",
+    "zh-Hans": "光影 / 色彩"
+  },
+  "tone.pill.help": {
+    "en": "Photographic Tone Matrix & OKLCH Vectorscope Filter",
+    "zh-Hans": "摄影影调矩阵与 OKLCH 矢量示波器筛选"
+  },
+  "tone.pill.label": {
+    "en": "Tone",
+    "zh-Hans": "影调"
+  },
+  "tone.readout.range_fmt": {
+    "en": "%@ · Key %lld–%lld%% · ΔL %lld–%lld%%",
+    "zh-Hans": "%@ · 明暗 %lld–%lld%% · 反差 %lld–%lld%%"
+  },
+  "tone.reset": {
+    "en": "Reset",
+    "zh-Hans": "重置"
+  },
+  "tone.similar.action": {
+    "en": "Find Similar Tone Curve",
+    "zh-Hans": "按选中样片找同影调"
+  },
+  "tone.similar.banner_locked_fmt": {
+    "en": "Similar Tone + Color (%lld items)",
+    "zh-Hans": "同影调 + 同色调（共 %lld 项）"
+  },
+  "tone.similar.banner_tone_fmt": {
+    "en": "Similar Tone Curve · 1D-EMD (%lld items)",
+    "zh-Hans": "相近影调曲线 · 1D-EMD（共 %lld 项）"
+  },
+  "tone.similar.lock_color": {
+    "en": "Lock Color",
+    "zh-Hans": "锁色调"
+  },
+  "tone.similar.none_found": {
+    "en": "No assets with a matching tone curve found",
+    "zh-Hans": "未找到影调曲线相近的素材"
+  },
+  "tone.special.bimodal": {
+    "en": "Full-Range / Bimodal",
+    "zh-Hans": "全长调 / 剪影"
+  },
+  "tone.special.bimodal_short": {
+    "en": "Bimodal",
+    "zh-Hans": "双峰全长"
+  },
+  "tone.special.black_lifted": {
+    "en": "Lifted Blacks",
+    "zh-Hans": "胶片抬黑"
+  },
+  "tone.special.black_solid": {
+    "en": "Solid Blacks",
+    "zh-Hans": "实黑 / 未抬黑"
+  },
+  "tone.split.cool_shadow": {
+    "en": "Cool Shadow",
+    "zh-Hans": "冷暗部"
+  },
+  "tone.split.duotone": {
+    "en": "Duotone",
+    "zh-Hans": "双色调"
+  },
+  "tone.split.none": {
+    "en": "None",
+    "zh-Hans": "无分离"
+  },
+  "tone.split.section_title": {
+    "en": "Split-Toning (Shadow / Highlight)",
+    "zh-Hans": "分离色调（暗部 / 高光）"
+  },
+  "tone.split.teal_orange": {
+    "en": "Teal & Orange",
+    "zh-Hans": "青橙电影"
+  },
+  "tone.split.warm_highlight": {
+    "en": "Warm Highlight",
+    "zh-Hans": "暖高光"
+  },
+  "tone.tab.color": {
+    "en": "Color",
+    "zh-Hans": "色彩"
+  },
+  "tone.tab.tone": {
+    "en": "Tone",
+    "zh-Hans": "影调"
+  },
+  "tone.temp.cool": {
+    "en": "Cool",
+    "zh-Hans": "冷调"
+  },
+  "tone.temp.label": {
+    "en": "Temperature",
+    "zh-Hans": "色温倾向"
+  },
+  "tone.temp.neutral": {
+    "en": "Neutral",
+    "zh-Hans": "中性"
+  },
+  "tone.temp.warm": {
+    "en": "Warm",
+    "zh-Hans": "暖调"
+  },
+  "tone.tol.broad": {
+    "en": "Broad",
+    "zh-Hans": "宽容"
+  },
+  "tone.tol.standard": {
+    "en": "Standard",
+    "zh-Hans": "标准"
+  },
+  "tone.tol.strict": {
+    "en": "Strict",
+    "zh-Hans": "精确"
+  },
+  "tone.tol.title": {
+    "en": "Boundary Tolerance",
+    "zh-Hans": "边界宽容度"
+  },
+  "tone.vectorscope.bw_active": {
+    "en": "Selected: B&W / Achromatic Core",
+    "zh-Hans": "已选：黑白 / 无彩核心"
+  },
+  "tone.vectorscope.hint": {
+    "en": "Center B&W · Mid Muted · Outer Vivid · Click or drag to select",
+    "zh-Hans": "圆心黑白 · 中环淡雅 · 外环浓郁 · 点按或拖拽选区"
+  },
+  "tone.vectorscope.hue_fmt": {
+    "en": "Hue %lld° ±%lld°",
+    "zh-Hans": "色相 %lld° ±%lld°"
+  },
+  "tone.vectorscope.span": {
+    "en": "Hue Sector Width",
+    "zh-Hans": "色相扇区宽度"
+  },
+  "tone.vectorscope.title": {
+    "en": "OKLCH Vectorscope",
+    "zh-Hans": "OKLCH 矢量示波器"
+  },
+  "cull.advance.off": {
+    "en": "Manual",
+    "zh-Hans": "手动前进"
+  },
+  "cull.advance.rating": {
+    "en": "After Rating",
+    "zh-Hans": "评分后前进"
+  },
+  "cull.advance.flag": {
+    "en": "After Flag",
+    "zh-Hans": "标记后前进"
+  },
+  "viewopt.cull_auto_advance.help": {
+    "en": "Choose After Rating for 1–5, or After Flag to rate and then press P/X on the same item. Caps Lock enables rating advance in Manual mode.",
+    "zh-Hans": "连续打分选评分后前进（1–5）。同一张先评分再按 P/X，选标记后前进。手动模式下打开 Caps Lock 可临时按评分前进。"
+  },
+  "viewopt.cull_session_bar": {
+    "en": "Show Quick Cull Bar",
+    "zh-Hans": "显示快速审片栏"
+  },
+  "viewopt.cull_session_bar.help": {
+    "en": "Show Pick, Reject, and Unflagged counts plus safe Reject cleanup at the top of the canvas",
+    "zh-Hans": "在画布顶部显示精选 / 淘汰 / 未标记计数与一键清理淘汰项"
+  },
+  "viewopt.xray_sticky": {
+    "en": "Keep Card X-Ray Visible (Hold ⌥)",
+    "zh-Hans": "常驻透视卡片信息（按住 ⌥）"
+  },
+  "viewopt.xray_sticky.help": {
+    "en": "Hold ⌥ anytime to inspect lineage links, quality, C2PA, and versions, or keep it pinned here",
+    "zh-Hans": "按住 ⌥ 键随时透视血缘连线、画质、C2PA 与版本数，也可在此常驻开启"
+  }
+}

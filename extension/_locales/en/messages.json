@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Save web images, MSE video frames + timestamps, full-page scroll & region screenshots, Reader Clean Markdown, offline web archives, color palettes, and clips to local Trove (21 site adapters + offline queue).",
+    "message": "Save web images, HD video frames with timestamps, full-page & region screenshots, clean Markdown articles, offline web archives, color palettes, and clips to local Trove.",
     "description": "Extension description"
   },
   "actionDefaultTitle": {
@@ -92,8 +92,8 @@
     "description": "Connected to local Trove server"
   },
   "connAuthRequired": {
-    "message": "Pairing Token Required (X-Trove-Token)",
-    "description": "Token authentication required"
+    "message": "Pairing Required (6-Digit PIN)",
+    "description": "Pairing authentication required"
   },
   "connNotRunning": {
     "message": "Local Trove not running (scanned 8770–8779)",
@@ -176,7 +176,7 @@
     "description": "Clear queue button"
   },
   "cfgSummary": {
-    "message": "Connection & Pairing (Auto 8770–8779 / Token)",
+    "message": "Connection & Pairing (6-Digit PIN / 8770–8779)",
     "description": "Connection settings summary"
   },
   "cfgPort": {
@@ -308,8 +308,8 @@
     "description": "Invalid port range error"
   },
   "tipTokenHint": {
-    "message": "Enter the local pairing token from Trove Settings → Capture & Watch below",
-    "description": "Token setup hint in popup"
+    "message": "Click “Request 6-Digit PIN” below, or enter the code from Trove Settings → Capture & Watch",
+    "description": "Pairing setup hint in popup"
   },
   "togDefaultTitle": {
     "message": "Toggle collector",
@@ -328,11 +328,11 @@
     "description": "Bookmark button tooltip"
   },
   "btnArchivePageTitle": {
-    "message": "Offline web archive (CSS bg/fonts inlined, scripts stripped, max 12 MiB)",
+    "message": "Offline web archive (scripts stripped, max 12 MiB)",
     "description": "Web archive button tooltip"
   },
   "btnExtractPaletteTitle": {
-    "message": "6-color viewport clustering + :root CSS variables",
+    "message": "Extract 6 dominant colors and CSS variables",
     "description": "Palette button tooltip"
   },
   "siteDragTogTitle": {
@@ -344,7 +344,7 @@
     "description": "Port input placeholder"
   },
   "cfgTokenPlaceholder": {
-    "message": "Optional, only needed when auth is enabled",
+    "message": "Optional manual token (only if needed)",
     "description": "Token input placeholder"
   },
   "footShortcutsLabel": {
@@ -376,8 +376,8 @@
     "description": "Failed queue item count"
   },
   "queueSpaceNotice": {
-    "message": "Queue space notice",
-    "description": "Queue storage space notice"
+    "message": "Queue notice",
+    "description": "Queue warning title"
   },
   "queueLatestFailure": {
     "message": "Latest error: $1$2",
@@ -424,7 +424,7 @@
     "description": "Site drag re-enabled confirmation"
   },
   "compatLegacy": {
-    "message": "Legacy server: standard URL capture & tag autocomplete work; direct upload & duplicate check require Trove Native v0.8.0+",
+    "message": "Legacy server: standard URL capture & tag autocomplete work; direct upload & duplicate check require Trove v0.8.0+",
     "description": "Compatibility notice for legacy server"
   },
   "compatOldServer": {
@@ -444,11 +444,11 @@
     "description": "Error when Trove is not running after port scan"
   },
   "errTokenNeedValid": {
-    "message": "A valid X-Trove-Token is required (configure it in the extension popup)",
+    "message": "Pairing required — pair with a 6-digit PIN in the extension popup",
     "description": "Missing token API error"
   },
   "errTokenInvalid": {
-    "message": "Invalid or missing pairing token (enter X-Trove-Token in the extension popup)",
+    "message": "Pairing code is invalid or missing — pair with a 6-digit PIN in the extension popup",
     "description": "Invalid token 401 error"
   },
   "queueDefaultUploadTitle": {
@@ -496,7 +496,7 @@
     "description": "Upload exceeds 16 MiB error"
   },
   "errUploadUnsupported": {
-    "message": "Local Trove does not support direct Blob/screenshot uploads (upgrade to Trove v0.8.0+)",
+    "message": "Local Trove does not support direct screenshot uploads (upgrade to Trove v0.8.0+)",
     "description": "Upload endpoint unsupported error"
   },
   "assetDefaultTitle": {
@@ -600,8 +600,8 @@
     "description": "Non-HTTP fetch error"
   },
   "errFetchSwFailed": {
-    "message": "Service Worker image fetch failed",
-    "description": "SW image fetch network error"
+    "message": "Unable to fetch image from page",
+    "description": "Background image fetch network error"
   },
   "errFetchTooLarge": {
     "message": "Image exceeds the 15 MiB fetch limit",
@@ -788,8 +788,8 @@
     "description": "Toast when box-select matches nothing"
   },
   "errBlobRead": {
-    "message": "Failed to read image Blob",
-    "description": "FileReader blob error"
+    "message": "Failed to read image data",
+    "description": "Image data read error"
   },
   "errInvalidMedia": {
     "message": "Invalid media source",
@@ -816,7 +816,7 @@
     "description": "Drag panel connecting status"
   },
   "dragAuthRequired": {
-    "message": "Pairing token required — enter Token in popup",
+    "message": "Pairing required — enter 6-digit PIN in popup",
     "description": "Drag panel auth required status"
   },
   "dragOfflineHint": {
@@ -880,7 +880,7 @@
     "description": "Batch modal close button tooltip"
   },
   "batchClickThumbTip": {
-    "message": "Click thumbnails to toggle selection",
+    "message": "Click to select · Shift-click range · ⌘↩ Save",
     "description": "Batch modal selection tip"
   },
   "batchDupFoundTip": {
@@ -948,7 +948,7 @@
     "description": "Popup button: extract clean Reader Markdown"
   },
   "btnReaderMarkdownTitle": {
-    "message": "Extract clean Reader Markdown article for FTS5/AI",
+    "message": "Save clean article Markdown for search",
     "description": "Popup button tooltip: Reader Markdown"
   },
   "tagFullPage": {
@@ -1078,5 +1078,249 @@
   "toastReaderFailed": {
     "message": "Reader Markdown failed: $1",
     "description": "Toast when Reader Markdown fails"
+  },
+  "errPairUnsupported": {
+    "message": "Local Trove does not support 6-digit PIN pairing yet (enter token manually)",
+    "description": "Error when older Trove lacks /api/pair endpoints"
+  },
+  "errPairRequestFailed": {
+    "message": "Unable to request pairing PIN from local Trove",
+    "description": "Error requesting pairing PIN"
+  },
+  "errPairInvalidPinFormat": {
+    "message": "Enter the 6-digit pairing PIN shown in Trove",
+    "description": "Validation error for malformed PIN input"
+  },
+  "errPairLocked": {
+    "message": "Too many failed PIN attempts — request a new PIN in Trove",
+    "description": "HTTP 429 PIN lock error"
+  },
+  "errPairExpired": {
+    "message": "Pairing PIN expired — request a new 6-digit PIN",
+    "description": "Expired pairing PIN error"
+  },
+  "errPairInvalidPin": {
+    "message": "Invalid or expired 6-digit PIN",
+    "description": "Incorrect pairing PIN error"
+  },
+  "errPairMissingToken": {
+    "message": "Pairing succeeded but no token was returned",
+    "description": "Unexpected empty token after pair exchange"
+  },
+  "errSimilarNoInput": {
+    "message": "No image URL or text query available for similarity lookup",
+    "description": "Missing input for /api/v1/similar"
+  },
+  "errSimilarUnsupported": {
+    "message": "Reverse visual similarity requires Trove v1.0+",
+    "description": "Older server lacking /api/v1/similar"
+  },
+  "errSimilarFailed": {
+    "message": "Similarity check failed",
+    "description": "Generic reverse similarity lookup error"
+  },
+  "errSimilarHttpOnly": {
+    "message": "Reverse similarity check only supports http/https pages",
+    "description": "Restricted non-HTTP page similarity check error"
+  },
+  "errSimilarCannotRun": {
+    "message": "Unable to check similar assets on this page (refresh and try again)",
+    "description": "Content script unreachable for similarity check"
+  },
+  "tagWebAnnotation": {
+    "message": "web-annotation",
+    "description": "Auto tag for W3C Web Annotation clips"
+  },
+  "errAnnotationHttpOnly": {
+    "message": "Page highlights only support http/https pages",
+    "description": "Non-HTTP page highlight error"
+  },
+  "errAnnotationCannotRun": {
+    "message": "Unable to save page highlight here (refresh and try again)",
+    "description": "Content script unreachable for page highlight"
+  },
+  "errAnnotationNoResponse": {
+    "message": "No response from Web Annotation",
+    "description": "Empty reply from Web Annotation handler"
+  },
+  "errAnnotationModuleMissing": {
+    "message": "Web Annotation module not loaded",
+    "description": "Reader/Annotation module missing"
+  },
+  "errAnnotationEmpty": {
+    "message": "Select text or open an article page to save a highlight",
+    "description": "Empty selection/page for page highlight"
+  },
+  "toastAnnotationSaved": {
+    "message": "Saved page highlight to Trove",
+    "description": "Toast after saving page highlight"
+  },
+  "toastAnnotationSavedUri": {
+    "message": "Saved page highlight · Link ready",
+    "description": "Toast after saving page highlight with Canonical URI"
+  },
+  "toastAnnotationFailed": {
+    "message": "Page highlight failed: $1",
+    "description": "Toast when page highlight fails"
+  },
+  "menuFindSimilar": {
+    "message": "Find Visual Similar in Trove",
+    "description": "Context menu item to run /api/v1/similar"
+  },
+  "menuWebAnnotation": {
+    "message": "Save Page Highlight",
+    "description": "Context menu item to clip page highlight"
+  },
+  "btnCopyUriShort": {
+    "message": "Copy URI",
+    "description": "Short button label to copy Canonical URI"
+  },
+  "toastCanonicalUriCopied": {
+    "message": "Copied Canonical URI",
+    "description": "Toast when trove://a/... URI is copied"
+  },
+  "dragSimilarExact": {
+    "message": "Already in library: $1",
+    "description": "Pre-collect exact match hint in drag panel"
+  },
+  "dragSimilarHit": {
+    "message": "Similar in library: $1 ($2%)",
+    "description": "Pre-collect reverse visual similarity hint in drag panel"
+  },
+  "similarOverlayTitle": {
+    "message": "Similar Assets in Trove",
+    "description": "Title of reverse similarity results card"
+  },
+  "similarNoMatches": {
+    "message": "No similar non-private assets found in your active library",
+    "description": "Empty state when /api/v1/similar finds no hits"
+  },
+  "btnWebAnnotation": {
+    "message": "Page Highlight",
+    "description": "Popup button to capture Web Annotation excerpt"
+  },
+  "btnWebAnnotationTitle": {
+    "message": "Save selected text or page excerpt with source link",
+    "description": "Tooltip for Page Highlight button"
+  },
+  "btnFindSimilar": {
+    "message": "Find Similar",
+    "description": "Popup button to check similar assets before collecting"
+  },
+  "btnFindSimilarTitle": {
+    "message": "Check Trove for visually or semantically similar assets before collecting",
+    "description": "Tooltip for Find Similar button"
+  },
+  "lastUriLabel": {
+    "message": "Last Canonical URI",
+    "description": "Label above last collected Canonical URI bar"
+  },
+  "btnCopyCanonicalUri": {
+    "message": "Copy URI",
+    "description": "Button to copy last Canonical URI"
+  },
+  "cfgPinLabel": {
+    "message": "6-Digit PIN",
+    "description": "Label for 6-digit pairing PIN input"
+  },
+  "cfgPinPlaceholder": {
+    "message": "000000",
+    "description": "Placeholder for 6-digit PIN input"
+  },
+  "cfgPinRequest": {
+    "message": "Request 6-Digit PIN",
+    "description": "Button to trigger POST /api/pair/request"
+  },
+  "cfgPinPair": {
+    "message": "Pair",
+    "description": "Button to exchange 6-digit PIN for token"
+  },
+  "cfgPinHintIdle": {
+    "message": "Pair securely with a 6-digit PIN on this Mac—no manual token copy needed.",
+    "description": "Default helper text for PIN pairing section"
+  },
+  "cfgPinRequestedHint": {
+    "message": "PIN shown in Trove (valid $1s). Enter the 6 digits above.",
+    "description": "Helper text after requesting a 6-digit PIN"
+  },
+  "cfgPinPairedOk": {
+    "message": "Paired with local Trove",
+    "description": "Success message after PIN pairing completes"
+  },
+  "popupSimilarChecking": {
+    "message": "Checking Trove for similar assets…",
+    "description": "Loading tip when running similarity lookup from popup"
+  },
+  "popupSimilarFound": {
+    "message": "Similar in Trove ($1)",
+    "description": "Heading showing count of similar matches in popup"
+  },
+  "closeSimilarLabel": {
+    "message": "Close",
+    "description": "Accessible label and tooltip for closing similar assets overlay"
+  },
+  "btnLaunchTrove": {
+    "message": "Launch Trove",
+    "description": "Button to open Trove app when offline"
+  },
+  "offlineBannerHint": {
+    "message": "Captures save to your offline queue automatically.",
+    "description": "Reassurance message when Trove is not running"
+  },
+  "moreToolsSummary": {
+    "message": "More Page Tools",
+    "description": "Disclosure summary for secondary page capture tools"
+  },
+  "queueClearConfirm": {
+    "message": "Confirm Clear?",
+    "description": "Second-step confirmation label for clearing offline queue"
+  },
+  "btnOpenInTrove": {
+    "message": "Open",
+    "description": "Button to open a trove:// asset URI directly in Trove"
+  },
+  "batchIncludeDup": {
+    "message": "Include In Library",
+    "description": "Batch toggle to re-select duplicate items already in library"
+  },
+  "batchDupAutoSkippedTip": {
+    "message": "Auto-skipped $1 already in library · Shift-click range · ⌘↩ Save",
+    "description": "Batch modal tip after auto-skipping duplicates"
+  },
+  "captureRefreshFailed": {
+    "message": "Saved. Refresh Trove to see the capture. Do not submit it again."
+  },
+  "queueNoSpace": {
+    "message": "Queue full. No captures were removed. Retry or remove an item to make space."
+  },
+  "queueOtherLibrary": {
+    "message": "Library changed. Choose a new destination or reopen the original library."
+  },
+  "queueUnavailable": {
+    "message": "Capture unavailable. Capture it again."
+  },
+  "queuePending": {
+    "message": "Waiting to send"
+  },
+  "queueUpdated": {
+    "message": "Queue updated"
+  },
+  "queueTitle": {
+    "message": "Title"
+  },
+  "queueKeep": {
+    "message": "Keep original destination"
+  },
+  "queueEdit": {
+    "message": "Save edits"
+  },
+  "queueRetryOne": {
+    "message": "Retry this item"
+  },
+  "queueRemove": {
+    "message": "Remove"
+  },
+  "queueRemoveConfirm": {
+    "message": "Remove this capture?"
   }
 }

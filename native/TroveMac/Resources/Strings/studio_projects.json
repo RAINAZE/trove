@@ -1,0 +1,166 @@
+{
+  "studio.boardChanges": {
+    "en": "Changed or missing boards kept as fixed asset lists",
+    "zh-Hans": "以下数量的情绪板已变化或缺失，原有素材将作为固定成员保留"
+  },
+  "studio.reviewConflict": {
+    "en": "Another window changed this review. Check its latest decisions and retry.",
+    "zh-Hans": "其他窗口已更改此审片任务。请核对最新决定后重试。"
+  },
+  "studio.conflictReload": {
+    "en": "Another window changed the project. Its latest version has been reloaded. Please retry your edit.",
+    "zh-Hans": "其他窗口修改了项目，已重新加载最新记录。请重试这次编辑。"
+  },
+  "studio.title": {
+    "en": "Projects and reviews",
+    "zh-Hans": "项目与审片"
+  },
+  "studio.intro": {
+    "en": "Create a project to connect lists, saved searches, reviews and boards.",
+    "zh-Hans": "新建项目，关联名单、动态查询、审片和情绪板。"
+  },
+  "studio.newProject": {
+    "en": "Project name",
+    "zh-Hans": "项目名称"
+  },
+  "studio.import": {
+    "en": "Import project…",
+    "zh-Hans": "导入项目…"
+  },
+  "studio.export": {
+    "en": "Export project…",
+    "zh-Hans": "导出项目…"
+  },
+  "studio.done": {
+    "en": "Done",
+    "zh-Hans": "完成"
+  },
+  "studio.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "studio.overview": {
+    "en": "Overview",
+    "zh-Hans": "概览"
+  },
+  "studio.reviews": {
+    "en": "Review tasks",
+    "zh-Hans": "审片任务"
+  },
+  "studio.inbox": {
+    "en": "Smart inbox",
+    "zh-Hans": "智能收件箱"
+  },
+  "studio.archive": {
+    "en": "Archive",
+    "zh-Hans": "归档"
+  },
+  "studio.restore": {
+    "en": "Restore",
+    "zh-Hans": "恢复"
+  },
+  "studio.remove": {
+    "en": "Delete project",
+    "zh-Hans": "删除项目"
+  },
+  "studio.removeHelp": {
+    "en": "Remove the project record. Assets, boards and review tasks are kept.",
+    "zh-Hans": "仅删除项目记录，保留素材、情绪板和审片任务。"
+  },
+  "studio.allTasks": {
+    "en": "All review tasks",
+    "zh-Hans": "全部审片任务"
+  },
+  "studio.output": {
+    "en": "Delivery requirements",
+    "zh-Hans": "交付规格与要求"
+  },
+  "studio.show": {
+    "en": "Browse",
+    "zh-Hans": "浏览素材"
+  },
+  "studio.deliver": {
+    "en": "Delivery",
+    "zh-Hans": "交付"
+  },
+  "studio.boards": {
+    "en": "Mood boards",
+    "zh-Hans": "情绪板"
+  },
+  "studio.open": {
+    "en": "Open",
+    "zh-Hans": "打开"
+  },
+  "studio.selection": {
+    "en": "Review selection",
+    "zh-Hans": "审片选区"
+  },
+  "studio.results": {
+    "en": "Review current results",
+    "zh-Hans": "审片当前结果"
+  },
+  "studio.fromProject": {
+    "en": "Review project",
+    "zh-Hans": "审片项目"
+  },
+  "studio.review": {
+    "en": "Review",
+    "zh-Hans": "审片"
+  },
+  "studio.round": {
+    "en": "Round",
+    "zh-Hans": "轮次"
+  },
+  "studio.copy": {
+    "en": "Copy",
+    "zh-Hans": "副本"
+  },
+  "studio.apply": {
+    "en": "Apply to library",
+    "zh-Hans": "应用到资源库"
+  },
+  "studio.difference": {
+    "en": "Library → Task",
+    "zh-Hans": "资源库 → 本次审片"
+  },
+  "studio.conflicts": {
+    "en": "Include conflicts",
+    "zh-Hans": "包含冲突项"
+  },
+  "studio.untitled": {
+    "en": "Previous review",
+    "zh-Hans": "原有审片"
+  },
+  "studio.wrongLibrary": {
+    "en": "This project requires the same library and a supported file version.",
+    "zh-Hans": "请使用同一资源库和受支持的项目文件版本。"
+  },
+  "studio.missing": {
+    "en": "Unavailable assets",
+    "zh-Hans": "缺失或不可用的素材"
+  },
+  "studio.invalid": {
+    "en": "Unavailable searches",
+    "zh-Hans": "失效查询"
+  },
+  "studio.duplicate": {
+    "en": "A matching project exists. This will create a separate copy.",
+    "zh-Hans": "已有同名或相同项目，导入将生成独立副本。"
+  },
+  "studio.current": {
+    "en": "Current results",
+    "zh-Hans": "当前成员"
+  },
+  "studio.added": {
+    "en": "New results",
+    "zh-Hans": "仅新增项"
+  },
+  "studio.confirm": {
+    "en": "Confirm processed",
+    "zh-Hans": "确认处理完成"
+  },
+  "studio.more": {
+    "en": "Load more",
+    "zh-Hans": "加载更多"
+  }
+}

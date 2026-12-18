@@ -123,9 +123,9 @@ private final class AudioStripWaveformView: NSView, NSDraggingSource {
         let usable = max(1, bounds.width - inset * 2)
         let x1 = inset + CGFloat(range.lowerBound) * usable
         let x2 = inset + CGFloat(range.upperBound) * usable
-        let badgeW: CGFloat = min(max(36, x2 - x1), 82)
+        let badgeW: CGFloat = min(max(76, x2 - x1), 96)
         let badgeX = min(bounds.width - inset - badgeW, max(inset, (x1 + x2 - badgeW) * 0.5))
-        return NSRect(x: badgeX, y: 2, width: badgeW, height: 15)
+        return NSRect(x: badgeX, y: 2, width: badgeW, height: 20)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -137,14 +137,8 @@ private final class AudioStripWaveformView: NSView, NSDraggingSource {
         isDraggingSliceOut = false
         AudioHoverPreviewController.shared.cancelHover(fadeOut: false)
 
-        // Clicking inside an existing I..O drag badge or Option-dragging inside selection starts WAV drag-out.
         if let range = selectionRange {
-            let inHandle = dragHandleRect(for: range).insetBy(dx: -4, dy: -2).contains(pt)
-            let inRangeWithOpt = event.modifierFlags.contains(.option) && range.contains(frac)
-            if inHandle || inRangeWithOpt {
-                isDraggingSliceOut = true
-                return
-            }
+            isDraggingSliceOut = dragHandleRect(for: range).contains(pt)
         }
     }
 
@@ -154,8 +148,10 @@ private final class AudioStripWaveformView: NSView, NSDraggingSource {
         let dx = abs(pt.x - startPt.x)
         let dy = abs(pt.y - startPt.y)
 
-        // Start NSFilePromiseProvider WAV slice drag when dragging from slice handle or dragging vertically out of an existing slice.
-        if isDraggingSliceOut || (selectionRange != nil && !isSelectingRange && dy > 10 && dy > dx * 1.4 && (selectionRange?.contains(dragStartFrac) == true)) {
+        // The badge is the only WAV drag source. A vertical drag over the
+        // waveform never becomes an export gesture.
+        if isDraggingSliceOut {
+            guard dx >= 3 || dy >= 3 else { return }
             if let range = selectionRange, durationSec > 0.05 {
                 let inSec = range.lowerBound * durationSec
                 let outSec = range.upperBound * durationSec
@@ -172,14 +168,19 @@ private final class AudioStripWaveformView: NSView, NSDraggingSource {
                     return
                 }
             }
+            return
         }
 
+        if dy > 4 && dy > dx && !isSelectingRange {
+            dragStartPoint = nil
+            return
+        }
         if dx >= 4.0 {
-            isSelectingRange = true
             let curFrac = normalizedFraction(forX: pt.x)
             let lo = min(dragStartFrac, curFrac)
             let hi = max(dragStartFrac, curFrac)
-            if hi - lo >= 0.01 {
+            if (hi - lo) * durationSec > 0.02 {
+                isSelectingRange = true
                 let nextRange = lo...hi
                 selectionRange = nextRange
                 onSelectionChanged?(nextRange)
@@ -188,6 +189,7 @@ private final class AudioStripWaveformView: NSView, NSDraggingSource {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard dragStartPoint != nil else { return }
         defer {
             dragStartPoint = nil
             isSelectingRange = false
@@ -356,11 +358,9 @@ private final class AudioStripPlayCellView: NSTableCellView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        focusRingType = .none
         playButton.translatesAutoresizingMaskIntoConstraints = false
         playButton.isBordered = false
         playButton.bezelStyle = .regularSquare
-        playButton.focusRingType = .none
         playButton.target = self
         playButton.action = #selector(handleClick)
         playButton.wantsLayer = true
@@ -535,7 +535,7 @@ private final class AudioStripRowView: NSTableRowView {
     }
 }
 
-private final class AudioStripTableView: NSTableView {
+private final class AudioStripTableView: AssetDragTableView {
     weak var coordinator: AudioWaveformStripHostView?
     private var hoverTrackingArea: NSTrackingArea?
     private(set) var hoveredRow: Int = -1
@@ -699,7 +699,7 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
         [
             ColumnSpec(id: "play", title: "", width: 38, minW: 36, maxW: 42, sortKey: nil),
             ColumnSpec(id: "name", title: TroveL10n.t("audio.strip.col.name", fallback: "名称"), width: 220, minW: 150, maxW: 520, sortKey: "name"),
-            ColumnSpec(id: "waveform", title: TroveL10n.t("audio.strip.col.waveform", fallback: "波形 (拖选 I..O 可直接拖出 WAV)"), width: 320, minW: 180, maxW: 960, sortKey: nil),
+            ColumnSpec(id: "waveform", title: ClipText.t("column"), width: 320, minW: 180, maxW: 960, sortKey: nil),
             ColumnSpec(id: "duration", title: TroveL10n.t("audio.strip.col.duration", fallback: "时长"), width: 66, minW: 54, maxW: 96, sortKey: "duration"),
             ColumnSpec(id: "bpm", title: "BPM", width: 62, minW: 50, maxW: 92, sortKey: "bpm"),
             ColumnSpec(id: "key", title: TroveL10n.t("audio.strip.col.key", fallback: "调性"), width: 60, minW: 48, maxW: 90, sortKey: "key"),
@@ -1014,7 +1014,7 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
         {
             let lo = max(0, min(1, inPt / dur))
             let hi = max(0, min(1, outPt / dur))
-            if hi > lo + 0.005 {
+            if hi > lo {
                 let range = lo...hi
                 rowSelectionRanges[assetId] = range
                 cellForAsset?.waveformView.selectionRange = range
@@ -1044,7 +1044,7 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
             } else if let inPt = engine.effectiveRegionStart(), let outPt = engine.effectiveRegionEnd(), dur > 0, outPt > inPt {
                 let lo = max(0, min(1, inPt / dur))
                 let hi = max(0, min(1, outPt / dur))
-                if hi > lo + 0.005 {
+                if hi > lo {
                     let range = lo...hi
                     rowSelectionRanges[assetId] = range
                     wc.waveformView.selectionRange = range
@@ -1511,44 +1511,19 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-        guard let st = appState,
-              let lib = st.libHandle,
-              let info = brief(forRow: row),
+        guard let st = appState, let lib = st.libHandle else { return nil }
+        if self.tableView.usesBatchDrag {
+            return self.tableView.batchWriter(for: row, in: st, index: itemIdx(forRow:))
+        }
+        guard let info = brief(forRow: row),
               let path = lib.originalPath(itemIdx: info.idx) ?? lib.thumbPath(itemIdx: info.idx)
         else { return nil }
 
-        // Export active I..O WAV slice WITHOUT hijacking or interrupting currently playing AmbientAudioEngine track!
-        if !ICloudPlatformService.isDataless(path: path),
-           let range = rowSelectionRanges[info.brief.id],
-           let dur = info.brief.duration, dur > 0.05
-        {
-            let inSec = range.lowerBound * dur
-            let outSec = range.upperBound * dur
-            if outSec > inSec + 0.02 {
-                let engine = AmbientAudioEngine.shared
-                if engine.currentAssetId == info.brief.id {
-                    if let promise = engine.makeDragFilePromiseProvider(inSec: inSec, outSec: outSec) {
-                        return promise
-                    }
-                } else {
-                    let stems = cachedStemTracksOrScheduleLoad(forItemIdx: info.idx, item: info.brief, primaryPath: path)
-                    if let promise = engine.makeDragFilePromiseProvider(
-                        sourcePath: path,
-                        baseName: info.brief.name,
-                        inSec: inSec,
-                        outSec: outSec,
-                        stems: stems
-                    ) {
-                        return promise
-                    }
-                }
-            }
-        }
-
+        // Dragging a list row always carries the asset. Only the WAV badge carries a slice.
         let url = URL(fileURLWithPath: path)
         let pbItem = NSPasteboardItem()
         pbItem.setString(url.absoluteString, forType: .fileURL)
-        pbItem.setString(info.brief.id, forType: NSPasteboard.PasteboardType("com.trove.item-id"))
+        pbItem.setString(info.brief.id, forType: TroveDragPasteboardType.itemId)
         return pbItem
     }
 
@@ -2035,9 +2010,11 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
         let total = numberOfRows(in: tableView)
 
         // ↑ (126) / ↓ (125): Step row & immediately audition via AmbientAudioEngine (zero popup!)
-        if event.keyCode == 126 || event.keyCode == 125 {
+        let oneHanded = st.workbench.mode == .review && st.review.oneHanded
+        let rawKey = event.charactersIgnoringModifiers?.lowercased()
+        if event.keyCode == 126 || event.keyCode == 125 || (oneHanded && (rawKey == "q" || rawKey == "e")) {
             guard total > 0 else { return true }
-            let delta = (event.keyCode == 125) ? 1 : -1
+            let delta = (event.keyCode == 125 || rawKey == "e") ? 1 : -1
             let currentRow = tableView.selectedRow >= 0 ? tableView.selectedRow : (delta > 0 ? -1 : total)
             let nextRow = max(0, min(total - 1, currentRow + delta))
             tableView.selectRowIndexes(IndexSet(integer: nextRow), byExtendingSelection: false)
@@ -2088,7 +2065,8 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
             }
         }
 
-        if let ch = event.charactersIgnoringModifiers?.lowercased() {
+        if let rawKey {
+            let ch = oneHanded ? st.review.reviewKey(rawKey) : rawKey
             switch ch {
             case "l":
                 let eng = AmbientAudioEngine.shared
@@ -2099,15 +2077,13 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
             case "i":
                 let eng = AmbientAudioEngine.shared
                 if let activeId = eng.currentAssetId, !activeId.isEmpty, eng.duration > 0 {
-                    eng.inPoint = eng.currentTime
-                    if let out = eng.outPoint, out <= eng.currentTime { eng.outPoint = nil }
+                    eng.markAudioBoundary(end: false)
                     return true
                 }
             case "o":
                 let eng = AmbientAudioEngine.shared
                 if let activeId = eng.currentAssetId, !activeId.isEmpty, eng.duration > 0 {
-                    eng.outPoint = eng.currentTime
-                    if let inp = eng.inPoint, inp >= eng.currentTime { eng.inPoint = 0 }
+                    eng.markAudioBoundary(end: true)
                     return true
                 }
             case "0", "1", "2", "3", "4", "5":
@@ -2200,6 +2176,13 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
             trash.target = self
             trash.isEnabled = writable
             if !writable { trash.toolTip = roReason }
+
+            if st.canMoveInPlaceToSystemTrash && st.skipInPlaceHideConfirm {
+                let sysTrash = menu.addItem(withTitle: st.moveToSystemTrashActionTitle, action: #selector(ctxSystemTrash), keyEquivalent: "")
+                sysTrash.target = self
+                sysTrash.isEnabled = writable
+                if !writable { sysTrash.toolTip = roReason }
+            }
         }
         return menu
     }
@@ -2219,10 +2202,7 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
         AudioHoverPreviewController.shared.stopImmediately()
         AmbientAudioEngine.shared.pause()
         guard let st = appState else { return }
-        let selected = Array(st.selectedItemIndices.sorted().prefix(2))
-        if selected.count >= 2 {
-            st.compareItemIndices = selected
-        }
+        if st.selectedItemIndices.count >= 2 { st.startReview(.compare, slots: 2) }
     }
 
     @objc private func ctxReveal(_ sender: NSMenuItem) {
@@ -2233,6 +2213,7 @@ final class AudioWaveformStripHostView: NSView, NSTableViewDataSource, NSTableVi
 
     @objc private func ctxCopyPaths() { appState?.copySelectedFilePaths() }
     @objc private func ctxTrash() { appState?.moveSelectedToTrash() }
+    @objc private func ctxSystemTrash() { appState?.promptMoveSelectedToSystemTrash() }
     @objc private func ctxRestore() { appState?.restoreSelectedFromTrash() }
 }
 

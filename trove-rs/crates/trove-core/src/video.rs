@@ -347,7 +347,7 @@ pub fn probe_ebml_bytes(buf: &[u8]) -> Option<VideoProbe> {
                             out.has_alpha |= v_alpha;
                             if default_dur_ns > 0 && out.fps.is_none() {
                                 let fps = 1e9 / (default_dur_ns as f64);
-                                if (1.0..=240.0).contains(&fps) {
+                                if (1.0..=1000.0).contains(&fps) {
                                     out.fps = Some((fps * 100.0).round() / 100.0);
                                 }
                             }
@@ -358,7 +358,14 @@ pub fn probe_ebml_bytes(buf: &[u8]) -> Option<VideoProbe> {
                                     "V_AV1" => "av1".to_string(),
                                     "V_MPEG4/ISO/AVC" => "h264".to_string(),
                                     "V_MPEGH/ISO/HEVC" => "hevc".to_string(),
+                                    "V_MPEGI/ISO/VVC" => "vvc".to_string(),
                                     "V_PRORES" => "prores".to_string(),
+                                    "V_FFV1" => "ffv1".to_string(),
+                                    "V_MJPEG" => "mjpeg".to_string(),
+                                    "V_THEORA" => "theora".to_string(),
+                                    "V_MPEG2" => "mpeg2".to_string(),
+                                    "V_MPEG1" => "mpeg1".to_string(),
+                                    "V_MPEG4/ISO/ASP" | "V_MPEG4/ISO/SP" => "mpeg4".to_string(),
                                     _ => cid,
                                 };
                                 out.codec = Some(norm);
@@ -379,11 +386,14 @@ pub fn probe_ebml_bytes(buf: &[u8]) -> Option<VideoProbe> {
                                     let norm = match cid.as_str() {
                                         "A_OPUS" => "opus".to_string(),
                                         "A_VORBIS" => "vorbis".to_string(),
-                                        "A_AAC" | "A_AAC/MPEG4/LC" => "aac".to_string(),
+                                        "A_AAC" | "A_AAC/MPEG4/LC" | "A_AAC/MPEG4/SBR" => "aac".to_string(),
                                         "A_FLAC" => "flac".to_string(),
+                                        "A_ALAC" => "alac".to_string(),
                                         "A_MPEG/L3" => "mp3".to_string(),
                                         "A_AC3" => "ac3".to_string(),
                                         "A_EAC3" => "eac3".to_string(),
+                                        "A_TRUEHD" => "truehd".to_string(),
+                                        "A_DTS" | "A_DTS/EXPRESS" | "A_DTS/LOSSLESS" => "dts".to_string(),
                                         s if s.starts_with("A_PCM/") => "lpcm".to_string(),
                                         _ => cid.to_ascii_lowercase(),
                                     };
@@ -441,9 +451,45 @@ pub(crate) fn probe_video_reader<R: Read + Seek>(
         }
     }
     if n >= 4 && &head[0..4] == &[0x1A, 0x45, 0xDF, 0xA3] {
-        // MKV / WebM EBML header lives in first 256 KB
-        if let Some(buf) = read_range(r, 0, total.min(256 * 1024)) {
-            if let Some(mut vp) = probe_ebml_bytes(&buf) {
+        // MKV / WebM EBML header (check first 512 KiB; if Tracks/Info sit at tail, also follow SeekHead).
+        if let Some(buf) = read_range(r, 0, total.min(512 * 1024)) {
+            let mut vp_opt = probe_ebml_bytes(&buf);
+            // If Tracks lived after Cluster (or beyond 512 KiB, e.g. large font attachments),
+            // check the last 256 KiB tail window where muxers commonly place Tracks/Info.
+            if vp_opt.as_ref().is_none_or(|v| v.width == 0 || v.codec.is_none()) && total > 512 * 1024 {
+                let tail_start = total.saturating_sub(256 * 1024);
+                if let Some(tail) = read_range(r, tail_start, total) {
+                    if let Some(tpos) = tail.windows(4).position(|w| w == &[0x16, 0x54, 0xAE, 0x6B]) {
+                        let mut synth = Vec::with_capacity(16 + (tail.len() - tpos));
+                        synth.extend_from_slice(&[0x1A, 0x45, 0xDF, 0xA3, 0x80]); // empty EBML
+                        synth.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]); // Segment unknown len
+                        synth.extend_from_slice(&tail[tpos..]);
+                        if let Some(tail_vp) = probe_ebml_bytes(&synth) {
+                            match vp_opt.as_mut() {
+                                Some(vp) => {
+                                    if vp.width == 0 {
+                                        vp.width = tail_vp.width;
+                                        vp.height = tail_vp.height;
+                                        vp.resolution_width = tail_vp.resolution_width;
+                                        vp.resolution_height = tail_vp.resolution_height;
+                                    }
+                                    if vp.codec.is_none() { vp.codec = tail_vp.codec; }
+                                    if vp.fps.is_none() { vp.fps = tail_vp.fps; }
+                                    if vp.bit_depth.is_none() { vp.bit_depth = tail_vp.bit_depth; }
+                                    if vp.color_profile.is_none() { vp.color_profile = tail_vp.color_profile; }
+                                    if vp.hdr_transfer.is_none() { vp.hdr_transfer = tail_vp.hdr_transfer; }
+                                    vp.is_hdr |= tail_vp.is_hdr;
+                                    vp.has_alpha |= tail_vp.has_alpha;
+                                    if vp.has_audio.is_none() { vp.has_audio = tail_vp.has_audio; }
+                                    if vp.audio_codec.is_none() { vp.audio_codec = tail_vp.audio_codec; }
+                                }
+                                None => vp_opt = Some(tail_vp),
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(mut vp) = vp_opt {
                 if vp.bitrate_kbps.is_none() {
                     if let Some(d) = vp.duration.filter(|&d| d > 0.05) {
                         let br = ((total as f64 * 8.0) / (d * 1000.0)).round();
@@ -454,6 +500,43 @@ pub(crate) fn probe_video_reader<R: Read + Seek>(
                 }
                 return Some(vp);
             }
+        }
+    }
+    // IVF elementary video container ("DKIF", 32-byte header: FourCC AV01/VP90/VP80, w, h, fps)
+    if n >= 32 && &head[0..4] == b"DKIF" {
+        let w = u16::from_le_bytes([head[12], head[13]]) as u32;
+        let h = u16::from_le_bytes([head[14], head[15]]) as u32;
+        if w > 0 && h > 0 {
+            let rate = u32::from_le_bytes([head[16], head[17], head[18], head[19]]) as f64;
+            let scale = u32::from_le_bytes([head[20], head[21], head[22], head[23]]) as f64;
+            let num_frames = u32::from_le_bytes([head[24], head[25], head[26], head[27]]) as f64;
+            let fps = if rate > 0.0 && scale > 0.0 {
+                let f = rate / scale;
+                (1.0..=1000.0).contains(&f).then_some((f * 100.0).round() / 100.0)
+            } else {
+                None
+            };
+            let dur = fps
+                .filter(|&f| f > 0.0 && num_frames > 0.0)
+                .map(|f| num_frames / f)
+                .filter(|&d| d > 0.0 && d < MAX_DURATION);
+            let codec = match &head[8..12] {
+                b"AV01" => Some("av1".to_string()),
+                b"VP90" => Some("vp9".to_string()),
+                b"VP80" => Some("vp8".to_string()),
+                _ => None,
+            };
+            return Some(VideoProbe {
+                width: w,
+                height: h,
+                resolution_width: w,
+                resolution_height: h,
+                duration: dur,
+                codec,
+                fps,
+                has_audio: Some(false),
+                ..Default::default()
+            });
         }
     }
     if n >= 12 && &head[0..4] == b"RIFF" && &head[8..12] == b"AVI " {

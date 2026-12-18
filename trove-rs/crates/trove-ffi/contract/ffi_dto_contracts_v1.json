@@ -1,0 +1,597 @@
+{
+  "schemaVersion": 1,
+  "description": "Trove Rust <-> Swift FFI Wire DTO Contract SSoT (runtime round-trip golden tests in trove-ffi/tests/contract_golden.rs). Zero new C-ABI slots, zero third-party deps.",
+  "dtos": [
+    {
+      "name": "AgentLeaseRecord",
+      "surface": "workflow_get(\"agent_leases\") -> data.leases[] & workflow_get(\"agent_proposals\") -> data.leases[]",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-mcp/src/sandbox.rs",
+        "kind": "serde_struct",
+        "symbol": "AgentLeaseRecord",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Views/AgentProposalDiffSheet.swift",
+        "kind": "ffijson_reader",
+        "symbol": "AgentLeaseRecord"
+      },
+      "fields": {
+        "resourceKey": { "type": "string", "side": "both", "required": true },
+        "agentLabel": { "type": "string", "side": "both", "required": true },
+        "expiresAtMs": { "type": "int", "side": "both", "required": true },
+        "holderId": { "type": "string", "side": "rust_only", "required": true },
+        "reason": { "type": "string", "side": "rust_only", "required": true },
+        "acquiredAtMs": { "type": "int", "side": "rust_only", "required": true },
+        "remainingMs": { "type": "int", "side": "rust_only", "required": true },
+        "invalidatedByHuman": { "type": "bool", "side": "rust_only", "required": true }
+      }
+    },
+    {
+      "name": "AgentProposalRecord",
+      "surface": "workflow_get(\"agent_proposals\") -> data.proposals[]",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-mcp/src/sandbox.rs",
+        "kind": "serde_struct",
+        "symbol": "AgentProposalRecord",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Views/AgentProposalDiffSheet.swift",
+        "kind": "ffijson_reader",
+        "symbol": "AgentProposalRecord"
+      },
+      "fields": {
+        "id": { "type": "string", "side": "both", "required": true },
+        "libraryId": { "type": "string", "side": "both", "required": true },
+        "agentLabel": { "type": "string", "side": "both", "required": true },
+        "sessionId": { "type": "string", "side": "both", "required": true },
+        "capJti": { "type": "string", "side": "both", "required": true },
+        "status": { "type": "string", "side": "both", "required": true },
+        "summary": { "type": "string", "side": "both", "required": true },
+        "rationale": { "type": "string", "side": "both", "required": true },
+        "baseRev": { "type": "int", "side": "both", "required": true },
+        "createdAtMs": { "type": "int", "side": "both", "required": true },
+        "updatedAtMs": { "type": "int", "side": "both", "required": true },
+        "resolvedAtMs": { "type": "nullable_int", "side": "both", "required": false },
+        "feedback": { "type": "string", "side": "both", "required": true },
+        "undoSeq": { "type": "nullable_int", "side": "both", "required": false },
+        "affectedAssetIds": { "type": "array", "side": "both", "required": true },
+        "contactSheetIds": { "type": "array", "side": "both", "required": true },
+        "ops": { "type": "array", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "AssetPreservationRecord",
+      "surface": "workflow_get(\"preservation:<assetId>\") -> data.entries[] & workflow_mutate(\"preservation.record_scrub\") -> data.entries[]",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "serde_struct",
+        "symbol": "AssetPreservationRow",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "AssetPreservationRecord"
+      },
+      "fields": {
+        "assetId": { "type": "string", "side": "both", "required": true },
+        "memberId": { "type": "string", "side": "both", "required": true },
+        "preservationTier": { "type": "int", "side": "both", "required": true },
+        "lastScrubAtMs": { "type": "int", "side": "both", "required": true },
+        "lastScrubStatus": { "type": "string", "side": "both", "required": true },
+        "parityRelPath": { "type": "nullable_string", "side": "both", "required": false },
+        "parityRedundancy": { "type": "int", "side": "both", "required": true },
+        "c2paTrustStatus": { "type": "string", "side": "both", "required": true },
+        "c2paVerifiedAtMs": { "type": "int", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "AssetPreservationDetail",
+      "surface": "workflow_get(\"preservation:<assetId>\") -> data",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "json_builder",
+        "symbol": "load_asset_preservation_detail"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "AssetPreservationDetailRecord"
+      },
+      "fields": {
+        "assetId": { "type": "string", "side": "both", "required": true },
+        "entries": { "type": "array", "side": "both", "required": true },
+        "ext": { "type": "string", "side": "both", "required": true },
+        "hasSha256": { "type": "bool", "side": "both", "required": true },
+        "contentSha256Hex": { "type": "nullable_string", "side": "both", "required": false },
+        "formatObsolescence": { "type": "object", "side": "both", "required": true },
+        "c2paTrustStatus": { "type": "string", "side": "both", "required": true },
+        "lastScrubStatus": { "type": "string", "side": "both", "required": true },
+        "lastScrubAtMs": { "type": "int", "side": "both", "required": true }
+      },
+      "forbiddenFields": [
+        "preservationTier"
+      ]
+    },
+    {
+      "name": "AssetAppearancesDetail",
+      "surface": "workflow_get(\"asset_appearances:<assetId>\") -> data",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "serde_struct",
+        "symbol": "AssetAppearances",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "AssetAppearancesRecord"
+      },
+      "fields": {
+        "assetId": { "type": "string", "side": "both", "required": true },
+        "moodboards": { "type": "array", "side": "both", "required": true },
+        "visualTrails": { "type": "array", "side": "both", "required": true },
+        "assetRefs": { "type": "array", "side": "both", "required": true },
+        "assetLinks": { "type": "array", "side": "both", "required": true },
+        "filtered": { "type": "bool", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "AssetMoodboardAppearance",
+      "surface": "workflow_get(\"asset_appearances:<assetId>\") -> data.moodboards[]",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "serde_struct",
+        "symbol": "AssetMoodboardAppearance",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "AssetMoodboardAppearance"
+      },
+      "fields": {
+        "boardId": { "type": "string", "side": "both", "required": true },
+        "boardName": { "type": "string", "side": "both", "required": true },
+        "nodeId": { "type": "string", "side": "both", "required": true },
+        "kind": { "type": "string", "side": "both", "required": true },
+        "note": { "type": "string", "side": "both", "required": true },
+        "edgeCount": { "type": "int", "side": "both", "required": true },
+        "updatedAtMs": { "type": "int", "side": "both", "required": true }
+      },
+      "forbiddenFields": [
+        "frameTitle"
+      ]
+    },
+    {
+      "name": "WorkflowKvSection",
+      "surface": "workflow_get(\"kv:<section>\") -> data (e.g. kv:atlas_canvas_state, kv:workspace_presets)",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/read.rs",
+        "kind": "json_builder",
+        "symbol": "workflow_get_json"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Core/AtlasCanvasStore.swift",
+        "kind": "ffijson_reader",
+        "symbol": "fetchCanvasStateFromSQLite"
+      },
+      "fields": {
+        "section": { "type": "string", "side": "rust_only", "required": true },
+        "entries": { "type": "object", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "AtlasCanvasState",
+      "surface": "workflow_mutate(\"workflow_kv.set\", {section:\"atlas_canvas_state\", key:boardId, value:...}) <-> workflow_get(\"kv:atlas_canvas_state\") -> data.entries[boardId]",
+      "envelope": "kv_value",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/workflow.rs",
+        "kind": "kv_passthrough",
+        "symbol": "workflow_mutate_with_result_json"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Core/AtlasCanvasStore.swift",
+        "kind": "codable_struct",
+        "symbol": "AtlasCanvasStateDocument"
+      },
+      "fields": {
+        "camera": { "type": "nullable_object", "side": "swift_only", "required": false },
+        "landmarks": { "type": "array", "side": "swift_only", "required": true },
+        "anchorNodeIds": { "type": "array", "side": "swift_only", "required": true }
+      }
+    },
+    {
+      "name": "VisualTrailRecord",
+      "surface": "workflow_get(\"trails\") -> data.trails[]",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "serde_struct",
+        "symbol": "VisualTrailSummary",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "VisualTrailSummaryRecord"
+      },
+      "fields": {
+        "id": { "type": "string", "side": "both", "required": true },
+        "name": { "type": "string", "side": "both", "required": true },
+        "description": { "type": "string", "side": "both", "required": true },
+        "createdAtMs": { "type": "int", "side": "both", "required": true },
+        "updatedAtMs": { "type": "int", "side": "both", "required": true },
+        "stepCount": { "type": "int", "side": "both", "required": true },
+        "branchCount": { "type": "int", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "TrailStepRecord",
+      "surface": "workflow_get(\"trail:<trailId>\") -> data.steps[] & workflow_get(\"trail_steps:<trailId>\") -> data.steps[]",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "serde_struct",
+        "symbol": "TrailStepRow",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "TrailStepRecord"
+      },
+      "fields": {
+        "id": { "type": "string", "side": "both", "required": true },
+        "trailId": { "type": "string", "side": "both", "required": true },
+        "parentStepId": { "type": "nullable_string", "side": "both", "required": false },
+        "assetId": { "type": "nullable_string", "side": "both", "required": false },
+        "refId": { "type": "nullable_string", "side": "both", "required": false },
+        "anchorUri": { "type": "string", "side": "both", "required": true },
+        "note": { "type": "string", "side": "both", "required": true },
+        "sortOrder": { "type": "int", "side": "both", "required": true },
+        "createdAtMs": { "type": "int", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "MoodboardEdgeRecord",
+      "surface": "workflow_get(\"moodboard_edges:<boardId>\") -> data.edges[] & workflow_mutate(\"moodboard_edge.upsert\") -> data.edge",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "serde_struct",
+        "symbol": "MoodboardEdgeRow",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "MoodboardEdgeRecord"
+      },
+      "fields": {
+        "id": { "type": "string", "side": "both", "required": true },
+        "boardId": { "type": "string", "side": "both", "required": true },
+        "fromNodeId": { "type": "string", "side": "both", "required": true },
+        "toNodeId": { "type": "string", "side": "both", "required": true },
+        "relationKind": { "type": "string", "side": "both", "required": true },
+        "label": { "type": "string", "side": "both", "required": true },
+        "colorHex": { "type": "string", "side": "both", "required": true },
+        "syncAssetLink": { "type": "bool", "side": "both", "required": true },
+        "updatedAtMs": { "type": "int", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "AssetRefRecord",
+      "surface": "workflow_get(\"asset_refs:<assetId>\") -> data.refs[] & workflow_mutate(\"asset_ref.upsert\") -> data.ref",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "serde_struct",
+        "symbol": "AssetRefRow",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "AssetRefRecord"
+      },
+      "fields": {
+        "id": { "type": "string", "side": "both", "required": true },
+        "assetId": { "type": "string", "side": "both", "required": true },
+        "refKind": { "type": "string", "side": "both", "required": true },
+        "targetUri": { "type": "string", "side": "both", "required": true },
+        "title": { "type": "string", "side": "both", "required": true },
+        "anchorJson": { "type": "nullable_string", "side": "both", "required": false },
+        "note": { "type": "string", "side": "both", "required": true },
+        "verifiedAtMs": { "type": "int", "side": "both", "required": true },
+        "updatedAtMs": { "type": "int", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "FormatAgingReport",
+      "surface": "workflow_get(\"preservation_summary\") -> data (format obsolescence radar & archival health)",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "serde_struct",
+        "symbol": "PreservationSummary",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "PreservationSummaryRecord"
+      },
+      "fields": {
+        "totalAssets": { "type": "int", "side": "both", "required": true },
+        "totalPreservationRows": { "type": "int", "side": "both", "required": true },
+        "hashedAssets": { "type": "int", "side": "both", "required": true },
+        "unhashedAssets": { "type": "int", "side": "both", "required": true },
+        "scrubbedAssets": { "type": "int", "side": "both", "required": true },
+        "okCount": { "type": "int", "side": "both", "required": true },
+        "corruptedCount": { "type": "int", "side": "both", "required": true },
+        "repairedCount": { "type": "int", "side": "both", "required": true },
+        "evictedCount": { "type": "int", "side": "both", "required": true },
+        "pendingCount": { "type": "int", "side": "both", "required": true },
+        "coverageRatio": { "type": "number", "side": "both", "required": true },
+        "lastScrubAtMs": { "type": "int", "side": "both", "required": true },
+        "corruptedAssetIds": { "type": "array", "side": "both", "required": true },
+        "c2paVerified": { "type": "int", "side": "both", "required": true },
+        "c2paValidUntrustedRoot": { "type": "int", "side": "both", "required": true },
+        "c2paTampered": { "type": "int", "side": "both", "required": true },
+        "c2paUnverified": { "type": "int", "side": "both", "required": true },
+        "c2paNone": { "type": "int", "side": "both", "required": true },
+        "c2paTotalPresent": { "type": "int", "side": "both", "required": true },
+        "formatLow": { "type": "object", "side": "both", "required": true },
+        "formatModerate": { "type": "object", "side": "both", "required": true },
+        "formatHigh": { "type": "object", "side": "both", "required": true },
+        "formatLegacy": { "type": "object", "side": "both", "required": true },
+        "atRiskFormats": { "type": "array", "side": "both", "required": true },
+        "archivalHealthScore": { "type": "int", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "FormatObsolescenceDetail",
+      "surface": "workflow_get(\"preservation:<assetId>\") -> data.formatObsolescence",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/tx/graph.rs",
+        "kind": "json_builder",
+        "symbol": "load_asset_preservation_detail"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "FormatObsolescenceDetail"
+      },
+      "fields": {
+        "risk": { "type": "string", "side": "both", "required": true },
+        "riskLabelZh": { "type": "string", "side": "both", "required": true },
+        "riskLabelEn": { "type": "string", "side": "both", "required": true },
+        "recommendedTarget": { "type": "nullable_string", "side": "both", "required": false },
+        "reason": { "type": "string", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "RevisionRecord",
+      "surface": "workflow_get(\"revisions:<assetId>\") -> data.revisions[]",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-store/src/revisions.rs",
+        "kind": "serde_struct",
+        "symbol": "RevisionEntry",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "ffijson_reader",
+        "symbol": "listRevisions"
+      },
+      "fields": {
+        "memberId": { "type": "string", "side": "both", "required": true },
+        "revNum": { "type": "int", "side": "both", "required": true },
+        "label": { "type": "string", "side": "both", "required": true },
+        "relPath": { "type": "string", "side": "both", "required": true },
+        "sizeBytes": { "type": "int", "side": "both", "required": true },
+        "sha256Hex": { "type": "nullable_string", "side": "both", "required": false },
+        "createdAtMs": { "type": "int", "side": "both", "required": true },
+        "source": { "type": "string", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "SyncStatus",
+      "surface": "workflow_get(\"sync_status\") -> data",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-ffi/src/store_ffi/workflow_get.rs",
+        "kind": "json_builder",
+        "symbol": "trove_lib_workflow_get_json"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "ffijson_reader",
+        "symbol": "syncStatus"
+      },
+      "fields": {
+        "isCloudPath": { "type": "bool", "side": "both", "required": true },
+        "cloudProvider": { "type": "nullable_string", "side": "both", "required": false },
+        "syncSafeMode": { "type": "bool", "side": "both", "required": true },
+        "storeSuspended": { "type": "bool", "side": "both", "required": true },
+        "hasSyncConflict": { "type": "bool", "side": "both", "required": true },
+        "conflictFiles": { "type": "array", "side": "both", "required": true },
+        "dataVersion": { "type": "int", "side": "both", "required": true },
+        "lastWriterDevice": { "type": "nullable_string", "side": "both", "required": false },
+        "lastWriterHost": { "type": "nullable_string", "side": "both", "required": false },
+        "lastWriterTsMs": { "type": "nullable_int", "side": "both", "required": false },
+        "isCatalogDataless": { "type": "bool", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "CardMetaSlabBase",
+      "surface": "trove_items_card_meta_slab (bits 0..=6 sparse JSON slab per viewport item)",
+      "envelope": "raw_slab",
+      "rust": {
+        "file": "trove-rs/crates/trove-ffi/src/lib.rs",
+        "kind": "json_builder",
+        "symbol": "trove_items_card_meta_slab"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Core/AssetTaxonomy.swift",
+        "kind": "ffijson_reader",
+        "symbol": "WallCardMeta"
+      },
+      "fields": {
+        "mc": { "type": "int", "side": "both", "required": false },
+        "ck": { "type": "int", "side": "both", "required": false },
+        "roles": { "type": "array", "side": "both", "required": false },
+        "ex": { "type": "string", "side": "both", "required": false },
+        "lang": { "type": "string", "side": "both", "required": false },
+        "vars": { "type": "array", "side": "both", "required": false },
+        "sw": { "type": "array", "side": "both", "required": false },
+        "curve": { "type": "array", "side": "both", "required": false },
+        "bpm": { "type": "number", "side": "both", "required": false },
+        "key": { "type": "string", "side": "both", "required": false },
+        "lufs": { "type": "number", "side": "both", "required": false },
+        "ucs": { "type": "string", "side": "both", "required": false },
+        "pk": { "type": "array", "side": "both", "required": false },
+        "fam": { "type": "string", "side": "both", "required": false },
+        "fstyles": { "type": "int", "side": "both", "required": false },
+        "cjk": { "type": "int", "side": "both", "required": false },
+        "lic": { "type": "string", "side": "both", "required": false },
+        "pages": { "type": "int", "side": "both", "required": false },
+        "sub": { "type": "string", "side": "both", "required": false },
+        "fps": { "type": "number", "side": "both", "required": false },
+        "vc": { "type": "string", "side": "both", "required": false },
+        "log": { "type": "string", "side": "both", "required": false },
+        "ac": { "type": "int", "side": "both", "required": false },
+        "bc": { "type": "int", "side": "both", "required": false },
+        "vfr": { "type": "bool", "side": "both", "required": false },
+        "br": { "type": "int", "side": "both", "required": false },
+        "tc": { "type": "string", "side": "both", "required": false },
+        "ha": { "type": "bool", "side": "both", "required": false },
+        "alpha": { "type": "bool", "side": "both", "required": false },
+        "pc": { "type": "int", "side": "both", "required": false }
+      }
+    },
+    {
+      "name": "CardMetaSlabExtended",
+      "surface": "trove_items_card_meta_slab (bits 7..=10 sparse RAM JSON slab per viewport item)",
+      "envelope": "raw_slab",
+      "rust": {
+        "file": "trove-rs/crates/trove-ffi/src/lib.rs",
+        "kind": "json_builder",
+        "symbol": "trove_items_card_meta_slab"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "ffijson_reader",
+        "symbol": "WallCardExtendedMeta"
+      },
+      "fields": {
+        "qual": { "type": "object", "side": "both", "required": false },
+        "ai": { "type": "object", "side": "both", "required": false },
+        "rev": { "type": "int", "side": "both", "required": false },
+        "lnk": { "type": "int", "side": "both", "required": false },
+        "c2pa": { "type": "object", "side": "both", "required": false }
+      }
+    },
+    {
+      "name": "BagItExportReport",
+      "surface": "workflow_mutate(\"export.bagit\") -> data",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-migrate/src/bagit.rs",
+        "kind": "serde_struct",
+        "symbol": "BagItExportReport",
+        "rename_all": "camelCase"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Bridge/TroveFFIHandles.swift",
+        "kind": "codable_struct",
+        "symbol": "BagItExportReportRecord"
+      },
+      "fields": {
+        "ok": { "type": "bool", "side": "both", "required": true },
+        "dryRun": { "type": "bool", "side": "both", "required": true },
+        "srcPath": { "type": "string", "side": "both", "required": true },
+        "dstPath": { "type": "string", "side": "both", "required": true },
+        "libraryId": { "type": "string", "side": "both", "required": true },
+        "libraryName": { "type": "string", "side": "both", "required": true },
+        "sourceKind": { "type": "string", "side": "both", "required": true },
+        "vaultExcluded": { "type": "bool", "side": "both", "required": true },
+        "vaultSkippedAssets": { "type": "int", "side": "both", "required": true },
+        "exportedAssets": { "type": "int", "side": "both", "required": true },
+        "exportedRevisions": { "type": "int", "side": "both", "required": true },
+        "exportedMembers": { "type": "int", "side": "both", "required": true },
+        "exportedMoodboards": { "type": "int", "side": "both", "required": true },
+        "exportedMoodboardEdges": { "type": "int", "side": "both", "required": true },
+        "exportedRefs": { "type": "int", "side": "both", "required": true },
+        "exportedTrails": { "type": "int", "side": "both", "required": true },
+        "missingFiles": { "type": "int", "side": "both", "required": true },
+        "payloadOctets": { "type": "int", "side": "both", "required": true },
+        "payloadStreams": { "type": "int", "side": "both", "required": true },
+        "payloadOxum": { "type": "string", "side": "both", "required": true },
+        "merkleRoot": { "type": "string", "side": "both", "required": true },
+        "baggingDate": { "type": "string", "side": "both", "required": true },
+        "elapsedMs": { "type": "int", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "StorageMountStatus",
+      "surface": "workflow_get(\"storage_mount_status\") -> data",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-ffi/src/store_ffi/workflow_get.rs",
+        "kind": "json_builder",
+        "symbol": "trove_lib_workflow_get_json"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Core/NetworkVolumePoller.swift",
+        "kind": "ffijson_reader",
+        "symbol": "NetworkMountStatusSnapshot"
+      },
+      "fields": {
+        "mountKind": { "type": "string", "side": "both", "required": true },
+        "isNetworkMount": { "type": "bool", "side": "both", "required": true },
+        "fsType": { "type": "nullable_string", "side": "both", "required": false },
+        "volumeIdentity": { "type": "nullable_string", "side": "both", "required": false },
+        "mountPoint": { "type": "nullable_string", "side": "both", "required": false },
+        "serverDisplay": { "type": "nullable_string", "side": "both", "required": false },
+        "networkMountReadonly": { "type": "bool", "side": "both", "required": true },
+        "netProfile": { "type": "string", "side": "both", "required": true },
+        "pollingFallback": { "type": "bool", "side": "both", "required": true },
+        "pollIntervalSecs": { "type": "int", "side": "both", "required": true }
+      }
+    },
+    {
+      "name": "InPlaceNetworkScanResult",
+      "surface": "workflow_mutate(\"inplace.scan_network_changes\") -> data",
+      "envelope": "status_data",
+      "rust": {
+        "file": "trove-rs/crates/trove-ffi/src/store_ffi/workflow_mutate.rs",
+        "kind": "json_builder",
+        "symbol": "trove_lib_workflow_mutate_json"
+      },
+      "swift": {
+        "file": "native/TroveMac/Sources/TroveNative/Core/NetworkVolumePoller.swift",
+        "kind": "ffijson_reader",
+        "symbol": "NetworkChangesScanResult"
+      },
+      "fields": {
+        "changedPaths": { "type": "array", "side": "both", "required": true },
+        "fullScan": { "type": "bool", "side": "both", "required": true },
+        "scannedDirs": { "type": "int", "side": "both", "required": true },
+        "offline": { "type": "bool", "side": "both", "required": false }
+      }
+    }
+  ]
+}

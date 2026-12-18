@@ -134,6 +134,16 @@ pub trait EvalItem {
             "none"
         }
     }
+    // === Photographic Tone & Continuous OKLCH Optics accessors ===
+    fn item_tone_class(&self) -> Option<&str> { None }
+    fn item_tone_key(&self) -> Option<f64> { None }
+    fn item_tone_contrast(&self) -> Option<f64> { None }
+    fn item_tone_bimodal(&self) -> bool { false }
+    fn item_tone_black_lifted(&self) -> bool { false }
+    fn item_color_hue(&self) -> Option<f64> { None }
+    fn item_color_chroma(&self) -> Option<f64> { None }
+    fn item_color_temp(&self) -> Option<f64> { None }
+    fn item_split_tone(&self) -> &str { "none" }
 }
 
 /// Map canonical `asset_links.link_kind` string into its 7-bit bitmask position (`0..=6`).
@@ -600,6 +610,10 @@ enum NumField {
     QualSharp,
     QualBlur,
     RevisionCount,
+    ToneKey,
+    ToneContrast,
+    ColorChroma,
+    ColorTemp,
 }
 
 #[derive(Clone, Copy)]
@@ -710,6 +724,7 @@ enum BoolField {
     FontActivated,
     QualEyesClosed,
     QualIsUtility,
+    ToneBlackLifted,
 }
 
 #[derive(Clone, Copy)]
@@ -755,6 +770,9 @@ enum PredNode {
     FontStyle { target: String, neg: bool },
     FontCjk { mode: FontCjkMode, neg: bool },
     C2paSource { target: &'static str, neg: bool },
+    ToneClass { target: String, neg: bool },
+    SplitTone { target: String, neg: bool },
+    ColorHue { op: NumOp, t1: f64, t2: f64 },
     ColorGrayscale,
     ColorOklab { target_rgb: [u8; 3], target_ok: [f32; 3], dist_sq_lim: f32 },
 }
@@ -774,9 +792,15 @@ impl PredNode {
             Self::Comments { .. }
             | Self::LastViewedDays { .. }
             | Self::C2paSource { .. }
+            | Self::ToneClass { .. }
+            | Self::SplitTone { .. }
+            | Self::ColorHue { .. }
             | Self::Bitmask { kind: MaskKind::LinkKinds, .. }
             | Self::BoolEq {
-                field: BoolField::QualEyesClosed | BoolField::QualIsUtility,
+                field:
+                    BoolField::QualEyesClosed
+                    | BoolField::QualIsUtility
+                    | BoolField::ToneBlackLifted,
                 ..
             }
             | Self::Num {
@@ -785,7 +809,11 @@ impl PredNode {
                     | NumField::QualAesthetic
                     | NumField::QualSharp
                     | NumField::QualBlur
-                    | NumField::RevisionCount,
+                    | NumField::RevisionCount
+                    | NumField::ToneKey
+                    | NumField::ToneContrast
+                    | NumField::ColorChroma
+                    | NumField::ColorTemp,
                 ..
             }
             | Self::Str {
@@ -925,6 +953,10 @@ impl PredNode {
                     NumField::QualSharp => m.item_qual_sharp(),
                     NumField::QualBlur => m.item_qual_blur(),
                     NumField::RevisionCount => Some(m.item_revision_count() as f64),
+                    NumField::ToneKey => m.item_tone_key(),
+                    NumField::ToneContrast => m.item_tone_contrast(),
+                    NumField::ColorChroma => m.item_color_chroma(),
+                    NumField::ColorTemp => m.item_color_temp(),
                 };
                 val.is_some_and(|x| op.matches(x, *t1, *t2, *eq_tol))
             }
@@ -1047,6 +1079,7 @@ impl PredNode {
                     BoolField::FontActivated => m.item_font_activated(),
                     BoolField::QualEyesClosed => m.item_qual_eyes_closed(),
                     BoolField::QualIsUtility => m.item_qual_is_utility(),
+                    BoolField::ToneBlackLifted => m.item_tone_black_lifted(),
                 };
                 (actual == *want) ^ *neg
             }
@@ -1077,6 +1110,43 @@ impl PredNode {
             }
             Self::C2paSource { target, neg } => {
                 (m.item_c2pa_source().eq_ignore_ascii_case(target)) ^ *neg
+            }
+            Self::ToneClass { target, neg } => {
+                let hit = if target == "full-bimodal" {
+                    m.item_tone_bimodal()
+                } else {
+                    m.item_tone_class()
+                        .is_some_and(|c| c.eq_ignore_ascii_case(target))
+                };
+                hit ^ *neg
+            }
+            Self::SplitTone { target, neg } => {
+                let actual = m.item_split_tone();
+                let hit = actual.eq_ignore_ascii_case(target)
+                    || (target == "cool-shadow" && actual.eq_ignore_ascii_case("teal-orange"))
+                    || (target == "warm-highlight" && actual.eq_ignore_ascii_case("teal-orange"));
+                hit ^ *neg
+            }
+            Self::ColorHue { op, t1, t2 } => {
+                let Some(h_raw) = m.item_color_hue() else {
+                    return false;
+                };
+                let h = h_raw.rem_euclid(360.0);
+                match op {
+                    NumOp::Between => {
+                        let lo = t1.rem_euclid(360.0);
+                        let hi = t2.rem_euclid(360.0);
+                        if (*t2 - *t1).abs() >= 359.5 {
+                            true
+                        } else if lo <= hi {
+                            h >= lo && h <= hi
+                        } else {
+                            // Circular wrap-around across 0 deg red boundary (e.g. [340, 20])
+                            h >= lo || h <= hi
+                        }
+                    }
+                    _ => op.matches(h, *t1, *t2, 0.5),
+                }
             }
             Self::ColorGrayscale => eval_color_grayscale(m),
             Self::ColorOklab { target_rgb, target_ok, dist_sq_lim } => {
@@ -1396,6 +1466,9 @@ fn compile_rule(rule: &Value, ctx: &EvalContext<'_>, now_ms: f64) -> PredNode {
             if field_name == "_last_viewed_days" {
                 return PredNode::LastViewedDays { now_ms, op, t1, t2 };
             }
+            if field_name == "_color_hue" {
+                return PredNode::ColorHue { op, t1, t2 };
+            }
             let field = match field_name {
                 "width" => NumField::Width,
                 "height" => NumField::Height,
@@ -1420,6 +1493,10 @@ fn compile_rule(rule: &Value, ctx: &EvalContext<'_>, now_ms: f64) -> PredNode {
                 "_qual_sharp" => NumField::QualSharp,
                 "_qual_blur" => NumField::QualBlur,
                 "_rev_count" => NumField::RevisionCount,
+                "_tone_key" => NumField::ToneKey,
+                "_tone_contrast" => NumField::ToneContrast,
+                "_color_chroma" => NumField::ColorChroma,
+                "_color_temp" => NumField::ColorTemp,
                 _ => return PredNode::False,
             };
             let eq_tol = if matches!(field, NumField::VideoFps) {
@@ -1645,6 +1722,23 @@ fn compile_rule(rule: &Value, ctx: &EvalContext<'_>, now_ms: f64) -> PredNode {
                 },
                 "c2paSource" => normalize_c2pa_source(raw_str)
                     .map_or(PredNode::False, |target| PredNode::C2paSource { target, neg }),
+                "toneClass" => PredNode::ToneClass {
+                    target: raw_str.trim().to_ascii_lowercase(),
+                    neg,
+                },
+                "splitTone" => PredNode::SplitTone {
+                    target: raw_str.trim().to_ascii_lowercase(),
+                    neg,
+                },
+                "blackLifted" => PredNode::BoolEq {
+                    field: BoolField::ToneBlackLifted,
+                    want: rule
+                        .get("value")
+                        .and_then(Value::as_str)
+                        .unwrap_or("true")
+                        .eq_ignore_ascii_case("true"),
+                    neg,
+                },
                 _ => PredNode::False,
             }
         }
@@ -2285,16 +2379,15 @@ mod tests {
     }
 
     #[test]
-    fn wave2_82_properties_comments_quality_vlm_links_revs_and_c2pa() {
+    fn wave2_properties_comments_quality_vlm_links_revs_and_c2pa() {
         use crate::spec::{fields_meta, prop_def, PROPERTY_ORDER};
         use crate::validate::{unsupported_properties, validate_rule};
 
-        assert_eq!(PROPERTY_ORDER.len(), 82, "expected 70 -> 82 condition properties");
         for def in PROPERTY_ORDER {
             assert!(!def.unsupported, "property {} must be supported", def.name);
         }
         let all_meta = fields_meta();
-        assert_eq!(all_meta.len(), 82);
+        assert_eq!(all_meta.len(), PROPERTY_ORDER.len());
         for f in &all_meta {
             let p = f["property"].as_str().unwrap();
             assert_eq!(f["unsupported"], json!(false), "{p} must not be unsupported");

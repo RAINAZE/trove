@@ -1,0 +1,23 @@
+{
+  "ai.recovery.timeline": {"en": "Shoots and frequent companions", "zh-Hans": "拍摄事件与同框人物"},
+  "ai.recovery.tune": {"en": "Choose faces to review…", "zh-Hans": "设置核对条件…"},
+  "ai.recovery.criteria": {"en": "Select unconfirmed faces below either threshold. These settings only affect this selection.", "zh-Hans": "选择清晰度或相似度低于下列数值的未确认人脸。条件只用于本次选择。"},
+  "ai.recovery.quality": {"en": "Quality", "zh-Hans": "清晰度"},
+  "ai.recovery.similarity": {"en": "Similarity", "zh-Hans": "相似度"},
+  "ai.recovery.defaults": {"en": "Use model thresholds", "zh-Hans": "按识别设置"},
+  "ai.recovery.choose": {"en": "Select %d faces", "zh-Hans": "选中 %d 张"},
+  "ai.recovery.noMatch": {"en": "No unique face in unchanged photos", "zh-Hans": "未更改的照片中没有唯一对应人脸"},
+  "ai.recovery.ambiguous": {"en": "Multiple possible identities", "zh-Hans": "关联到多位人物"},
+  "ai.recovery.occupied": {"en": "Conflicting name", "zh-Hans": "姓名冲突"},
+  "ai.recovery.ignored": {"en": "Select earlier false detections to ignore", "zh-Hans": "勾选需继续忽略的误检人脸"},
+  "ai.recovery.grouping": {"en": "A new shoot starts after 90 minutes or a move of more than 5 km between geotagged assets. Editing is available when the vault is unlocked.", "zh-Hans": "间隔超过 90 分钟或相邻有定位的素材相距超过 5 公里时分场。保险库锁定时隐藏自定义事件。"},
+  "ai.recovery.editShoot": {"en": "Edit shoot", "zh-Hans": "编辑拍摄事件"},
+  "ai.recovery.name": {"en": "Name", "zh-Hans": "命名"},
+  "ai.recovery.split": {"en": "Split", "zh-Hans": "拆分"},
+  "ai.recovery.join": {"en": "Merge", "zh-Hans": "合并"},
+  "ai.recovery.resetDay": {"en": "Reset day", "zh-Hans": "重置当天"},
+  "ai.recovery.cut": {"en": "Start the next shoot at", "zh-Hans": "下一场从此时间开始"},
+  "ai.recovery.joinWith": {"en": "Merge with the next shoot, including intervening photos", "zh-Hans": "与下一场合并，包含中间时段的素材"},
+  "ai.recovery.resetWarning": {"en": "Remove this day’s custom names and boundaries and restore automatic grouping.", "zh-Hans": "移除当天全部自定义名称和分场设置，恢复自动分组。"},
+  "ai.recovery.shared": {"en": "Changes apply to everyone’s timeline in this library. Original photos stay unchanged.", "zh-Hans": "修改会同步到本库所有人物的拍摄时间线，原始素材保持不变。"}
+}

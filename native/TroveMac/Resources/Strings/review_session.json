@@ -1,0 +1,154 @@
+{
+  "review.resume": {
+    "en": "Resume",
+    "zh-Hans": "继续审片"
+  },
+  "review.resumeHelp": {
+    "en": "Resume round %lld with %lld candidates",
+    "zh-Hans": "继续第 %lld 轮，共 %lld 项"
+  },
+  "review.start": {
+    "en": "New review",
+    "zh-Hans": "新建审片"
+  },
+  "review.selection": {
+    "en": "Current selection",
+    "zh-Hans": "当前选区"
+  },
+  "review.results": {
+    "en": "All current results",
+    "zh-Hans": "全部当前结果"
+  },
+  "review.shelf": {
+    "en": "Shelf order",
+    "zh-Hans": "暂存架顺序"
+  },
+  "review.group": {
+    "en": "Candidate list",
+    "zh-Hans": "候选清单"
+  },
+  "review.shelfCompare": {
+    "en": "Compare the entire shelf in order, one page at a time",
+    "zh-Hans": "按暂存架顺序分页对比全部素材"
+  },
+  "review.shelfRemove": {
+    "en": "Remove from shelf (B)",
+    "zh-Hans": "从暂存架移出 (B)"
+  },
+  "review.shelfToggle": {
+    "en": "Add to or remove from shelf (B)",
+    "zh-Hans": "加入或移出暂存架 (B)"
+  },
+  "review.historyChanged": {
+    "en": "The previous action has changed. Check the current state before undoing.",
+    "zh-Hans": "操作记录已变化，请核对当前状态后再撤销。"
+  },
+  "review.triage": {
+    "en": "Review flags",
+    "zh-Hans": "审片标记"
+  },
+  "review.oneHand": {
+    "en": "One-handed review",
+    "zh-Hans": "单手审片"
+  },
+  "review.oneHandKeys": {
+    "en": "A Reject · S Clear · D Pick · Q/E Previous/Next",
+    "zh-Hans": "A 淘汰 · S 清除 · D 精选 · Q/E 上一项/下一项"
+  },
+  "review.compareKeys": {
+    "en": "W Sync · Tab Focus · ⇧P Pick winner · 0–5 Rate",
+    "zh-Hans": "W 同步 · Tab 切换焦点 · ⇧P 独选 · 0–5 评分"
+  },
+  "review.sync": {
+    "en": "Synchronize zoom and pan (W)",
+    "zh-Hans": "同步缩放与平移 (W)"
+  },
+  "review.nextRound": {
+    "en": "Round 2 · Exclude rejects",
+    "zh-Hans": "进入第二轮 · 排除淘汰项"
+  },
+  "review.finalRound": {
+    "en": "Round 3 · Picks only",
+    "zh-Hans": "进入第三轮 · 仅保留精选"
+  },
+  "review.previousRound": {
+    "en": "Return to previous round",
+    "zh-Hans": "返回上一轮"
+  },
+  "review.savePicks": {
+    "en": "Save this round’s picks as a list",
+    "zh-Hans": "将本轮精选保存为固定清单"
+  },
+  "review.picks": {
+    "en": "Review picks",
+    "zh-Hans": "审片精选"
+  },
+  "review.saved": {
+    "en": "Saved %lld picks to a fixed list",
+    "zh-Hans": "已保存 %lld 项精选至固定清单"
+  },
+  "review.first": {
+    "en": "First page",
+    "zh-Hans": "首页"
+  },
+  "review.last": {
+    "en": "Last page",
+    "zh-Hans": "末页"
+  },
+  "review.prevPage": {
+    "en": "Previous page ([)",
+    "zh-Hans": "上一页 ([)"
+  },
+  "review.nextPage": {
+    "en": "Next page (])",
+    "zh-Hans": "下一页 (])"
+  },
+  "review.round": {
+    "en": "Round %lld",
+    "zh-Hans": "第 %lld 轮"
+  },
+  "review.page": {
+    "en": "Page %lld of %lld",
+    "zh-Hans": "第 %lld 页，共 %lld 页"
+  },
+  "review.range": {
+    "en": "%lld–%lld · %lld left",
+    "zh-Hans": "第 %lld–%lld 项 · 余 %lld 项"
+  },
+  "review.unmarked": {
+    "en": "Jump to next unmarked item",
+    "zh-Hans": "跳到下一项未标记素材"
+  },
+  "review.progress": {
+    "en": "%lld picks, %lld rejects, %lld unmarked. Jump to next unmarked item.",
+    "zh-Hans": "精选 %lld，淘汰 %lld，未标记 %lld，跳到下一项未标记素材"
+  },
+  "review.clear": {
+    "en": "Clear U",
+    "zh-Hans": "清除 U"
+  },
+  "review.winner": {
+    "en": "Pick · Reject %lld",
+    "zh-Hans": "独选 · 淘汰 %lld"
+  },
+  "review.winnerHelp": {
+    "en": "Pick the focused item and reject the other visible candidates. The pinned reference is unchanged (⇧P).",
+    "zh-Hans": "精选焦点项，淘汰其余可见候选，固定参考项保持不变 (⇧P)"
+  },
+  "review.skipped": {
+    "en": "Skipped %lld unavailable items",
+    "zh-Hans": "已跳过 %lld 项不可用素材"
+  },
+  "review.empty": {
+    "en": "No available candidates",
+    "zh-Hans": "暂无可审片的素材"
+  },
+  "review.emptyRound": {
+    "en": "No candidates meet the criteria for this step.",
+    "zh-Hans": "本轮没有符合条件的候选。"
+  },
+  "review.backToResults": {
+    "en": "Browse all results",
+    "zh-Hans": "浏览全部结果"
+  }
+}

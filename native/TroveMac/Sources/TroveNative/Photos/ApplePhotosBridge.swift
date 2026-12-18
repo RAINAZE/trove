@@ -212,10 +212,10 @@ final class ApplePhotosBridge: NSObject, PHPhotoLibraryChangeObserver, @unchecke
             let next = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
             resolved = Self.mapAuth(next)
         }
-        authLock.lock()
-        cachedAuthState = resolved
-        cachedAuthTimestamp = CFAbsoluteTimeGetCurrent()
-        authLock.unlock()
+        authLock.withLock {
+            cachedAuthState = resolved
+            cachedAuthTimestamp = CFAbsoluteTimeGetCurrent()
+        }
         if resolved.canReadLibrary {
             ensureChangeObserverRegisteredIfAuthorized(knownAuthorized: true)
         }

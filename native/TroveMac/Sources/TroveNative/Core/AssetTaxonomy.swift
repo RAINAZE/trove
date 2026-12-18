@@ -1223,87 +1223,56 @@ struct VideoNfoMeta: Equatable, Sendable {
     }
 }
 
-// MARK: - AssetTaxonomy Runtime Hydration & Static Fallback SSoT
+// MARK: - Immutable format metadata from trove-types
 
-/// Single source of truth on the Swift side for extension codes, domain mapping, and format sets.
-/// Hydrated at library open from Rust `summary_json["extTable"]` so Swift never drifts from `trove-types`.
 enum AssetTaxonomy {
-    /// Full 184-entry extension table aligned 1:1 with `trove_types::KNOWN_EXT_TABLE` (`0..=183`),
-    /// preserving frozen indices `0..=97` and compiled Phase 0–4 extensions before runtime hydration.
-    static let staticLowerExtTable: [String] = [
-        "",
-        // image (1..=17)
-        "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "svg", "avif", "heic", "heif",
-        "ico", "jxl", "apng", "exr", "hdr",
-        // raw (18..=32)
-        "raw", "cr2", "cr3", "nef", "arw", "dng", "orf", "rw2", "raf", "pef", "iiq", "3fr", "srw",
-        "gpr", "x3f",
-        // design (33..=45)
-        "psd", "psb", "ai", "eps", "sketch", "fig", "xd", "indd", "afdesign", "afphoto", "afpub",
-        "procreate", "clip",
-        // video (46..=59)
-        "mp4", "mov", "avi", "mkv", "webm", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "mxf", "r3d",
-        "braw",
-        // audio (60..=68)
-        "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "aiff", "wma",
-        // doc (69..=81)
-        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "key", "numbers",
-        "pages",
-        // font (82..=87)
-        "ttf", "otf", "ttc", "woff", "woff2", "eot",
-        // 3d (88..=97)
-        "glb", "gltf", "usdz", "usd", "obj", "fbx", "stl", "blend", "dae", "c4d",
-        // v0.9.0+ multi-modal extensions (98..=183)
-        "aseprite", "kra", "pxd", "tga", "qoi", "icns",
-        "lottie", "riv", "svga", "pag",
-        "caf", "aif", "alac", "mid", "midi",
-        "usdc", "usda", "ply", "abc", "3mf", "vdb", "splat", "mtlx", "sbsar",
-        "cube", "3dl", "look", "abr", "brush", "brushset", "sut", "ase", "aco", "clr", "swatches",
-        "glsl", "wgsl", "metal", "hlsl", "safetensors", "ckpt", "gguf", "onnx",
-        "otc", "dfont",
-        "epub", "cbz", "cbr", "rtf", "srt", "vtt", "ass",
-        "json", "yaml", "yml", "toml", "css", "js", "ts", "py", "swift",
-        "html", "htm", "webarchive", "mhtml", "url", "webloc",
-        "zip", "7z", "rar",
-        "scss", "jsx", "tsx", "rs", "go", "c", "h", "cpp", "hpp", "sql", "xml",
-        "prompt", "frag", "scn", "eaglepack", "trovepack",
-    ]
+    private struct Catalog {
+        let lower: [String]
+        let upper: [String]
+        var domains: [String: AssetDomain] = [:]
+        var groups: [String: Set<String>] = [:]
+        var archival: [String: (risk: String, recommended: String?)] = [:]
 
-    private static let lock = NSLock()
-    private static var hydratedLowerTable: [String] = staticLowerExtTable
-    private static var hydratedUpperTable: [String] = staticLowerExtTable.map { $0.uppercased() }
-
-    /// Hydrate `ext_code` table from Rust `summary_json["extTable"]` at library open.
-    static func hydrateExtTable(_ raw: [String]) {
-        guard raw.count >= staticLowerExtTable.count else { return }
-        let lower = raw.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-        let upper = lower.map { $0.uppercased() }
-        lock.withLock {
-            hydratedLowerTable = lower
-            hydratedUpperTable = upper
+        init() {
+            let manifest = TroveLibraryHandle.taxonomyManifest()
+            lower = manifest?["extTable"] as? [String] ?? []
+            upper = lower.map { $0.uppercased() }
+            for entry in manifest?["extClassifications"] as? [[String: Any]] ?? [] {
+                guard let ext = entry["ext"] as? String,
+                      let code = FFIJSON.uint8(entry, "domain"),
+                      let group = entry["previewGroup"] as? String else { continue }
+                domains[ext] = AssetDomain(rawValue: code)
+                groups[group, default: []].insert(ext)
+                if let rating = entry["obsolescenceRisk"] as? String {
+                    archival[ext] = (rating, entry["recommendedArchivalFormat"] as? String)
+                }
+            }
         }
     }
 
+    // Initialized once for all windows. No per-card FFI calls or locks.
+    private static let catalog = Catalog()
+    static let imageExts = catalog.groups["image"] ?? []
+    static let rawExts = catalog.groups["raw"] ?? []
+    static let designExts = catalog.groups["design"] ?? []
+    static let videoContainerExts = catalog.groups["video"] ?? []
+    static let videoExts = videoContainerExts.union(catalog.groups["interactive"] ?? [])
+    static let audioExts = catalog.groups["audio"] ?? []
+    static let model3dExts = catalog.groups["3d"] ?? []
+    static let creativeToolExts = catalog.groups["creative"] ?? []
+    static let fontExts = catalog.groups["font"] ?? []
+    static let docExts = catalog.groups["doc"] ?? []
+    static let codeExts = catalog.groups["code"] ?? []
+    static let webArchiveExts = catalog.groups["web"] ?? []
+
     @inline(__always)
     static func uppercasedExt(forCode code: UInt16) -> String? {
-        let idx = Int(code)
-        guard idx > 0 else { return nil }
-        return lock.withLock {
-            guard idx < hydratedUpperTable.count else { return nil }
-            let s = hydratedUpperTable[idx]
-            return s.isEmpty ? nil : s
-        }
+        code > 0 && Int(code) < catalog.upper.count ? catalog.upper[Int(code)] : nil
     }
 
     @inline(__always)
     static func lowercasedExt(forCode code: UInt16) -> String? {
-        let idx = Int(code)
-        guard idx > 0 else { return nil }
-        return lock.withLock {
-            guard idx < hydratedLowerTable.count else { return nil }
-            let s = hydratedLowerTable[idx]
-            return s.isEmpty ? nil : s
-        }
+        code > 0 && Int(code) < catalog.lower.count ? catalog.lower[Int(code)] : nil
     }
 
     @inline(__always)
@@ -1313,98 +1282,12 @@ enum AssetTaxonomy {
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
-    // Canonical format extension sets aligned with `trove-types` (D1..=D8).
-    // Note: `.hdr` belongs strictly to `model3dExts` (D4 Spatial 3D / 360° HDRI), never 8-bit 2D imageExts.
-    static let imageExts: Set<String> = [
-        "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "svg", "avif", "heic", "heif",
-        "ico", "icns", "jxl", "apng", "exr", "tga", "qoi", "aseprite",
-    ]
-
-    static let rawExts: Set<String> = [
-        "raw", "cr2", "cr3", "nef", "arw", "dng", "orf", "rw2", "raf", "pef", "iiq", "3fr", "srw",
-        "gpr", "x3f",
-    ]
-
-    static let designExts: Set<String> = [
-        "psd", "psb", "ai", "eps", "sketch", "fig", "xd", "indd", "afdesign", "afphoto", "afpub",
-        "procreate", "clip", "kra", "pxd",
-    ]
-
-    static let videoExts: Set<String> = [
-        "mp4", "mov", "avi", "mkv", "webm", "m4v", "wmv", "flv", "mpg", "mpeg", "3gp", "mxf", "r3d",
-        "braw", "lottie", "riv", "svga", "pag",
-    ]
-
-    static let audioExts: Set<String> = [
-        "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "aiff", "aif", "wma", "caf", "alac",
-        "mid", "midi",
-    ]
-
-    static let model3dExts: Set<String> = [
-        "glb", "gltf", "usdz", "usd", "usdc", "usda", "obj", "fbx", "stl", "blend", "dae", "c4d",
-        "scn", "hdr", "ply", "abc", "3mf", "vdb", "splat", "mtlx", "sbsar",
-    ]
-
-    static let creativeToolExts: Set<String> = [
-        "cube", "3dl", "look", "abr", "brush", "brushset", "sut", "ase", "aco", "clr", "swatches",
-        "glsl", "frag", "wgsl", "metal", "hlsl", "safetensors", "ckpt", "gguf", "onnx",
-    ]
-
-    static let fontExts: Set<String> = [
-        "ttf", "otf", "ttc", "otc", "woff", "woff2", "eot", "dfont",
-    ]
-
-    static let docExts: Set<String> = [
-        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "key", "numbers",
-        "pages", "epub", "cbz", "cbr", "rtf", "srt", "vtt", "ass", "prompt",
-    ]
-
-    static let codeExts: Set<String> = [
-        "json", "yaml", "yml", "toml", "css", "scss", "js", "jsx", "ts", "tsx", "py", "swift",
-        "rs", "go", "c", "h", "cpp", "hpp", "sql", "xml",
-    ]
-
-    static let webArchiveExts: Set<String> = [
-        "html", "htm", "webarchive", "mhtml", "url", "webloc", "zip", "7z", "rar",
-        "eaglepack", "trovepack",
-    ]
-
-    /// Fallback domain classification when `domain == .unknown` (mirrors Rust `classify_ext_v3`).
-    static func domain(forExt ext: String) -> AssetDomain {
-        let norm = normalizeExt(ext)
-        guard !norm.isEmpty else { return .unknown }
-        if imageExts.contains(norm) || rawExts.contains(norm) || designExts.contains(norm) {
-            return .visual2d
-        }
-        if videoExts.contains(norm) { return .motionVideo }
-        if audioExts.contains(norm) { return .audioSound }
-        if model3dExts.contains(norm) { return .spatial3d }
-        if creativeToolExts.contains(norm) { return .creativeAi }
-        if fontExts.contains(norm) { return .typography }
-        if docExts.contains(norm) || codeExts.contains(norm) { return .textCode }
-        if webArchiveExts.contains(norm) { return .webArchive }
-        return .unknown
+    static func archivalGuidance(forExt ext: String) -> (risk: String, recommended: String?) {
+        catalog.archival[normalizeExt(ext)] ?? ("unknown", nil)
     }
 
-    static func cardGrammar(forExt ext: String, domain: AssetDomain? = nil) -> CardGrammar {
-        let norm = normalizeExt(ext)
-        if audioExts.contains(norm) { return .audioWaveform }
-        if fontExts.contains(norm) { return .fontSpecimen }
-        if norm == "cube" || norm == "3dl" || norm == "look" { return .lutFilter }
-        if norm == "ase" || norm == "aco" || norm == "clr" || norm == "swatches" { return .swatchAtom }
-        if codeExts.contains(norm) { return .codeSnippet }
-        if norm == "txt" || norm == "md" || norm == "rtf" || norm == "srt" || norm == "vtt" || norm == "ass" || norm == "prompt" {
-            return .typoText
-        }
-        if norm == "zip" || norm == "7z" || norm == "rar" { return .archiveContainer }
-        if let domain {
-            switch domain {
-            case .audioSound: return .audioWaveform
-            case .typography: return .fontSpecimen
-            default: break
-            }
-        }
-        return .visualCanvas
+    static func domain(forExt ext: String) -> AssetDomain {
+        catalog.domains[normalizeExt(ext)] ?? .unknown
     }
 
     static func sfSymbol(forExt ext: String) -> String {

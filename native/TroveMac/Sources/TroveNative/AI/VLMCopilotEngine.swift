@@ -41,7 +41,7 @@ enum VLMWorkflowKind: String, CaseIterable, Identifiable, Sendable {
         case .smartQuery:
             return TroveL10n.t(
                 "vlm.copilot.wf.smart_query.sub",
-                fallback: "将自然语言转译为 82 项属性规则与查询 DSL，严格校验并实时预览命中数"
+                fallback: "用自然语言创建筛选规则，实时预览匹配数量"
             )
         case .semanticRename:
             return TroveL10n.t(
@@ -62,7 +62,7 @@ enum VLMWorkflowKind: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-// MARK: - Pipeline 1: 82-Attribute Smart Folder / Query DSL Models & Strict Validator
+// MARK: - Pipeline 1: Smart Folder / Query DSL Models & Strict Validator
 
 enum VLMConditionPropKind: String, Sendable {
     case string
@@ -129,7 +129,7 @@ struct VLMValidatedConditionRule: Identifiable, Hashable, Sendable {
         return String(format: "%.2f", v)
     }
 
-    /// Serializes cleanly to the exact Rust `trove-conditions` v0.9.5 (82-property) wire format.
+    /// Serializes cleanly to the exact Rust `trove-conditions` wire format.
     func toConditionJSONObject() -> [String: Any] {
         let canonProp = VLMCopilotEngine.canonicalPropertyName(property)
         var obj: [String: Any] = [
@@ -218,6 +218,7 @@ struct VLMSemanticRenameRow: Identifiable, Hashable, Sendable {
     var isIncluded: Bool
     var sourceBadge: String
     var warning: String?
+    var unavailable = false
 }
 
 // MARK: - Pipeline 3: Moodboard Art Direction Brief Models
@@ -358,142 +359,338 @@ struct VLMMediaSummaryResult: Identifiable, Equatable, Sendable {
 // MARK: - Deterministic VLM Copilot Engine (Strictly 127.0.0.1 Loopback)
 
 enum VLMCopilotEngine {
-    // MARK: 82-Property Master Catalog (1:1 with trove-conditions/src/spec.rs + #24 v0.9.5 additions)
+    // MARK: - Dynamic Rust `conditions_schema` SSoT Cache (Shared Condition Catalog)
 
-    private static let stringMethods = ["equal", "startWith", "endWith", "contain", "uncontain", "empty", "not-empty", "regex"]
-    private static let numericMethods = ["=", ">=", "<=", ">", "<", "between"]
-    private static let dateMethods = ["on", "before", "after", "between", "within"]
-    private static let setMethods = ["union", "intersection", "equal", "identity", "empty", "not-empty"]
-    private static let ratingMethods = ["equal", "unequal", "contain"]
-    private static let enumEqMethods = ["equal", "unequal"]
-    private static let colorMethods = ["similar", "accuracy", "grayscale"]
-    private static let fontMethods = ["activate", "deactivate"]
+    private struct DynamicSchemaSnapshot {
+        let catalog: [VLMConditionPropCatalogEntry]
+        let byName: [String: VLMConditionPropCatalogEntry]
+        let byLowerName: [String: VLMConditionPropCatalogEntry]
+        let rustJSONSchema: [String: Any]?
+        let sourceLabel: String
+    }
 
-    static let all82PropertyCatalog: [VLMConditionPropCatalogEntry] = [
-        // Core strings (14 incl. unlocked `comments`)
-        .init(name: "name", label: "标题", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "url", label: "链接", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "annotation", label: "注释", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "folderName", label: "文件夹名", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "comments", label: "评论 / 书签备注", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "camera", label: "相机", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "lens", label: "镜头", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "colorSpace", label: "色彩空间", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "prompt", label: "AI 提示词", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "model", label: "AI 模型", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "generator", label: "AI 生成器", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "sampler", label: "采样器", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "seed", label: "随机种子", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "lora", label: "LoRA", kind: .set, allowedMethods: setMethods, enumOptions: [], units: [], defaultUnit: nil),
-        // Core numbers (11)
-        .init(name: "width", label: "宽度", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "height", label: "高度", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "fileSize", label: "文件大小", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: ["kb", "mb"], defaultUnit: "mb"),
-        .init(name: "duration", label: "时长", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: ["s", "m", "h"], defaultUnit: "s"),
-        .init(name: "bpm", label: "BPM", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "iso", label: "ISO", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "aperture", label: "光圈", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "focalLength", label: "焦距", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "shutter", label: "快门", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "steps", label: "AI 步数", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "cfgScale", label: "CFG", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        // Dates (5)
-        .init(name: "createTime", label: "创建日期", kind: .date, allowedMethods: dateMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "btime", label: "添加日期", kind: .date, allowedMethods: dateMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "mtime", label: "修改日期", kind: .date, allowedMethods: dateMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "timestamp", label: "时间戳", kind: .date, allowedMethods: dateMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "takenAt", label: "拍摄日期", kind: .date, allowedMethods: dateMethods, enumOptions: [], units: [], defaultUnit: nil),
-        // Sets & Enums & Color (12)
-        .init(name: "tags", label: "标签", kind: .set, allowedMethods: setMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "folders", label: "文件夹", kind: .set, allowedMethods: setMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "person", label: "人物", kind: .set, allowedMethods: setMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "type", label: "类型", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: [
-            "video", "audio", "font", "image", "office", "raw", "design", "3d", "other", "url",
-            "jpg", "jpeg", "png", "gif", "svg", "psd", "ai", "pdf", "bmp", "ico", "tif", "webp",
-            "avif", "heic", "jxl", "glb", "usdz",
-        ], units: [], defaultUnit: nil),
-        .init(name: "triage", label: "审片状态", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["none", "pick", "reject"], units: [], defaultUnit: nil),
-        .init(name: "hasGps", label: "含 GPS 定位", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["true", "false"], units: [], defaultUnit: nil),
-        .init(name: "isMissing", label: "文件缺失", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["true", "false"], units: [], defaultUnit: nil),
-        .init(name: "aiPrivacy", label: "AI 索引权限", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["allowed", "blocked"], units: [], defaultUnit: nil),
-        .init(name: "rating", label: "评分", kind: .enumValue, allowedMethods: ratingMethods, enumOptions: ["none", "1", "2", "3", "4", "5"], units: [], defaultUnit: nil),
-        .init(name: "shape", label: "形状", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: [
-            "landscape", "portrait", "square", "panoramic-landscape", "panoramic-portrait", "custom",
-        ], units: [], defaultUnit: nil),
-        .init(name: "color", label: "颜色", kind: .color, allowedMethods: colorMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "fontActivated", label: "字体已激活", kind: .fontActivation, allowedMethods: fontMethods, enumOptions: [], units: [], defaultUnit: nil),
-        // v0.9.0 Taxonomy & Compound (6)
-        .init(name: "domain", label: "资产域", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: [
-            "visual_2d", "motion_video", "audio_sound", "spatial_3d", "creative_ai", "typography", "text_code", "web_archive", "unknown",
-        ], units: [], defaultUnit: nil),
-        .init(name: "representation", label: "资产形态", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["atomic", "compound", "virtual", "reference"], units: [], defaultUnit: nil),
-        .init(name: "subtype", label: "资产子类", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "traits", label: "能力特征", kind: .set, allowedMethods: setMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "compoundKind", label: "复合类型", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: [
-            "none", "raw_jpg_pair", "image_sequence", "pbr_material_set", "font_family", "live_photo",
-            "project_preview_pair", "audio_stems", "icon_pack", "sprite_sheet", "model_3d_bundle",
-            "mockup_pack", "web_archive_pair", "archive_container", "rig_2d_bundle", "custom_bundle",
-        ], units: [], defaultUnit: nil),
-        .init(name: "memberCount", label: "成员数量", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        // v0.9.0 Font / Audio / 3D / Code / Docs (12)
-        .init(name: "fontFamily", label: "字体家族", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "fontStyle", label: "字体风格", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["sans", "serif", "mono", "display", "handwriting"], units: [], defaultUnit: nil),
-        .init(name: "fontLicense", label: "字体授权", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "fontCjk", label: "CJK 覆盖", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["any", "sc", "tc", "jp", "kr", "none"], units: [], defaultUnit: nil),
-        .init(name: "audioKey", label: "音乐调性", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "audioLufs", label: "响度 (LUFS)", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "audioUcs", label: "UCS 分类", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "meshTriangles", label: "三角面数", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "pbrSlots", label: "PBR 通道", kind: .set, allowedMethods: setMethods, enumOptions: ["albedo", "normal", "roughness", "metallic", "ao", "height", "emissive", "opacity"], units: [], defaultUnit: nil),
-        .init(name: "aigcArch", label: "AI 模型架构", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "codeLang", label: "编程语言", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "pageCount", label: "页数", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        // v0.9.1 Video & Watch Footprint (10)
-        .init(name: "fps", label: "帧率 (FPS)", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "videoCodec", label: "视频编码", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "aspectRatio", label: "画面比例", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["16:9", "9:16", "2.39:1", "1:1", "4:3", "3:4", "4:5", "21:9", "other"], units: [], defaultUnit: nil),
-        .init(name: "resolutionTier", label: "分辨率档位", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["8k", "6k", "4k", "2k", "1080p", "720p", "sd"], units: [], defaultUnit: nil),
-        .init(name: "videoBitrate", label: "视频码率", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: ["mbps", "kbps"], defaultUnit: "mbps"),
-        .init(name: "hasAudio", label: "包含音轨", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["true", "false"], units: [], defaultUnit: nil),
-        .init(name: "logProfile", label: "Log 色彩曲线", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "videoBookmarks", label: "视频标记数", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "playCount", label: "观看次数", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "lastViewedDays", label: "距上次观看天数", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        // v0.9.5 AI Quality, VLM Enrichment, Lineage, Revisions & C2PA (12 new -> total 82!)
-        .init(name: "aestheticScore", label: "美学评分", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "sharpScore", label: "清晰度评分", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "blurScore", label: "模糊度评分", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "eyesClosed", label: "闭眼检测", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["true", "false"], units: [], defaultUnit: nil),
-        .init(name: "isUtility", label: "实用图 / 截图", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["true", "false"], units: [], defaultUnit: nil),
-        .init(name: "vlmCaption", label: "VLM 画面描述", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "vlmStyle", label: "VLM 风格", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "vlmLighting", label: "VLM 光影", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "vlmMood", label: "VLM 氛围", kind: .string, allowedMethods: stringMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "linkKind", label: "血缘链接类型", kind: .set, allowedMethods: setMethods, enumOptions: [
-            "prompt_output", "workflow_output", "model_sample", "book_excerpt", "lut_reference", "derived_from", "related",
-        ], units: [], defaultUnit: nil),
-        .init(name: "revisionCount", label: "历史版本数", kind: .number, allowedMethods: numericMethods, enumOptions: [], units: [], defaultUnit: nil),
-        .init(name: "c2paSource", label: "C2PA 内容来源", kind: .enumValue, allowedMethods: enumEqMethods, enumOptions: ["none", "camera", "ai_generated", "edited", "unknown"], units: [], defaultUnit: nil),
-    ]
+    private final class SchemaCacheBox: @unchecked Sendable {
+        let lock = NSLock()
+        var snapshot: DynamicSchemaSnapshot? = nil
+    }
 
-    private static let catalogByName: [String: VLMConditionPropCatalogEntry] = {
-        Dictionary(uniqueKeysWithValues: all82PropertyCatalog.map { ($0.name, $0) })
-    }()
+    private static let schemaCache = SchemaCacheBox()
 
-    private static let catalogByLowerName: [String: VLMConditionPropCatalogEntry] = {
-        Dictionary(uniqueKeysWithValues: all82PropertyCatalog.map { ($0.name.lowercased(), $0) })
-    }()
+    /// Pulls the live `conditions_schema` SSoT directly from Rust (`workflowGet("conditions_schema")`
+    /// or zero-slot `runQueryV2(sort: "__conditions_schema__")`) and updates the in-memory schema cache.
+    @discardableResult
+    static func syncDynamicConditionsSchema(from lib: TroveLibraryHandle) -> [VLMConditionPropCatalogEntry] {
+        let rawPayload: [String: Any]? = {
+            if let wf = lib.workflowGet(section: "conditions_schema") {
+                return (wf["data"] as? [String: Any]) ?? wf
+            }
+            if let qh = lib.runQueryV2(sort: "__conditions_schema__"),
+               let facets = lib.queryFacetsDict(query: qh)
+            {
+                if facets["catalog"] != nil || facets["fields"] != nil {
+                    return facets
+                }
+                return (facets["conditions_schema"] as? [String: Any])
+                    ?? (facets["schema"] as? [String: Any])
+                    ?? facets
+            }
+            return nil
+        }()
+
+        if let rawPayload, let parsed = parseRustConditionsSchema(rawPayload), !parsed.catalog.isEmpty {
+            schemaCache.lock.withLock {
+                schemaCache.snapshot = parsed
+            }
+            return parsed.catalog
+        }
+        return activeDynamicSnapshot().catalog
+    }
+
+    /// Active condition property catalog: backed by live Rust `conditions_schema` once synced,
+    /// or dynamically synthesized from `SmartFolderConditionRule` (never a hand-copied prompt table).
+    static var conditionCatalog: [VLMConditionPropCatalogEntry] {
+        activeDynamicSnapshot().catalog
+    }
+
+    static var activeSchemaSourceLabel: String {
+        activeDynamicSnapshot().sourceLabel
+    }
+
+    private static func activeDynamicSnapshot() -> DynamicSchemaSnapshot {
+        schemaCache.lock.withLock {
+            if let existing = schemaCache.snapshot {
+                return existing
+            }
+            let synthesized = synthesizeFallbackSnapshotFromConditionModel()
+            schemaCache.snapshot = synthesized
+            return synthesized
+        }
+    }
+
+    /// Dynamically parses Rust `conditions_schema` JSON (supports both `fields` / `properties` array
+    /// descriptors and JSON Schema Draft 2020-12 objects).
+    private static func parseRustConditionsSchema(_ payload: [String: Any]) -> DynamicSchemaSnapshot? {
+        let rustSchema = (payload["jsonSchema"] as? [String: Any])
+            ?? (payload["json_schema"] as? [String: Any])
+            ?? (payload["schema"] as? [String: Any])
+            ?? (payload["$schema"] != nil ? payload : nil)
+
+        var entries: [VLMConditionPropCatalogEntry] = []
+        var seen = Set<String>()
+
+        let rawFields: [[String: Any]] = (payload["fields"] as? [[String: Any]])
+            ?? (payload["properties"] as? [[String: Any]])
+            ?? (payload["catalog"] as? [[String: Any]])
+            ?? []
+
+        for field in rawFields {
+            guard let name = FFIJSON.trimmedStr(field, "name", "property", "field"),
+                  !name.isEmpty,
+                  seen.insert(name).inserted
+            else { continue }
+            let kindRaw = (FFIJSON.trimmedStr(field, "kind", "type", "valueKind", "value_kind") ?? "string").lowercased()
+            let kind = mapConditionKind(kindRaw, property: name)
+            let methods = (field["allowedMethods"] as? [String])
+                ?? (field["allowed_methods"] as? [String])
+                ?? (field["methods"] as? [String])
+                ?? SmartFolderConditionRule.methods(for: name)
+            let enumOpts = (field["enumOptions"] as? [String])
+                ?? (field["enum_options"] as? [String])
+                ?? (field["options"] as? [String])
+                ?? (field["enum"] as? [String])
+                ?? (field["values"] as? [String])
+                ?? []
+            let units = (field["units"] as? [String]) ?? []
+            let defUnit = FFIJSON.trimmedStr(field, "defaultUnit", "default_unit", "unitDefault")
+            let label = FFIJSON.trimmedStr(field, "label", "title") ?? SmartFolderConditionRule.propertyLabel(name)
+            entries.append(VLMConditionPropCatalogEntry(
+                name: name,
+                label: label,
+                kind: kind,
+                allowedMethods: methods.isEmpty ? SmartFolderConditionRule.methods(for: name) : methods,
+                enumOptions: enumOpts,
+                units: units,
+                defaultUnit: defUnit
+            ))
+        }
+
+        // Also support JSON Schema `properties` dictionary form (`{ "properties": { "<name>": { ... } } }`)
+        if entries.isEmpty, let propDict = (payload["properties"] as? [String: Any]) ?? (rustSchema?["properties"] as? [String: Any]) {
+            for name in propDict.keys.sorted() where seen.insert(name).inserted {
+                guard let spec = propDict[name] as? [String: Any] else { continue }
+                let kindRaw = (FFIJSON.trimmedStr(spec, "x-trove-kind", "kind", "type") ?? "string").lowercased()
+                let kind = mapConditionKind(kindRaw, property: name)
+                let methods = (spec["x-trove-methods"] as? [String])
+                    ?? (spec["methods"] as? [String])
+                    ?? SmartFolderConditionRule.methods(for: name)
+                let enumOpts = (spec["enum"] as? [String]) ?? []
+                let units = (spec["x-trove-units"] as? [String]) ?? []
+                let defUnit = FFIJSON.trimmedStr(spec, "x-trove-default-unit", "defaultUnit")
+                let label = FFIJSON.trimmedStr(spec, "title", "label") ?? SmartFolderConditionRule.propertyLabel(name)
+                entries.append(VLMConditionPropCatalogEntry(
+                    name: name,
+                    label: label,
+                    kind: kind,
+                    allowedMethods: methods.isEmpty ? SmartFolderConditionRule.methods(for: name) : methods,
+                    enumOptions: enumOpts,
+                    units: units,
+                    defaultUnit: defUnit
+                ))
+            }
+        }
+
+        guard !entries.isEmpty else { return nil }
+        return makeSnapshot(catalog: entries, rustJSONSchema: rustSchema, sourceLabel: "rust.conditions_schema")
+    }
+
+    private static func mapConditionKind(_ raw: String, property: String) -> VLMConditionPropKind {
+        switch raw {
+        case "number", "numeric", "integer", "float", "double": return .number
+        case "date", "datetime", "timestamp": return .date
+        case "set", "array", "list": return .set
+        case "enum", "enumvalue", "enum_value", "boolean", "bool": return .enumValue
+        case "color", "hex": return .color
+        case "fontactivation", "font_activation": return .fontActivation
+        case "string", "text": return .string
+        default:
+            return inferConditionKindFromModel(property)
+        }
+    }
+
+    private static func inferConditionKindFromModel(_ prop: String) -> VLMConditionPropKind {
+        if SmartFolderConditionRule.isSetProperty(prop) { return .set }
+        if SmartFolderConditionRule.isNumericProperty(prop) { return .number }
+        if SmartFolderConditionRule.isDateProperty(prop) { return .date }
+        switch prop {
+        case "color": return .color
+        case "fontActivated": return .fontActivation
+        case "rating", "type", "shape", "domain", "representation", "compoundKind", "subtype",
+             "triage", "hasGps", "isMissing", "aiPrivacy", "fontStyle", "fontCjk",
+             "aspectRatio", "resolutionTier", "hasAudio", "eyesClosed", "isUtility", "c2paSource":
+            return .enumValue
+        default:
+            return .string
+        }
+    }
+
+    /// Synthesizes the offline fallback catalog dynamically from `SmartFolderConditionRule` SSoT
+    /// (used before a library is open).
+    private static func synthesizeFallbackSnapshotFromConditionModel() -> DynamicSchemaSnapshot {
+        var orderedNames = SmartFolderConditionRule.supportedProperties
+        for legacyAlias in ["createTime", "timestamp"] where !orderedNames.contains(legacyAlias) {
+            orderedNames.append(legacyAlias)
+        }
+
+        let catalog: [VLMConditionPropCatalogEntry] = orderedNames.map { prop in
+            let kind = inferConditionKindFromModel(prop)
+            let methods = SmartFolderConditionRule.methods(for: prop)
+            let enumOpts: [String] = {
+                if let direct = SmartFolderConditionRule.enumOptions(for: prop) {
+                    return direct.map(\.value)
+                }
+                switch prop {
+                case "rating": return ["none", "1", "2", "3", "4", "5"]
+                case "shape": return ShapeFilter.allCases.map(\.rawValue) + ["custom"]
+                case "domain": return AssetDomain.allCases.map(\.wireKey)
+                case "representation": return AssetRepresentation.allCases.map(\.wireKey)
+                case "pbrSlots": return SmartFolderConditionRule.pbrSlotOptions.map(\.value)
+                case "linkKind": return SmartFolderConditionRule.linkKindOptions.map(\.value)
+                case "traits": return SmartFolderConditionRule.traitOptions.map(\.value)
+                case "type":
+                    return ["video", "audio", "font", "image", "office", "raw", "design", "3d", "other", "url"]
+                case "compoundKind":
+                    return [
+                        "none", "raw_jpg_pair", "image_sequence", "pbr_material_set", "font_family", "live_photo",
+                        "project_preview_pair", "audio_stems", "icon_pack", "sprite_sheet", "model_3d_bundle",
+                        "mockup_pack", "web_archive_pair", "archive_container", "rig_2d_bundle", "custom_bundle",
+                    ]
+                default:
+                    return []
+                }
+            }()
+            let (units, defUnit): ([String], String?) = {
+                switch prop {
+                case "fileSize": return (["kb", "mb"], "mb")
+                case "duration": return (["s", "m", "h"], "s")
+                case "videoBitrate": return (["mbps", "kbps"], "mbps")
+                default: return ([], nil)
+                }
+            }()
+            return VLMConditionPropCatalogEntry(
+                name: prop,
+                label: SmartFolderConditionRule.propertyLabel(prop),
+                kind: kind,
+                allowedMethods: methods,
+                enumOptions: enumOpts,
+                units: units,
+                defaultUnit: defUnit
+            )
+        }
+        return makeSnapshot(catalog: catalog, rustJSONSchema: nil, sourceLabel: "model.fallback")
+    }
+
+    private static func makeSnapshot(
+        catalog: [VLMConditionPropCatalogEntry],
+        rustJSONSchema: [String: Any]?,
+        sourceLabel: String
+    ) -> DynamicSchemaSnapshot {
+        var byName: [String: VLMConditionPropCatalogEntry] = [:]
+        var byLower: [String: VLMConditionPropCatalogEntry] = [:]
+        byName.reserveCapacity(catalog.count)
+        byLower.reserveCapacity(catalog.count)
+        for entry in catalog {
+            byName[entry.name] = entry
+            byLower[entry.name.lowercased()] = entry
+        }
+        return DynamicSchemaSnapshot(
+            catalog: catalog,
+            byName: byName,
+            byLowerName: byLower,
+            rustJSONSchema: rustJSONSchema,
+            sourceLabel: sourceLabel
+        )
+    }
+
+    /// Builds a strict JSON Schema Draft 2020-12 object from the dynamic condition catalog
+    /// for constrained structured decoding on Ollama (`/api/chat` `format`) and LM Studio / mlx-vlm (`response_format.json_schema`).
+    static func buildSmartQueryJSONSchema(for catalog: [VLMConditionPropCatalogEntry]? = nil) -> [String: Any] {
+        let snap = activeDynamicSnapshot()
+        let entries = catalog ?? snap.catalog
+        let propertyNames = entries.map(\.name)
+        var methodSet = Set<String>()
+        for e in entries {
+            for m in e.allowedMethods { methodSet.insert(m) }
+        }
+        let allMethods = methodSet.sorted()
+
+        return [
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["suggestedName", "queryDSL", "match", "explanation", "rules"],
+            "properties": [
+                "suggestedName": [
+                    "type": "string",
+                    "description": "Concise folder name (4-16 chars)",
+                ],
+                "queryDSL": [
+                    "type": "string",
+                    "description": "Optional compact Trove DSL query string",
+                ],
+                "match": [
+                    "type": "string",
+                    "enum": ["AND", "OR"],
+                ],
+                "explanation": [
+                    "type": "string",
+                    "description": "One concise Chinese sentence explaining the filter",
+                ],
+                "rules": [
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": [
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["property", "method"],
+                        "properties": [
+                            "property": [
+                                "type": "string",
+                                "enum": propertyNames,
+                            ],
+                            "method": [
+                                "type": "string",
+                                "enum": allMethods,
+                            ],
+                            "value": [
+                                "anyOf": [
+                                    ["type": "string"],
+                                    ["type": "number"],
+                                    ["type": "boolean"],
+                                    ["type": "array", "items": ["anyOf": [["type": "string"], ["type": "number"]]]],
+                                    ["type": "null"],
+                                ],
+                            ],
+                            "unit": [
+                                "type": ["string", "null"],
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ]
+    }
 
     static func canonicalPropertyName(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.lowercased() == "ext" { return "type" }
-        if let exact = catalogByName[trimmed] { return exact.name }
-        if let ci = catalogByLowerName[trimmed.lowercased()] { return ci.name }
+        let snap = activeDynamicSnapshot()
+        if let exact = snap.byName[trimmed] { return exact.name }
+        if let ci = snap.byLowerName[trimmed.lowercased()] { return ci.name }
         return trimmed
     }
 
     static func propertySpec(for name: String) -> VLMConditionPropCatalogEntry? {
-        catalogByName[canonicalPropertyName(name)]
+        let snap = activeDynamicSnapshot()
+        return snap.byName[canonicalPropertyName(name)]
     }
 
     static func isNoValueMethod(_ method: String) -> Bool {
@@ -533,21 +730,166 @@ enum VLMCopilotEngine {
         }
     }
 
-    // MARK: - Pipeline 1 Execution: Natural Language -> 82-Attribute Smart Folder / Query DSL
+    // MARK: - Pipeline 1 Execution: Natural Language -> Dynamic Rust Schema Smart Folder / Query DSL
+
+    private final class LoopbackSchemaRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            guard let target = request.url?.absoluteString,
+                  LocalVLMHub.isStrictlyLoopbackURL(target)
+            else {
+                completionHandler(nil)
+                return
+            }
+            completionHandler(request)
+        }
+    }
+
+    /// Calls strictly loopback Ollama (`/api/chat` with `format: <jsonSchema>`) or
+    /// LM Studio / mlx-vlm (`/v1/chat/completions` with `response_format: { type: "json_schema", ... }`)
+    /// for grammar-constrained structured decoding, transparently degrading to unconstrained loopback JSON
+    /// while preserving strict post-hoc validation against the dynamic Rust schema.
+    private static func callLoopbackSchemaConstrainedJSON(
+        systemPrompt: String,
+        userPrompt: String,
+        jsonSchema: [String: Any],
+        backend: LocalVLMBackend,
+        baseURL: String,
+        modelName: String,
+        temperature: Double = 0.05,
+        maxTokens: Int = 1200,
+        timeoutSeconds: TimeInterval = 60
+    ) async throws -> (rawText: String, jsonObject: [String: Any]) {
+        guard LocalVLMHub.isStrictlyLoopbackURL(baseURL) else {
+            throw NSError(
+                domain: "VLMCopilotEngine",
+                code: 110,
+                userInfo: [NSLocalizedDescriptionKey: "安全拦截：拒绝连接非本机地址（\(baseURL)）"]
+            )
+        }
+
+        let cleanBase = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        let endpointPath: String
+        let body: [String: Any]
+
+        switch backend {
+        case .ollama:
+            endpointPath = "/api/chat"
+            body = [
+                "model": modelName,
+                "stream": false,
+                "format": jsonSchema,
+                "options": [
+                    "temperature": temperature,
+                    "num_predict": maxTokens,
+                ],
+                "messages": [
+                    ["role": "system", "content": systemPrompt],
+                    ["role": "user", "content": userPrompt],
+                ],
+            ]
+        case .lmStudio, .mlxVLM:
+            endpointPath = "/v1/chat/completions"
+            body = [
+                "model": modelName,
+                "temperature": temperature,
+                "max_tokens": maxTokens,
+                "response_format": [
+                    "type": "json_schema",
+                    "json_schema": [
+                        "name": "trove_smart_query",
+                        "strict": true,
+                        "schema": jsonSchema,
+                    ],
+                ],
+                "messages": [
+                    ["role": "system", "content": systemPrompt],
+                    ["role": "user", "content": userPrompt],
+                ],
+            ]
+        }
+
+        if let url = URL(string: "\(cleanBase)\(endpointPath)"),
+           let payloadData = try? JSONSerialization.data(withJSONObject: body)
+        {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = payloadData
+
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = max(10, timeoutSeconds)
+            cfg.timeoutIntervalForResource = max(15, timeoutSeconds + 20)
+            cfg.connectionProxyDictionary = [:]
+            let redirectGuard = LoopbackSchemaRedirectGuard()
+            let session = URLSession(configuration: cfg, delegate: redirectGuard, delegateQueue: nil)
+            defer { session.finishTasksAndInvalidate() }
+
+            if let (data, resp) = try? await session.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               (200...299).contains(http.statusCode),
+               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            {
+                let content: String? = {
+                    if let msg = root["message"] as? [String: Any], let c = msg["content"] as? String {
+                        return c
+                    }
+                    if let choices = root["choices"] as? [[String: Any]],
+                       let msg = choices.first?["message"] as? [String: Any],
+                       let c = msg["content"] as? String
+                    {
+                        return c
+                    }
+                    return nil
+                }()
+                if let content, let dict = LocalVLMHub.extractFirstJSONObject(from: content) {
+                    return (content, dict)
+                }
+            }
+        }
+
+        // Graceful fallback to standard loopback JSON endpoint (still strictly validated against dynamic schema)
+        return try await LocalVLMHub.callLoopbackStructuredJSON(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            imageDataURLs: [],
+            backend: backend,
+            baseURL: baseURL,
+            modelName: modelName,
+            temperature: temperature,
+            maxTokens: maxTokens,
+            timeoutSeconds: timeoutSeconds
+        )
+    }
 
     static func generateSmartQueryPlan(
         prompt naturalLanguage: String,
-        vlm: LocalVLMHub
+        vlm: LocalVLMHub,
+        lib: TroveLibraryHandle? = nil
     ) async throws -> VLMSmartQueryPlan {
         let cleanPrompt = naturalLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanPrompt.isEmpty else {
             throw NSError(domain: "VLMCopilotEngine", code: 101, userInfo: [NSLocalizedDescriptionKey: "请输入要筛选的自然语言描述"])
         }
+        if let lib {
+            await Task.detached(priority: .userInitiated) {
+                _ = syncDynamicConditionsSchema(from: lib)
+            }.value
+        }
+
+        let catalog = conditionCatalog
+        let jsonSchema = buildSmartQueryJSONSchema(for: catalog)
+
         let backend = await MainActor.run { vlm.backend }
         let baseURL = await MainActor.run { vlm.effectiveEndpoint }
         let modelName = await MainActor.run { vlm.resolvedActiveModelName }
 
-        let propListSummary = all82PropertyCatalog.map { entry -> String in
+        let propListSummary = catalog.map { entry -> String in
             var s = "\(entry.name)(\(entry.kind.rawValue))"
             if !entry.enumOptions.isEmpty {
                 s += "[\(entry.enumOptions.prefix(10).joined(separator: "|"))]"
@@ -559,18 +901,9 @@ enum VLMCopilotEngine {
         }.joined(separator: ", ")
 
         let systemPrompt = """
-        You translate a user's Chinese or English creative asset filter request into a deterministic Trove Smart Folder & Query DSL JSON object.
-        STRICTLY return ONLY a valid JSON object (no markdown fences, no commentary) with exact schema:
-        {
-          "suggestedName": "Concise folder name (4-16 chars)",
-          "queryDSL": "Optional compact Trove DSL string using supported prefixes (tag:, ext:, star>=, aesthetic>=, sharp>=, blur<=, is:blur, is:eyesclosed, is:utility, vlm:, style:, lighting:, mood:, link:, has:links, has:revisions, revs>=, c2pa:, last7d, last30d, thismonth)",
-          "match": "AND",
-          "explanation": "1 concise Chinese sentence explaining the filter",
-          "rules": [
-            {"property": "<one of 82 allowed properties>", "method": "<allowed method>", "value": "<string | [string] | [min,max] | [days]>", "unit": "<optional unit>"}
-          ]
-        }
-        Allowed 82 properties: \(propListSummary).
+        You translate a user's Chinese or English creative asset filter request into a deterministic Trove Smart Folder & Query DSL JSON object strictly conforming to the provided JSON Schema.
+        Return ONLY a valid JSON object (no markdown fences, no commentary) with keys: suggestedName, queryDSL, match ("AND"|"OR"), explanation (1 concise Chinese sentence), and rules (array of <= 8 condition objects).
+        Dynamic Rust condition schema properties (\(catalog.count) total): \(propListSummary).
         Allowed methods by kind:
         - string: equal, startWith, endWith, contain, uncontain, empty, not-empty, regex
         - number: =, >=, <=, >, <, between (value: [min, max]; aestheticScore/sharpScore/blurScore are in 0.0..1.0)
@@ -579,13 +912,13 @@ enum VLMCopilotEngine {
         - enumValue: equal, unequal (rating also allows contain)
         - color: similar, accuracy, grayscale (value: "#RRGGBB")
         - fontActivation: activate, deactivate
-        Never invent unknown property names. Keep rules <= 8.
+        Never invent property names outside the dynamic schema. Keep rules <= 8.
         """
 
-        let (_, jsonObj) = try await LocalVLMHub.callLoopbackStructuredJSON(
+        let (_, jsonObj) = try await callLoopbackSchemaConstrainedJSON(
             systemPrompt: systemPrompt,
             userPrompt: "用户筛选需求：\(cleanPrompt)",
-            imageDataURLs: [],
+            jsonSchema: jsonSchema,
             backend: backend,
             baseURL: baseURL,
             modelName: modelName,
@@ -626,7 +959,7 @@ enum VLMCopilotEngine {
             }
             let canon = canonicalPropertyName(rawProp)
             guard let spec = propertySpec(for: canon) else {
-                warnings.append("已拦截未知属性「\(rawProp)」（不在 82 项白名单内）")
+                warnings.append("无法识别筛选属性「\(rawProp)」")
                 continue
             }
             let rawMethod = FFIJSON.trimmedStr(raw, "method", "op", "operator") ?? spec.allowedMethods.first ?? "contain"
@@ -762,7 +1095,8 @@ enum VLMCopilotEngine {
         let q = plan.queryDSL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard condJSON != nil || !q.isEmpty else { return nil }
         return await Task.detached(priority: .userInitiated) {
-            lib.queryMatchCount(q: q.isEmpty ? nil : q, conditionsJSON: condJSON)
+            _ = syncDynamicConditionsSchema(from: lib)
+            return lib.queryMatchCount(q: q.isEmpty ? nil : q, conditionsJSON: condJSON)
         }.value
     }
 
@@ -930,7 +1264,7 @@ enum VLMCopilotEngine {
     ) -> [VLMSemanticRenameRow] {
         var out = rows
         var seenNames: [String: Int] = [:]
-        for i in out.indices {
+        for i in out.indices where !out[i].unavailable {
             let base = renderRenameTemplate(template, separator: separator, row: out[i], sequenceIndex: i + 1)
             let key = base.lowercased()
             let count = (seenNames[key] ?? 0) + 1
@@ -942,8 +1276,16 @@ enum VLMCopilotEngine {
         return out
     }
 
+    static let semanticRenameBatchSize = 32
+
+    static func renameBatchRanges(count: Int, startingAt offset: Int = 0) -> [Range<Int>] {
+        stride(from: offset, to: count, by: semanticRenameBatchSize).map {
+            $0..<min($0 + semanticRenameBatchSize, count)
+        }
+    }
+
     /// Generates semantic naming facets (`subject`, `lighting`, `composition`, `style`, `mood`)
-    /// for up to 32 selected assets using local loopback VLM (`127.0.0.1`) while reusing cached records where possible.
+    /// for a batch of selected assets using local loopback VLM (`127.0.0.1`) while reusing cached records where possible.
     @MainActor
     static func buildSemanticRenamePreview(
         itemIndices: [UInt32],
@@ -960,9 +1302,9 @@ enum VLMCopilotEngine {
         let baseURL = vlm.effectiveEndpoint
         let modelName = vlm.resolvedActiveModelName
 
-        let limitedIndices = Array(itemIndices.prefix(32))
+        let expectedRevision = lib.rev
         var rows: [VLMSemanticRenameRow] = []
-        rows.reserveCapacity(limitedIndices.count)
+        rows.reserveCapacity(itemIndices.count)
 
         let systemPrompt = """
         You generate concise Chinese creative asset naming tokens for standardized DAM file naming.
@@ -971,9 +1313,12 @@ enum VLMCopilotEngine {
         Do not include punctuation or file extensions in values.
         """
 
-        for (offset, idx) in limitedIndices.enumerated() {
+        for (offset, idx) in itemIndices.enumerated() {
             try Task.checkCancellation()
-            onProgress(offset, limitedIndices.count)
+            guard appState.libHandle === lib, lib.rev == expectedRevision else {
+                throw WorkflowReadFailure(message: "selection_changed")
+            }
+            onProgress(offset, itemIndices.count)
             guard !appState.isItemHiddenInLockedVault(itemIdx: idx),
                   appState.isAIIndexingAllowed(itemIdx: idx),
                   let brief = lib.itemBrief(itemIdx: idx),
@@ -1023,7 +1368,8 @@ enum VLMCopilotEngine {
                     proposedName: brief.name,
                     isIncluded: false,
                     sourceBadge: TroveL10n.t("vlm.rename.src.skipped", fallback: "不可解码"),
-                    warning: "本地缩略图缺失或仅存于云端"
+                    warning: "本地缩略图缺失或仅存于云端",
+                    unavailable: true
                 ))
                 continue
             }
@@ -1061,7 +1407,7 @@ enum VLMCopilotEngine {
                 warning: nil
             ))
         }
-        onProgress(limitedIndices.count, limitedIndices.count)
+        onProgress(itemIndices.count, itemIndices.count)
         return rebuildProposedRenameNames(rows: rows, template: template, separator: separator)
     }
 
@@ -1073,7 +1419,7 @@ enum VLMCopilotEngine {
         guard appState.guardWritableForLibraryMutation() else { return false }
 
         let pairs: [(String, String)] = rows.compactMap { row in
-            guard row.isIncluded else { return nil }
+            guard row.isIncluded, !row.unavailable else { return nil }
             let clean = sanitizeFilenameStem(row.proposedName)
             guard !clean.isEmpty, clean != row.originalName else { return nil }
             return (row.itemId, clean)
@@ -1083,17 +1429,25 @@ enum VLMCopilotEngine {
             return false
         }
 
+        let library = appState.libHandle
+        let revision = library?.rev
         // In-Place safety invariant: ALWAYS `renameDisk: false` (modify display alias only, ⌘Z undoable).
         guard let outcome = await appState.runSerializedWriteAsync(
             rebindMediaIndices: true,
             operation: { handle, jdir in
-                handle.executeRenameBatch(pairs: pairs, renameDisk: false, journalDir: jdir)
+                guard library === handle, handle.rev == revision else { return ["status": "error", "message": WorkText.t("changed")] }
+                return handle.executeRenameBatch(pairs: pairs, renameDisk: false, journalDir: jdir)
             }
-        ) else { return false }
+        ), library === appState.libHandle else { return false }
+        let count = appState.workbench.recordRename(pairs, response: outcome.response, error: outcome.errorMessage)
 
         if outcome.ok {
             for (iid, _) in pairs {
                 appState.mediaPipeline?.invalidateItem(itemId: iid)
+            }
+            if count != pairs.count {
+                appState.showToast(WorkText.t("renamePartial") + "  \(count) / \(pairs.count)", severity: .warning)
+                return count > 0
             }
             let isInPlace = appState.isInPlaceLibrary
             appState.showToast(

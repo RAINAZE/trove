@@ -104,10 +104,10 @@ private struct MotionStageUniformsGPU {
     var totalRotationTurns: Int32         // offset 80: (preferredTurns + userTurns) % 4
     var flipHorizontal: Int32             // offset 84: 0 or 1
     var isHDRDrawable: Int32              // offset 88: 1 when EDR rgba16Float linear Display P3 drawable
-    var _pad: Int32 = 0                   // offset 92 -> 96 bytes (16B aligned)
+    var elZoneEnabled: Int32 = 0          // offset 92 -> 96 bytes (16B aligned)
 }
 
-private final class MotionMetalPipelineCache: @unchecked Sendable {
+final class MotionMetalPipelineCache: @unchecked Sendable {
     static let shared = MotionMetalPipelineCache()
 
     final class DeviceBundle {
@@ -126,14 +126,18 @@ private final class MotionMetalPipelineCache: @unchecked Sendable {
             self.commandQueue = device.makeCommandQueue()
             self.linearSampler = TroveStageMetalHelpers.makeLinearClampSampler(device: device, includeR: true)
             self.identityLUTTex = CubeLUT3DData.makeIdentity(size: 2).makeMetal3DTexture(device: device)
-            if let lib = try? device.makeLibrary(source: mslSource, options: nil) {
+            do {
+                let lib = try device.makeLibrary(source: mslSource, options: nil)
                 self.shaderLibrary = lib
                 self.pipelineStateSDR = TroveStageMetalHelpers.makeRenderPipeline(
                     device: device,
                     library: lib,
                     fragmentName: "motion_fs"
                 )
-            } else {
+            } catch {
+                let msg = "[MotionVideoStageView] Metal shader compile failed: \(error.localizedDescription)"
+                fputs("\(msg)\n", stderr)
+                TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
                 self.shaderLibrary = nil
                 self.pipelineStateSDR = nil
             }
@@ -196,8 +200,8 @@ private final class MotionMetalPipelineCache: @unchecked Sendable {
     }
 }
 
-private final class MotionMetalPreviewNSView: NSView {
-    private static let mslSource = """
+final class MotionMetalPreviewNSView: NSView {
+    nonisolated static let mslSource = """
     #include <metal_stdlib>
     using namespace metal;
 
@@ -214,10 +218,12 @@ private final class MotionMetalPreviewNSView: NSView {
         int    totalRotationTurns;
         int    flipHorizontal;
         int    isHDRDrawable;
-        int    _pad;
+        int    elZoneEnabled;
     };
 
     \(TroveStageMetalHelpers.fullscreenQuadVertexMSL)
+    \(RenderColorSpace.mslColorScienceHelpers)
+    \(MetalScopeEngine.elZoneMSL)
 
     static float3 makeBackdrop(float2 fragPx, float2 uv, int mode) {
         if (mode == 1) {
@@ -338,12 +344,18 @@ private final class MotionMetalPreviewNSView: NSView {
             float3 added = bg + fg.rgb * alpha;
             composed = (u.isHDRDrawable != 0) ? max(added, float3(0.0)) : clamp(added, 0.0, 1.0);
         } else if (u.blendMode == 3) {
-            // Luma Matte
-            float luma = clamp(dot(fg.rgb, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            // Luma Matte (Display P3 CIE Y luminance weights)
+            float luma = clamp(dot(fg.rgb, float3(0.22897456, 0.69173852, 0.07928691)), 0.0, 1.0);
             composed = mix(bg, fg.rgb, luma);
         } else {
             // Normal alpha-over
             composed = mix(bg, fg.rgb, alpha);
+        }
+
+        if (u.elZoneEnabled != 0) {
+            composed = (u.isHDRDrawable != 0)
+                ? troveELZoneFalseColorLinearP3(composed)
+                : troveELZoneFalseColorEncodedP3(composed);
         }
 
         return float4(composed, 1.0);
@@ -380,7 +392,7 @@ private final class MotionMetalPreviewNSView: NSView {
     private var liveTextureRing: [LiveTextureSlot] = []
     private var hdrOutputTier: HDROutputTier = .rgba64Half
     private var hasReceivedVideoFrame: Bool = false
-    private var hdrEmptyPumpTicks: Int = 0
+    private var hdrWaitingSince: CFTimeInterval?
     private var hdrFallbackCIContext: CIContext? = nil
     private var ciFallbackTextures: [MTLTexture] = []
     private var ciFallbackCursor: Int = 0
@@ -390,7 +402,9 @@ private final class MotionMetalPreviewNSView: NSView {
     private var attachedItem: AVPlayerItem? = nil
     private var attachedOutputIsHDR: Bool = false
     private var videoOutput: AVPlayerItemVideoOutput? = nil
-    private var renderTimer: Timer? = nil
+    private var playbackLink: TroveDisplayLink?
+    private var isApplyingState = false
+    private var renderPending = false
     private var pausedSeekTask: Task<Void, Never>? = nil
     private var rateObservation: NSKeyValueObservation? = nil
     private var timeControlObservation: NSKeyValueObservation? = nil
@@ -406,6 +420,9 @@ private final class MotionMetalPreviewNSView: NSView {
     var flipHorizontal: Bool = false { didSet { if flipHorizontal != oldValue { renderNow() } } }
     var zoomScale: Float = 1.0 { didSet { if zoomScale != oldValue { renderNow() } } }
     var panNormalized: SIMD2<Float> = .zero { didSet { if panNormalized != oldValue { renderNow() } } }
+    var elZoneEnabled: Bool = false { didSet { if elZoneEnabled != oldValue { renderNow() } } }
+    var scopeMode: MetalScopeMode = .off { didSet { if scopeMode != oldValue && scopeMode != .off { renderNow() } } }
+    weak var scopeController: MetalScopeSurfaceController? = nil
     var isHDR: Bool = false {
         didSet {
             if isHDR != oldValue {
@@ -486,13 +503,13 @@ private final class MotionMetalPreviewNSView: NSView {
     override func layout() {
         super.layout()
         updateDrawableSize()
-        requestRender()
+        renderNow()
     }
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         updateDrawableSize()
-        requestRender()
+        renderNow()
     }
 
     private func updateDrawableSize() {
@@ -511,17 +528,14 @@ private final class MotionMetalPreviewNSView: NSView {
     }
 
     func setStaticImage(_ cgImage: CGImage?) {
-        detachPlayerOutput()
+        if videoOutput != nil { detachPlayerOutput() }
         guard let cgImage, let device else {
             currentSourceTex = nil
             lastUploadedCGImageId = nil
             return
         }
         let imgId = ObjectIdentifier(cgImage)
-        if lastUploadedCGImageId == imgId && currentSourceTex != nil {
-            renderNow()
-            return
-        }
+        if lastUploadedCGImageId == imgId && currentSourceTex != nil { return }
         lastUploadedCGImageId = imgId
         let w = cgImage.width
         let h = cgImage.height
@@ -574,9 +588,9 @@ private final class MotionMetalPreviewNSView: NSView {
            attachedOutputIsHDR == isHDR,
            videoOutput != nil
         {
-            syncRenderTimerForPlaybackState()
             return
         }
+        lastUploadedCGImageId = nil
         let isNewItem = (attachedItem !== nextItem)
         detachPlayerOutput()
         if isNewItem || !isHDR {
@@ -621,15 +635,15 @@ private final class MotionMetalPreviewNSView: NSView {
         attachedOutputIsHDR = isHDR
         videoOutput = output
 
-        // Zero 60Hz idle CPU: only run the display timer while AVPlayer is actively playing.
+        // Only drive the preview while the player is running in an attached window.
         rateObservation = player.observe(\.rate, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
-                self?.syncRenderTimerForPlaybackState()
+                self?.syncPlaybackLink()
             }
         }
         timeControlObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
-                self?.syncRenderTimerForPlaybackState()
+                self?.syncPlaybackLink()
             }
         }
         pumpForPausedSeek()
@@ -641,24 +655,27 @@ private final class MotionMetalPreviewNSView: NSView {
         pumpForPausedSeek()
     }
 
-    private func syncRenderTimerForPlaybackState() {
-        guard let player = attachedPlayer, videoOutput != nil else {
-            renderTimer?.invalidate()
-            renderTimer = nil
-            return
-        }
-        let isActive = abs(player.rate) > 0.001 || player.timeControlStatus == .playing
-        if isActive {
-            if renderTimer == nil {
-                renderTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        self?.pumpVideoFrame()
-                    }
-                }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        playbackLink?.invalidate()
+        playbackLink = nil
+        hdrWaitingSince = nil
+        syncPlaybackLink()
+    }
+
+    private func syncPlaybackLink() {
+        guard let player = attachedPlayer, videoOutput != nil, window != nil else { return }
+        let playing = abs(player.rate) > 0.001 || player.timeControlStatus == .playing
+        if playing {
+            guard playbackLink == nil else { return }
+            pausedSeekTask?.cancel()
+            playbackLink = TroveDisplayLink(view: self, paused: false) { [weak self] in
+                self?.pumpVideoFrame()
             }
-        } else {
-            renderTimer?.invalidate()
-            renderTimer = nil
+        } else if let link = playbackLink {
+            link.invalidate()
+            playbackLink = nil
+            hdrWaitingSince = nil
             pumpForPausedSeek()
         }
     }
@@ -676,8 +693,8 @@ private final class MotionMetalPreviewNSView: NSView {
     }
 
     func detachPlayerOutput() {
-        renderTimer?.invalidate()
-        renderTimer = nil
+        playbackLink?.invalidate()
+        playbackLink = nil
         pausedSeekTask?.cancel()
         pausedSeekTask = nil
         rateObservation?.invalidate()
@@ -695,7 +712,7 @@ private final class MotionMetalPreviewNSView: NSView {
         ciFallbackCursor = 0
         ciFallbackSpec = (0, 0, .rgba16Float)
         hasReceivedVideoFrame = false
-        hdrEmptyPumpTicks = 0
+        hdrWaitingSince = nil
     }
 
     private func advanceHDROutputFallbackTier() {
@@ -708,7 +725,7 @@ private final class MotionMetalPreviewNSView: NSView {
         case .bgra32:
             return
         }
-        hdrEmptyPumpTicks = 0
+        hdrWaitingSince = nil
         attachPlayer(player, forceReattachOutput: true)
     }
 
@@ -775,13 +792,14 @@ private final class MotionMetalPreviewNSView: NSView {
         else {
             if isHDR,
                !hasReceivedVideoFrame,
-               let player = attachedPlayer,
-               (abs(player.rate) > 0.001 || player.timeControlStatus == .playing),
+               playbackLink != nil,
                hdrOutputTier != .bgra32
             {
-                hdrEmptyPumpTicks += 1
-                if hdrEmptyPumpTicks >= 24 {
-                    advanceHDROutputFallbackTier()
+                // Keep the same 400 ms grace period on both 60 Hz and ProMotion displays.
+                if let since = hdrWaitingSince {
+                    if hostTime - since >= 0.4 { advanceHDROutputFallbackTier() }
+                } else {
+                    hdrWaitingSince = hostTime
                 }
             }
             return
@@ -815,7 +833,7 @@ private final class MotionMetalPreviewNSView: NSView {
             )
             if status == kCVReturnSuccess, let cvTex, let mtlTex = CVMetalTextureGetTexture(cvTex) {
                 hasReceivedVideoFrame = true
-                hdrEmptyPumpTicks = 0
+                hdrWaitingSince = nil
                 liveTextureRing.append(LiveTextureSlot(cvTexture: cvTex, mtlTexture: mtlTex))
                 // Retain 3 frames in flight so GPU command buffers finish before IOSurface is recycled.
                 if liveTextureRing.count > 3 {
@@ -835,7 +853,7 @@ private final class MotionMetalPreviewNSView: NSView {
         // Bi-planar 10-bit YCbCr fallback (`kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange`, etc.)
         if let converted = convertFallbackPixelBufferToMetal(pb, width: w, height: h) {
             hasReceivedVideoFrame = true
-            hdrEmptyPumpTicks = 0
+            hdrWaitingSince = nil
             currentSourceTex = converted
             currentSourceSize = SIMD2<Float>(Float(w), Float(h))
             renderNow()
@@ -844,14 +862,20 @@ private final class MotionMetalPreviewNSView: NSView {
         }
     }
 
-    func requestRender() {
-        if videoOutput != nil {
-            pumpVideoFrame()
-        }
-        renderNow()
+    // One SwiftUI update can change zoom, channels, LUT and source together.
+    func applyPresentation(_ update: () -> Void) {
+        isApplyingState = true
+        update()
+        isApplyingState = false
+        if renderPending { renderNow() }
     }
 
     private func renderNow() {
+        if isApplyingState {
+            renderPending = true
+            return
+        }
+        renderPending = false
         guard let ml = metalLayer,
               let commandQueue,
               let linearSampler,
@@ -890,7 +914,8 @@ private final class MotionMetalPreviewNSView: NSView {
             channelMode: channelMode.rawValue,
             totalRotationTurns: totalRotationTurns,
             flipHorizontal: flipHorizontal ? 1 : 0,
-            isHDRDrawable: usingEDR ? 1 : 0
+            isHDRDrawable: usingEDR ? 1 : 0,
+            elZoneEnabled: elZoneEnabled ? 1 : 0
         )
         enc.setFragmentBytes(&uniforms, length: MemoryLayout<MotionStageUniformsGPU>.stride, index: 0)
         enc.setFragmentTexture(srcTex, index: 0)
@@ -901,16 +926,48 @@ private final class MotionMetalPreviewNSView: NSView {
 
         cmdBuf.present(drawable)
         cmdBuf.commit()
+
+        if let sc = scopeController, sc.mode != .off {
+            let encHint: MetalScopeInputEncoding = (srcTex.pixelFormat == .rgba16Float || srcTex.pixelFormat == .bgra8Unorm_srgb)
+                ? .linearDisplayP3
+                : .encodedDisplayP3
+            let headroom = Float(max(1.0, window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1.0))
+            let scopeLUT: MetalScopeLUTParams? = (lutEnabled && activeLUTTex != nil && activeLut != nil)
+                ? MetalScopeLUTParams(
+                    lutA: activeLUTTex,
+                    domainMinA: dMin,
+                    domainMaxA: dMax,
+                    sizeA: Float(activeLut!.size),
+                    intensityA: lutIntensity,
+                    lutB: nil,
+                    domainMinB: .zero,
+                    domainMaxB: SIMD3<Float>(1, 1, 1),
+                    sizeB: 0,
+                    intensityB: 0,
+                    isDualOverlay: false,
+                    bypass: false,
+                    interpMode: 0,
+                    inputSpace: 0,
+                    logDirection: 0
+                )
+                : nil
+            sc.updateFrameSource(
+                texture: srcTex,
+                encoding: encHint,
+                isHDR: usingEDR,
+                headroom: headroom,
+                lutParams: scopeLUT
+            )
+        }
     }
 
     deinit {
-        renderTimer?.invalidate()
         rateObservation?.invalidate()
         timeControlObservation?.invalidate()
     }
 }
 
-private struct MotionMetalPreviewRepresentable: NSViewRepresentable {
+struct MotionMetalPreviewRepresentable: NSViewRepresentable {
     var player: AVPlayer?
     var cgImage: CGImage?
     var blendMode: MotionVFXBlendMode
@@ -926,6 +983,9 @@ private struct MotionMetalPreviewRepresentable: NSViewRepresentable {
     var panNormalized: SIMD2<Float> = .zero
     var isHDR: Bool = false
     var renderRefreshToken: UInt64 = 0
+    var elZoneEnabled: Bool = false
+    var scopeMode: MetalScopeMode = .off
+    var scopeController: MetalScopeSurfaceController? = nil
 
     func makeNSView(context: Context) -> MotionMetalPreviewNSView {
         let view = MotionMetalPreviewNSView(frame: .zero)
@@ -942,269 +1002,29 @@ private struct MotionMetalPreviewRepresentable: NSViewRepresentable {
     }
 
     private func applyState(to view: MotionMetalPreviewNSView) {
-        view.isHDR = isHDR
-        view.blendMode = blendMode
-        view.backdropMode = backdropMode
-        view.channelMode = channelMode
-        view.lutEnabled = lutEnabled
-        view.lutIntensity = lutIntensity
-        view.lutSplitX = lutSplitX
-        view.totalRotationTurns = totalRotationTurns
-        view.flipHorizontal = flipHorizontal
-        view.zoomScale = zoomScale
-        view.panNormalized = panNormalized
-        view.setLUT(lutData)
-        if let player {
-            view.attachPlayer(player)
-            view.bumpRefreshToken(renderRefreshToken)
-        } else {
-            view.setStaticImage(cgImage)
-        }
-    }
-}
-
-// MARK: - Image Sequence Frame Player Controller
-
-@MainActor
-private final class ImageSequencePlayerController: ObservableObject {
-    struct FrameEntry: Identifiable, Sendable {
-        let id: String
-        let frameIndex: Int
-        let path: String
-    }
-
-    static let fpsPresets: [Double] = [24, 25, 30, 60]
-
-    @Published private(set) var frames: [FrameEntry] = []
-    @Published var currentIndex: Int = 0
-    @Published var currentCGImage: CGImage? = nil
-    @Published var fps: Double = 24
-    @Published var isPlaying: Bool = true
-    @Published var isLooping: Bool = true
-    @Published var isLoading: Bool = false
-
-    private var frameCache: [Int: CGImage] = [:]
-    private var cacheOrder: [Int] = []
-    private let maxCachedFrames = 12
-    private var playbackTask: Task<Void, Never>? = nil
-    private var loadTask: Task<Void, Never>? = nil
-
-    func configure(members: [AssetMemberRecord], fallbackPrimaryURL: URL) {
-        teardown()
-        var seqMembers = members.filter { $0.role.lowercased() == "frame" && !($0.resolvedPath ?? "").isEmpty }
-        if seqMembers.isEmpty {
-            seqMembers = members.filter { !($0.resolvedPath ?? "").isEmpty }
-        }
-        seqMembers.sort { a, b in
-            let fa = a.frameIndex ?? a.sortOrder
-            let fb = b.frameIndex ?? b.sortOrder
-            if fa != fb { return fa < fb }
-            return a.relPath < b.relPath
-        }
-
-        var list: [FrameEntry] = seqMembers.enumerated().compactMap { idx, m in
-            guard let p = m.resolvedPath, !p.isEmpty else { return nil }
-            return FrameEntry(id: m.id, frameIndex: m.frameIndex ?? (idx + 1), path: p)
-        }
-        if list.isEmpty {
-            list = [FrameEntry(id: "primary", frameIndex: 1, path: fallbackPrimaryURL.path)]
-        }
-
-        frames = list
-        currentIndex = 0
-        isLoading = true
-
-        loadTask = Task { [weak self] in
-            guard let self, let first = list.first else { return }
-            let img = await Self.decodeFrame(path: first.path)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                self.storeCachedFrame(img, at: 0)
-                self.currentCGImage = img
-                self.isLoading = false
-                if list.count > 1 && self.isPlaying {
-                    self.startPlaybackLoop()
-                }
+        view.applyPresentation {
+            view.scopeController = scopeController
+            view.isHDR = isHDR
+            view.blendMode = blendMode
+            view.backdropMode = backdropMode
+            view.channelMode = channelMode
+            view.lutEnabled = lutEnabled
+            view.lutIntensity = lutIntensity
+            view.lutSplitX = lutSplitX
+            view.totalRotationTurns = totalRotationTurns
+            view.flipHorizontal = flipHorizontal
+            view.zoomScale = zoomScale
+            view.panNormalized = panNormalized
+            view.elZoneEnabled = elZoneEnabled
+            view.scopeMode = scopeMode
+            view.setLUT(lutData)
+            if let player {
+                view.attachPlayer(player)
+                view.bumpRefreshToken(renderRefreshToken)
+            } else {
+                view.setStaticImage(cgImage)
             }
         }
-    }
-
-    func togglePlayPause() {
-        guard frames.count > 1 else { return }
-        isPlaying.toggle()
-        if isPlaying {
-            startPlaybackLoop()
-        } else {
-            playbackTask?.cancel()
-            playbackTask = nil
-        }
-    }
-
-    func setFPS(_ nextFPS: Double) {
-        fps = max(1, min(120, nextFPS))
-        if isPlaying {
-            startPlaybackLoop()
-        }
-    }
-
-    func stepFrame(_ delta: Int) {
-        guard !frames.isEmpty else { return }
-        isPlaying = false
-        playbackTask?.cancel()
-        playbackTask = nil
-        let n = frames.count
-        let target = ((currentIndex + delta) % n + n) % n
-        seek(toIndex: target)
-    }
-
-    func seek(toIndex index: Int) {
-        guard !frames.isEmpty else { return }
-        let clamped = max(0, min(frames.count - 1, index))
-        currentIndex = clamped
-        if let cached = frameCache[clamped] {
-            currentCGImage = cached
-            return
-        }
-        let path = frames[clamped].path
-        Task { [weak self] in
-            let decoded = await Self.decodeFrame(path: path)
-            await MainActor.run {
-                guard let self else { return }
-                self.storeCachedFrame(decoded, at: clamped)
-                if self.currentIndex == clamped, let decoded {
-                    self.currentCGImage = decoded
-                }
-            }
-        }
-    }
-
-    func teardown() {
-        playbackTask?.cancel()
-        playbackTask = nil
-        loadTask?.cancel()
-        loadTask = nil
-        frameCache.removeAll(keepingCapacity: false)
-        cacheOrder.removeAll(keepingCapacity: false)
-        frames = []
-        currentCGImage = nil
-        currentIndex = 0
-        isLoading = false
-    }
-
-    private func startPlaybackLoop() {
-        playbackTask?.cancel()
-        guard isPlaying, frames.count > 1 else { return }
-        playbackTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let self, self.isPlaying, self.frames.count > 1 else { break }
-                let intervalNs = UInt64((1_000_000_000.0 / max(1.0, self.fps)).rounded())
-                try? await Task.sleep(nanoseconds: intervalNs)
-                if Task.isCancelled || !self.isPlaying { break }
-
-                var nextIdx = self.currentIndex + 1
-                if nextIdx >= self.frames.count {
-                    if self.isLooping {
-                        nextIdx = 0
-                    } else {
-                        self.isPlaying = false
-                        break
-                    }
-                }
-                let path = self.frames[nextIdx].path
-                let img: CGImage?
-                if let cached = self.frameCache[nextIdx] {
-                    img = cached
-                } else {
-                    img = await Self.decodeFrame(path: path)
-                    self.storeCachedFrame(img, at: nextIdx)
-                }
-                if Task.isCancelled || !self.isPlaying { break }
-                self.currentIndex = nextIdx
-                if let img {
-                    self.currentCGImage = img
-                }
-                // Prefetch +1 ahead off-main
-                let ahead = (nextIdx + 1) % self.frames.count
-                if self.frameCache[ahead] == nil {
-                    let aheadPath = self.frames[ahead].path
-                    Task.detached(priority: .utility) { [weak self] in
-                        let pre = await Self.decodeFrame(path: aheadPath)
-                        await MainActor.run { [weak self] in
-                            self?.storeCachedFrame(pre, at: ahead)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func storeCachedFrame(_ img: CGImage?, at index: Int) {
-        guard let img else { return }
-        if frameCache[index] == nil {
-            cacheOrder.append(index)
-        }
-        frameCache[index] = img
-        while cacheOrder.count > maxCachedFrames {
-            let victim = cacheOrder.removeFirst()
-            frameCache.removeValue(forKey: victim)
-        }
-    }
-
-    private nonisolated static func decodeFrame(path: String) async -> CGImage? {
-        await Task.detached(priority: .userInitiated) {
-            guard !ICloudPlatformService.isDataless(path: path) else { return nil }
-            let url = URL(fileURLWithPath: path)
-            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-            let opts: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 2560,
-                kCGImageSourceShouldCacheImmediately: true,
-            ]
-            return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
-                ?? CGImageSourceCreateImageAtIndex(src, 0, nil)
-        }.value
-    }
-}
-
-// MARK: - Live Photo Companion Video Host
-
-private struct LivePhotoAVLayerRepresentable: NSViewRepresentable {
-    let player: AVPlayer
-
-    func makeNSView(context: Context) -> LivePhotoAVLayerView {
-        let v = LivePhotoAVLayerView()
-        v.playerLayer.player = player
-        return v
-    }
-
-    func updateNSView(_ nsView: LivePhotoAVLayerView, context: Context) {
-        if nsView.playerLayer.player !== player {
-            nsView.playerLayer.player = player
-        }
-    }
-}
-
-private final class LivePhotoAVLayerView: NSView {
-    let playerLayer = AVPlayerLayer()
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        playerLayer.videoGravity = .resizeAspect
-        layer?.addSublayer(playerLayer)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        playerLayer.frame = bounds
-        CATransaction.commit()
     }
 }
 
@@ -1215,7 +1035,7 @@ private final class LivePhotoAVLayerView: NSView {
 /// 2. **Live Photo Stage** (crisp still image + press-and-hold / toggle playback of companion `motion_video`)
 /// 3. **Unified Pro Video Stage** (single persistent viewport + waveform timeline + pro transport; seamless GPU Metal surface for VFX blend, Alpha/RGB channel inspection, EDR HDR, 6 Camera Log curves + Library 3D LUTs with Before/After split-wipe & `\` bypass, Mirror/Rotate/Zoom, 8 Composition Guides, Shot Markers & Transcript drawers, and native Outbound Exports)
 struct MotionVideoStageView: View {
-    private enum VideoSideDrawer: Equatable {
+    enum VideoSideDrawer: Equatable {
         case markers
         case transcript
     }
@@ -1234,43 +1054,46 @@ struct MotionVideoStageView: View {
     var folderAllowed: Bool = true
     var onSaveFrameImage: ((CGImage, Double) -> Void)? = nil
 
-    @StateObject private var seqController = ImageSequencePlayerController()
+    @StateObject var seqController = ImageSequencePlayerController()
+    @StateObject var scopeController = MetalScopeSurfaceController()
+    @StateObject private var scopeShortcutMonitor = StageScopeShortcutMonitor()
+    @StateObject private var hostWindowRef = StageHostWindowRef()
 
     // Live Photo state
-    @ViewState private var liveStillImage: NSImage? = nil
-    @ViewState private var livePlayer: AVPlayer? = nil
-    @ViewState private var liveEndObserver: NSObjectProtocol? = nil
-    @ViewState private var isLivePlaying: Bool = false
-    @ViewState private var isLiveLoopToggleOn: Bool = false
-    @ViewState private var isLiveMuted: Bool = false
+    @ViewState var liveStillImage: NSImage? = nil
+    @ViewState var livePlayer: AVPlayer? = nil
+    @ViewState var liveEndObserver: NSObjectProtocol? = nil
+    @ViewState var isLivePlaying: Bool = false
+    @ViewState var isLiveLoopToggleOn: Bool = false
+    @ViewState var isLiveMuted: Bool = false
 
     // Unified Pro Video / VFX / 3D LUT / Transform / Guides / Drawer state
-    @ViewState private var showMotionTools: Bool = false
-    @ViewState private var vfxBlendMode: MotionVFXBlendMode = .normal
-    @ViewState private var vfxBackdrop: MotionVFXBackdrop = .dark
-    @ViewState private var channelMode: MotionChannelMode = .normal
-    @ViewState private var mountedLUT: CubeLUT3DData? = nil
-    @ViewState private var lutEnabled: Bool = false
-    @ViewState private var lutIntensity: Double = 1.0
-    @ViewState private var lutSplitEnabled: Bool = false
-    @ViewState private var lutSplitPosition: Double = 0.5
+    @ViewState var showMotionTools: Bool = false
+    @ViewState var vfxBlendMode: MotionVFXBlendMode = .normal
+    @ViewState var vfxBackdrop: MotionVFXBackdrop = .dark
+    @ViewState var channelMode: MotionChannelMode = .normal
+    @ViewState var mountedLUT: CubeLUT3DData? = nil
+    @ViewState var lutEnabled: Bool = false
+    @ViewState var lutIntensity: Double = 1.0
+    @ViewState var lutSplitEnabled: Bool = false
+    @ViewState var lutSplitPosition: Double = 0.5
 
-    @ViewState private var flipHorizontal: Bool = false
-    @ViewState private var userRotationTurns: Int = 0
-    @ViewState private var zoomScale: Double = 1.0
-    @ViewState private var panNormalized: SIMD2<Float> = .zero
+    @ViewState var flipHorizontal: Bool = false
+    @ViewState var userRotationTurns: Int = 0
+    @ViewState var zoomScale: Double = 1.0
+    @ViewState var panNormalized: SIMD2<Float> = .zero
     @ViewState private var panDragOrigin: SIMD2<Float> = .zero
     @ViewState private var isPanning: Bool = false
 
-    @ViewState private var activeGuide: VideoCompositionGuide = .none
+    @ViewState var activeGuide: VideoCompositionGuide = .none
     @ViewState private var timecodeMode: VideoTimecodeDisplayMode = .smpte
-    @ViewState private var activeSideDrawer: VideoSideDrawer? = nil
-    @ViewState private var showVFXPopover: Bool = false
-    @ViewState private var showLUTPopover: Bool = false
-    @ViewState private var showVolumePopover: Bool = false
-    @ViewState private var didUserChangeBackdrop: Bool = false
-    @ViewState private var isSavingFrameQuick: Bool = false
-    @ViewState private var showContactPeekSheet: Bool = false
+    @ViewState var activeSideDrawer: VideoSideDrawer? = nil
+    @ViewState var showVFXPopover: Bool = false
+    @ViewState var showLUTPopover: Bool = false
+    @ViewState var showVolumePopover: Bool = false
+    @ViewState var didUserChangeBackdrop: Bool = false
+    @ViewState var isSavingFrameQuick: Bool = false
+    @ViewState var showContactPeekSheet: Bool = false
 
     // Pure-Swift Matroska/WebM EBML + VideoToolbox hardware preview state
     @ViewState private var mkvPreviewResult: MatroskaWebMDecoder.PreviewResult? = nil
@@ -1284,7 +1107,7 @@ struct MotionVideoStageView: View {
             || context.members.contains(where: { $0.role.lowercased() == "frame" })
     }
 
-    private var companionMotionURL: URL? {
+    var companionMotionURL: URL? {
         if let m = context.members.first(where: { member in
             let r = member.role.lowercased()
             let e = AssetTaxonomy.normalizeExt(member.ext)
@@ -1300,7 +1123,7 @@ struct MotionVideoStageView: View {
         !isImageSequence && (context.compoundKind == .livePhoto || context.traits.contains(.livePhoto)) && companionMotionURL != nil
     }
 
-    private var detectedLogProfileHint: String? {
+    var detectedLogProfileHint: String? {
         let probe = "\(context.name) \(primaryURL.lastPathComponent)"
         if let curve = BuiltInCameraLogCurve.detect(fromProfile: probe) {
             return curve.title
@@ -1310,7 +1133,7 @@ struct MotionVideoStageView: View {
 
     /// True whenever the GPU Metal surface should render instead of plain borderless AVPlayerView.
     /// Keeping Metal mounted while `mountedLUT != nil` makes `\` bypass 0-flicker & instant.
-    private var isMetalFXActive: Bool {
+    var isMetalFXActive: Bool {
         vfxBlendMode != .normal
             || vfxBackdrop != .dark
             || channelMode != .normal
@@ -1319,9 +1142,11 @@ struct MotionVideoStageView: View {
             || userRotationTurns != 0
             || zoomScale > 1.001
             || videoController.hasAlphaChannel
+            || scopeController.mode != .off
+            || scopeController.elZoneEnabled
     }
 
-    private var hasNonDefaultVFXOrChannel: Bool {
+    var hasNonDefaultVFXOrChannel: Bool {
         vfxBlendMode != .normal || vfxBackdrop != .dark || channelMode != .normal
     }
 
@@ -1348,8 +1173,16 @@ struct MotionVideoStageView: View {
                 proVideoVFXLUTStage
             }
         }
+        .background(
+            StageHostWindowAccessor(ref: hostWindowRef) { win in
+                scopeShortcutMonitor.hostWindow = win
+            }
+            .allowsHitTesting(false)
+        )
         .onAppear {
             configureInitialTools()
+            scopeShortcutMonitor.hostWindow = hostWindowRef.window ?? NSApp.keyWindow
+            scopeShortcutMonitor.attach(scopeController: scopeController)
         }
         .troveOnChange(of: context.itemId) { _, _ in
             configureInitialTools()
@@ -1404,7 +1237,28 @@ struct MotionVideoStageView: View {
                 } : nil
             )
         }
+        .onReceive(NotificationCenter.default.publisher(for: .troveLightboxEscapePressed)) { note in
+            guard let box = note.object as? LightboxEscapeConsumeBox, !box.consumed else { return }
+            if showVFXPopover {
+                showVFXPopover = false
+                box.consumed = true
+            } else if showLUTPopover {
+                showLUTPopover = false
+                box.consumed = true
+            } else if showVolumePopover {
+                showVolumePopover = false
+                box.consumed = true
+            } else if activeSideDrawer != nil {
+                activeSideDrawer = nil
+                box.consumed = true
+            } else if scopeController.mode != .off {
+                scopeController.mode = .off
+                box.consumed = true
+            }
+        }
         .onDisappear {
+            scopeShortcutMonitor.detach()
+            scopeController.releaseGPU()
             seqController.teardown()
             teardownLivePhoto()
         }
@@ -1479,344 +1333,12 @@ struct MotionVideoStageView: View {
         }
     }
 
-    // MARK: - A. Image Sequence Player Stage
-
-    private var imageSequenceStage: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                if isMetalFXActive || seqController.currentCGImage != nil {
-                    MotionMetalPreviewRepresentable(
-                        player: nil,
-                        cgImage: seqController.currentCGImage,
-                        blendMode: vfxBlendMode,
-                        backdropMode: vfxBackdrop,
-                        lutData: mountedLUT,
-                        lutEnabled: lutEnabled,
-                        lutIntensity: Float(lutIntensity)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
-                    )
-                } else if seqController.isLoading {
-                    ProgressView(TroveL10n.t("motion.seq.loading", fallback: "正在加载图像序列…"))
-                        .controlSize(.large)
-                        .tint(.white)
-                        .foregroundStyle(.white)
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                HStack(spacing: 6) {
-                    Label(
-                        TroveL10n.f("motion.seq.badge", fallback: "图像序列 · %d 帧", seqController.frames.count),
-                        systemImage: "square.stack.3d.forward.dottedline"
-                    )
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Color.black.opacity(0.58), in: Capsule())
-
-                    Text("\(Int(seqController.fps)) fps")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.cyan)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.black.opacity(0.58), in: Capsule())
-                }
-                .padding(12)
-            }
-
-            if showMotionTools {
-                motionVFXLUTBar
-            }
-
-            // Image Sequence Transport Bar
-            HStack(spacing: 8) {
-                Button {
-                    seqController.stepFrame(-1)
-                } label: {
-                    Image(systemName: "backward.frame.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.primary)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("motion.seq.prev_frame", fallback: "上一帧"))
-                .help(TroveL10n.t("motion.seq.prev_frame", fallback: "上一帧"))
-
-                Button {
-                    seqController.togglePlayPause()
-                } label: {
-                    Image(systemName: seqController.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Color.accentColor, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.transport.play_pause", fallback: "播放 / 暂停 (Space / K)"))
-                .help(TroveL10n.t("video.transport.play_pause", fallback: "播放 / 暂停 (Space / K)"))
-
-                Button {
-                    seqController.stepFrame(1)
-                } label: {
-                    Image(systemName: "forward.frame.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.primary)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("motion.seq.next_frame", fallback: "下一帧"))
-                .help(TroveL10n.t("motion.seq.next_frame", fallback: "下一帧"))
-
-                // Frame Scrubber
-                if seqController.frames.count > 1 {
-                    Slider(
-                        value: Binding(
-                            get: { Double(seqController.currentIndex) },
-                            set: { next in seqController.seek(toIndex: Int(next.rounded())) }
-                        ),
-                        in: 0...Double(max(1, seqController.frames.count - 1)),
-                        step: 1
-                    )
-                    .controlSize(.small)
-                    .frame(minWidth: 140)
-                }
-
-                let curFrameNum = seqController.frames.indices.contains(seqController.currentIndex)
-                    ? seqController.frames[seqController.currentIndex].frameIndex
-                    : (seqController.currentIndex + 1)
-                Text(String(format: "#%04d / %d", curFrameNum, seqController.frames.count))
-                    .font(.caption.monospacedDigit().weight(.medium))
-                    .foregroundStyle(.primary)
-
-                Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
-
-                // FPS Selector (24 / 25 / 30 / 60 fps)
-                Menu {
-                    ForEach(ImageSequencePlayerController.fpsPresets, id: \.self) { f in
-                        Button("\(Int(f)) fps") {
-                            seqController.setFPS(f)
-                        }
-                    }
-                } label: {
-                    Text("\(Int(seqController.fps)) fps")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-
-                Button {
-                    seqController.isLooping.toggle()
-                } label: {
-                    Image(systemName: "repeat")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(seqController.isLooping ? Color.accentColor : Color.secondary)
-                        .frame(width: 26, height: 26)
-                        .background(seqController.isLooping ? Color.accentColor.opacity(0.20) : Color.clear, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("audio.dock.loop", fallback: "循环播放"))
-                .help(TroveL10n.t("audio.dock.loop", fallback: "循环播放"))
-
-                Button {
-                    showMotionTools.toggle()
-                } label: {
-                    Label(TroveL10n.t("motion.tools.toggle", fallback: "VFX / LUT"), systemImage: "camera.filters")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle((showMotionTools || isMetalFXActive) ? Color.orange : Color.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            (showMotionTools || isMetalFXActive) ? Color.orange.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                            in: Capsule()
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .troveDarkStageGlassPill(interactive: false)
-        }
-        .onAppear {
-            seqController.configure(members: context.members, fallbackPrimaryURL: primaryURL)
-        }
-        .troveOnChange(of: context.itemId) { _, _ in
-            seqController.configure(members: context.members, fallbackPrimaryURL: primaryURL)
-        }
-    }
-
-    // MARK: - B. Live Photo Stage
-
-    private var livePhotoStage: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                if let still = liveStillImage {
-                    Image(nsImage: still)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .opacity(isLivePlaying ? 0.0 : 1.0)
-                } else {
-                    ProgressView()
-                        .controlSize(.large)
-                }
-
-                if let player = livePlayer {
-                    LivePhotoAVLayerRepresentable(player: player)
-                        .opacity(isLivePlaying ? 1.0 : 0.0)
-                        .allowsHitTesting(false)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.75)
-            )
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in
-                        if !isLivePlaying && !isLiveLoopToggleOn {
-                            startLiveMotionPlayback(loop: false)
-                        }
-                    }
-                    .onEnded { _ in
-                        if !isLiveLoopToggleOn {
-                            stopLiveMotionPlayback()
-                        }
-                    }
-            )
-            .overlay(alignment: .topLeading) {
-                HStack(spacing: 6) {
-                    Image(systemName: isLivePlaying ? "livephoto.play" : "livephoto")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isLivePlaying ? .yellow : .white)
-                    Text(isLivePlaying ? "LIVE" : TroveL10n.t("motion.live.hold_hint", fallback: "LIVE · 按住实播"))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    isLivePlaying ? Color.yellow.opacity(0.28) : Color.black.opacity(0.58),
-                    in: Capsule()
-                )
-                .overlay(Capsule().strokeBorder(isLivePlaying ? Color.yellow.opacity(0.7) : Color.white.opacity(0.2), lineWidth: 0.75))
-                .padding(12)
-            }
-
-            // Live Photo Control Bar
-            HStack(spacing: 10) {
-                Button {
-                    isLiveLoopToggleOn.toggle()
-                    if isLiveLoopToggleOn {
-                        startLiveMotionPlayback(loop: true)
-                    } else {
-                        stopLiveMotionPlayback()
-                    }
-                } label: {
-                    Label(
-                        isLiveLoopToggleOn
-                            ? TroveL10n.t("motion.live.stop_loop", fallback: "停止实况播放")
-                            : TroveL10n.t("motion.live.play_toggle", fallback: "循环播放实况视频"),
-                        systemImage: isLiveLoopToggleOn ? "stop.circle.fill" : "livephoto.play"
-                    )
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(isLiveLoopToggleOn ? Color.orange : Color.primary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(isLiveLoopToggleOn ? Color.orange.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    isLiveMuted.toggle()
-                    livePlayer?.isMuted = isLiveMuted
-                } label: {
-                    Image(systemName: isLiveMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.primary)
-                        .frame(width: 28, height: 26)
-                        .background(TroveGlassTokens.darkStageSurfaceFill, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isLiveMuted ? TroveL10n.t("motion.live.unmute", fallback: "取消静音") : TroveL10n.t("motion.live.mute", fallback: "静音"))
-                .help(isLiveMuted ? TroveL10n.t("motion.live.unmute", fallback: "取消静音") : TroveL10n.t("motion.live.mute", fallback: "静音"))
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .troveDarkStageGlassPill(interactive: false)
-        }
-        .onAppear { loadLivePhotoAssets() }
-        .troveOnChange(of: context.itemId) { _, _ in loadLivePhotoAssets() }
-    }
-
-    private func loadLivePhotoAssets() {
-        teardownLivePhoto()
-        let stillURL = primaryURL
-        Task.detached(priority: .userInitiated) {
-            guard !ICloudPlatformService.isDataless(path: stillURL.path) else { return }
-            let img = NSImage(contentsOf: stillURL)
-            await MainActor.run {
-                self.liveStillImage = img
-            }
-        }
-        guard let movURL = companionMotionURL, !ICloudPlatformService.isDataless(path: movURL.path) else { return }
-        let item = AVPlayerItem(url: movURL)
-        let player = AVPlayer(playerItem: item)
-        player.isMuted = isLiveMuted
-        livePlayer = player
-        liveEndObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: item,
-            queue: .main
-        ) { _ in
-            Task { @MainActor in
-                if self.isLiveLoopToggleOn {
-                    self.livePlayer?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
-                    self.livePlayer?.play()
-                } else {
-                    self.isLivePlaying = false
-                }
-            }
-        }
-    }
-
-    private func startLiveMotionPlayback(loop: Bool) {
-        guard let player = livePlayer else { return }
-        player.isMuted = isLiveMuted
-        player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
-        isLivePlaying = true
-        player.play()
-        _ = loop
-    }
-
-    private func stopLiveMotionPlayback() {
-        livePlayer?.pause()
-        livePlayer?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
-        isLivePlaying = false
-    }
-
-    private func teardownLivePhoto() {
-        if let obs = liveEndObserver {
-            NotificationCenter.default.removeObserver(obs)
-        }
-        liveEndObserver = nil
-        livePlayer?.pause()
-        livePlayer?.replaceCurrentItem(with: nil)
-        livePlayer = nil
-        isLivePlaying = false
-        isLiveLoopToggleOn = false
-    }
-
     // MARK: - C. Unified Pro Video Inspection Stage (Single Persistent Viewport + Waveform Timeline + Drawers)
+
+    private struct PlaybackSource: Equatable {
+        let id: String
+        let url: URL
+    }
 
     private var proVideoVFXLUTStage: some View {
         VStack(spacing: 8) {
@@ -1842,6 +1364,8 @@ struct MotionVideoStageView: View {
                         case .transcript:
                             VideoTranscriptDrawerView(
                                 itemId: context.itemId,
+                                canMark: canImportFrame,
+                                readOnlyReason: readOnlyReason,
                                 primaryURL: primaryURL,
                                 aiPrivacy: aiPrivacy,
                                 folderAllowed: folderAllowed,
@@ -1877,10 +1401,7 @@ struct MotionVideoStageView: View {
         .onAppear {
             loadCurrentVideoAsset()
         }
-        .troveOnChange(of: primaryURL) { _, _ in
-            loadCurrentVideoAsset()
-        }
-        .troveOnChange(of: context.itemId) { _, _ in
+        .troveOnChange(of: PlaybackSource(id: context.itemId, url: primaryURL)) { _, _ in
             loadCurrentVideoAsset()
         }
     }
@@ -1899,450 +1420,6 @@ struct MotionVideoStageView: View {
             initialSeek = entry.startSeconds
         }
         videoController.load(url: primaryURL, itemId: context.itemId, initialSeekSeconds: initialSeek)
-    }
-
-    // MARK: - Top Compact Pro Video Toolbar
-
-    private var proVideoTopToolbar: some View {
-        HStack(spacing: 6) {
-            proVideoTopBadges
-            Spacer(minLength: 6)
-            HStack(spacing: 5) {
-                proVideoTopVFXLUTButtons
-                proVideoTopTransformGuideButtons
-                proVideoTopDrawerOutboundButtons
-            }
-        }
-    }
-
-    private var proVideoTopBadges: some View {
-        HStack(spacing: 5) {
-            if videoController.isHDRContent {
-                Text("HDR")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.yellow)
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2.5)
-                    .background(Color.yellow.opacity(0.18), in: Capsule())
-            }
-            if context.traits.contains(.logColorSpace) || detectedLogProfileHint != nil {
-                Text("LOG")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2.5)
-                    .background(Color.orange.opacity(0.20), in: Capsule())
-            }
-            if videoController.hasAlphaChannel || context.traits.contains(.vfxOverlay) {
-                Text("ALPHA")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.purple)
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2.5)
-                    .background(Color.purple.opacity(0.20), in: Capsule())
-            }
-            if videoController.naturalPixelSize.width > 1 && videoController.naturalPixelSize.height > 1 {
-                let w = Int(videoController.naturalPixelSize.width.rounded())
-                let h = Int(videoController.naturalPixelSize.height.rounded())
-                let fpsVal = videoController.nominalFrameRate
-                let fpsStr = abs(fpsVal - fpsVal.rounded()) < 0.05
-                    ? "\(Int(fpsVal.rounded()))fps"
-                    : String(format: "%.2ffps", fpsVal)
-                Text("\(w)×\(h) · \(fpsStr)")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-    }
-
-    private var proVideoTopVFXLUTButtons: some View {
-        HStack(spacing: 5) {
-            // 1. VFX Blend / Channel (Normal / RGB / Alpha Matte) / Backdrop Popover
-            Button {
-                showVFXPopover.toggle()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: channelMode == .alphaMatte ? "circle.lefthalf.filled" : "checkerboard.rectangle")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text(channelMode == .normal
-                         ? TroveL10n.t("video.toolbar.vfx_channel", fallback: "通道 / 混合")
-                         : channelMode.shortBadge)
-                        .font(.caption.weight(.medium))
-                }
-                .foregroundStyle(hasNonDefaultVFXOrChannel ? Color.purple : Color.primary)
-                .padding(.horizontal, 8.5)
-                .padding(.vertical, 4)
-                .background(
-                    hasNonDefaultVFXOrChannel ? Color.purple.opacity(0.18) : TroveGlassTokens.darkStageSurfaceFill,
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule().strokeBorder(
-                        hasNonDefaultVFXOrChannel ? Color.purple.opacity(0.38) : TroveGlassTokens.darkStageBorder,
-                        lineWidth: 0.5
-                    )
-                )
-            }
-            .buttonStyle(.plain)
-            .popover(isPresented: $showVFXPopover, arrowEdge: .bottom) {
-                vfxAndChannelPopover
-            }
-            .help(TroveL10n.t("video.toolbar.vfx_channel_help", fallback: "Alpha 遮罩 / RGB 通道 / 混合模式 / 棋盘格底图"))
-
-            // 2. 3D LUT / Camera Log Popover + Quick `\` Bypass Pill
-            HStack(spacing: 2) {
-                Button {
-                    showLUTPopover.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "camera.filters")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(mountedLUT?.title ?? TroveL10n.t("video.toolbar.lut", fallback: "3D LUT"))
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                            .frame(maxWidth: 118, alignment: .leading)
-                    }
-                    .foregroundStyle((lutEnabled && mountedLUT != nil) ? Color.orange : Color.primary)
-                    .padding(.horizontal, 8.5)
-                    .padding(.vertical, 4)
-                    .background(
-                        (lutEnabled && mountedLUT != nil) ? Color.orange.opacity(0.18) : TroveGlassTokens.darkStageSurfaceFill,
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(
-                            (lutEnabled && mountedLUT != nil) ? Color.orange.opacity(0.38) : TroveGlassTokens.darkStageBorder,
-                            lineWidth: 0.5
-                        )
-                    )
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: $showLUTPopover, arrowEdge: .bottom) {
-                    VideoLUTPickerPopoverView(
-                        libHandle: appState?.libHandle,
-                        detectedLogProfile: detectedLogProfileHint,
-                        mountedLUT: $mountedLUT,
-                        lutEnabled: $lutEnabled,
-                        lutIntensity: $lutIntensity,
-                        lutSplitEnabled: $lutSplitEnabled,
-                        lutSplitPosition: $lutSplitPosition,
-                        onBrowseCustomLUT: { openCubeLUTPanel() },
-                        onToast: onToast
-                    )
-                }
-
-                if mountedLUT != nil {
-                    Button {
-                        lutEnabled.toggle()
-                    } label: {
-                        Text(lutEnabled ? "LUT" : TroveL10n.t("video.toolbar.lut_orig", fallback: "原片"))
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(lutEnabled ? Color.white : Color.primary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
-                            .background(lutEnabled ? Color.orange : TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(TroveL10n.t("video.toolbar.lut_bypass_help", fallback: "按 \\ 快速切换 3D LUT / 原片对比"))
-                }
-            }
-        }
-    }
-
-    private var proVideoTopTransformGuideButtons: some View {
-        HStack(spacing: 5) {
-            // 3. Flip H (F)
-            Button {
-                flipHorizontal.toggle()
-            } label: {
-                Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(flipHorizontal ? Color.accentColor : Color.primary)
-                    .frame(width: 26, height: 24)
-                    .background(
-                        flipHorizontal ? Color.accentColor.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                        in: Capsule()
-                    )
-                    .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(TroveL10n.t("video.toolbar.flip_h_help", fallback: "水平镜像翻转 (F)"))
-            .help(TroveL10n.t("video.toolbar.flip_h_help", fallback: "水平镜像翻转 (F)"))
-
-            // 4. Rotate 90° CW
-            Button {
-                userRotationTurns = (userRotationTurns + 1) % 4
-                panNormalized = .zero
-            } label: {
-                Image(systemName: "rotate.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(userRotationTurns != 0 ? Color.accentColor : Color.primary)
-                    .frame(width: 26, height: 24)
-                    .background(
-                        userRotationTurns != 0 ? Color.accentColor.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                        in: Capsule()
-                    )
-                    .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(TroveL10n.t("video.toolbar.rotate_help", fallback: "顺时针旋转 90°"))
-            .help(TroveL10n.t("video.toolbar.rotate_help", fallback: "顺时针旋转 90°"))
-
-            // 5. Zoom (Z) Menu 1x / 2x / 4x / 8x
-            Menu {
-                ForEach([1.0, 2.0, 4.0, 8.0], id: \.self) { z in
-                    Button {
-                        zoomScale = z
-                        if z <= 1.01 { panNormalized = .zero }
-                    } label: {
-                        HStack {
-                            Text("\(Int(z))×")
-                            if abs(zoomScale - z) < 0.05 {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text(zoomScale > 1.05 ? String(format: "%.0f×", zoomScale) : "1×")
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                }
-                .foregroundStyle(zoomScale > 1.05 ? Color.accentColor : Color.primary)
-                .padding(.horizontal, 7.5)
-                .padding(.vertical, 4)
-                .background(
-                    zoomScale > 1.05 ? Color.accentColor.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                    in: Capsule()
-                )
-                .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(TroveL10n.t("video.toolbar.zoom_help", fallback: "画面缩放 (Z 键在 1× / 2× 间切换)"))
-
-            // 6. Composition & Safe-Area Guides (G)
-            Menu {
-                ForEach(VideoCompositionGuide.allCases) { guide in
-                    Button {
-                        activeGuide = guide
-                    } label: {
-                        HStack {
-                            Text(guide.label)
-                            if activeGuide == guide {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            } label: {
-                Image(systemName: "grid")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(activeGuide != .none ? Color.accentColor : Color.primary)
-                    .frame(width: 26, height: 24)
-                    .background(
-                        activeGuide != .none ? Color.accentColor.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                        in: Capsule()
-                    )
-                    .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(TroveL10n.t("video.toolbar.guides_help", fallback: "构图参考线与社媒安全区 (G 键轮换)"))
-        }
-    }
-
-    private var proVideoTopDrawerOutboundButtons: some View {
-        HStack(spacing: 5) {
-            // 6b. 16-Frame Storyboard Quick Peek
-            Button {
-                showContactPeekSheet = true
-            } label: {
-                Image(systemName: "rectangle.grid.3x2")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(showContactPeekSheet ? Color.accentColor : Color.primary)
-                    .frame(width: 26, height: 24)
-                    .background(
-                        showContactPeekSheet ? Color.accentColor.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                        in: Capsule()
-                    )
-                    .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .help(TroveL10n.t("video.toolbar.contact_peek_help", fallback: "全片关键帧速览（点击画面跳转时间点）"))
-            .accessibilityLabel(TroveL10n.t("video.toolbar.contact_peek", fallback: "关键帧速览"))
-
-            // 7. Shot Markers Drawer Toggle
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    activeSideDrawer = (activeSideDrawer == .markers) ? nil : .markers
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "bookmark.fill")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    if !videoController.bookmarks.isEmpty {
-                        Text("\(videoController.bookmarks.count)")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    }
-                }
-                .foregroundStyle(activeSideDrawer == .markers ? Color.accentColor : Color.primary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    activeSideDrawer == .markers ? Color.accentColor.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                    in: Capsule()
-                )
-                .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .help(TroveL10n.t("video.toolbar.markers_help", fallback: "展开/收起镜头标记抽屉"))
-
-            // 8. Subtitles & On-Device Transcript Drawer Toggle
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    activeSideDrawer = (activeSideDrawer == .transcript) ? nil : .transcript
-                }
-            } label: {
-                Image(systemName: "captions.bubble")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(activeSideDrawer == .transcript ? Color.accentColor : Color.primary)
-                    .frame(width: 26, height: 24)
-                    .background(
-                        activeSideDrawer == .transcript ? Color.accentColor.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                        in: Capsule()
-                    )
-                    .overlay(Capsule().strokeBorder(TroveGlassTokens.darkStageBorder, lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(TroveL10n.t("video.toolbar.transcript_help", fallback: "展开/收起字幕与端侧语音转写抽屉"))
-            .help(TroveL10n.t("video.toolbar.transcript_help", fallback: "展开/收起字幕与端侧语音转写抽屉"))
-
-            // 9. Outbound Actions Menu (Copy/Export/Import Frame, Trim Subclip, GIF, Contact Sheet, Markers)
-            VideoOutboundActionsMenu(
-                primaryURL: primaryURL,
-                assetTitle: context.name,
-                controller: videoController,
-                activeLUT: mountedLUT,
-                lutEnabled: lutEnabled,
-                lutIntensity: Float(lutIntensity),
-                mirrorHorizontal: flipHorizontal,
-                userRotationDeg: userRotationTurns * 90,
-                canImportFrame: canImportFrame,
-                readOnlyReason: readOnlyReason,
-                onSaveFrameToLibrary: { cg, sec in
-                    if let onSaveFrameImage {
-                        onSaveFrameImage(cg, sec)
-                    } else {
-                        onCaptureFrame()
-                    }
-                },
-                onOpenQuickLook: onOpenQuickLook,
-                onOpenDefaultApp: onOpenDefaultApp,
-                onToast: onToast,
-                onDistillHighlight: appState.map { state in
-                    let srcIdx = Int(context.itemIdx)
-                    return { trimmedURL, markOriginalReject in
-                        await state.distillHighlightSubclip(
-                            sourceItemIdx: srcIdx,
-                            trimmedURL: trimmedURL,
-                            markOriginalReject: markOriginalReject
-                        )
-                    }
-                }
-            )
-        }
-    }
-
-    // MARK: - VFX Blend / Channel / Backdrop Popover
-
-    private var vfxAndChannelPopover: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(TroveL10n.t("video.vfx.popover_title", fallback: "通道检查与 VFX 合成"))
-                    .font(.callout.weight(.semibold))
-                Spacer()
-                if hasNonDefaultVFXOrChannel {
-                    Button(TroveL10n.t("video.vfx.reset", fallback: "重置")) {
-                        vfxBlendMode = .normal
-                        vfxBackdrop = .dark
-                        channelMode = .normal
-                        didUserChangeBackdrop = true
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(TroveL10n.t("video.channel.section", fallback: "通道视图"))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 4) {
-                    ForEach(MotionChannelMode.allCases) { mode in
-                        let active = channelMode == mode
-                        Button(mode.label) {
-                            channelMode = mode
-                        }
-                        .buttonStyle(.plain)
-                        .font(.caption2.weight(active ? .semibold : .regular))
-                        .foregroundStyle(active ? Color.white : Color.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(active ? Color.accentColor : Color.primary.opacity(0.08), in: Capsule())
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(TroveL10n.t("motion.vfx.blend_label", fallback: "混合"))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 4) {
-                    ForEach(MotionVFXBlendMode.allCases) { mode in
-                        let active = vfxBlendMode == mode
-                        Button(mode.label) {
-                            vfxBlendMode = mode
-                        }
-                        .buttonStyle(.plain)
-                        .font(.caption2.weight(active ? .semibold : .regular))
-                        .foregroundStyle(active ? Color.white : Color.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(active ? Color.purple : Color.primary.opacity(0.08), in: Capsule())
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(TroveL10n.t("motion.vfx.bg_label", fallback: "底图"))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 4) {
-                    ForEach(MotionVFXBackdrop.allCases) { bg in
-                        let active = vfxBackdrop == bg
-                        Button(bg.label) {
-                            vfxBackdrop = bg
-                            didUserChangeBackdrop = true
-                        }
-                        .buttonStyle(.plain)
-                        .font(.caption2.weight(active ? .semibold : .regular))
-                        .foregroundStyle(active ? Color.white : Color.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(active ? Color.accentColor : Color.primary.opacity(0.08), in: Capsule())
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .frame(width: 316)
     }
 
     // MARK: - Single Persistent Video Viewport (Surface Swap Only, Zero Reloads)
@@ -2369,7 +1446,10 @@ struct MotionVideoStageView: View {
                             zoomScale: Float(zoomScale),
                             panNormalized: panNormalized,
                             isHDR: videoController.isHDRContent,
-                            renderRefreshToken: videoController.renderRefreshToken
+                            renderRefreshToken: videoController.renderRefreshToken,
+                            elZoneEnabled: scopeController.elZoneEnabled,
+                            scopeMode: scopeController.mode,
+                            scopeController: scopeController
                         )
                     } else {
                         LightboxAVPlayerHostView(controller: videoController, controlsStyle: .none)
@@ -2426,6 +1506,9 @@ struct MotionVideoStageView: View {
         .overlay(alignment: .topLeading) {
             viewportStatusBadges
                 .padding(10)
+        }
+        .overlay {
+            MetalScopeOverlayHUD(controller: scopeController, alignment: .bottomLeading)
         }
         .overlay(alignment: .top) {
             if let state = appState {
@@ -2817,906 +1900,5 @@ struct MotionVideoStageView: View {
             return String(format: "%d:%02d:%02d", h, m, s)
         }
         return String(format: "%02d:%02d", m, s)
-    }
-
-    // MARK: - Unified Pro Video Transport Bar
-
-    private var proVideoTransportBar: some View {
-        HStack(spacing: 6) {
-            transportShuttleAndStepCluster
-            Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
-            transportSpeedAndLoopCluster
-            Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
-            transportVolumeAndQuickActionsCluster
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 40)
-        .troveDarkStageGlassPill(interactive: false)
-    }
-
-    private var transportShuttleAndStepCluster: some View {
-        HStack(spacing: 6) {
-            // 1. J / K / L Shuttle + Play/Pause Cluster
-            HStack(spacing: 2) {
-                Button {
-                    videoController.shuttleBackward()
-                } label: {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(videoController.shuttleRate < -0.05 ? Color.accentColor : Color.primary)
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.transport.shuttle_back", fallback: "倒放穿梭 (J: -1× / -2× / -4×)"))
-                .help(TroveL10n.t("video.transport.shuttle_back", fallback: "倒放穿梭 (J: -1× / -2× / -4×)"))
-
-                Button {
-                    videoController.togglePlayPause()
-                } label: {
-                    Image(systemName: videoController.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(Color.accentColor, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.transport.play_pause", fallback: "播放 / 暂停 (Space / K)"))
-                .help(TroveL10n.t("video.transport.play_pause", fallback: "播放 / 暂停 (Space / K)"))
-
-                Button {
-                    videoController.shuttleForward()
-                } label: {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(videoController.shuttleRate > 1.05 ? Color.accentColor : Color.primary)
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.transport.shuttle_fwd", fallback: "快进穿梭 (L: 1× / 2× / 4× / 8×)"))
-                .help(TroveL10n.t("video.transport.shuttle_fwd", fallback: "快进穿梭 (L: 1× / 2× / 4× / 8×)"))
-            }
-
-            Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
-
-            // 2. Frame-Accurate Stepping (-10f / -1f / +1f / +10f)
-            HStack(spacing: 2) {
-                Button {
-                    videoController.stepFrame(-10)
-                } label: {
-                    Text("-10f")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .frame(height: 24)
-                }
-                .buttonStyle(.plain)
-                .help(TroveL10n.t("video.transport.step_back_10", fallback: "后退 10 帧 (⇧,)"))
-
-                Button {
-                    videoController.stepFrame(-1)
-                } label: {
-                    Image(systemName: "backward.frame.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.primary)
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.transport.step_back_1", fallback: "上一帧 (,)"))
-                .help(TroveL10n.t("video.transport.step_back_1", fallback: "上一帧 (,)"))
-
-                Button {
-                    videoController.stepFrame(1)
-                } label: {
-                    Image(systemName: "forward.frame.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.primary)
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.transport.step_fwd_1", fallback: "下一帧 (.)"))
-                .help(TroveL10n.t("video.transport.step_fwd_1", fallback: "下一帧 (.)"))
-
-                Button {
-                    videoController.stepFrame(10)
-                } label: {
-                    Text("+10f")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .frame(height: 24)
-                }
-                .buttonStyle(.plain)
-                .help(TroveL10n.t("video.transport.step_fwd_10", fallback: "前进 10 帧 (⇧.)"))
-            }
-        }
-    }
-
-    private var transportSpeedAndLoopCluster: some View {
-        MotionTransportSpeedAndLoopClusterView(videoController: videoController)
-    }
-
-    private var transportVolumeAndQuickActionsCluster: some View {
-        MotionTransportVolumeAndActionsClusterView(
-            videoController: videoController,
-            showVolumePopover: $showVolumePopover,
-            isWritable: appState?.isWritable ?? true,
-            readOnlyReason: appState?.readOnlyReasonMessage ?? readOnlyReason,
-            canImportFrame: canImportFrame,
-            isSavingFrameQuick: isSavingFrameQuick,
-            onAddBookmark: {
-                if let st = appState, !st.isWritable {
-                    onToast(st.readOnlyReasonMessage, .warning)
-                    return
-                }
-                _ = videoController.addBookmarkAtCurrentTime()
-                if activeSideDrawer == nil {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        activeSideDrawer = .markers
-                    }
-                }
-            },
-            onCopyCurrentFrame: { copyCurrentFrameQuick() },
-            onSaveCurrentFrame: { saveCurrentFrameQuick() }
-        )
-    }
-
-    private func formatSpeedLabel(_ rate: Float) -> String {
-        TroveViewFormatters.speedLabel(rate)
-    }
-
-    private func copyCurrentFrameQuick() {
-        let url = primaryURL
-        let sec = videoController.currentTimeSeconds
-        let lut = (lutEnabled ? mountedLUT?.toLUT3DAsset() : nil)
-        let intensity = Float(lutIntensity)
-        let mirror = flipHorizontal
-        let rot = userRotationTurns * 90
-        Task {
-            do {
-                try await VideoOutboundExporter.copyFrameToPasteboard(
-                    url: url,
-                    at: sec,
-                    lut: lut,
-                    lutIntensity: intensity,
-                    mirror: mirror,
-                    userRotationDeg: rot
-                )
-                await MainActor.run {
-                    onToast(TroveL10n.t("video.outbound.frame_copied", fallback: "已复制当前视频帧到剪贴板"), .success)
-                }
-            } catch {
-                await MainActor.run {
-                    onToast(error.localizedDescription, .warning)
-                }
-            }
-        }
-    }
-
-    private func saveCurrentFrameQuick() {
-        guard canImportFrame else {
-            onToast(readOnlyReason, .warning)
-            return
-        }
-        guard let onSaveFrameImage else {
-            onCaptureFrame()
-            return
-        }
-        let url = primaryURL
-        let sec = videoController.currentTimeSeconds
-        let lut = (lutEnabled ? mountedLUT?.toLUT3DAsset() : nil)
-        let intensity = Float(lutIntensity)
-        let mirror = flipHorizontal
-        let rot = userRotationTurns * 90
-        isSavingFrameQuick = true
-        Task {
-            do {
-                let cg = try await VideoOutboundExporter.extractFrame(
-                    url: url,
-                    at: sec,
-                    lut: lut,
-                    lutIntensity: intensity,
-                    mirrorHorizontal: mirror,
-                    userRotationDeg: rot
-                )
-                await MainActor.run {
-                    isSavingFrameQuick = false
-                    onSaveFrameImage(cg, sec)
-                }
-            } catch {
-                await MainActor.run {
-                    isSavingFrameQuick = false
-                    onToast(error.localizedDescription, .warning)
-                }
-            }
-        }
-    }
-
-    // MARK: - Image Sequence VFX Blend + 3D LUT Bar
-
-    private var motionVFXLUTBar: some View {
-        MotionVFXLUTBarView(
-            vfxBlendMode: $vfxBlendMode,
-            vfxBackdrop: $vfxBackdrop,
-            didUserChangeBackdrop: $didUserChangeBackdrop,
-            mountedLUT: $mountedLUT,
-            lutEnabled: $lutEnabled,
-            lutIntensity: $lutIntensity,
-            lutSplitEnabled: $lutSplitEnabled,
-            onOpenCubeLUTPanel: { openCubeLUTPanel() }
-        )
-    }
-
-    private func openCubeLUTPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.title = TroveL10n.t("motion.lut.panel_title", fallback: "选择临时挂载的 3D LUT (.cube / .3dl / .look)")
-        let lutTypes = ["cube", "3dl", "look"].compactMap { UTType(filenameExtension: $0) }
-        if !lutTypes.isEmpty {
-            panel.allowedContentTypes = lutTypes
-        }
-        panel.begin { resp in
-            guard resp == .OK, let url = panel.url else { return }
-            Task.detached(priority: .userInitiated) {
-                do {
-                    let asset = try LUT3DLoader.load(fromFileURL: url)
-                    let parsed = CubeLUT3DData(from: asset)
-                    await MainActor.run {
-                        self.mountedLUT = parsed
-                        self.lutEnabled = true
-                        self.lutIntensity = 1.0
-                        self.onToast(
-                            TroveL10n.f("motion.lut.mounted_toast", fallback: "已挂载 3D LUT：%@ (%d³)", parsed.title, parsed.size),
-                            .success
-                        )
-                    }
-                } catch {
-                    await MainActor.run {
-                        self.onToast(error.localizedDescription, .warning)
-                    }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Highlight Reel Floating Stage Overlay & Auto-Advance Driver
-
-/// Slim floating glass pill & playback coordinator for Highlight Reel mode inside `MotionVideoStageView`.
-/// Observes `HighlightReelState` directly so queue/index/loop changes update immediately without forcing full stage re-renders.
-private struct HighlightReelStageOverlay: View {
-    @ObservedObject var appState: AppState
-    @ObservedObject var highlightReel: HighlightReelState
-    @ObservedObject var videoController: LightboxVideoController
-    let currentItemId: String
-    let currentItemIdx: UInt32
-
-    @ViewState private var appliedEntryKey: String = ""
-    @ViewState private var lastAdvancedEntryKey: String = ""
-    @ViewState private var seekGraceUntilUptime: TimeInterval = 0
-
-    var body: some View {
-        Group {
-            if highlightReel.isActive, let entry = highlightReel.currentEntry {
-                highlightPill(entry: entry)
-            }
-        }
-        .onAppear {
-            syncToCurrentEntry(allowCrossItemSwitch: true, forceSeek: false)
-        }
-        .troveOnChange(of: highlightReel.isActive) { _, active in
-            appliedEntryKey = ""
-            lastAdvancedEntryKey = ""
-            if active {
-                syncToCurrentEntry(allowCrossItemSwitch: true, forceSeek: true)
-            }
-        }
-        .troveOnChange(of: highlightReel.currentIndex) { _, _ in
-            appliedEntryKey = ""
-            lastAdvancedEntryKey = ""
-            syncToCurrentEntry(allowCrossItemSwitch: true, forceSeek: true)
-        }
-        .troveOnChange(of: videoController.currentItemId) { _, _ in
-            syncToCurrentEntry(allowCrossItemSwitch: false, forceSeek: false)
-        }
-        .troveOnChange(of: videoController.currentTimeSeconds) { _, nowSec in
-            checkAutoAdvance(currentTime: nowSec)
-        }
-        .troveOnChange(of: videoController.isPlaying) { _, playing in
-            if !playing {
-                checkEndOfClipFallback()
-            }
-        }
-    }
-
-    private func highlightPill(entry: HighlightReelEntry) -> some View {
-        let trimmedLabel = entry.label.trimmingCharacters(in: .whitespacesAndNewlines)
-        let dotColor = VideoBookmarkColor.resolve(entry.color).swiftUIColor
-        let rangeText = "\(TroveFormat.duration(entry.startSeconds))–\(TroveFormat.duration(entry.endSeconds))"
-
-        return HStack(spacing: 7) {
-            Circle()
-                .fill(dotColor)
-                .frame(width: 7, height: 7)
-
-            Text(
-                TroveL10n.f(
-                    "video.reel.pill_progress",
-                    fallback: "高光连播 %d/%d",
-                    highlightReel.currentIndex + 1,
-                    highlightReel.count
-                )
-            )
-            .font(.caption.monospacedDigit().weight(.semibold))
-            .foregroundStyle(.primary)
-            .fixedSize(horizontal: true, vertical: false)
-
-            if !trimmedLabel.isEmpty {
-                Text("· \(trimmedLabel)")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-
-            Text(rangeText)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: true, vertical: false)
-
-            Divider()
-                .frame(height: 12)
-                .overlay(TroveGlassTokens.stageDivider)
-
-            HStack(spacing: 3) {
-                Button {
-                    stepPreviousEntry()
-                } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(highlightReel.count <= 1 && !highlightReel.isLooping)
-                .help(TroveL10n.t("video.reel.prev", fallback: "上一个高光片段"))
-                .accessibilityLabel(TroveL10n.t("video.reel.prev", fallback: "上一个高光片段"))
-
-                Button {
-                    advanceToNextEntry()
-                } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(TroveL10n.t("video.reel.next", fallback: "下一个高光片段"))
-                .accessibilityLabel(TroveL10n.t("video.reel.next", fallback: "下一个高光片段"))
-
-                Button {
-                    highlightReel.isLooping.toggle()
-                } label: {
-                    Image(systemName: "repeat")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(highlightReel.isLooping ? Color.accentColor : Color.secondary)
-                        .frame(width: 22, height: 22)
-                        .background(
-                            highlightReel.isLooping ? Color.accentColor.opacity(0.20) : Color.clear,
-                            in: Circle()
-                        )
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.reel.loop", fallback: "循环高光连播"))
-                .help(
-                    highlightReel.isLooping
-                        ? TroveL10n.t("video.reel.loop_on_help", fallback: "高光连播循环：开")
-                        : TroveL10n.t("video.reel.loop_off_help", fallback: "高光连播循环：关")
-                )
-
-                Button {
-                    appState.stopHighlightReel()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(TroveL10n.t("video.reel.exit", fallback: "退出高光连播"))
-                .accessibilityLabel(TroveL10n.t("video.reel.exit", fallback: "退出高光连播"))
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .frame(maxWidth: 560)
-        .troveDarkStageGlassPill(interactive: false)
-    }
-
-    private func entryKey(for entry: HighlightReelEntry) -> String {
-        "\(highlightReel.currentIndex):\(entry.id)"
-    }
-
-    private func entryMatchesCurrentVideo(_ entry: HighlightReelEntry) -> Bool {
-        if !entry.itemId.isEmpty && !currentItemId.isEmpty && entry.itemId == currentItemId {
-            return true
-        }
-        return entry.itemIdx >= 0 && UInt32(entry.itemIdx) == currentItemIdx
-    }
-
-    private func syncToCurrentEntry(allowCrossItemSwitch: Bool, forceSeek: Bool) {
-        guard highlightReel.isActive, let entry = highlightReel.currentEntry else { return }
-
-        if !entryMatchesCurrentVideo(entry) {
-            if allowCrossItemSwitch && entry.itemIdx >= 0 {
-                let targetIdx = UInt32(entry.itemIdx)
-                if appState.lightboxItemIdx != targetIdx {
-                    appState.openLightbox(itemIdx: targetIdx)
-                }
-            }
-            return
-        }
-
-        // Wait until the video controller has loaded the matching asset
-        guard videoController.player != nil,
-              !videoController.playbackFailed,
-              videoController.currentItemId == currentItemId || videoController.currentItemId == entry.itemId
-        else {
-            return
-        }
-
-        let key = entryKey(for: entry)
-        guard forceSeek || appliedEntryKey != key else { return }
-        appliedEntryKey = key
-        lastAdvancedEntryKey = ""
-        seekGraceUntilUptime = ProcessInfo.processInfo.systemUptime + 0.35
-
-        if videoController.isABLoopEnabled {
-            videoController.isABLoopEnabled = false
-        }
-
-        let alreadyAtStart = videoController.isPlaying
-            && abs(videoController.currentTimeSeconds - entry.startSeconds) <= 0.25
-        if forceSeek || !alreadyAtStart {
-            videoController.seekAndPlay(toSeconds: entry.startSeconds)
-        }
-    }
-
-    private func checkAutoAdvance(currentTime: Double) {
-        guard highlightReel.isActive,
-              let entry = highlightReel.currentEntry,
-              entryMatchesCurrentVideo(entry),
-              videoController.isPlaying,
-              videoController.currentItemId == currentItemId || videoController.currentItemId == entry.itemId
-        else { return }
-
-        let key = entryKey(for: entry)
-        guard appliedEntryKey == key,
-              lastAdvancedEntryKey != key,
-              ProcessInfo.processInfo.systemUptime >= seekGraceUntilUptime
-        else { return }
-
-        if currentTime >= entry.endSeconds - 0.08 {
-            lastAdvancedEntryKey = key
-            advanceToNextEntry()
-        }
-    }
-
-    private func checkEndOfClipFallback() {
-        guard highlightReel.isActive,
-              let entry = highlightReel.currentEntry,
-              entryMatchesCurrentVideo(entry),
-              !videoController.playbackFailed,
-              videoController.durationSeconds > 0,
-              videoController.currentItemId == currentItemId || videoController.currentItemId == entry.itemId
-        else { return }
-
-        let key = entryKey(for: entry)
-        guard appliedEntryKey == key,
-              lastAdvancedEntryKey != key,
-              ProcessInfo.processInfo.systemUptime >= seekGraceUntilUptime
-        else { return }
-
-        let clipEnd = min(entry.endSeconds, videoController.durationSeconds)
-        if videoController.currentTimeSeconds >= clipEnd - 0.20 {
-            lastAdvancedEntryKey = key
-            advanceToNextEntry()
-        }
-    }
-
-    private func advanceToNextEntry() {
-        appliedEntryKey = ""
-        lastAdvancedEntryKey = ""
-        if let next = highlightReel.advanceNext() {
-            activateEntry(next)
-        } else {
-            videoController.pause()
-            appState.stopHighlightReel()
-        }
-    }
-
-    private func stepPreviousEntry() {
-        appliedEntryKey = ""
-        lastAdvancedEntryKey = ""
-        if let prev = highlightReel.stepPrevious() {
-            activateEntry(prev)
-        }
-    }
-
-    private func activateEntry(_ target: HighlightReelEntry) {
-        if entryMatchesCurrentVideo(target) {
-            syncToCurrentEntry(allowCrossItemSwitch: false, forceSeek: true)
-        } else if target.itemIdx >= 0 {
-            let targetIdx = UInt32(target.itemIdx)
-            if appState.lightboxItemIdx != targetIdx {
-                appState.openLightbox(itemIdx: targetIdx)
-            }
-        }
-    }
-}
-
-// MARK: - Extracted Motion Video Subviews (Shrinks MotionVideoStageView.__swift5_typeref & body __text)
-
-private struct MotionTransportSpeedAndLoopClusterView: View {
-    @ObservedObject var videoController: LightboxVideoController
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Menu {
-                ForEach(LightboxVideoController.speedPresets, id: \.self) { rate in
-                    Button {
-                        videoController.setPlaybackRate(rate)
-                    } label: {
-                        HStack {
-                            Text(TroveViewFormatters.speedLabel(rate))
-                            if rate <= 0.15 || rate >= 3.5 {
-                                Text(TroveL10n.t("video.speed.auto_mute_tag", fallback: "(自动静音)"))
-                            }
-                            if abs(videoController.playbackRate - rate) < 0.02 {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 3) {
-                    Text(TroveViewFormatters.speedLabel(videoController.playbackRate))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    if videoController.isAutoMutedForExtremeSpeed {
-                        Image(systemName: "speaker.slash")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.orange)
-                    }
-                }
-                .foregroundStyle(abs(videoController.playbackRate - 1.0) > 0.02 ? Color.accentColor : Color.primary)
-                .padding(.horizontal, 7.5)
-                .padding(.vertical, 3.5)
-                .background(TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(TroveL10n.t("video.transport.speed_help", fallback: "倍速播放 (0.1× – 4×，保持音高，极速自动静音)"))
-
-            Divider().frame(height: 16).overlay(TroveGlassTokens.stageDivider)
-
-            HStack(spacing: 3) {
-                Button {
-                    videoController.setLoopIn()
-                } label: {
-                    Text("I")
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(videoController.loopInSeconds != nil ? Color.orange : Color.primary)
-                        .frame(width: 22, height: 22)
-                        .background(
-                            videoController.loopInSeconds != nil ? Color.orange.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        )
-                }
-                .buttonStyle(.plain)
-                .help(TroveL10n.t("video.transport.set_in", fallback: "设置入点 In (I)"))
-
-                Button {
-                    videoController.setLoopOut()
-                } label: {
-                    Text("O")
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(videoController.loopOutSeconds != nil ? Color.orange : Color.primary)
-                        .frame(width: 22, height: 22)
-                        .background(
-                            videoController.loopOutSeconds != nil ? Color.orange.opacity(0.20) : TroveGlassTokens.darkStageSurfaceFill,
-                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        )
-                }
-                .buttonStyle(.plain)
-                .help(TroveL10n.t("video.transport.set_out", fallback: "设置出点 Out (O)"))
-
-                if videoController.loopInSeconds != nil || videoController.loopOutSeconds != nil {
-                    Button {
-                        videoController.clearABLoop()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(TroveL10n.t("video.transport.clear_io", fallback: "清除入/出点"))
-                    .help(TroveL10n.t("video.transport.clear_io", fallback: "清除入/出点"))
-                }
-
-                Button {
-                    if videoController.loopInSeconds != nil && videoController.loopOutSeconds != nil {
-                        videoController.toggleABLoop()
-                    } else {
-                        videoController.toggleLoop()
-                    }
-                } label: {
-                    let abActive = videoController.isABLoopEnabled
-                    let loopActive = videoController.isLooping
-                    Image(systemName: abActive ? "repeat.1" : "repeat")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(abActive ? Color.orange : (loopActive ? Color.accentColor : Color.secondary))
-                        .frame(width: 24, height: 24)
-                        .background(
-                            abActive ? Color.orange.opacity(0.18) : (loopActive ? Color.accentColor.opacity(0.18) : Color.clear),
-                            in: Circle()
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.transport.loop_help", fallback: "循环播放 / A-B 区间循环"))
-                .help(TroveL10n.t("video.transport.loop_help", fallback: "循环播放 / A-B 区间循环"))
-            }
-        }
-    }
-}
-
-private struct MotionTransportVolumeAndActionsClusterView: View {
-    @ObservedObject var videoController: LightboxVideoController
-    @Binding var showVolumePopover: Bool
-    let isWritable: Bool
-    let readOnlyReason: String
-    let canImportFrame: Bool
-    let isSavingFrameQuick: Bool
-    let onAddBookmark: () -> Void
-    let onCopyCurrentFrame: () -> Void
-    let onSaveCurrentFrame: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 2) {
-                Button {
-                    videoController.toggleMute()
-                } label: {
-                    let icon: String = {
-                        if !videoController.hasAudioTrack { return "speaker.slash" }
-                        if videoController.isEffectivelyMuted || videoController.volume <= 0.01 { return "speaker.slash.fill" }
-                        if videoController.volume < 0.5 { return "speaker.wave.1.fill" }
-                        return "speaker.wave.2.fill"
-                    }()
-                    Image(systemName: icon)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(
-                            !videoController.hasAudioTrack
-                                ? Color.secondary.opacity(0.4)
-                                : (videoController.isAutoMutedForExtremeSpeed ? Color.orange : Color.primary)
-                        )
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.plain)
-                .disabled(!videoController.hasAudioTrack)
-                .accessibilityLabel(TroveL10n.t("video.transport.mute_help", fallback: "静音 / 取消静音"))
-                .help(TroveL10n.t("video.transport.mute_help", fallback: "静音 / 取消静音"))
-
-                if videoController.hasAudioTrack {
-                    Button {
-                        showVolumePopover.toggle()
-                    } label: {
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 14, height: 22)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(TroveL10n.t("video.transport.mute_help", fallback: "静音 / 取消静音"))
-                    .help(TroveL10n.t("video.transport.mute_help", fallback: "静音 / 取消静音"))
-                    .popover(isPresented: $showVolumePopover, arrowEdge: .top) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "speaker.fill").font(.caption2).foregroundStyle(.secondary)
-                            Slider(
-                                value: Binding(
-                                    get: { Double(videoController.volume) },
-                                    set: { videoController.setVolume(Float($0)) }
-                                ),
-                                in: 0...1
-                            )
-                            .controlSize(.small)
-                            .frame(width: 110)
-                            Text("\(Int((videoController.volume * 100).rounded()))%")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .frame(width: 32, alignment: .trailing)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                    }
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            HStack(spacing: 4) {
-                Button(action: onAddBookmark) {
-                    Image(systemName: "bookmark.badge.plus")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.primary)
-                        .frame(width: 26, height: 24)
-                        .background(TroveGlassTokens.darkStageSurfaceFill, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!isWritable)
-                .opacity(isWritable ? 1.0 : 0.45)
-                .accessibilityLabel(TroveL10n.t("video.transport.add_marker", fallback: "添加镜头标记 (M 点标记 / ⇧M 区间标记)"))
-                .help(
-                    isWritable
-                        ? TroveL10n.t("video.transport.add_marker", fallback: "添加镜头标记 (M 点标记 / ⇧M 区间标记)")
-                        : readOnlyReason
-                )
-
-                Button(action: onCopyCurrentFrame) {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.primary)
-                        .frame(width: 26, height: 24)
-                        .background(TroveGlassTokens.darkStageSurfaceFill, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(TroveL10n.t("video.outbound.copy_frame", fallback: "复制当前帧 (⌘⇧C)"))
-                .help(TroveL10n.t("video.outbound.copy_frame", fallback: "复制当前帧 (⌘⇧C)"))
-
-                Button(action: onSaveCurrentFrame) {
-                    if isSavingFrameQuick {
-                        ProgressView().controlSize(.mini).frame(width: 26, height: 24)
-                    } else {
-                        Image(systemName: "camera")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(canImportFrame ? Color.primary : Color.secondary.opacity(0.4))
-                            .frame(width: 26, height: 24)
-                            .background(TroveGlassTokens.darkStageSurfaceFill, in: Circle())
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(!canImportFrame || isSavingFrameQuick)
-                .accessibilityLabel(TroveL10n.t("motion.capture_frame", fallback: "截取当前帧入库"))
-                .help(canImportFrame ? TroveL10n.t("motion.capture_frame", fallback: "截取当前帧入库") : readOnlyReason)
-            }
-        }
-    }
-}
-
-private struct MotionVFXLUTBarView: View {
-    @Binding var vfxBlendMode: MotionVFXBlendMode
-    @Binding var vfxBackdrop: MotionVFXBackdrop
-    @Binding var didUserChangeBackdrop: Bool
-    @Binding var mountedLUT: CubeLUT3DData?
-    @Binding var lutEnabled: Bool
-    @Binding var lutIntensity: Double
-    @Binding var lutSplitEnabled: Bool
-    let onOpenCubeLUTPanel: () -> Void
-
-    var body: some View {
-        FlowLayout(spacing: 8, lineSpacing: 6) {
-            HStack(spacing: 3) {
-                Text(TroveL10n.t("motion.vfx.blend_label", fallback: "混合"))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, 3)
-                ForEach(MotionVFXBlendMode.allCases) { mode in
-                    let active = vfxBlendMode == mode
-                    Button(mode.label) {
-                        vfxBlendMode = mode
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption2.weight(active ? .semibold : .regular))
-                    .foregroundStyle(active ? Color.white : Color.primary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3.5)
-                    .background(active ? Color.purple.opacity(0.82) : TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-                }
-            }
-
-            HStack(spacing: 3) {
-                Text(TroveL10n.t("motion.vfx.bg_label", fallback: "底图"))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, 3)
-                ForEach(MotionVFXBackdrop.allCases) { bg in
-                    let active = vfxBackdrop == bg
-                    Button(bg.label) {
-                        vfxBackdrop = bg
-                        didUserChangeBackdrop = true
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption2.weight(active ? .semibold : .regular))
-                    .foregroundStyle(active ? Color.white : Color.primary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3.5)
-                    .background(active ? Color.accentColor.opacity(0.84) : TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-                }
-            }
-
-            HStack(spacing: 6) {
-                Button(action: onOpenCubeLUTPanel) {
-                    Label(
-                        mountedLUT?.title ?? TroveL10n.t("motion.lut.mount_cube", fallback: "挂载 3D LUT…"),
-                        systemImage: "cube.fill"
-                    )
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.orange.opacity(0.18), in: Capsule())
-                }
-                .buttonStyle(.plain)
-
-                if mountedLUT == nil {
-                    Button {
-                        mountedLUT = CubeLUT3DData.makeBuiltInRec709LogCurve()
-                        lutEnabled = true
-                        lutIntensity = 1.0
-                    } label: {
-                        Text(TroveL10n.t("motion.lut.rec709_quick", fallback: "Rec.709 还原"))
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Button {
-                        lutEnabled.toggle()
-                    } label: {
-                        Text(lutEnabled ? TroveL10n.t("motion.lut.bypass_on", fallback: "LUT 开") : TroveL10n.t("motion.lut.bypass_off", fallback: "原片 A/B"))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(lutEnabled ? Color.white : Color.primary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3.5)
-                            .background(lutEnabled ? Color.orange : TroveGlassTokens.darkStageSurfaceFill, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-
-                    Slider(value: $lutIntensity, in: 0...1)
-                        .controlSize(.mini)
-                        .frame(width: 68)
-
-                    Text("\(Int((lutIntensity * 100).rounded()))%")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, alignment: .trailing)
-
-                    Button {
-                        mountedLUT = nil
-                        lutEnabled = false
-                        lutSplitEnabled = false
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(TroveL10n.t("motion.lut.unload", fallback: "卸载 LUT"))
-                    .help(TroveL10n.t("motion.lut.unload", fallback: "卸载 LUT"))
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .troveDarkStageGlassCard(cornerRadius: 12, interactive: false)
     }
 }

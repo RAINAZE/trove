@@ -5,5 +5,5 @@ pub mod catalog;
 pub mod dispatch;
 pub mod preview;
 
-pub use catalog::list_actions;
+pub use catalog::{action_mutates_library, list_actions};
 pub use dispatch::{run_action, run_action_with_lib, run_action_with_lib_ex};

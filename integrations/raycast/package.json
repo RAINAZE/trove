@@ -41,7 +41,7 @@
     {
       "name": "troveCliPath",
       "title": "Trove CLI Path (Optional)",
-      "description": "Override path to the `trove` binary. Leave empty to auto-discover bundled Trove.app / TroveNative.app CLI or PATH.",
+      "description": "Override path to the `trove` binary. Leave empty to auto-discover bundled Trove.app CLI or PATH.",
       "type": "textfield",
       "required": false,
       "placeholder": "/Applications/Trove.app/Contents/MacOS/trove"

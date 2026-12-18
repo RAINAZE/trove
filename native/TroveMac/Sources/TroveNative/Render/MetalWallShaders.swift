@@ -249,8 +249,38 @@ struct ZoomLayerPassSpec {
     let scale: Float
     let anchorScreen: SIMD2<Float>
     let anchorContent: SIMD2<Float>
+    let anchorContentY64: Double?
     let extraOffsetX: Float
     let excludedItemIdx: UInt32?
+    let screenRectOverrides: [UInt32: SIMD4<Float>]?
+    let cardAlphaOverrides: [UInt32: Float]?
+    let focalTopItemIdx: UInt32?
+
+    init(
+        layout: TroveLayoutHandle,
+        alpha: Float,
+        scale: Float,
+        anchorScreen: SIMD2<Float>,
+        anchorContent: SIMD2<Float>,
+        anchorContentY64: Double? = nil,
+        extraOffsetX: Float,
+        excludedItemIdx: UInt32?,
+        screenRectOverrides: [UInt32: SIMD4<Float>]? = nil,
+        cardAlphaOverrides: [UInt32: Float]? = nil,
+        focalTopItemIdx: UInt32? = nil
+    ) {
+        self.layout = layout
+        self.alpha = alpha
+        self.scale = scale
+        self.anchorScreen = anchorScreen
+        self.anchorContent = anchorContent
+        self.anchorContentY64 = anchorContentY64
+        self.extraOffsetX = extraOffsetX
+        self.excludedItemIdx = excludedItemIdx
+        self.screenRectOverrides = screenRectOverrides
+        self.cardAlphaOverrides = cardAlphaOverrides
+        self.focalTopItemIdx = focalTopItemIdx
+    }
 }
 
 struct ZoomFocalCardSpec {
@@ -390,22 +420,104 @@ inline float3 applyHoverMicroLift(float2 cardPos, float2 cardSize, float hoverT,
     return float3(0.0, dy, s);
 }
 
+// ITU-R BT.2390-11 ICtCp C^1 Hermite highlight roll-off for Display P3 Linear EDR/HDR cards (1.0 = 203 nits BT.2408).
+// Kept self-contained (literal MSL without Swift interpolation) so `tools/build_native_mac_app.sh` `.metallib` precompilation succeeds cleanly.
+constant float3x3 kWallP3LinearToBT2100LMS = float3x3(
+    float3(0.3345506, 0.1585202, 0.0205812),
+    float3(0.5763911, 0.7136129, 0.0916957),
+    float3(0.0890583, 0.1278668, 0.8877231)
+);
+
+constant float3x3 kWallBT2100LMSToP3Linear = float3x3(
+    float3( 4.8422404, -1.0754322, -0.0011790),
+    float3(-3.9212731,  2.2986360, -0.1465214),
+    float3( 0.0790327, -0.2232038,  1.1477004)
+);
+
+inline float wallPQEncodeScalar(float y) {
+    const float m1 = 0.1593017578125;
+    const float m2 = 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    float ym = pow(clamp(y, 0.0, 1.0), m1);
+    return pow(max(0.0, (c1 + c2 * ym) / (1.0 + c3 * ym)), m2);
+}
+
+inline float3 wallPQEncode(float3 y) {
+    const float m1 = 0.1593017578125;
+    const float m2 = 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    float3 ym = pow(clamp(y, float3(0.0), float3(1.0)), float3(m1));
+    return pow(max(float3(0.0), (c1 + c2 * ym) / (1.0 + c3 * ym)), float3(m2));
+}
+
+inline float3 wallPQDecode(float3 e) {
+    const float invM1 = 1.0 / 0.1593017578125;
+    const float invM2 = 1.0 / 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    float3 ep = pow(clamp(e, float3(0.0), float3(1.0)), float3(invM2));
+    return pow(max(ep - c1, float3(0.0)) / max(c2 - c3 * ep, float3(1e-6)), float3(invM1));
+}
+
 inline float3 tonemapForTarget(float3 rgb, uint flags, constant FrameUniforms &frame) {
     bool isHDR = (flags & 2u) != 0u;
     if (!isHDR) {
         return rgb;
     }
     bool isEDRTarget = frame.hdrParams.y > 0.5;
-    if (isEDRTarget) {
-        float maxHeadroom = max(1.0, frame.hdrParams.x);
-        return clamp(rgb, float3(0.0), float3(maxHeadroom));
+    float hr = isEDRTarget ? max(1.0, frame.hdrParams.x) : 1.0;
+    float3 clean = max(rgb, float3(0.0));
+    float peak = max(clean.r, max(clean.g, clean.b));
+    if (peak <= 1e-6) {
+        return float3(0.0);
     }
-    // Smooth shoulder roll-off when displaying HDR Gain Map content on an SDR reference screen
-    float peak = max(rgb.r, max(rgb.g, rgb.b));
-    if (peak <= 0.85) { return rgb; }
-    float knee = 0.85;
-    float compressed = knee + (1.0 - knee) * (1.0 - exp(-(peak - knee) / max(0.001, 1.0 - knee)));
-    return rgb * (compressed / max(peak, 1e-5));
+
+    float targetNits = clamp(hr * 203.0, 203.0, 10000.0);
+    float srcPeakNits = min(10000.0, max(1600.0, targetNits * 1.5));
+    float eMaxSrc = max(1e-5, wallPQEncodeScalar(srcPeakNits / 10000.0));
+    float eMaxTgt = wallPQEncodeScalar(targetNits / 10000.0);
+    float maxLum = eMaxTgt / eMaxSrc;
+    float ks = max(0.0, 1.5 * maxLum - 0.5);
+
+    float3 lms = max(kWallP3LinearToBT2100LMS * (clean * (203.0 / 10000.0)), float3(0.0));
+    float3 lmsPQ = wallPQEncode(lms);
+
+    float I  = 0.5 * lmsPQ.x + 0.5 * lmsPQ.y;
+    float Ct = 1.61376953 * lmsPQ.x - 3.32348633 * lmsPQ.y + 1.70971680 * lmsPQ.z;
+    float Cp = 4.37817383 * lmsPQ.x - 4.24560547 * lmsPQ.y - 0.13256836 * lmsPQ.z;
+
+    float E1 = I / eMaxSrc;
+    float E2 = E1;
+    if (E1 > ks) {
+        float t = clamp((E1 - ks) / max(1.0 - ks, 1e-5), 0.0, 1.0);
+        float t2 = t * t;
+        float t3 = t2 * t;
+        E2 = (2.0 * t3 - 3.0 * t2 + 1.0) * ks
+           + (t3 - 2.0 * t2 + t) * (1.0 - ks)
+           + (-2.0 * t3 + 3.0 * t2) * maxLum;
+    }
+    float Inew = E2 * eMaxSrc;
+    float chromaScale = (I > 1e-6) ? min(1.0, Inew / I) : 1.0;
+    float CtNew = Ct * chromaScale;
+    float CpNew = Cp * chromaScale;
+
+    float3 lmsPQNew = float3(
+        Inew + 0.0086090 * CtNew + 0.1110296 * CpNew,
+        Inew - 0.0086090 * CtNew - 0.1110296 * CpNew,
+        Inew + 0.5600313 * CtNew - 0.3206272 * CpNew
+    );
+    float3 lmsNew = wallPQDecode(lmsPQNew);
+    float3 outP3 = max((kWallBT2100LMSToP3Linear * lmsNew) * (10000.0 / 203.0), float3(0.0));
+    float maxOut = max(outP3.r, max(outP3.g, outP3.b));
+    if (maxOut > hr) {
+        outP3 *= (hr / maxOut);
+    }
+    return outP3;
 }
 
 inline float2 applyQuarterTurnUV(float2 uv, uint qTurns) {
@@ -683,7 +795,7 @@ inline float4 sampleDualTextureBindless(
         return sBase;
     }
     float4 sHi = sampleTierBindless(hiKind, hiIdx, in.uv, in.hiAtlasUv, hiP3, useNearest, uvRot, l0Atlas, l1Atlas, texSlots, texSamp, l0Samp, l1Samp, nearestSamp);
-    return mix(sBase, sHi, promoteT);
+    return mix(sBase, sHi, smoothstep(0.0, 1.0, promoteT));
 }
 #endif
 
@@ -719,14 +831,14 @@ inline float4 sampleDualTextureAtlasOnly(
         return sBase;
     }
     float4 sHi = sampleTierAtlasOnly(hiKind, hiIdx, in.uv, in.hiAtlasUv, useNearest, l0Atlas, l1Atlas, l0Samp, l1Samp, nearestSamp);
-    return mix(sBase, sHi, promoteT);
+    return mix(sBase, sHi, smoothstep(0.0, 1.0, promoteT));
 }
 
 inline float4 evalSelectionOuterChrome(
     float d,
     float aa,
     float rawSelectT,
-    bool isMicro,
+    float minSide,
     constant FrameUniforms &frame
 ) {
     float selT = clamp(abs(rawSelectT), 0.0, 1.0);
@@ -740,16 +852,18 @@ inline float4 evalSelectionOuterChrome(
     bool isPrimary      = (rawSelectT < -0.005) || !isMultiSelect;
     bool isDark         = frame.themeParams.x > 0.5;
 
-    // Detached concentric editorial gallery keyline (zero artwork intrusion):
-    // - Hero standard: 1.5pt breathing gap [0, 1.5], 1.5pt crisp outer keyline [1.5, 3.0]
-    // - Hero High Contrast: 1.5pt gap with 1.0pt contrasting inner keyline + 2.0pt ring [1.5, 3.5]
-    // - Micro (<48pt): 0.75pt breathing gap [0, 0.75], 1.25pt crisp outer keyline [0.75, 2.0] (1.6pt HC)
-    float ringCenter = isMicro
-        ? (isHighContrast ? 1.55 : 1.375)
-        : (isHighContrast ? 2.50 : 2.25);
-    float ringHalfW = isMicro
-        ? (isHighContrast ? 0.80 : 0.625)
-        : (isHighContrast ? 1.00 : 0.75);
+    // Continuous size-driven selection geometry (zero step pop across Hero <-> Micro boundary!):
+    float microT = 1.0 - smoothstep(38.0, 58.0, minSide);
+    float ringCenter = mix(
+        isHighContrast ? 2.50 : 2.25,
+        isHighContrast ? 1.55 : 1.375,
+        microT
+    );
+    float ringHalfW = mix(
+        isHighContrast ? 1.00 : 0.75,
+        isHighContrast ? 0.80 : 0.625,
+        microT
+    );
     float ringMask = 1.0 - smoothstep(ringHalfW - aa * 0.35, ringHalfW + aa * 0.95, abs(d - ringCenter));
 
     float3 ringRgb;
@@ -774,16 +888,16 @@ inline float4 evalSelectionOuterChrome(
     float4 outCol = float4(ringRgb * rA, rA);
 
     if (isHighContrast && isWindowActive) {
-        float gapCenter = isMicro ? 0.42 : 0.82;
-        float gapHalfW  = isMicro ? 0.35 : 0.50;
+        float gapCenter = mix(0.82, 0.42, microT);
+        float gapHalfW  = mix(0.50, 0.35, microT);
         float gapMask = 1.0 - smoothstep(gapHalfW - aa * 0.30, gapHalfW + aa * 0.80, abs(d - gapCenter));
         float3 gapRgb = isDark ? float3(0.0) : float3(1.0);
         float gapA = gapMask * (isDark ? 0.85 : 0.90) * selT;
         outCol = overPremul(outCol, float4(gapRgb * gapA, gapA));
-    } else if (!isMicro && isWindowActive && isDark && isPrimary) {
-        // Ultra-subtle luminous gallery ambient halo (~10%) tapering cleanly to 0 before pad edge
+    } else if (isWindowActive && isDark && isPrimary && microT < 0.995) {
+        // Ultra-subtle luminous gallery ambient halo (~10%) smoothly tapering out as cards shrink
         float halo = exp(-max(d - 2.9, 0.0) / 1.15) * smoothstep(1.3, 2.3, d) * (1.0 - smoothstep(4.0, 4.65, d));
-        float haloA = halo * 0.105 * selT;
+        float haloA = halo * 0.105 * selT * (1.0 - microT);
         outCol = overPremul(outCol, float4(ringRgb * haloA, haloA));
     }
     return outCol;
@@ -859,19 +973,21 @@ inline float4 shadeCardHeroBody(
         cardRgb += float3(1.0, 0.995, 0.99) * (topRim * hoverT * grazingBoost);
     }
 
-    if (isStacked && in.size.x >= 44.0 && in.size.y >= 44.0) {
+    float stackLod = isStacked ? smoothstep(38.0, 56.0, minSide) : 0.0;
+    if (stackLod > 0.005) {
         float edgeMask = (1.0 - smoothstep(1.5, 3.2, in.localPos.y))
             * step(6.0, in.localPos.x) * step(in.localPos.x, in.size.x - 6.0);
         float3 stackTint = isDark > 0.5 ? float3(0.95) : float3(0.18);
-        cardRgb = mix(cardRgb, stackTint, edgeMask * 0.42);
+        cardRgb = mix(cardRgb, stackTint, edgeMask * 0.42 * stackLod);
     }
 
-    if (isCompound && in.size.x >= 48.0 && in.size.y >= 48.0) {
+    float compoundLod = isCompound ? smoothstep(42.0, 62.0, minSide) : 0.0;
+    if (compoundLod > 0.005) {
         // Subtle twin-leaf micro-deck edge cue along bottom-left to distinguish compound bundles from manual stacks
         float deckMask = (1.0 - smoothstep(1.2, 2.8, in.size.y - in.localPos.y))
             * step(10.0, in.localPos.x) * step(in.localPos.x, in.size.x - 10.0);
         float3 deckTint = mix(frame.accentLinear.rgb, float3(1.0), 0.35);
-        cardRgb = mix(cardRgb, deckTint, deckMask * 0.48);
+        cardRgb = mix(cardRgb, deckTint, deckMask * 0.48 * compoundLod);
     }
 
     // Video hover skim scrub bar along bottom
@@ -888,10 +1004,11 @@ inline float4 shadeCardHeroBody(
         }
     }
 
-    if (minSide >= 28.0) {
+    float rimLod = smoothstep(24.0, 42.0, minSide);
+    if (rimLod > 0.005) {
         float rim = smoothstep(-aa * 2.0, -aa * 0.25, d);
         float3 rimColor = isDark > 0.5 ? float3(1.0) : float3(0.0);
-        cardRgb = mix(cardRgb, rimColor * (isDark > 0.5 ? 0.16 : 0.08) + cardRgb * 0.90, rim * frame.themeParams.y);
+        cardRgb = mix(cardRgb, rimColor * (isDark > 0.5 ? 0.16 : 0.08) + cardRgb * 0.90, rim * frame.themeParams.y * rimLod);
     }
 
     if (selT > 0.01) {
@@ -948,7 +1065,7 @@ inline bool evalCardMaskAndRing(
     float aa = max(0.35, frame.viewportAndScale.z * 0.78);
     float cardMask = 1.0 - smoothstep(-aa, aa, d);
 
-    float4 outerChrome = evalSelectionOuterChrome(d, aa, in.selectT, isMicro, frame);
+    float4 outerChrome = evalSelectionOuterChrome(d, aa, in.selectT, minSide, frame);
     outD = d;
     outAA = aa;
     outCardMask = cardMask;
@@ -1014,6 +1131,13 @@ inline float4 shadeCardMicroBody(
     }
     if (hoverT > 0.01) {
         cardRgb += float3(isDark > 0.5 ? 0.024 : 0.012) * hoverT;
+    }
+    float microMinSide = min(in.size.x, in.size.y);
+    float microRimLod = smoothstep(24.0, 42.0, microMinSide);
+    if (microRimLod > 0.005) {
+        float rim = smoothstep(-aa * 2.0, -aa * 0.25, d);
+        float3 rimColor = isDark > 0.5 ? float3(1.0) : float3(0.0);
+        cardRgb = mix(cardRgb, rimColor * (isDark > 0.5 ? 0.16 : 0.08) + cardRgb * 0.90, rim * frame.themeParams.y * microRimLod);
     }
     if (selT > 0.01) {
         uint selFlags = uint(frame.hdrParams.w + 0.5);
@@ -1225,7 +1349,7 @@ fragment float4 troveCardFragmentSingle(
         if (hasHi && (!hasBase || promoteT > 0.005)) {
             sHi = sampleSingleTier(hiKind, hiIdx, in.uv, in.hiAtlasUv, uvRot, hiP3, useNearest, l0Atlas, l1Atlas, hiTex, texSamp, l0Samp, l1Samp, nearestSamp);
         }
-        s = (hasBase && hasHi) ? mix(sBase, sHi, promoteT) : (hasHi ? sHi : sBase);
+        s = (hasBase && hasHi) ? mix(sBase, sHi, smoothstep(0.0, 1.0, promoteT)) : (hasHi ? sHi : sBase);
     }
     return shadeCardHeroBody(in, d, aa, cardMask, outerChrome, s, hasTex, flags, frame);
 }
@@ -1334,7 +1458,7 @@ fragment float4 troveOverlayShapeFragment(OverlayShapeOut in [[stage_in]]) {
         float uDot = 1.0 - dotT;
         float2 dotPt = uDot*uDot*uDot*p0 + 3.0*uDot*uDot*dotT*p1 + 3.0*uDot*dotT*dotT*p2 + dotT*dotT*dotT*p3;
         float dotDistPx = length((uv - dotPt) * float2(max(1.0, in.size.x - 20.0), max(1.0, in.size.y - 20.0))) - 3.6;
-        float dotA = (1.0 - smoothstep(-aa, aa, dotDistPx)) * mask;
+        float dotA = (1.0 - smoothstep(-aa, aa, dotDistPx)) * mask * in.strokeColor.a;
         float combinedA = clamp(max(curveA * in.strokeColor.a, dotA), 0.0, 1.0);
         float3 rgb = mix(in.strokeColor.rgb, float3(1.0), dotA * 0.65);
         return float4(rgb * combinedA, combinedA) * masterA;
@@ -1411,7 +1535,8 @@ fragment float4 troveOverlayShapeFragment(OverlayShapeOut in [[stage_in]]) {
         float rad = max(abs(np.x), abs(np.y)) - 0.36;
         float seg = max(min(d1, d2), rad) * min(halfSize.x, halfSize.y) - 1.05;
         float mark = 1.0 - smoothstep(-aa, aa, seg);
-        float4 wCol = float4(float3(0.98), 1.0);
+        float glyphA = clamp(in.fillColor.a * 1.15, 0.0, 1.0);
+        float4 wCol = float4(float3(0.98) * glyphA, glyphA);
         col = mix(col, wCol, mark);
     }
     return col * masterA;
@@ -1523,5 +1648,31 @@ fragment float4 troveMarqueeFragment(MarqueeOut in [[stage_in]]) {
     float borderA = (isDark > 0.5 ? 0.62 : 0.56) * border;
     float outA = max(fillA, borderA);
     return float4(fillRgb * outA, outA);
+}
+
+// MARK: - Fullscreen Linear Wall-to-Wall Zoom Crossfade Composite (Zero Shadow Bleed, Zero Underlay Residue)
+
+struct ZoomCompositeOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex ZoomCompositeOut troveZoomCompositeVertex(uint vid [[vertex_id]]) {
+    float2 unit = kQuad[vid];
+    ZoomCompositeOut out;
+    out.position = float4(unit.x * 2.0 - 1.0, 1.0 - unit.y * 2.0, 0.0, 1.0);
+    out.uv = unit;
+    return out;
+}
+
+fragment float4 troveZoomCompositeFragment(
+    ZoomCompositeOut in [[stage_in]],
+    texture2d<float> topLayerTex [[texture(0)]],
+    sampler texSamp [[sampler(0)]],
+    constant float &blendAlpha [[buffer(0)]]
+) {
+    float a = clamp(blendAlpha, 0.0, 1.0);
+    float4 s = topLayerTex.sample(texSamp, in.uv);
+    return float4(s.rgb * a, a);
 }
 """

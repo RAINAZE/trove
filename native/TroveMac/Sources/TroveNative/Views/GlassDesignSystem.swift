@@ -35,27 +35,42 @@ struct ViewState<Value>: DynamicProperty {
 // MARK: - Unified Liquid Glass Design Tokens (Light & Dark Parity)
 
 enum TroveGlassTokens {
-    // Concentric corner radii (macOS 26 HIG: outerR ≈ innerR + inset)
-    static let panelRadius: CGFloat = 15
-    static let popoverRadius: CGFloat = 14
-    static let cardRadius: CGFloat = 10
+    /// Explicitly resolved sRGB ink keyed off SwiftUI `colorScheme` & `colorSchemeContrast`
+    /// so icons inside macOS 26 `.glassEffect` / offscreen Light & Dark renders never suffer
+    /// AppKit vibrancy / `NSAppearance` tint inversion.
+    static func searchChromeInk(_ colorScheme: ColorScheme, _ colorSchemeContrast: ColorSchemeContrast) -> Color {
+        if colorScheme == .dark {
+            return colorSchemeContrast == .increased
+                ? Color(red: 214.0 / 255.0, green: 218.0 / 255.0, blue: 228.0 / 255.0)
+                : Color(red: 184.0 / 255.0, green: 189.0 / 255.0, blue: 199.0 / 255.0)
+        } else {
+            return colorSchemeContrast == .increased
+                ? Color(red: 54.0 / 255.0, green: 58.0 / 255.0, blue: 66.0 / 255.0)
+                : Color(red: 82.0 / 255.0, green: 87.0 / 255.0, blue: 96.0 / 255.0)
+        }
+    }
+
+    // Concentric corner radii (macOS 26 HIG: outerR = innerR + inset)
+    static let panelRadius: CGFloat = 16
+    static let popoverRadius: CGFloat = 16
+    static let cardRadius: CGFloat = 12
     static let controlRadius: CGFloat = 8
-    static let chipRadius: CGFloat = 6
+    static let chipRadius: CGFloat = 8
     static let thumbRadius: CGFloat = 8
 
-    // Panel & rhythm metrics
+    // Panel & rhythm metrics (4pt spatial grid)
     static let panelOuterInset: CGFloat = 8
     static let panelInnerEdgeInset: CGFloat = 4
-    static let panelContentPaddingH: CGFloat = 10
-    static let panelContentPaddingV: CGFloat = 10
-    static let cardPaddingH: CGFloat = 11
-    static let cardPaddingV: CGFloat = 10
-    static let sectionSpacing: CGFloat = 10
+    static let panelContentPaddingH: CGFloat = 12
+    static let panelContentPaddingV: CGFloat = 12
+    static let cardPaddingH: CGFloat = 12
+    static let cardPaddingV: CGFloat = 12
+    static let sectionSpacing: CGFloat = 12
 
-    // Fixed-slot layout discipline (prevents hover-jump & layout jitter)
+    // Fixed-slot layout discipline (prevents hover-jump & layout jitter; >=24pt interactive slots)
     static let sidebarRowHeight: CGFloat = 28
     static let sidebarChevronSlot: CGFloat = 14
-    static let sidebarActionSlot: CGFloat = 22
+    static let sidebarActionSlot: CGFloat = 24
     static let sidebarIconSlot: CGFloat = 18
     static let toolbarPillHeight: CGFloat = 34
     static let toolbarSearchMinWidth: CGFloat = 260
@@ -72,11 +87,26 @@ enum TroveGlassTokens {
 
     private static func dynamicNSColor(
         light: @escaping @Sendable () -> NSColor,
-        dark: @escaping @Sendable () -> NSColor
+        dark: @escaping @Sendable () -> NSColor,
+        highContrastLight: (@Sendable () -> NSColor)? = nil,
+        highContrastDark: (@Sendable () -> NSColor)? = nil
     ) -> NSColor {
         NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return isDark ? dark() : light()
+            switch appearance.bestMatch(from: [
+                .accessibilityHighContrastDarkAqua,
+                .accessibilityHighContrastAqua,
+                .darkAqua,
+                .aqua,
+            ]) {
+            case .accessibilityHighContrastDarkAqua:
+                return (highContrastDark ?? dark)()
+            case .accessibilityHighContrastAqua:
+                return (highContrastLight ?? light)()
+            case .darkAqua:
+                return dark()
+            default:
+                return light()
+            }
         }
     }
 
@@ -87,6 +117,30 @@ enum TroveGlassTokens {
     )
 
     static let canvasBackground = Color(nsColor: canvasNSColor)
+
+    /// APCA-calibrated secondary metadata/header/count ink on canvas & frosted glass surfaces:
+    /// Light `#595E66` (WCAG 5.88:1 on `#F3F3F3`, 6.53:1 on `#FFFFFF`; APCA Lc +75.2 / +82.4),
+    /// Dark `#B4B8C2` (WCAG 9.58:1 on `#101010`, 8.57:1 on `#1C1C1E`; APCA Lc -63.5 / -62.4).
+    /// Automatically boosts legibility under macOS Increase Contrast (`#3E424A` / `#D4D8E2`).
+    static let secondaryText = Color(
+        nsColor: dynamicNSColor(
+            light: { NSColor(srgbRed: 89.0 / 255.0, green: 94.0 / 255.0, blue: 102.0 / 255.0, alpha: 1.0) },
+            dark: { NSColor(srgbRed: 180.0 / 255.0, green: 184.0 / 255.0, blue: 194.0 / 255.0, alpha: 1.0) },
+            highContrastLight: { NSColor(srgbRed: 62.0 / 255.0, green: 66.0 / 255.0, blue: 74.0 / 255.0, alpha: 1.0) },
+            highContrastDark: { NSColor(srgbRed: 212.0 / 255.0, green: 216.0 / 255.0, blue: 226.0 / 255.0, alpha: 1.0) }
+        )
+    )
+
+    static let secondaryTextHighContrast = Color(
+        nsColor: dynamicNSColor(
+            light: { NSColor(srgbRed: 62.0 / 255.0, green: 66.0 / 255.0, blue: 74.0 / 255.0, alpha: 1.0) },
+            dark: { NSColor(srgbRed: 212.0 / 255.0, green: 216.0 / 255.0, blue: 226.0 / 255.0, alpha: 1.0) }
+        )
+    )
+
+    static func secondaryText(for contrast: ColorSchemeContrast) -> Color {
+        contrast == .increased ? secondaryTextHighContrast : secondaryText
+    }
 
     /// Luminous inner card fill for genuinely distinct standalone cards (Day-0 welcome, conflict callouts).
     static let innerCardFill = Color(
@@ -186,17 +240,32 @@ enum TroveGlassTokens {
         )
     )
 
+    /// High-contrast opaque accent pill fill calibrated for WCAG 2.2 AA (>=4.5:1 w/ #FFF, >=3.0:1 vs surfaces) & APCA (|Lc|>=76).
+    static let accentPillFill = Color(
+        nsColor: dynamicNSColor(
+            light: { NSColor(srgbRed: 0.0 / 255.0, green: 95.0 / 255.0, blue: 204.0 / 255.0, alpha: 1.0) },
+            dark: { NSColor(srgbRed: 20.0 / 255.0, green: 112.0 / 255.0, blue: 224.0 / 255.0, alpha: 1.0) }
+        )
+    )
+
+    static let accentPillHoverFill = Color(
+        nsColor: dynamicNSColor(
+            light: { NSColor(srgbRed: 0.0 / 255.0, green: 79.0 / 255.0, blue: 168.0 / 255.0, alpha: 1.0) },
+            dark: { NSColor(srgbRed: 24.0 / 255.0, green: 115.0 / 255.0, blue: 227.0 / 255.0, alpha: 1.0) }
+        )
+    )
+
     static let specularBorder = Color(
         nsColor: dynamicNSColor(
-            light: { NSColor(white: 0.0, alpha: 0.065) },
-            dark: { NSColor(white: 1.0, alpha: 0.095) }
+            light: { NSColor(white: 0.0, alpha: 0.11) },
+            dark: { NSColor(white: 1.0, alpha: 0.14) }
         )
     )
 
     static let specularHoverBorder = Color(
         nsColor: dynamicNSColor(
-            light: { NSColor(white: 0.0, alpha: 0.12) },
-            dark: { NSColor(white: 1.0, alpha: 0.16) }
+            light: { NSColor(white: 0.0, alpha: 0.18) },
+            dark: { NSColor(white: 1.0, alpha: 0.22) }
         )
     )
 
@@ -207,11 +276,11 @@ enum TroveGlassTokens {
         )
     )
 
-    /// Calm 0.75pt hairline focus stroke for active inputs (replaces harsh 3.5pt Aqua blue focus ring).
+    /// High-contrast 1.5pt focus stroke for active inputs (WCAG 1.4.11 >=3.0:1 in both Light & Dark modes).
     static let focusHairline = Color(
         nsColor: dynamicNSColor(
-            light: { NSColor.controlAccentColor.withAlphaComponent(0.50) },
-            dark: { NSColor.controlAccentColor.withAlphaComponent(0.62) }
+            light: { NSColor(srgbRed: 0.0 / 255.0, green: 95.0 / 255.0, blue: 204.0 / 255.0, alpha: 0.90) },
+            dark: { NSColor(srgbRed: 59.0 / 255.0, green: 155.0 / 255.0, blue: 255.0 / 255.0, alpha: 0.92) }
         )
     )
 
@@ -342,97 +411,6 @@ enum TroveMotion {
     }
 }
 
-// MARK: - Window-Wide AppKit Focus Ring Hygiene (Eliminates Blue Click Halos)
-
-@MainActor
-final class TroveWindowFocusHygiene {
-    static let shared = TroveWindowFocusHygiene()
-
-    private var installed = false
-    private let responderObservers = NSMapTable<NSWindow, NSKeyValueObservation>.weakToStrongObjects()
-    private var keyWindowObserver: NSObjectProtocol?
-
-    private init() {}
-
-    func install() {
-        guard !installed else { return }
-        installed = true
-        keyWindowObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            guard let win = note.object as? NSWindow else { return }
-            MainActor.assumeIsolated {
-                self?.attach(to: win)
-            }
-        }
-        for win in NSApp.windows {
-            attach(to: win)
-        }
-    }
-
-    func attach(to window: NSWindow) {
-        if responderObservers.object(forKey: window) == nil {
-            let obs = window.observe(\.firstResponder, options: [.initial, .new]) { [weak self] win, _ in
-                MainActor.assumeIsolated {
-                    self?.sanitizeResponder(win.firstResponder)
-                }
-            }
-            responderObservers.setObject(obs, forKey: window)
-        }
-
-        if let root = window.contentView?.superview ?? window.contentView {
-            Self.sanitizeFocusRings(in: root)
-        }
-        DispatchQueue.main.async { [weak window] in
-            guard let win = window, let root = win.contentView?.superview ?? win.contentView else { return }
-            Self.sanitizeFocusRings(in: root)
-        }
-    }
-
-    private func sanitizeResponder(_ responder: NSResponder?) {
-        guard let view = responder as? NSView else { return }
-        if view is NSTextField || view is NSTextView {
-            Self.suppressFocusRingIfNeeded(on: view)
-        }
-        var cursor: NSView? = view.superview
-        var depth = 0
-        while let parent = cursor, depth < 4 {
-            if parent is NSTextField || parent is NSTextView {
-                Self.suppressFocusRingIfNeeded(on: parent)
-            }
-            cursor = parent.superview
-            depth += 1
-        }
-    }
-
-    static func suppressFocusRingIfNeeded(on view: NSView) {
-        guard view is NSTextField || view is NSTextView else { return }
-        if view.focusRingType != .none {
-            view.focusRingType = .none
-        }
-        if let tv = view as? NSTextView, let delegateField = tv.delegate as? NSTextField {
-            if delegateField.focusRingType != .none {
-                delegateField.focusRingType = .none
-            }
-        }
-    }
-
-    /// Only strips native Aqua focus rings on `NSTextField` / `NSTextView` where SwiftUI draws custom
-    /// glass focus hairlines — preserves `focusRingType` on `NSButton`, `NSSlider`, `NSPopUpButton`,
-    /// `NSSegmentedControl`, and `NSTableView` so macOS Full Keyboard Access works natively.
-    static func sanitizeFocusRings(in root: NSView, maxDepth: Int = 18) {
-        guard maxDepth > 0 else { return }
-        if root is NSTextField || root is NSTextView {
-            suppressFocusRingIfNeeded(on: root)
-        }
-        for sub in root.subviews {
-            sanitizeFocusRings(in: sub, maxDepth: maxDepth - 1)
-        }
-    }
-}
-
 // MARK: - Window Chrome & macOS 26/27 Liquid Glass Helpers
 
 struct WindowChromeConfigurator: NSViewRepresentable {
@@ -440,42 +418,41 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         weak var configuredWindow: NSWindow?
     }
 
-    private final class ConfigView: NSView {
-        var onAttach: ((NSWindow) -> Void)?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let window {
-                onAttach?(window)
-            }
-        }
-    }
-
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let v = ConfigView()
-        v.onAttach = { win in
-            Self.applyChrome(win, coordinator: context.coordinator)
+    func makeNSView(context: Context) -> TroveSafeWindowObserverView {
+        let v = TroveSafeWindowObserverView(frame: .zero)
+        let coordinator = context.coordinator
+        v.onWindowChanged = { [weak coordinator] win in
+            guard let coordinator else { return }
+            if let win {
+                Self.applyChrome(win, coordinator: coordinator)
+            } else {
+                coordinator.configuredWindow = nil
+            }
         }
         return v
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if let win = nsView.window {
+    func updateNSView(_ nsView: TroveSafeWindowObserverView, context: Context) {
+        if let win = nsView.liveWindow {
             Self.applyChrome(win, coordinator: context.coordinator)
+        } else {
+            context.coordinator.configuredWindow = nil
         }
+    }
+
+    static func dismantleNSView(_ nsView: TroveSafeWindowObserverView, coordinator: Coordinator) {
+        nsView.teardownObserver()
+        coordinator.configuredWindow = nil
     }
 
     @MainActor
     private static func applyChrome(_ win: NSWindow, coordinator: Coordinator) {
         guard coordinator.configuredWindow !== win else { return }
         coordinator.configuredWindow = win
-
-        TroveWindowFocusHygiene.shared.install()
-        TroveWindowFocusHygiene.shared.attach(to: win)
 
         if win.titlebarSeparatorStyle != .none {
             win.titlebarSeparatorStyle = .none
@@ -724,9 +701,64 @@ struct TroveRestrainedPressButtonStyle: ButtonStyle {
     }
 }
 
+/// System controls draw these borders themselves. Match the preference on custom controls.
+struct TroveControlOutline: View {
+    let radius: CGFloat
+    var focused = false
+    var selected = false
+    var idleColor: Color = .clear
+    var idleWidth: CGFloat = 0.6
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
+    #if TROVE_SDK_27
+    @Environment(\.accessibilityShowBorders) private var showBorders
+    #else
+    @Environment(\.accessibilityShowButtonShapes) private var showBorders
+    #endif
+
+    var body: some View {
+        let strong = contrast == .increased || showBorders
+        let emphasize = selected && (strong || differentiate)
+        if focused || strong || emphasize || idleColor != .clear {
+            let color = focused ? TroveGlassTokens.focusHairline
+                : emphasize ? Color.primary : strong ? Color.secondary : idleColor
+            let width: CGFloat = focused || emphasize ? 2 : strong ? 1 : idleWidth
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(color, lineWidth: width)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 // MARK: - Unified Liquid Glass View Modifiers
 
 extension View {
+    /// Page navigation is distinct from a segmented choice of values on macOS 27.
+    @ViewBuilder
+    func troveTabPicker() -> some View {
+        #if TROVE_SDK_27
+        if #available(macOS 27, *) {
+            pickerStyle(.tabs)
+        } else {
+            pickerStyle(.segmented)
+        }
+        #else
+        pickerStyle(.segmented)
+        #endif
+    }
+
+    /// Keep text and controls in the normal color scheme above the palette material.
+    func trovePaletteSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return self
+            .background(.regularMaterial, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(TroveGlassTokens.specularBorder, lineWidth: 0.7).allowsHitTesting(false))
+            .shadow(color: .black.opacity(0.22), radius: 24, y: 10)
+    }
+
     /// Floating Liquid Glass filter capsule backed by `NSGlassEffectView` (preserves `LiveUITest` glass detection).
     @ViewBuilder
     func troveFilterBarGlassCapsule(interactive: Bool = false, tint: Color? = nil) -> some View {
@@ -773,7 +805,7 @@ extension View {
     }
 
     @ViewBuilder
-    func troveGlassRoundedRect(cornerRadius: CGFloat = 14, interactive: Bool = false, tint: Color? = nil) -> some View {
+    func troveGlassRoundedRect(cornerRadius: CGFloat = 16, interactive: Bool = false, tint: Color? = nil) -> some View {
         #if TROVE_SDK_26
         if #available(macOS 26.0, *) {
             let base = interactive ? Glass.regular.interactive(true) : Glass.regular
@@ -858,7 +890,7 @@ extension View {
     }
 
     /// Adaptive-stage Liquid Glass rounded surface for Lightbox / Compare / Survey panels & minimaps.
-    func troveDarkStageGlassCard(cornerRadius: CGFloat = 14, interactive: Bool = false, tint: Color? = nil) -> some View {
+    func troveDarkStageGlassCard(cornerRadius: CGFloat = 16, interactive: Bool = false, tint: Color? = nil) -> some View {
         self.modifier(
             TroveStageGlassShapeModifier(
                 shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
@@ -870,26 +902,20 @@ extension View {
         )
     }
 
-    /// Suppresses macOS's harsh exterior blue click focus ring while preserving keyboard focusability & VoiceOver.
+    /// For fields with a focus indicator around their entire input group.
     func troveNoFocusRing() -> some View {
         self.troveFocusEffectDisabled(true)
     }
 
-    /// Renders a calm, restrained 0.75pt hairline focus border only when focused (zero resting border by default).
+    /// Custom input fields keep a visible focus indicator and honor Show Borders.
     func troveFocusHairline(
         isFocused: Bool,
         cornerRadius: CGFloat = TroveGlassTokens.controlRadius,
         idleBorder: Color = .clear
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return self.overlay(
-            shape
-                .strokeBorder(
-                    isFocused ? TroveGlassTokens.focusHairline : idleBorder,
-                    lineWidth: isFocused ? 0.75 : 0.5
-                )
-                .allowsHitTesting(false)
-        )
+        overlay {
+            TroveControlOutline(radius: cornerRadius, focused: isFocused, idleColor: idleBorder, idleWidth: 0.5)
+        }
     }
 
     @ViewBuilder
@@ -945,6 +971,11 @@ extension View {
     ) -> some View {
         self.animation((enabled && !reduceMotion) ? animation : nil, value: value)
     }
+}
+
+@MainActor
+func troveWithAnimation(_ animation: Animation, _ body: () -> Void) {
+    troveWithAnimation(enabled: true, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, animation, body)
 }
 
 @MainActor
@@ -1022,7 +1053,7 @@ struct TroveGlassContainer<Content: View>: View {
     let spacing: CGFloat
     @ViewBuilder let content: () -> Content
 
-    init(spacing: CGFloat = 10, @ViewBuilder content: @escaping () -> Content) {
+    init(spacing: CGFloat = 8, @ViewBuilder content: @escaping () -> Content) {
         self.spacing = spacing
         self.content = content
     }

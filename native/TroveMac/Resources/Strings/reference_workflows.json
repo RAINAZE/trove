@@ -1,0 +1,350 @@
+{
+  "reference.pairs": {
+    "en": "RAW & project pairs",
+    "zh-Hans": "RAW 与工程配对"
+  },
+  "reference.pairHint": {
+    "en": "Match a single same-name source and preview in the same folder. Known capture times must agree within five seconds for RAW pairs.",
+    "zh-Hans": "查找同目录中同名且唯一的源文件与预览。RAW 配对若有拍摄时间，须相差不超过 5 秒。"
+  },
+  "reference.pairScan": {
+    "en": "Finding same-name previews…",
+    "zh-Hans": "正在查找同名预览…"
+  },
+  "reference.pairEmpty": {
+    "en": "No eligible source and preview pairs",
+    "zh-Hans": "未发现可配对的源文件和预览"
+  },
+  "reference.pair": {
+    "en": "Pair files",
+    "zh-Hans": "配对文件"
+  },
+  "reference.pairConfirm": {
+    "en": "Keep both files as one compound asset. The source becomes the cover. You can split them again from the inspector.",
+    "zh-Hans": "两份文件都会保留并组成一项复合素材，源文件作为封面，可在检查器中拆散。"
+  },
+  "reference.paired": {
+    "en": "Paired both files into one asset",
+    "zh-Hans": "已将两个文件配对为一项素材"
+  },
+  "reference.smart": {
+    "en": "References & quality",
+    "zh-Hans": "引用与画质优先"
+  },
+  "reference.stale": {
+    "en": "Unable to verify the group or its references. Refresh the scan before merging.",
+    "zh-Hans": "无法确认分组和引用状态，请重新扫描后再操作。"
+  },
+  "reference.protected": {
+    "en": "Keep both · merge disabled",
+    "zh-Hans": "保留关联素材 · 已禁用合并"
+  },
+  "reference.retained": {
+    "en": "Retained",
+    "zh-Hans": "同时保留"
+  },
+  "reference.version": {
+    "en": "Link a derivative…",
+    "zh-Hans": "关联衍生版本…"
+  },
+  "reference.versionHint": {
+    "en": "Choose the file derived from the retained source. Both files will stay in the library.",
+    "zh-Hans": "选取由保留项生成的衍生版本，两个文件都会保留。"
+  },
+  "reference.usedBy": {
+    "en": "Used by",
+    "zh-Hans": "引用于"
+  },
+  "reference.sharpness": {
+    "en": "Sharpness",
+    "zh-Hans": "清晰度"
+  },
+  "reference.metadata": {
+    "en": "Tags and folders",
+    "zh-Hans": "标签与文件夹"
+  },
+  "reference.raw": {
+    "en": "RAW + JPEG/HEIC",
+    "zh-Hans": "RAW 与 JPEG 或 HEIC"
+  },
+  "reference.design": {
+    "en": "Project and preview",
+    "zh-Hans": "工程源文件与预览"
+  },
+  "reference.exact": {
+    "en": "Identical content",
+    "zh-Hans": "完全重复"
+  },
+  "reference.resolution": {
+    "en": "Different resolution",
+    "zh-Hans": "分辨率不同"
+  },
+  "reference.encoding": {
+    "en": "Possible re-encoding",
+    "zh-Hans": "可能重新编码"
+  },
+  "reference.video": {
+    "en": "Video quality variants",
+    "zh-Hans": "视频画质版本"
+  },
+  "reference.crop": {
+    "en": "Possible crop",
+    "zh-Hans": "可能经过裁切"
+  },
+  "reference.tone": {
+    "en": "Possible color edit",
+    "zh-Hans": "可能经过调色"
+  },
+  "reference.burst": {
+    "en": "Possible burst",
+    "zh-Hans": "可能是连拍"
+  },
+  "reference.similar": {
+    "en": "Visually similar",
+    "zh-Hans": "画面相似"
+  },
+  "reference.compound": {
+    "en": "Compound asset",
+    "zh-Hans": "复合素材"
+  },
+  "reference.revisions": {
+    "en": "Revision history",
+    "zh-Hans": "版本历史"
+  },
+  "reference.links": {
+    "en": "Linked asset",
+    "zh-Hans": "已关联其他素材"
+  },
+  "reference.external": {
+    "en": "External references",
+    "zh-Hans": "外部引用"
+  },
+  "reference.panel": {
+    "en": "Sections & references",
+    "zh-Hans": "分区与参考"
+  },
+  "reference.original": {
+    "en": "Current",
+    "zh-Hans": "原布局"
+  },
+  "reference.grid": {
+    "en": "Grid",
+    "zh-Hans": "网格"
+  },
+  "reference.columns": {
+    "en": "Masonry",
+    "zh-Hans": "瀑布流"
+  },
+  "reference.strip": {
+    "en": "Strip",
+    "zh-Hans": "横向长条"
+  },
+  "reference.layout": {
+    "en": "Layout preview",
+    "zh-Hans": "预览版式"
+  },
+  "reference.apply": {
+    "en": "Apply layout",
+    "zh-Hans": "应用版式"
+  },
+  "reference.pinHint": {
+    "en": "Select a point on a reference to read or add a comment.",
+    "zh-Hans": "点按参考图上的位置以查看或添加批注。"
+  },
+  "reference.annotation": {
+    "en": "Comment at this point",
+    "zh-Hans": "为选中位置添加批注"
+  },
+  "reference.addNote": {
+    "en": "Add comment",
+    "zh-Hans": "添加批注"
+  },
+  "reference.removeNote": {
+    "en": "Remove comment",
+    "zh-Hans": "移除批注"
+  },
+  "reference.scope": {
+    "en": "Reference area",
+    "zh-Hans": "参考范围"
+  },
+  "reference.all": {
+    "en": "Whole board",
+    "zh-Hans": "整张画板"
+  },
+  "reference.selection": {
+    "en": "Selection",
+    "zh-Hans": "当前选区"
+  },
+  "reference.close": {
+    "en": "Close",
+    "zh-Hans": "关闭"
+  },
+  "reference.empty": {
+    "en": "No available images in this area",
+    "zh-Hans": "此范围内没有可用图片"
+  },
+  "reference.name": {
+    "en": "Section or list name",
+    "zh-Hans": "分区或名单名称"
+  },
+  "reference.section": {
+    "en": "Create section",
+    "zh-Hans": "创建分区"
+  },
+  "reference.rename": {
+    "en": "Rename section",
+    "zh-Hans": "重命名分区"
+  },
+  "reference.select": {
+    "en": "Select on board",
+    "zh-Hans": "在画板中选中"
+  },
+  "reference.saveList": {
+    "en": "Save as a reference list",
+    "zh-Hans": "保存为参考名单"
+  },
+  "reference.swatch": {
+    "en": "Local palette",
+    "zh-Hans": "局部色板"
+  },
+  "reference.noColors": {
+    "en": "No indexed colors in this area",
+    "zh-Hans": "此范围内暂无已索引的颜色"
+  },
+  "reference.addSwatch": {
+    "en": "Add palette to board",
+    "zh-Hans": "色板加入画板"
+  },
+  "reference.visual": {
+    "en": "Visual search",
+    "zh-Hans": "视觉检索"
+  },
+  "reference.fill": {
+    "en": "Choose similar references",
+    "zh-Hans": "选择相似图回填"
+  },
+  "reference.search": {
+    "en": "View matches in library",
+    "zh-Hans": "在图库中查看相似图"
+  },
+  "reference.sources": {
+    "en": "Sources & projects",
+    "zh-Hans": "参考来源与项目"
+  },
+  "reference.reuse": {
+    "en": "Add from list",
+    "zh-Hans": "从名单添加"
+  },
+  "reference.linkProject": {
+    "en": "Link board to project",
+    "zh-Hans": "关联画板到当前项目"
+  },
+  "reference.fromProject": {
+    "en": "Add project assets",
+    "zh-Hans": "添加项目素材"
+  },
+  "reference.addRefs": {
+    "en": "Add references",
+    "zh-Hans": "添加参考图"
+  },
+  "reference.noNew": {
+    "en": "No additional available assets",
+    "zh-Hans": "没有可新增的素材"
+  },
+  "reference.restore": {
+    "en": "Restore references…",
+    "zh-Hans": "恢复引用…"
+  },
+  "reference.restoreOne": {
+    "en": "Restore this change",
+    "zh-Hans": "恢复这次重绑"
+  },
+  "reference.remap": {
+    "en": "Preview reference changes…",
+    "zh-Hans": "预览引用重绑…"
+  },
+  "reference.primary": {
+    "en": "Keep",
+    "zh-Hans": "保留项"
+  },
+  "reference.restoreHint": {
+    "en": "Restore the original membership and order. Restore deleted assets first. Lists changed since rebinding are protected.",
+    "zh-Hans": "恢复原成员与顺序。如有被清理的素材，请先还原。重绑后成员发生变化的名单和项目会受到保护。"
+  },
+  "reference.remapHint": {
+    "en": "Repoint lists and direct project members to the retained copy, preserving first occurrence. Reviews, deliveries and boards are unchanged. No file will be removed.",
+    "zh-Hans": "将名单、项目直接成员改为引用保留项，按首次出现顺序去重。审片、交付与画板引用维持原样。本次操作保留全部文件。"
+  },
+  "reference.confirmRemap": {
+    "en": "Repoint references",
+    "zh-Hans": "确认重绑"
+  },
+  "reference.noHistory": {
+    "en": "No changes to restore",
+    "zh-Hans": "没有可恢复的重绑记录"
+  },
+  "reference.restoreMissing": {
+    "en": "Refresh the scan and restore missing files before continuing.",
+    "zh-Hans": "请先还原缺失素材并重新扫描。"
+  },
+  "reference.rebindFailed": {
+    "en": "Could not update references. Check for changes in list or project membership.",
+    "zh-Hans": "无法更新引用，请核对名单与项目成员是否已变化。"
+  },
+  "reference.missing": {
+    "en": "Unavailable",
+    "zh-Hans": "素材不可用"
+  },
+  "reference.semantic": {
+    "en": "Semantic",
+    "zh-Hans": "语义聚簇"
+  },
+  "reference.locate": {
+    "en": "Go to section",
+    "zh-Hans": "定位分区"
+  },
+  "reference.fold": {
+    "en": "Collapse section",
+    "zh-Hans": "折叠分区"
+  },
+  "reference.expand": {
+    "en": "Expand section",
+    "zh-Hans": "展开分区"
+  },
+  "reference.earlier": {
+    "en": "Move earlier",
+    "zh-Hans": "上移分区"
+  },
+  "reference.later": {
+    "en": "Move later",
+    "zh-Hans": "下移分区"
+  },
+  "reference.sectionOrder": {
+    "en": "Reorder sections",
+    "zh-Hans": "分区排序"
+  },
+  "reference.clusterChanged": {
+    "en": "The library changed. Reopen the layout preview.",
+    "zh-Hans": "素材库已变更，请重新打开布局预览。"
+  },
+  "reference.clustering": {
+    "en": "Grouping local semantic vectors…",
+    "zh-Hans": "正在按本地语义向量分组…"
+  },
+  "reference.needVectors": {
+    "en": "Two movable images with current local vectors are required. Check indexing in AI Studio.",
+    "zh-Hans": "至少需要两张可移动且带有效向量的图片。请在智能中心核对语义索引。"
+  },
+  "reference.clusterCount": {
+    "en": "Groups",
+    "zh-Hans": "分组数"
+  },
+  "reference.unchanged": {
+    "en": "Unindexed or ungrouped images kept in place",
+    "zh-Hans": "缺少有效向量或未成组，保留原位"
+  },
+  "reference.noCluster": {
+    "en": "No similar groups found. Unindexed items stay in place.",
+    "zh-Hans": "未找到相近的图片组。未索引的图片保留原位。"
+  }
+}

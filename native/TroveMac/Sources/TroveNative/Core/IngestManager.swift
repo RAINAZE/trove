@@ -58,6 +58,12 @@ final class IngestManager: ObservableObject {
     @Published private(set) var lastIngestPulseAt: Date? = nil
     @Published private(set) var sessionIngestedCount: Int = 0
 
+    // MARK: - Published 6-Digit Pairing PIN State (Live from Rust `EVENT_PAIRING_PIN_ISSUED`)
+    @Published private(set) var activePairingPIN: String? = nil
+    @Published private(set) var pairingPINSecondsRemaining: Int = 0
+    @Published private(set) var pairingPINClient: String? = nil
+    private var pairingPINTimerTask: Task<Void, Never>? = nil
+
     /// Set to `true` by `TroveAppDelegate` on interactive app launch so headless probes can
     /// explicitly choose random ports without colliding with port 8770.
     var shouldAutoStartHTTP: Bool = false
@@ -95,10 +101,12 @@ final class IngestManager: ObservableObject {
     #endif
 
     // 250ms coalesced incremental refresh state
-    private var pendingRefreshWork: DispatchWorkItem?
-    private var pendingImportedCount: Int = 0
-    private var pendingImportedIds: [String] = []
-    private var pendingRefreshSource: String = "browser"
+    private struct PendingRefresh {
+        var work: DispatchWorkItem?
+        var count = 0
+        var ids: [String] = []
+    }
+    private var pendingRefreshes: [String: PendingRefresh] = [:]
 
     private struct PersistedIngestConfig: Codable {
         var httpEnabled: Bool = true
@@ -161,11 +169,14 @@ final class IngestManager: ObservableObject {
             self.preserveSubdirs = (try? c.decode(Bool.self, forKey: .preserveSubdirs)) ?? true
             self.autoTags = (try? c.decode([String].self, forKey: .autoTags)) ?? []
             self.importExisting = (try? c.decode(Bool.self, forKey: .importExisting)) ?? false
-            let rawLib = (try? c.decodeIfPresent(String.self, forKey: .libraryId))
+            let primaryLib: String? =
+                (try? c.decodeIfPresent(String.self, forKey: .libraryId))
                 ?? (try? c.decodeIfPresent(String.self, forKey: .library_id))
+            let rawLib: String? =
+                primaryLib
                 ?? (try? c.decodeIfPresent(String.self, forKey: .libraryKey))
                 ?? (try? c.decodeIfPresent(String.self, forKey: .library_key))
-            let trimmed = rawLib?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed: String? = rawLib?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
             self.libraryId = (trimmed?.isEmpty == false) ? trimmed : nil
         }
 
@@ -482,9 +493,8 @@ final class IngestManager: ObservableObject {
     }
 
     func shutdown() {
-        pendingRefreshWork?.cancel()
-        pendingRefreshWork = nil
-        pendingImportedIds.removeAll()
+        for pending in pendingRefreshes.values { pending.work?.cancel() }
+        pendingRefreshes.removeAll()
         if let rt = runtime {
             _ = rt.setSemanticBridge(nil)
             rt.close()
@@ -671,7 +681,12 @@ final class IngestManager: ObservableObject {
                 if activePort != 0 { activePort = 0 }
                 if isFallbackPort { isFallbackPort = false }
                 if serverState != .stopped { serverState = .stopped }
+                clearPairingPIN()
             }
+        }
+
+        if let pairing = status["pairing"] as? [String: Any] {
+            applyPairingStatusDict(pairing, notifyExternal: false)
         }
 
         if let watch = status["watch"] as? [String: Any] {
@@ -737,6 +752,9 @@ final class IngestManager: ObservableObject {
         if required && authToken.isEmpty {
             authToken = Self.generateCryptographicTokenHex(byteCount: 32)
             saveAuthTokenSecurely(authToken)
+        }
+        if !required {
+            clearPairingPIN()
         }
         saveIngestConfig()
         _ = runtime?.setHTTPToken(required ? authToken : nil)
@@ -1184,6 +1202,95 @@ final class IngestManager: ObservableObject {
 
         case .importProgress, .importFinished:
             break
+
+        case .pairingPinIssued:
+            applyPairingStatusDict(dict, notifyExternal: true)
+        }
+    }
+
+    // MARK: - 6-Digit Pairing PIN Lifecycle (Cross-Worker Contract F)
+
+    static let pairingPinIssuedNotification = Notification.Name("trove.pairingPinIssued")
+
+    static func formatPairingPIN(_ pin: String) -> String {
+        let digits = pin.filter(\.isNumber)
+        guard digits.count == 6 else { return pin }
+        return "\(digits.prefix(3)) \(digits.suffix(3))"
+    }
+
+    func syncActivePairingPINFromRuntime() {
+        guard let snap = statusSnapshot() else { return }
+        let root = (snap["data"] as? [String: Any]) ?? snap
+        guard let pairing = root["pairing"] as? [String: Any] else { return }
+        applyPairingStatusDict(pairing, notifyExternal: false)
+    }
+
+    func clearPairingPIN() {
+        pairingPINTimerTask?.cancel()
+        pairingPINTimerTask = nil
+        if activePairingPIN != nil { activePairingPIN = nil }
+        if pairingPINSecondsRemaining != 0 { pairingPINSecondsRemaining = 0 }
+        if pairingPINClient != nil { pairingPINClient = nil }
+    }
+
+    func applyPairingStatusDict(_ dict: [String: Any], notifyExternal: Bool) {
+        let explicitlyInactive = (dict["active"] as? Bool) == false
+        guard !explicitlyInactive,
+              let rawPin = dict["pin"] as? String
+        else {
+            if explicitlyInactive {
+                clearPairingPIN()
+            }
+            return
+        }
+        let pin = rawPin.filter(\.isNumber)
+        guard pin.count == 6 else { return }
+
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let expiresAtMs = (dict["expiresAtMs"] as? NSNumber)?.int64Value ?? 0
+        let remaining: Int = {
+            if expiresAtMs > nowMs {
+                return max(1, Int((expiresAtMs - nowMs) / 1000))
+            }
+            let ttl = (dict["ttlSeconds"] as? NSNumber)?.intValue
+                ?? (dict["ttl_seconds"] as? NSNumber)?.intValue
+                ?? 120
+            return max(1, ttl)
+        }()
+        let client = (dict["client"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+
+        activePairingPIN = pin
+        pairingPINSecondsRemaining = remaining
+        pairingPINClient = client
+        startPairingPINCountdown()
+
+        if notifyExternal {
+            let formattedPin = Self.formatPairingPIN(pin)
+            NotificationCenter.default.post(
+                name: Self.pairingPinIssuedNotification,
+                object: nil,
+                userInfo: [
+                    "pin": formattedPin,
+                    "rawPin": pin,
+                    "ttlSeconds": remaining,
+                    "client": client ?? "",
+                ]
+            )
+        }
+    }
+
+    private func startPairingPINCountdown() {
+        pairingPINTimerTask?.cancel()
+        pairingPINTimerTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled && self.pairingPINSecondsRemaining > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                self.pairingPINSecondsRemaining = max(0, self.pairingPINSecondsRemaining - 1)
+            }
+            if let self, !Task.isCancelled && self.pairingPINSecondsRemaining == 0 {
+                self.activePairingPIN = nil
+                self.pairingPINClient = nil
+            }
         }
     }
 
@@ -1200,42 +1307,33 @@ final class IngestManager: ObservableObject {
         if let items = dict["items"] as? [[String: Any]] {
             for obj in items { append(obj["id"] as? String) }
         }
-        if let recent = dict["recentImports"] as? [[String: Any]] {
-            for obj in recent { append(obj["id"] as? String) }
-        }
         append(dict["id"] as? String)
         return ids
     }
 
     private func scheduleCoalescedLibraryRefresh(importedDelta: Int, importedIds: [String], source: String) {
-        pendingImportedCount += importedDelta
-        if !importedIds.isEmpty {
-            pendingImportedIds.append(contentsOf: importedIds)
-        }
-        pendingRefreshSource = source
-        pendingRefreshWork?.cancel()
+        guard let st = activeBridgeAppState ?? appState, let lib = st.libHandle else { return }
+        let key = "\(st.windowSessionId).\(st.workbench.libraryID).\(source)"
+        var pending = pendingRefreshes[key] ?? PendingRefresh()
+        pending.count += importedDelta
+        pending.ids.append(contentsOf: importedIds)
+        pending.work?.cancel()
 
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.pendingRefreshWork = nil
-            let delta = self.pendingImportedCount
-            let ids = self.pendingImportedIds
-            let src = self.pendingRefreshSource
-            self.pendingImportedCount = 0
-            self.pendingImportedIds.removeAll(keepingCapacity: true)
-
+        let work = DispatchWorkItem { [weak self, weak st, weak lib] in
+            guard let self, let batch = self.pendingRefreshes.removeValue(forKey: key),
+                  let st, let lib, lib === st.libHandle else { return }
             self.refreshStatusFromRuntime()
-            guard let st = self.activeBridgeAppState ?? self.appState, let lib = st.libHandle else { return }
             Task { @MainActor in
                 await st.applyIncrementalIngestRefresh(
                     lib: lib,
-                    importedCount: delta,
-                    source: src,
-                    importedIds: ids
+                    importedCount: batch.count,
+                    source: source,
+                    importedIds: batch.ids
                 )
             }
         }
-        pendingRefreshWork = work
+        pending.work = work
+        pendingRefreshes[key] = pending
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
@@ -1570,7 +1668,52 @@ final class IngestManager: ObservableObject {
         if let dir = Self.locateExtensionDirectory() {
             NSWorkspace.shared.activateFileViewerSelecting([dir])
         } else {
-            (activeBridgeAppState ?? appState)?.showToast("未找到内置浏览器扩展目录，请重新安装或更新 Trove 应用")
+            (activeBridgeAppState ?? appState)?.showToast(
+                TroveL10n.t("ingest.pair.no_ext", fallback: "当前安装包未包含内置浏览器扩展，请重新安装或更新官方 Trove 安装包。")
+            )
+        }
+    }
+
+    static func locateRaycastExtensionDirectory() -> URL? {
+        let fm = FileManager.default
+        if let resDir = Bundle.main.resourceURL?.appendingPathComponent("raycast", isDirectory: true),
+           fm.fileExists(atPath: resDir.appendingPathComponent("package.json").path)
+        {
+            return resDir
+        }
+        var searchBases: [URL] = [
+            Bundle.main.bundleURL,
+            URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true),
+        ]
+        if let execURL = Bundle.main.executableURL {
+            searchBases.append(execURL.deletingLastPathComponent())
+        }
+        for base in searchBases {
+            var cur = base.standardizedFileURL
+            for _ in 0..<7 {
+                let cand = cur.appendingPathComponent("integrations/raycast", isDirectory: true)
+                if fm.fileExists(atPath: cand.appendingPathComponent("package.json").path) {
+                    return cand
+                }
+                let parent = cur.deletingLastPathComponent()
+                if parent.path == cur.path { break }
+                cur = parent
+            }
+        }
+        return nil
+    }
+
+    static func hasBundledOrLocalRaycastExtension() -> Bool {
+        locateRaycastExtensionDirectory() != nil
+    }
+
+    func revealRaycastExtensionDirectory() {
+        if let dir = Self.locateRaycastExtensionDirectory() {
+            NSWorkspace.shared.activateFileViewerSelecting([dir])
+        } else {
+            (activeBridgeAppState ?? appState)?.showToast(
+                TroveL10n.t("ingest.raycast.no_dir", fallback: "未在当前安装包旁找到 Raycast 扩展源码目录，可使用下方自动化 URL 路由接入。")
+            )
         }
     }
 

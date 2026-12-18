@@ -344,10 +344,10 @@ private func runP1MetalStageInspectModesAndSvgOutbound4WayExport(tempRoot: URL) 
     await E2EProbeUtil.runCase(suite: "p1_visual_font", name: "p1_metal_stage_inspect_modes_and_svg_outbound_4way_export") {
         let caseDir = try E2EProbeUtil.makeTempDir("p1_metal_svg", under: tempRoot)
 
-        // 1) MetalMediaStageNSView.StageUniformsGPU 144 B parity + offscreen pipeline compilation + Phase 1 inspect states
+        // 1) MetalMediaStageNSView.StageUniformsGPU 176 B parity (11x float4 incl. v1.0 proofParams + opticalParams) + offscreen pipeline compilation + Phase 1 inspect states
         let uniformsSize = MemoryLayout<MetalMediaStageNSView.StageUniformsGPU>.size
         let uniformsStride = MemoryLayout<MetalMediaStageNSView.StageUniformsGPU>.stride
-        let uniformsAlignedOk = (uniformsSize == 144) && (uniformsStride == 144)
+        let uniformsAlignedOk = (uniformsSize == 176) && (uniformsStride == 176)
 
         let pixelArtURL = caseDir.appendingPathComponent("sprite_16x16.png")
         let pixelArtWritten = E2EProbeUtil.writeSyntheticImage(to: pixelArtURL, width: 16, height: 16, r: 90, g: 200, b: 140, type: .png)

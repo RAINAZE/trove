@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use trove_core::{load_item_raw, Library, LibraryMode};
 use trove_store::HistoryState;
 use trove_write::action_accepts_param;
-use trove_write::actions::run_action_with_lib;
+use trove_write::actions::{action_mutates_library, run_action_with_lib};
 use trove_write::guard::acquire_write_lock;
 use trove_write::journal::{apply as apply_items, build_changes, undo};
 use trove_write::store_ops::{undo_managed, update_items_from_spec_managed};
@@ -261,11 +261,13 @@ pub extern "C" fn trove_item_update_json(
                         if let Some(rep) = rep_opt {
                             let meta_changed = !rep.touched_folder_ids.is_empty();
                             let mut w = handle.write_lib();
-                            w.sync_from_store_delta(
+                            if let Err(err) = w.sync_from_store_delta(
                                 &rep.touched_asset_ids,
                                 meta_changed,
                                 Some(rep.history),
-                            );
+                            ) {
+                                return crate::ffi_util::json_refresh_err(err);
+                            }
                         }
                         if res.get("updated").and_then(|v| v.as_u64()) == Some(0) {
                             into_c_string(
@@ -360,11 +362,13 @@ pub extern "C" fn trove_undo_json(
                     let meta_changed = !res.touched_folder_ids.is_empty() || res.workflow_changed;
                     {
                         let mut w = handle.write_lib();
-                        w.sync_from_store_delta(
+                        if let Err(err) = w.sync_from_store_delta(
                             &res.touched_asset_ids,
                             meta_changed,
                             Some(res.history),
-                        );
+                        ) {
+                            return crate::ffi_util::json_refresh_err(err);
+                        }
                     }
                     into_c_string(json!({"status": "success", "data": val}).to_string())
                 }
@@ -389,28 +393,6 @@ pub extern "C" fn trove_undo_json(
             }
         }
     })
-}
-
-/// Returns `false` for read-only or out-of-library actions that do NOT mutate the library
-/// database or in-memory projection, allowing concurrent execution under a shared read lock.
-#[inline]
-fn action_mutates_library(action: &str) -> bool {
-    !matches!(
-        action,
-        "folder.list"
-            | "tag.list"
-            | "trash.list"
-            | "dup.find"
-            | "condition.filter"
-            | "export.transform"
-            | "virtual.materialize"
-            | "archive.list"
-            | "archive.extract_entry"
-            | "snapshot.create"
-            | "snapshot.list"
-            | "library.health_check"
-            | "conflict.inspect"
-    )
 }
 
 fn parse_extra_conflict_paths(params: &Map<String, Value>) -> Vec<PathBuf> {
@@ -606,7 +588,9 @@ pub extern "C" fn trove_action_run_json(
                                     || action.starts_with("tag.")
                             };
                             let mut w = handle.write_lib();
-                            w.sync_from_store_delta(&ids, meta_changed, history);
+                            if let Err(err) = w.sync_from_store_delta(&ids, meta_changed, history) {
+                                return crate::ffi_util::json_refresh_err(err);
+                            }
                         }
                     } else if action == "undo" {
                         if !try_fast_sync_after_undo(handle, &res) {

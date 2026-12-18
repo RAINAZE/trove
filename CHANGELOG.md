@@ -2,6 +2,16 @@
 
 All notable changes to Trove are documented in this file.
 
+## v1.0.0 — 2026-12-18
+
+- Switch between Browse, Organize, Review and Deliver while keeping the current selection and scroll position. Large batch drags preserve the selection.
+- Keep picks and rejects separate in each review task. Import feedback from an offline proofing page, then deliver changed or failed items with their original numbers.
+- Review suggested face matches, combine keyword and semantic search, and resume interrupted indexing. Rebuilding an index keeps the previous one available until the new one is ready.
+- Document the [open .trovelib format](docs/specs/trovelib-format-v1.md) and schema v4. Trove backs up older catalogs outside the library before upgrading them.
+- Add MCP 3.0 proposals for reviewing changes before they take effect, and update the Chromium clipper to v5.
+
+For performance measurements and remaining frame-time issues in large libraries, see the [benchmark results](docs/benchmark.md).
+
 ## v0.9.5 — 2026-12-06
 
 Major feature and platform expansion release adding native macOS 13+ Intel (`x86_64`) support, APFS version chains, Apple Photos zero-copy sync, C2PA Content Credentials, multimodal compare, deterministic local VLM copilots, MCP 2.5, Browser Clipper v4, bundled CLI, and an official Raycast extension.

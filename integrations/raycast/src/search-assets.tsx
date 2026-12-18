@@ -20,7 +20,8 @@ import {
   SearchResultBundle,
   TroveAssetItem,
   TrovePreferences,
-  buildItemDeepLink,
+  buildCanonicalAssetUri,
+  buildMarkdownTransclusion,
   buildSearchDeepLink,
   buildSettingsDeepLink,
   formatAssetSubtitle,
@@ -60,16 +61,23 @@ function iconForAsset(item: TroveAssetItem): { source: Icon; tintColor: Color } 
 
 function AssetActions({
   item,
+  libraryId,
   query,
   mode,
+  viewMode,
+  onToggleViewMode,
   onRefresh,
 }: {
   item: TroveAssetItem;
+  libraryId?: string;
   query: string;
   mode: SearchModeOption;
+  viewMode: "grid" | "list";
+  onToggleViewMode: () => void;
   onRefresh: () => void;
 }) {
-  const deepLink = buildItemDeepLink(item.id);
+  const canonicalUri = buildCanonicalAssetUri(item, libraryId);
+  const markdownTransclusion = buildMarkdownTransclusion(item, libraryId);
   const localFileExists = Boolean(item.path && fs.existsSync(item.path));
   const safeSourceUrl = item.url ? validateHttpUrl(item.url) : null;
 
@@ -82,7 +90,7 @@ function AssetActions({
           onAction={async () => {
             try {
               await closeMainWindow();
-              await openTroveDeepLink(deepLink);
+              await openTroveDeepLink(canonicalUri);
             } catch (err) {
               await showToast({
                 style: Toast.Style.Failure,
@@ -117,9 +125,14 @@ function AssetActions({
 
       <ActionPanel.Section title="Copy & Links">
         <Action.CopyToClipboard
-          title="Copy Trove Deep Link"
-          content={deepLink}
+          title="Copy Canonical URI"
+          content={canonicalUri}
           shortcut={{ modifiers: ["cmd", "shift"], key: "l" }}
+        />
+        <Action.CopyToClipboard
+          title="Copy Markdown Link"
+          content={markdownTransclusion}
+          shortcut={{ modifiers: ["cmd", "opt", "shift"], key: "l" }}
         />
         {item.path && (
           <Action.CopyToClipboard
@@ -141,9 +154,15 @@ function AssetActions({
         )}
       </ActionPanel.Section>
 
-      <ActionPanel.Section title="Search">
+      <ActionPanel.Section title="Search & View">
         <Action
-          title="Open Search in Trove GUI"
+          title={viewMode === "grid" ? "Switch to List View" : "Switch to Grid View"}
+          icon={viewMode === "grid" ? Icon.List : Icon.AppWindowGrid3x3}
+          shortcut={{ modifiers: ["cmd", "shift"], key: "v" }}
+          onAction={onToggleViewMode}
+        />
+        <Action
+          title="Open Search in Trove"
           icon={Icon.MagnifyingGlass}
           shortcut={{ modifiers: ["cmd", "shift"], key: "o" }}
           onAction={async () => {
@@ -164,7 +183,11 @@ function AssetActions({
 
 export default function SearchAssetsCommand() {
   const { troveCliPath, libraryPath, stateDir, defaultViewMode } = getPreferenceValues<TrovePreferences>();
-  const isListLayout = defaultViewMode === "list";
+  const [viewMode, setViewMode] = useState<"grid" | "list">(defaultViewMode === "list" ? "list" : "grid");
+  const isListLayout = viewMode === "list";
+  const toggleViewMode = useCallback(() => {
+    setViewMode((prev) => (prev === "grid" ? "list" : "grid"));
+  }, []);
 
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<SearchModeOption>("keyword");
@@ -212,11 +235,11 @@ export default function SearchAssetsCommand() {
     if (!bundle) return "Loading Trove Library…";
     const modeLabel =
       bundle.mode === "semantic_ane"
-        ? "Semantic ANE"
+        ? "Semantic Search"
         : bundle.mode === "lexical_fallback"
-          ? "Lexical Fallback (GUI Offline)"
+          ? "Keyword Fallback (Trove Offline)"
           : query.trim()
-            ? "Keyword / DSL"
+            ? "Keyword & Filters"
             : "Recent Assets";
     const vaultTag = bundle.vaultProtected ? " · Private Vault Protected" : "";
     return `${modeLabel} (${items.length}/${bundle.total})${vaultTag}`;
@@ -225,7 +248,7 @@ export default function SearchAssetsCommand() {
   const emptyActions = (
     <ActionPanel>
       <Action
-        title="Open Search in Trove GUI"
+        title="Open Search in Trove"
         icon={Icon.MagnifyingGlass}
         onAction={async () => {
           await closeMainWindow();
@@ -233,12 +256,26 @@ export default function SearchAssetsCommand() {
         }}
       />
       <Action
-        title="Open Trove CLI & MCP Settings"
+        title="Open CLI Settings"
         icon={Icon.Gear}
+        onAction={async () => {
+          await closeMainWindow();
+          await openTroveDeepLink(buildSettingsDeepLink("general"));
+        }}
+      />
+      <Action
+        title="Open MCP Settings"
+        icon={Icon.Terminal}
         onAction={async () => {
           await closeMainWindow();
           await openTroveDeepLink(buildSettingsDeepLink("mcp"));
         }}
+      />
+      <Action
+        title={viewMode === "grid" ? "Switch to List View" : "Switch to Grid View"}
+        icon={viewMode === "grid" ? Icon.List : Icon.AppWindowGrid3x3}
+        shortcut={{ modifiers: ["cmd", "shift"], key: "v" }}
+        onAction={toggleViewMode}
       />
       <Action title="Retry Search" icon={Icon.ArrowClockwise} onAction={() => void runSearch(query, mode)} />
     </ActionPanel>
@@ -250,15 +287,15 @@ export default function SearchAssetsCommand() {
         isLoading={isLoading}
         searchText={query}
         onSearchTextChange={setQuery}
-        searchBarPlaceholder="Search assets (e.g. tag:ui ext:png star>=4 vlm:neon)…"
+        searchBarPlaceholder="Search assets (e.g. tag:ui ext:png star>=4)…"
         searchBarAccessory={
           <List.Dropdown
-            tooltip="Search Engine Mode"
+            tooltip="Search Mode"
             value={mode}
             onChange={(val) => setMode(val as SearchModeOption)}
           >
-            <List.Dropdown.Item title="Keyword / DSL v3" value="keyword" icon={Icon.MagnifyingGlass} />
-            <List.Dropdown.Item title="Semantic AI (ANE)" value="semantic" icon={Icon.Stars} />
+            <List.Dropdown.Item title="Keyword & Filters" value="keyword" icon={Icon.MagnifyingGlass} />
+            <List.Dropdown.Item title="Semantic Search" value="semantic" icon={Icon.Stars} />
           </List.Dropdown>
         }
         throttle
@@ -301,8 +338,11 @@ export default function SearchAssetsCommand() {
                   actions={
                     <AssetActions
                       item={item}
+                      libraryId={bundle?.libraryId}
                       query={query}
                       mode={mode}
+                      viewMode={viewMode}
+                      onToggleViewMode={toggleViewMode}
                       onRefresh={() => void runSearch(query, mode)}
                     />
                   }
@@ -323,15 +363,15 @@ export default function SearchAssetsCommand() {
       isLoading={isLoading}
       searchText={query}
       onSearchTextChange={setQuery}
-      searchBarPlaceholder="Search visuals (tag:poster, ext:png, star>=4, or switch to Semantic AI)…"
+      searchBarPlaceholder="Search visuals (tag:poster, ext:png, star>=4, or switch to Semantic Search)…"
       searchBarAccessory={
         <Grid.Dropdown
-          tooltip="Search Engine Mode"
+          tooltip="Search Mode"
           value={mode}
           onChange={(val) => setMode(val as SearchModeOption)}
         >
-          <Grid.Dropdown.Item title="Keyword / DSL v3" value="keyword" icon={Icon.MagnifyingGlass} />
-          <Grid.Dropdown.Item title="Semantic AI (ANE)" value="semantic" icon={Icon.Stars} />
+          <Grid.Dropdown.Item title="Keyword & Filters" value="keyword" icon={Icon.MagnifyingGlass} />
+          <Grid.Dropdown.Item title="Semantic Search" value="semantic" icon={Icon.Stars} />
         </Grid.Dropdown>
       }
       throttle
@@ -364,8 +404,11 @@ export default function SearchAssetsCommand() {
                 actions={
                   <AssetActions
                     item={item}
+                    libraryId={bundle?.libraryId}
                     query={query}
                     mode={mode}
+                    viewMode={viewMode}
+                    onToggleViewMode={toggleViewMode}
                     onRefresh={() => void runSearch(query, mode)}
                   />
                 }

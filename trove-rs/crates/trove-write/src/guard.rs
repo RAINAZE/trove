@@ -587,119 +587,93 @@ mod darwin_proc {
     }
 }
 
-/// Authoritative write guard that respects an already-opened `Library` handle
-/// (`InPlace` offline/readonly detection + `ManagedV1` + `EagleLegacy`).
+fn ensure_inplace_writable(root: &Path, catalog: Option<&Path>) -> WResult<()> {
+    if !is_dir_writable_now(root) {
+        return Err(WriteError::Refused(format!(
+            "拒绝写入：原位根目录离线或为只读权限：{}", root.display()
+        )));
+    }
+    if let Some(db) = catalog {
+        if trove_store::is_network_mount_or_ancestor(db) {
+            return Err(WriteError::Refused(format!(
+                "拒绝写入：原位 catalog.sqlite 位于网络挂载卷，请将 STATE_DIR 保持在本地磁盘（Refused: In-Place catalog.sqlite must reside on local storage）: {}",
+                db.display()
+            )));
+        }
+        if fs::metadata(db).is_ok_and(|m| m.permissions().readonly()) {
+            return Err(WriteError::Refused(format!(
+                "拒绝写入：原位 catalog.sqlite 为只读权限：{}", db.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn ensure_managed_writable(lib: &Path, network_readonly: bool) -> WResult<()> {
+    if network_readonly {
+        return Err(WriteError::Refused(format!(
+            "拒绝写入：.trovelib 资源库位于网络挂载卷（SMB/NFS/WebDAV），请改用原位挂载（In-Place）或移至本地磁盘（Refused: .trovelib on network mount is read-only; use In-Place mount or move to a local disk）: {}",
+            lib.display()
+        )));
+    }
+    let db = lib.join("catalog.sqlite");
+    if fs::metadata(&db).is_ok_and(|m| m.permissions().readonly()) {
+        return Err(WriteError::Refused(format!(
+            "拒绝写入：catalog.sqlite 为只读权限：{}", db.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Open handles carry the actual catalog location, including custom In-Place state directories.
 pub fn ensure_writable_for_lib(
     lib: &Path,
     loaded_lib: Option<&Library>,
     force: bool,
 ) -> WResult<()> {
-    if let Some(l) = loaded_lib {
-        match l.mode {
-            LibraryMode::InPlace => {
-                if l.is_offline_readonly || !l.path.is_dir() {
-                    return Err(WriteError::Refused(format!(
-                        "拒绝写入：原位根目录离线或不可访问（当前为只读预览态）：{}",
-                        l.path.display()
-                    )));
-                }
-                if !is_dir_writable_now(&l.path) {
-                    return Err(WriteError::Refused(format!(
-                        "拒绝写入：原位根目录为只读权限：{}",
-                        l.path.display()
-                    )));
-                }
-                if let Some(ref db) = l.catalog_path {
-                    if db.is_file()
-                        && fs::metadata(db)
-                            .map(|m| m.permissions().readonly())
-                            .unwrap_or(false)
-                    {
-                        return Err(WriteError::Refused(format!(
-                            "拒绝写入：原位 catalog.sqlite 为只读权限：{}",
-                            db.display()
-                        )));
-                    }
-                }
-                return Ok(());
+    let Some(l) = loaded_lib else { return ensure_writable(lib, force) };
+    match l.mode {
+        LibraryMode::InPlace => {
+            if l.is_offline_readonly {
+                return Err(WriteError::Refused(format!(
+                    "拒绝写入：原位根目录离线或不可访问（当前为只读预览态）：{}", l.path.display()
+                )));
             }
-            LibraryMode::ManagedV1 => {
-                return ensure_writable(&l.path, force);
-            }
-            LibraryMode::EagleLegacy => {
-                return ensure_writable(&l.path, force);
-            }
+            ensure_inplace_writable(&l.path, l.catalog_path.as_deref())
         }
+        LibraryMode::ManagedV1 => {
+            if detect_library_mode(&l.path) != Some(LibraryMode::ManagedV1) {
+                return Err(WriteError::Refused(format!(
+                    "无效的 .trovelib 资源库（缺 manifest.json 或 catalog.sqlite）：{}", l.path.display()
+                )));
+            }
+            let read_only = match &l.store {
+                Some(mtx) => mtx.lock().unwrap_or_else(|e| e.into_inner()).managed_network_readonly_now(),
+                None => trove_store::is_managed_network_readonly_path(&l.path),
+            };
+            ensure_managed_writable(&l.path, read_only)
+        }
+        LibraryMode::EagleLegacy => ensure_writable(&l.path, force),
     }
-    ensure_writable(lib, force)
 }
 
-/// Guard before writing:
-/// - For native `.trovelib` (`LibraryMode::ManagedV1`): **skips** Eagle 41595 / `libproc`
-///   probing completely, validates package structure (`manifest.json` + `catalog.sqlite`),
-///   and relies on `STATE_DIR/locks/<library_id>.lock` `flock` + SQLite WAL protection.
-/// - For `InPlace` libraries: **skips** Eagle probing completely, refuses offline or read-only
-///   root directories, and relies on `STATE_DIR/locks/<library_id>.lock` `flock` + SQLite WAL.
-/// - For Eagle `.library` (`LibraryMode::EagleLegacy`): refuses when Eagle holds the **same**
-///   target library open (confirmed via Eagle 41595 API or macOS Darwin `libproc` vnode FD probe).
+/// Path-only callers discover the library mode once before checking it.
 pub fn ensure_writable(lib: &Path, force: bool) -> WResult<()> {
     match detect_library_mode(lib) {
         Some(LibraryMode::ManagedV1) => {
-            let db = lib.join("catalog.sqlite");
-            if !lib.join("manifest.json").is_file() || !db.is_file() {
-                return Err(WriteError::Refused(format!(
-                    "无效的 .trovelib 资源库（缺 manifest.json 或 catalog.sqlite）：{}",
-                    lib.display()
-                )));
-            }
-            if fs::metadata(&db)
-                .map(|m| m.permissions().readonly())
-                .unwrap_or(false)
-            {
-                return Err(WriteError::Refused(format!(
-                    "拒绝写入：catalog.sqlite 为只读权限：{}",
-                    db.display()
-                )));
-            }
-            return Ok(());
-        }
-        Some(LibraryMode::InPlace) => {
-            if !is_dir_writable_now(lib) {
-                return Err(WriteError::Refused(format!(
-                    "拒绝写入：原位根目录离线或为只读权限：{}",
-                    lib.display()
-                )));
-            }
-            return Ok(());
+            return ensure_managed_writable(lib, trove_store::is_managed_network_readonly_path(lib));
         }
         Some(LibraryMode::EagleLegacy) => {}
-        None => {
-            let sdir = state_dir_default(None);
-            if let Some((_, cat_opt)) = probe_inplace_identity(&sdir, lib) {
-                if !is_dir_writable_now(lib) {
-                    return Err(WriteError::Refused(format!(
-                        "拒绝写入：原位根目录离线或为只读权限：{}",
-                        lib.display()
-                    )));
-                }
-                if let Some(db) = cat_opt {
-                    if db.is_file()
-                        && fs::metadata(&db)
-                            .map(|m| m.permissions().readonly())
-                            .unwrap_or(false)
-                    {
-                        return Err(WriteError::Refused(format!(
-                            "拒绝写入：原位 catalog.sqlite 为只读权限：{}",
-                            db.display()
-                        )));
-                    }
-                }
-                return Ok(());
+        mode => {
+            let registered = probe_inplace_identity(&state_dir_default(None), lib);
+            if mode != Some(LibraryMode::InPlace) && registered.is_none() {
+                return Err(WriteError::Refused(format!(
+                    "这不像一个有效的资源库（缺 manifest.json+catalog.sqlite 或 metadata.json+images/）：{}",
+                    lib.display()
+                )));
             }
-            return Err(WriteError::Refused(format!(
-                "这不像一个有效的资源库（缺 manifest.json+catalog.sqlite 或 metadata.json+images/）：{}",
-                lib.display()
-            )));
+            let db = registered.and_then(|(_, db)| db);
+            return ensure_inplace_writable(lib, db.as_deref());
         }
     }
 
@@ -886,6 +860,65 @@ mod tests {
             darwin_proc::pid_holds_library(my_pid, &norm_a, &pref_a, ci_a),
             PidProbe::NotHolding
         );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn guard_refuses_managed_on_network_profile_and_allows_inplace_with_local_state_dir() {
+        let base = temp_base("netvol_guard");
+        let managed_dir = base.join("NetManaged.trovelib");
+        let mut st = trove_store::Store::create_managed(&managed_dir, "NetManaged").unwrap();
+        // Before setting net_profile=on, local ManagedV1 is writable.
+        ensure_writable(&managed_dir, false).expect("local managed lib must be writable");
+
+        let existing = Library::open(&managed_dir, None).unwrap();
+        ensure_writable_for_lib(&managed_dir, Some(&existing), false).unwrap();
+        // An open handle must see a change committed through a separate connection.
+        st.set_net_profile(trove_store::NetProfile::On).unwrap();
+        assert!(ensure_writable_for_lib(&managed_dir, Some(&existing), false).is_err());
+        drop(existing);
+        drop(st);
+
+        let err = ensure_writable(&managed_dir, false)
+            .expect_err("ManagedV1 with net_profile=on must be refused by ensure_writable");
+        assert!(
+            err.to_string().contains("In-Place") || err.to_string().contains("网络挂载卷"),
+            "unexpected error: {err}"
+        );
+
+        let loaded_managed = trove_core::Library::open(&managed_dir, None).unwrap();
+        let err_loaded = ensure_writable_for_lib(&managed_dir, Some(&loaded_managed), false)
+            .expect_err("ensure_writable_for_lib must refuse ManagedV1 with network_mount_readonly");
+        assert!(
+            err_loaded.to_string().contains("In-Place")
+                || err_loaded.to_string().contains("网络挂载卷"),
+            "unexpected error: {err_loaded}"
+        );
+        drop(loaded_managed);
+
+        // In-Place library with local STATE_DIR catalog MUST remain writable even with net_profile=on.
+        let inplace_root = base.join("NasPhotos");
+        let state_dir = base.join("local_state");
+        fs::create_dir_all(&inplace_root).unwrap();
+        fs::create_dir_all(&state_dir).unwrap();
+        let ip_opts = trove_store::InPlaceOpenOptions {
+            name: Some("NasPhotos".to_string()),
+            ..Default::default()
+        };
+        let ip_lib =
+            trove_core::Library::open_inplace(&inplace_root, &state_dir, &ip_opts).unwrap();
+        {
+            let mtx = ip_lib.store.as_ref().expect("InPlace store");
+            let mut st = mtx.lock().unwrap();
+            st.set_net_profile(trove_store::NetProfile::On)
+                .expect("InPlace with local STATE_DIR catalog must allow setting net_profile=on");
+            assert!(st.is_writable());
+            assert!(!st.is_network_mount_readonly());
+        }
+        ensure_writable_for_lib(&inplace_root, Some(&ip_lib), false)
+            .expect("InPlace with local STATE_DIR catalog must be writable even under net_profile=on");
+        drop(ip_lib);
 
         let _ = fs::remove_dir_all(&base);
     }

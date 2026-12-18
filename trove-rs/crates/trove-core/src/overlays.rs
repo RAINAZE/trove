@@ -1,8 +1,12 @@
 //! In-memory AI overlays (OCR text, recognized people tags) and perceptual OKLab color similarity.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
+use crate::color_ot::{
+    palette_from_compact, palette_from_rgb_weights, rank_palettes_two_stage, sliced_w2_signature,
+    wasserstein_barycenter, ColorBarycenterSwatch, ColorWeight, OkLabMass, COLOR_OT_DIM,
+};
 use crate::library::Library;
 
 /// Snapshot of runtime-injected overlays preserved across full `Library` reloads.
@@ -38,8 +42,12 @@ impl Library {
                 people_by_id.insert(rec.id.clone(), rec.people.clone());
             }
         }
+        let mut ocr_by_id = HashMap::with_capacity(self.ocr_by_idx.len());
+        for (aid, txt) in self.iter_ocr() {
+            ocr_by_id.insert(aid.to_string(), txt.to_string());
+        }
         LibraryOverlays {
-            ocr_by_id: self.ocr_by_id.clone(),
+            ocr_by_id,
             people_by_id,
         }
     }
@@ -54,7 +62,7 @@ impl Library {
         }
     }
 
-    /// Inject/merge OCR text map (`item_id -> recognized text`) in single-copy `ocr_by_id`.
+    /// Inject/merge OCR text map (`item_id -> recognized text`) in compact `u32`-indexed `ocr_by_idx`.
     pub fn set_ocr_map(&mut self, map: HashMap<String, String>) -> usize {
         let mut updated = 0usize;
         let mut pairs = Vec::new();
@@ -63,11 +71,11 @@ impl Library {
             if let Some(&pos) = self.id_to_idx.get(&iid) {
                 pairs.push((self.records[pos].item_uid, pos as u32));
                 updated += 1;
-            }
-            if trimmed.is_empty() {
-                self.ocr_by_id.remove(&iid);
-            } else {
-                self.ocr_by_id.insert(iid, trimmed.to_string());
+                if trimmed.is_empty() {
+                    self.ocr_by_idx.remove_idx(pos);
+                } else {
+                    self.ocr_by_idx.insert_idx(pos, trimmed.to_string());
+                }
             }
         }
         if updated > 0 {
@@ -158,6 +166,112 @@ impl Library {
         }
         hits.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         hits
+    }
+
+    /// Compute the isometric `128d` Sliced 2-Wasserstein OKLab signature for an item's full multi-color
+    /// weighted palette (`ItemRecord.palettes`, falling back to `first_palette_color`).
+    pub fn oklab_ot_signature(&self, item_idx: usize) -> Option<[f32; COLOR_OT_DIM]> {
+        let rec = self.records.get(item_idx)?;
+        let masses = palette_from_compact(&rec.palettes, rec.first_palette_color);
+        sliced_w2_signature(&masses)
+    }
+
+    /// Two-stage multi-color Optimal Transport similarity search (`128d` Sliced-W2 coarse top-256 ->
+    /// exact OKLab 2-Wasserstein EMD rerank) honoring optional `allowed_indices` scope.
+    /// Returns `(item_idx, w2_dist_sq)` sorted ascending by perceptual transport cost.
+    pub fn oklab_ot_similar(
+        &self,
+        target_idx: usize,
+        limit: usize,
+        allowed_indices: Option<&HashSet<usize>>,
+    ) -> Vec<(usize, f32)> {
+        if target_idx >= self.records.len() || limit == 0 {
+            return Vec::new();
+        }
+        let target = &self.records[target_idx];
+        let query = palette_from_compact(&target.palettes, target.first_palette_color);
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let mut cands: Vec<(usize, Vec<OkLabMass>)> = Vec::new();
+        for (idx, m) in self.records.iter().enumerate() {
+            if idx == target_idx || m.is_deleted {
+                continue;
+            }
+            if let Some(allowed) = allowed_indices {
+                if !allowed.contains(&idx) {
+                    continue;
+                }
+            }
+            let pal = palette_from_compact(&m.palettes, m.first_palette_color);
+            if !pal.is_empty() {
+                cands.push((idx, pal));
+            }
+        }
+        rank_palettes_two_stage(&query, &cands, limit, false, 256)
+    }
+
+    /// Multi-color ratio recipe search using exact OKLab EMD (`partial = false`) or
+    /// Partial Optimal Transport (`partial = true`, unconstrained remaining background mass).
+    pub fn oklab_ot_recipe_search(
+        &self,
+        recipe: &[ColorWeight],
+        limit: usize,
+        partial: bool,
+        allowed_indices: Option<&HashSet<usize>>,
+    ) -> Vec<(usize, f32)> {
+        if recipe.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let query = palette_from_rgb_weights(recipe, !partial);
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let mut cands: Vec<(usize, Vec<OkLabMass>)> = Vec::new();
+        for (idx, m) in self.records.iter().enumerate() {
+            if m.is_deleted {
+                continue;
+            }
+            if let Some(allowed) = allowed_indices {
+                if !allowed.contains(&idx) {
+                    continue;
+                }
+            }
+            let pal = palette_from_compact(&m.palettes, m.first_palette_color);
+            if !pal.is_empty() {
+                cands.push((idx, pal));
+            }
+        }
+        rank_palettes_two_stage(&query, &cands, limit, partial, 256)
+    }
+
+    /// Compute the Free-Support 2-Wasserstein Barycenter harmonious palette for a set of moodboard items.
+    pub fn oklab_ot_barycenter(
+        &self,
+        item_indices: &[usize],
+        weights: Option<&[f32]>,
+        k: usize,
+    ) -> Vec<ColorBarycenterSwatch> {
+        let mut pals: Vec<Vec<OkLabMass>> = Vec::with_capacity(item_indices.len());
+        let mut eff_weights: Vec<f32> = Vec::with_capacity(item_indices.len());
+        for (pos, &idx) in item_indices.iter().enumerate() {
+            let Some(rec) = self.records.get(idx) else {
+                continue;
+            };
+            if rec.is_deleted {
+                continue;
+            }
+            let pal = palette_from_compact(&rec.palettes, rec.first_palette_color);
+            if !pal.is_empty() {
+                pals.push(pal);
+                let w = weights
+                    .and_then(|ws| ws.get(pos).copied())
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .unwrap_or(1.0);
+                eff_weights.push(w);
+            }
+        }
+        wasserstein_barycenter(&pals, Some(&eff_weights), k)
     }
 }
 
@@ -269,6 +383,24 @@ mod v07_core_tests {
 
         let grouped = group_row_positions(&crows, "folder", &lib.folder_names).unwrap();
         assert_eq!(grouped.len(), 2);
+
+        // v1.0.0 Sliced-W2 + Exact OKLab EMD / Partial OT / Barycenter on Library
+        let sig_a = lib.oklab_ot_signature(idx_a).expect("itemA has palette");
+        assert_eq!(sig_a.len(), 128);
+        let ot_sim = lib.oklab_ot_similar(idx_a, 2, None);
+        assert_eq!(ot_sim.len(), 2);
+        assert_eq!(lib.records[ot_sim[0].0].id, "itemC");
+        let ot_rec = lib.oklab_ot_recipe_search(
+            &[ColorWeight { rgb: [30, 80, 240], weight: 0.5 }],
+            1,
+            true,
+            None,
+        );
+        assert_eq!(ot_rec.len(), 1);
+        assert_eq!(lib.records[ot_rec[0].0].id, "itemB");
+        let idx_c = *lib.id_to_idx.get("itemC").unwrap();
+        let bary = lib.oklab_ot_barycenter(&[idx_a, idx_c], None, 2);
+        assert!(!bary.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }

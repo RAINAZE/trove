@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "把网页图片、MSE 视频高清截帧与时间戳、滚屏全页与区域截图、Reader 纯净 Markdown、高保真离线归档、色板与摘录收入本地 Trove 库（21 创作站适配 + 离线队列）",
+    "message": "将网页图片、高清视频截帧与时间戳、全页与区域截图、纯净 Markdown 文章、离线网页归档、色板与摘录收入本机 Trove。",
     "description": "Extension description"
   },
   "actionDefaultTitle": {
@@ -92,8 +92,8 @@
     "description": "Connected to local Trove server"
   },
   "connAuthRequired": {
-    "message": "需要配对码（X-Trove-Token）",
-    "description": "Token authentication required"
+    "message": "需要配对验证（6 位 PIN 码）",
+    "description": "Pairing authentication required"
   },
   "connNotRunning": {
     "message": "本机 Trove 未运行（已扫描 8770–8779）",
@@ -176,7 +176,7 @@
     "description": "Clear queue button"
   },
   "cfgSummary": {
-    "message": "连接与配对设置（自动扫描 8770–8779 / 配对码）",
+    "message": "连接与配对（6 位 PIN 码 / 8770–8779）",
     "description": "Connection settings summary"
   },
   "cfgPort": {
@@ -204,11 +204,11 @@
     "description": "Drag drop target prompt"
   },
   "dragPickFolder": {
-    "message": "选好文件夹后点「加入」",
+    "message": "选好文件夹后点按「加入」",
     "description": "Interactive folder pick prompt"
   },
   "dragPickSingle": {
-    "message": "点按下方文件夹直接入库，或点「加入」",
+    "message": "点按下方文件夹直接入库，或点按「加入」",
     "description": "Single item expanded folder pick prompt"
   },
   "dragAdd": {
@@ -272,7 +272,7 @@
     "description": "Error when collector toggle is off"
   },
   "errCollectorDisabledHint": {
-    "message": "Trove 采集已关闭（点工具条图标开启）",
+    "message": "Trove 采集已关闭（点按工具条图标开启）",
     "description": "Toast when collector is disabled"
   },
   "errNoActiveTab": {
@@ -308,8 +308,8 @@
     "description": "Invalid port range error"
   },
   "tipTokenHint": {
-    "message": "请在下方填入 Trove 设置 → 采集与监控 中的本地配对码",
-    "description": "Token setup hint in popup"
+    "message": "点按下方「获取 6 位配对码」，或在 Trove 设置 → 采集与监控 查看配对码",
+    "description": "Pairing setup hint in popup"
   },
   "togDefaultTitle": {
     "message": "开启/关闭",
@@ -328,11 +328,11 @@
     "description": "Bookmark button tooltip"
   },
   "btnArchivePageTitle": {
-    "message": "网页离线归档（内联背景图/安全字体、剥离脚本，上限 12 MiB）",
+    "message": "网页离线归档（剥离脚本，上限 12 MiB）",
     "description": "Web archive button tooltip"
   },
   "btnExtractPaletteTitle": {
-    "message": "可见区 6 色聚类 + :root CSS 变量",
+    "message": "提取页面 6 组主色与 CSS 变量",
     "description": "Palette button tooltip"
   },
   "siteDragTogTitle": {
@@ -344,7 +344,7 @@
     "description": "Port input placeholder"
   },
   "cfgTokenPlaceholder": {
-    "message": "可选，仅开启强认证时填写",
+    "message": "可选，仅需手动配置时填写",
     "description": "Token input placeholder"
   },
   "footShortcutsLabel": {
@@ -376,8 +376,8 @@
     "description": "Failed queue item count"
   },
   "queueSpaceNotice": {
-    "message": "队列空间提醒",
-    "description": "Queue storage space notice"
+    "message": "队列提醒",
+    "description": "Queue warning title"
   },
   "queueLatestFailure": {
     "message": "最近失败：$1$2",
@@ -424,7 +424,7 @@
     "description": "Site drag re-enabled confirmation"
   },
   "compatLegacy": {
-    "message": "当前为 Legacy 服务：常规 URL 采集与标签补全可用；截图直传/预查重需 TroveNative v0.8.0+",
+    "message": "当前为 Legacy 服务：常规 URL 采集与标签补全可用；截图直传与预查重需 Trove v0.8.0+",
     "description": "Compatibility notice for legacy server"
   },
   "compatOldServer": {
@@ -444,11 +444,11 @@
     "description": "Error when Trove is not running after port scan"
   },
   "errTokenNeedValid": {
-    "message": "需要有效的 X-Trove-Token 配对码（请在扩展弹窗的连接设置中填写）",
+    "message": "需要配对验证（请在扩展弹窗使用 6 位 PIN 码配对）",
     "description": "Missing token API error"
   },
   "errTokenInvalid": {
-    "message": "配对码无效或未填写（请在扩展弹窗的连接设置中填写 X-Trove-Token）",
+    "message": "配对码无效或未配对（请在扩展弹窗使用 6 位 PIN 码配对）",
     "description": "Invalid token 401 error"
   },
   "queueDefaultUploadTitle": {
@@ -496,7 +496,7 @@
     "description": "Upload exceeds 16 MiB error"
   },
   "errUploadUnsupported": {
-    "message": "当前本机 Trove 不支持 Blob/截图直传（请升级至 Trove v0.8.0+）",
+    "message": "当前本机 Trove 不支持截图直传（请升级至 Trove v0.8.0+）",
     "description": "Upload endpoint unsupported error"
   },
   "assetDefaultTitle": {
@@ -600,8 +600,8 @@
     "description": "Non-HTTP fetch error"
   },
   "errFetchSwFailed": {
-    "message": "Service Worker 抓取图像失败",
-    "description": "SW image fetch network error"
+    "message": "抓取网页图像失败",
+    "description": "Background image fetch network error"
   },
   "errFetchTooLarge": {
     "message": "图像超过 15 MiB 抓取上限",
@@ -788,8 +788,8 @@
     "description": "Toast when box-select matches nothing"
   },
   "errBlobRead": {
-    "message": "读取图像 Blob 失败",
-    "description": "FileReader blob error"
+    "message": "读取图像数据失败",
+    "description": "Image data read error"
   },
   "errInvalidMedia": {
     "message": "无效的媒体源",
@@ -816,7 +816,7 @@
     "description": "Drag panel connecting status"
   },
   "dragAuthRequired": {
-    "message": "需要配对码 —— 请在扩展弹窗填写 Token",
+    "message": "需要配对 —— 请在扩展弹窗输入 6 位配对码",
     "description": "Drag panel auth required status"
   },
   "dragOfflineHint": {
@@ -880,7 +880,7 @@
     "description": "Batch modal close button tooltip"
   },
   "batchClickThumbTip": {
-    "message": "点缩略图切换选中",
+    "message": "点按缩略图切换选中 · Shift 连选 · ⌘↩ 下载",
     "description": "Batch modal selection tip"
   },
   "batchDupFoundTip": {
@@ -948,7 +948,7 @@
     "description": "Popup button: extract clean Reader Markdown"
   },
   "btnReaderMarkdownTitle": {
-    "message": "提取纯净正文 Markdown，直入 FTS5/AI 检索",
+    "message": "提取纯净正文 Markdown，便于全文检索",
     "description": "Popup button tooltip: Reader Markdown"
   },
   "tagFullPage": {
@@ -1078,5 +1078,249 @@
   "toastReaderFailed": {
     "message": "纯净 Markdown 摘录失败：$1",
     "description": "Toast when Reader Markdown fails"
+  },
+  "errPairUnsupported": {
+    "message": "当前本地 Trove 暂不支持 6 位 PIN 配对（请使用下方手工 Token）",
+    "description": "Error when older Trove lacks /api/pair endpoints"
+  },
+  "errPairRequestFailed": {
+    "message": "无法向本地 Trove 请求 6 位配对 PIN 码",
+    "description": "Error requesting pairing PIN"
+  },
+  "errPairInvalidPinFormat": {
+    "message": "请输入 Trove 中显示的 6 位数字配对码",
+    "description": "Validation error for malformed PIN input"
+  },
+  "errPairLocked": {
+    "message": "配对码输错次数过多，请在 Trove 中重新获取新 PIN 码",
+    "description": "HTTP 429 PIN lock error"
+  },
+  "errPairExpired": {
+    "message": "配对码已过期，请重新获取 6 位 PIN 码",
+    "description": "Expired pairing PIN error"
+  },
+  "errPairInvalidPin": {
+    "message": "6 位配对码无效或已过期",
+    "description": "Incorrect pairing PIN error"
+  },
+  "errPairMissingToken": {
+    "message": "配对成功但未返回访问令牌",
+    "description": "Unexpected empty token after pair exchange"
+  },
+  "errSimilarNoInput": {
+    "message": "缺少可供查重的图片网址或标题信息",
+    "description": "Missing input for /api/v1/similar"
+  },
+  "errSimilarUnsupported": {
+    "message": "反向相似查重需要 Trove v1.0 及以上版本",
+    "description": "Older server lacking /api/v1/similar"
+  },
+  "errSimilarFailed": {
+    "message": "反向相似查重失败",
+    "description": "Generic reverse similarity lookup error"
+  },
+  "errSimilarHttpOnly": {
+    "message": "仅支持在 http/https 网页中执行相似查重",
+    "description": "Restricted non-HTTP page similarity check error"
+  },
+  "errSimilarCannotRun": {
+    "message": "当前页面无法执行相似查重（请刷新页面后重试）",
+    "description": "Content script unreachable for similarity check"
+  },
+  "tagWebAnnotation": {
+    "message": "网页批注",
+    "description": "Auto tag for W3C Web Annotation clips"
+  },
+  "errAnnotationHttpOnly": {
+    "message": "仅支持在 http/https 网页中保存网页摘录",
+    "description": "Non-HTTP page highlight error"
+  },
+  "errAnnotationCannotRun": {
+    "message": "当前页面无法保存网页摘录（请刷新页面后重试）",
+    "description": "Content script unreachable for page highlight"
+  },
+  "errAnnotationNoResponse": {
+    "message": "W3C 网页摘录无响应",
+    "description": "Empty reply from Web Annotation handler"
+  },
+  "errAnnotationModuleMissing": {
+    "message": "W3C 网页摘录模块未加载",
+    "description": "Reader/Annotation module missing"
+  },
+  "errAnnotationEmpty": {
+    "message": "请先选中文字或打开正文页再保存摘录",
+    "description": "Empty selection/page for page highlight"
+  },
+  "toastAnnotationSaved": {
+    "message": "已保存网页摘录至 Trove",
+    "description": "Toast after saving page highlight"
+  },
+  "toastAnnotationSavedUri": {
+    "message": "已保存网页摘录 · 永久链接已就绪",
+    "description": "Toast after saving page highlight with Canonical URI"
+  },
+  "toastAnnotationFailed": {
+    "message": "网页摘录失败：$1",
+    "description": "Toast when page highlight fails"
+  },
+  "menuFindSimilar": {
+    "message": "在 Trove 中查找相似素材",
+    "description": "Context menu item to run /api/v1/similar"
+  },
+  "menuWebAnnotation": {
+    "message": "保存网页摘录",
+    "description": "Context menu item to clip page highlight"
+  },
+  "btnCopyUriShort": {
+    "message": "复制 URI",
+    "description": "Short button label to copy Canonical URI"
+  },
+  "toastCanonicalUriCopied": {
+    "message": "已复制 Trove 永久链接",
+    "description": "Toast when trove://a/... URI is copied"
+  },
+  "dragSimilarExact": {
+    "message": "库中已存同源素材：$1",
+    "description": "Pre-collect exact match hint in drag panel"
+  },
+  "dragSimilarHit": {
+    "message": "库中已有相似素材：$1（$2%）",
+    "description": "Pre-collect reverse visual similarity hint in drag panel"
+  },
+  "similarOverlayTitle": {
+    "message": "Trove 库中相似素材",
+    "description": "Title of reverse similarity results card"
+  },
+  "similarNoMatches": {
+    "message": "当前公开素材库中未发现高度相似条目",
+    "description": "Empty state when /api/v1/similar finds no hits"
+  },
+  "btnWebAnnotation": {
+    "message": "网页摘录",
+    "description": "Popup button to capture Web Annotation excerpt"
+  },
+  "btnWebAnnotationTitle": {
+    "message": "将选中文本或正文摘录连同来源链接保存至 Trove",
+    "description": "Tooltip for Page Highlight button"
+  },
+  "btnFindSimilar": {
+    "message": "相似查重",
+    "description": "Popup button to check similar assets before collecting"
+  },
+  "btnFindSimilarTitle": {
+    "message": "采集前在 Trove 中反向检索视觉或语义相似素材",
+    "description": "Tooltip for Find Similar button"
+  },
+  "lastUriLabel": {
+    "message": "最近采集永久链接",
+    "description": "Label above last collected Canonical URI bar"
+  },
+  "btnCopyCanonicalUri": {
+    "message": "复制 URI",
+    "description": "Button to copy last Canonical URI"
+  },
+  "cfgPinLabel": {
+    "message": "6 位 PIN",
+    "description": "Label for 6-digit pairing PIN input"
+  },
+  "cfgPinPlaceholder": {
+    "message": "000000",
+    "description": "Placeholder for 6-digit PIN input"
+  },
+  "cfgPinRequest": {
+    "message": "获取 6 位配对码",
+    "description": "Button to trigger POST /api/pair/request"
+  },
+  "cfgPinPair": {
+    "message": "配对",
+    "description": "Button to exchange 6-digit PIN for token"
+  },
+  "cfgPinHintIdle": {
+    "message": "在本机通过 6 位 PIN 码安全配对，无需手动复制长配对码。",
+    "description": "Default helper text for PIN pairing section"
+  },
+  "cfgPinRequestedHint": {
+    "message": "已在 Trove 中生成 PIN 码（有效期 $1 秒），输入上方 6 位数字完成配对。",
+    "description": "Helper text after requesting a 6-digit PIN"
+  },
+  "cfgPinPairedOk": {
+    "message": "已与本地 Trove 完成配对",
+    "description": "Success message after PIN pairing completes"
+  },
+  "popupSimilarChecking": {
+    "message": "正在 Trove 中反向查重…",
+    "description": "Loading tip when running similarity lookup from popup"
+  },
+  "popupSimilarFound": {
+    "message": "库中相似素材（$1 项）",
+    "description": "Heading showing count of similar matches in popup"
+  },
+  "closeSimilarLabel": {
+    "message": "关闭",
+    "description": "Accessible label and tooltip for closing similar assets overlay"
+  },
+  "btnLaunchTrove": {
+    "message": "启动 Trove",
+    "description": "Button to open Trove app when offline"
+  },
+  "offlineBannerHint": {
+    "message": "此时采集将暂存离线队列，启动后自动入库。",
+    "description": "Reassurance message when Trove is not running"
+  },
+  "moreToolsSummary": {
+    "message": "更多页面工具",
+    "description": "Disclosure summary for secondary page capture tools"
+  },
+  "queueClearConfirm": {
+    "message": "确认清空？",
+    "description": "Second-step confirmation label for clearing offline queue"
+  },
+  "btnOpenInTrove": {
+    "message": "打开",
+    "description": "Button to open a trove:// asset URI directly in Trove"
+  },
+  "batchIncludeDup": {
+    "message": "包含已入库",
+    "description": "Batch toggle to re-select duplicate items already in library"
+  },
+  "batchDupAutoSkippedTip": {
+    "message": "已自动跳过库中 $1 张 · Shift 连选 · ⌘↩ 下载",
+    "description": "Batch modal tip after auto-skipping duplicates"
+  },
+  "captureRefreshFailed": {
+    "message": "已保存。请刷新 Trove 查看素材，无需重复采集。"
+  },
+  "queueNoSpace": {
+    "message": "队列已满，原有采集均已保留。请重试或移除一项后再采集。"
+  },
+  "queueOtherLibrary": {
+    "message": "素材库已切换。请重选目标位置或打开原库。"
+  },
+  "queueUnavailable": {
+    "message": "原始内容不可用，请重新采集。"
+  },
+  "queuePending": {
+    "message": "等待发送"
+  },
+  "queueUpdated": {
+    "message": "已更新采集队列"
+  },
+  "queueTitle": {
+    "message": "标题"
+  },
+  "queueKeep": {
+    "message": "保留原目标"
+  },
+  "queueEdit": {
+    "message": "保存修改"
+  },
+  "queueRetryOne": {
+    "message": "仅重试此项"
+  },
+  "queueRemove": {
+    "message": "移除"
+  },
+  "queueRemoveConfirm": {
+    "message": "从队列移除这条采集？"
   }
 }

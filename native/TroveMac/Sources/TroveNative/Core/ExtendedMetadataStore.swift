@@ -480,13 +480,37 @@ final class ExtendedMetadataStore: ObservableObject {
                 "triage": flag.rawValue,
             ]
         ) {
-            for id in itemIds {
-                if flag == .none {
-                    doc.triageFlags.removeValue(forKey: id)
-                } else {
-                    doc.triageFlags[id] = flag.rawValue
-                }
+            applyTriage(flag, to: itemIds)
+        }
+    }
+
+    /// One Rust transaction and one undo step, even for mixed flags.
+    @discardableResult
+    func setTriageMap(_ changes: [String: TriageFlag], label: String) -> Bool {
+        guard !changes.isEmpty else { return false }
+        return commitDocMutation(
+            sqliteOp: "triage.set",
+            payload: ["triageMap": changes.mapValues(\.rawValue), "label": label]
+        ) {
+            for (id, flag) in changes {
+                doc.triageFlags[id] = flag == .none ? nil : flag.rawValue
             }
+        }
+    }
+
+    private func applyTriage(_ flag: TriageFlag, to itemIds: [String]) {
+        for id in itemIds {
+            doc.triageFlags[id] = flag == .none ? nil : flag.rawValue
+        }
+    }
+
+    /// The managed store has committed the flags. Eagle persists its separate metadata here.
+    func reflectCommittedTriage(_ flag: TriageFlag, for itemIds: [String]) {
+        applyTriage(flag, to: itemIds)
+        if isSQLiteBacked {
+            bumpRevision()
+        } else {
+            scheduleSave()
         }
     }
 
@@ -1017,7 +1041,7 @@ final class ExtendedMetadataStore: ObservableObject {
 
     func ensureDefaultMoodboard() -> MoodboardDoc {
         if let first = doc.moodboards.first { return first }
-        let m = MoodboardDoc(id: "mb_\(UUID().uuidString.prefix(8))", name: "默认情绪板", items: [])
+        let m = MoodboardDoc(id: "mb_\(UUID().uuidString.prefix(8))", name: TroveL10n.t("moodboard.default_name", fallback: "默认情绪板"), items: [])
         _ = upsertMoodboard(m)
         return m
     }
@@ -1043,13 +1067,20 @@ final class ExtendedMetadataStore: ObservableObject {
         }
     }
 
+    /// Only a request without an explicit destination can use the default board.
+    func destinationBoard(_ id: String?) -> MoodboardDoc? {
+        guard let id else { return doc.moodboards.first }
+        return doc.moodboards.first { $0.id == id }
+    }
+
     func addItemsToMoodboard(_ itemIds: [String], boardId: String? = nil) -> String {
-        var board = boardId.flatMap { bid in doc.moodboards.first { $0.id == bid } }
-            ?? doc.moodboards.first
-            ?? MoodboardDoc(id: "mb_\(UUID().uuidString.prefix(8))", name: "默认情绪板", items: [])
-        let existing = Set(board.items.map(\.itemId))
-        var col = board.items.count
-        for id in itemIds where !existing.contains(id) {
+        let destination = destinationBoard(boardId)
+        guard boardId == nil || destination != nil else { return "" }
+        var board = destination ?? MoodboardDoc(id: "mb_\(UUID().uuidString.prefix(8))", name: TroveL10n.t("moodboard.default_name", fallback: "默认情绪板"), items: [])
+        var existing = Set(board.items.map(\.itemId))
+        let priorCount = board.items.count
+        var col = priorCount
+        for id in itemIds where !id.isEmpty && existing.insert(id).inserted {
             let gx = Double(col % 5) * 230.0 + 40.0
             let gy = Double(col / 5) * 230.0 + 40.0
             board.items.append(MoodboardNode(
@@ -1063,6 +1094,7 @@ final class ExtendedMetadataStore: ObservableObject {
             ))
             col += 1
         }
+        guard col != priorCount else { return destination?.id ?? "" }
         guard upsertMoodboard(board) else { return "" }
         return board.id
     }
@@ -1099,34 +1131,38 @@ final class ExtendedMetadataStore: ObservableObject {
         guard !cleaned.isEmpty || !changedEmpty.isEmpty else { return }
 
         if isSQLiteBacked {
-            guard let boundLib = lib ?? libHandle else { return }
+            guard let boundLib = lib ?? libHandle, boundLib === libHandle else { return }
             if let canMutate = canMutateManagedStore, !canMutate() {
                 return
             }
             let cleanedSnap = cleaned
             let emptySnap = changedEmpty
-            let writeRes: (resultsOk: Bool, emptyOk: Bool) = await Task.detached(priority: .utility) {
+            let writeRes = await Task.detached(priority: .utility) {
+                var error: String?
                 var resultsOk = cleanedSnap.isEmpty
                 var emptyOk = emptySnap.isEmpty
                 if !cleanedSnap.isEmpty {
-                    if let res = boundLib.workflowMutate(op: "ocr.merge", payload: ["entries": cleanedSnap]),
-                       (res["status"] as? String) != "error"
-                    {
+                    let res = boundLib.workflowMutate(op: "ocr.merge", payload: ["entries": cleanedSnap])
+                    if res?["status"] as? String == "success" {
                         resultsOk = true
+                        _ = boundLib.setOCRMap(cleanedSnap)
+                    } else {
+                        error = res?["message"] as? String ?? TroveLibraryHandle.lastError()?.displayText ?? "ocr.merge"
                     }
-                    _ = boundLib.setOCRMap(cleanedSnap)
                 }
                 if !emptySnap.isEmpty {
-                    if let res = boundLib.workflowMutate(op: "ocr.merge_empty", payload: ["entries": emptySnap]),
-                       (res["status"] as? String) != "error"
-                    {
+                    let res = boundLib.workflowMutate(op: "ocr.merge_empty", payload: ["entries": emptySnap])
+                    if res?["status"] as? String == "success" {
                         emptyOk = true
+                    } else {
+                        error = res?["message"] as? String ?? TroveLibraryHandle.lastError()?.displayText ?? "ocr.merge_empty"
                     }
                 }
-                return (resultsOk, emptyOk)
+                return (resultsOk: resultsOk, emptyOk: emptyOk, error: error)
             }.value
 
             guard libHandle === boundLib else { return }
+            if let error = writeRes.error { onMutationError?(error) }
             var didMutate = false
             if writeRes.resultsOk && !cleaned.isEmpty {
                 for (k, v) in cleaned {
@@ -1163,10 +1199,12 @@ final class ExtendedMetadataStore: ObservableObject {
         revision &+= 1
 
         if let lib, !cleaned.isEmpty {
+            let key = libKey
             let cleanedSnap = cleaned
             await Task.detached(priority: .utility) {
                 _ = lib.setOCRMap(cleanedSnap)
             }.value
+            guard key == libKey else { return }
         }
 
         if !cleaned.isEmpty, let url = ocrURL {

@@ -15,6 +15,7 @@ final class ImportPipelineController: ObservableObject {
         var packagePaths: [String]
         var rejectedSelfPaths: [String]
         var externalLibraryPaths: [String]
+        var duplicates: [String]
 
         var allImportablePaths: [String] {
             filePaths + directoryPaths
@@ -98,6 +99,7 @@ final class ImportPipelineController: ObservableObject {
         var packagePaths: [String] = []
         var rejectedSelfPaths: [String] = []
         var externalLibraryPaths: [String] = []
+        var duplicates: [String] = []
 
         var seenCanon = Set<String>()
         var seenPackageCanon = Set<String>()
@@ -110,10 +112,13 @@ final class ImportPipelineController: ObservableObject {
             let logicalURL = SystemICloudDriveProvider.logicalURL(fromPlaceholder: stdURL) ?? stdURL
             let path = logicalURL.path
             let isPlaceholderOnly = (logicalURL.path != stdURL.path) && !fm.fileExists(atPath: path) && fm.fileExists(atPath: stdURL.path)
-            guard !path.isEmpty, (fm.fileExists(atPath: path) || isPlaceholderOnly) else { continue }
+            guard !path.isEmpty else { continue }
 
             let canon = canonicalNormalizedPath(logicalURL)
-            guard seenCanon.insert(canon).inserted else { continue }
+            guard seenCanon.insert(canon).inserted else {
+                duplicates.append(path)
+                continue
+            }
 
             if overlapsLibraryPath(logicalURL, libraryPath: currentLibraryPath) {
                 rejectedSelfPaths.append(path)
@@ -126,7 +131,8 @@ final class ImportPipelineController: ObservableObject {
                 continue
             }
 
-            if isPlaceholderOnly {
+            // Missing sources still go through the importer so each gets an explicit failure and can be retried.
+            if isPlaceholderOnly || !fm.fileExists(atPath: path) {
                 filePaths.append(path)
                 continue
             }
@@ -178,7 +184,7 @@ final class ImportPipelineController: ObservableObject {
             directoryPaths: directoryPaths,
             packagePaths: packagePaths,
             rejectedSelfPaths: rejectedSelfPaths,
-            externalLibraryPaths: externalLibraryPaths
+            externalLibraryPaths: externalLibraryPaths, duplicates: duplicates
         )
     }
 
@@ -215,7 +221,8 @@ final class ImportPipelineController: ObservableObject {
         autoTags: [String] = [],
         sourceURL: String? = nil,
         skipDuplicates: Bool = true,
-        showToastOnComplete: Bool = true
+        showToastOnComplete: Bool = true,
+        useCurrentFolder: Bool = true
     ) async -> ImportJobSummary {
         guard !urls.isEmpty else {
             return ImportJobSummary()
@@ -239,7 +246,7 @@ final class ImportPipelineController: ObservableObject {
 
         let resolvedFolderId: String? = {
             if let fid = targetFolderId, !fid.isEmpty { return fid }
-            if case .folder(let fid) = appState.scope { return fid }
+            if useCurrentFolder, case .folder(let fid) = appState.scope { return fid }
             return nil
         }()
         let targetFolderName: String? = resolvedFolderId.flatMap { fid in
@@ -249,6 +256,23 @@ final class ImportPipelineController: ObservableObject {
         let libPathSnap = appState.libraryPath
         let jdir = appState.journalDir
         let jobToken = UUID().uuidString
+        let settings = ImportRetrySettings(folder: resolvedFolderId, preserve: preserveFolderStructure, tags: autoTags, url: sourceURL)
+        var receipt = TaskReceipt(id: jobToken, libraryID: appState.workbench.libraryID, kind: .ingest,
+                                  title: WorkText.t("ingest"), entries: urls.map {
+            TaskEntry(title: $0.lastPathComponent, status: .running, source: $0.path)
+        }, context: try? JSONEncoder().encode(settings))
+        appState.workbench.record(receipt)
+        var finalRows: [TaskEntry]?
+        defer {
+            if let finalRows, !finalRows.isEmpty {
+                receipt.entries = finalRows
+            } else {
+                for index in receipt.entries.indices {
+                    receipt.entries[index].status = .cancelled
+                }
+            }
+            appState.workbench.record(receipt)
+        }
         isImporting = true
         isCancelRequested = false
         activeHydrationTask = nil
@@ -293,6 +317,13 @@ final class ImportPipelineController: ObservableObject {
             return cancelledSummary
         }
 
+        let rejected = classified.duplicates.map {
+            TaskEntry(title: URL(fileURLWithPath: $0).lastPathComponent, status: .duplicate, detail: WorkText.t("duplicate"), source: $0)
+        } + classified.rejectedSelfPaths.map {
+            TaskEntry(title: URL(fileURLWithPath: $0).lastPathComponent, status: .skipped, detail: WorkText.t("self"), source: $0)
+        } + classified.externalLibraryPaths.map {
+            TaskEntry(title: URL(fileURLWithPath: $0).lastPathComponent, status: .skipped, detail: WorkText.t("external"), source: $0)
+        }
         let importPaths = classified.allImportablePaths
         if importPaths.isEmpty {
             var summary = ImportJobSummary(targetFolderName: targetFolderName)
@@ -305,6 +336,9 @@ final class ImportPipelineController: ObservableObject {
             } else {
                 summary.errors.append("未发现可导入的文件或文件夹")
             }
+            summary.results = rejected
+            summary.skippedDuplicates += classified.duplicates.count
+            finalRows = rejected
             finishLocalState(jobToken: jobToken, summary: summary)
             if showToastOnComplete {
                 appState.showToast(Self.formatSummaryToast(summary, hadRejectedSelf: !classified.rejectedSelfPaths.isEmpty))
@@ -490,6 +524,20 @@ final class ImportPipelineController: ObservableObject {
         appState.libraryWatcher?.markSelfWrite()
 
         var summary = finalSummary
+        summary.skippedDuplicates += classified.duplicates.count
+        summary.skippedUnsupported += classified.externalLibraryPaths.count
+        var rows = (summary.results ?? []) + rejected
+        if summary.cancelled || summary.imported == 0 || summary.failed > 0 {
+            let represented = Set(rows.compactMap(\.source))
+            for path in importPaths where !represented.contains(path) {
+                if classified.directoryPaths.contains(path) && represented.contains(where: { $0.hasPrefix(path + "/") }) { continue }
+                let status: TaskEntry.Status = summary.cancelled ? .cancelled : (summary.errors.isEmpty ? .skipped : .failed)
+                rows.append(TaskEntry(title: URL(fileURLWithPath: path).lastPathComponent, status: status,
+                                      detail: summary.errors.first ?? WorkText.t("emptyFolder"), source: path))
+            }
+        }
+        finalRows = rows
+        summary.results = rows
         if !classified.rejectedSelfPaths.isEmpty && !summary.errors.contains(where: { $0.contains("当前资源库") }) {
             summary.errors.append("已拦截 \(classified.rejectedSelfPaths.count) 项当前资源库内路径")
         }
@@ -503,14 +551,14 @@ final class ImportPipelineController: ObservableObject {
                    !summary.importedIds.isEmpty,
                    let bp = appState.extendedMeta.blueprint(for: fid)
                 {
-                    if let t = bp.autoTriage {
-                        _ = appState.extendedMeta.setTriage(t, for: summary.importedIds)
-                    }
                     if let star = bp.autoStar {
-                        appState.updateItems(ids: summary.importedIds, spec: ["star": star])
+                        appState.updateItems(ids: summary.importedIds, spec: ["star": star], triage: bp.autoTriage)
+                    } else if let triage = bp.autoTriage {
+                        appState.extendedMeta.setTriage(triage, for: summary.importedIds)
                     }
                 }
                 await appState.applyPostImportRefresh(lib: lib, importedIds: summary.importedIds)
+                guard appState.libHandle === lib else { return summary }
                 if !summary.importedIds.isEmpty {
                     appState.applyEnabledAutoRules(trigger: .ingest, itemIds: summary.importedIds)
                 }
@@ -823,6 +871,23 @@ final class ImportPipelineController: ObservableObject {
             }
         }
 
+        let paths = dict["importedSources"] as? [String] ?? []
+        var entries = ids.enumerated().map { index, id in
+            let source = paths.indices.contains(index) ? paths[index] : nil
+            return TaskEntry(assetID: id, title: source.map { URL(fileURLWithPath: $0).lastPathComponent } ?? id, status: .success, source: source)
+        }
+        for entry in dict["skipped"] as? [[String: Any]] ?? [] {
+            let path = entry["path"] as? String
+            let status: TaskEntry.Status
+            switch entry["kind"] as? String {
+            case "duplicate": status = .duplicate
+            case "failed": status = .failed
+            case "cancelled": status = .cancelled
+            default: status = .skipped
+            }
+            entries.append(TaskEntry(title: path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "",
+                                     status: status, detail: entry["reason"] as? String ?? "", source: path))
+        }
         return ImportJobSummary(
             imported: imported,
             createdFolders: folders,
@@ -832,7 +897,7 @@ final class ImportPipelineController: ObservableObject {
             cancelled: cancelled,
             errors: errors,
             importedIds: ids,
-            targetFolderName: targetFolderName
+            targetFolderName: targetFolderName, results: entries
         )
     }
 
@@ -893,6 +958,47 @@ private final class ResumeOnceGate: @unchecked Sendable {
             if claimed { return false }
             claimed = true
             return true
+        }
+    }
+}
+
+private struct ImportRetrySettings: Codable {
+    let folder: String?
+    let preserve: Bool
+    let tags: [String]
+    let url: String?
+}
+
+extension AppState {
+    func retryIngest(_ receipt: TaskReceipt, entries: [TaskEntry]) {
+        guard workbench.libraryID == receipt.libraryID, receipt.kind == .ingest, !receipt.isActive,
+              let data = receipt.context, let settings = try? JSONDecoder().decode(ImportRetrySettings.self, from: data),
+              guardWritableForLibraryMutation() else { return }
+        if let folder = settings.folder, !flatFolders.contains(where: { $0.id == folder }) || isFolderHiddenInLockedVault(folder) {
+            showToast(WorkText.t("invalid"), severity: .warning)
+            return
+        }
+        let requested = Set(entries.map(\.id))
+        let matching = receipt.entries.filter { requested.contains($0.id) && $0.status.requiresAttention }
+        let paths = OrderedAssetSet(matching.compactMap(\.source)).ids
+        guard !paths.isEmpty, !importController.isImporting else { return }
+        Task { @MainActor in
+            guard workbench.libraryID == receipt.libraryID else { return }
+            let result = await importController.importURLs(
+                paths.map { URL(fileURLWithPath: $0) }, appState: self, targetFolderId: settings.folder,
+                preserveFolderStructure: settings.preserve, autoTags: settings.tags, sourceURL: settings.url,
+                skipDuplicates: true, useCurrentFolder: false)
+            guard workbench.libraryID == receipt.libraryID, var updated = workbench.receipts.first(where: { $0.id == receipt.id }),
+                  let rows = result.results else { return }
+            let resolved = Set(rows.filter { $0.status == .success || $0.status == .duplicate }.compactMap(\.source))
+            for index in updated.entries.indices where requested.contains(updated.entries[index].id) {
+                guard let path = updated.entries[index].source, resolved.contains(path),
+                      let replacement = rows.first(where: { $0.source == path }) else { continue }
+                let id = updated.entries[index].id
+                updated.entries[index] = replacement
+                updated.entries[index].id = id
+            }
+            workbench.record(updated)
         }
     }
 }

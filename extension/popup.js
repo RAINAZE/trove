@@ -17,6 +17,37 @@ let currentSiteCanvasDefault = false;
 let lastQueuePending = 0;
 let lastQueueFailed = 0;
 let lastQueueRetryableFailed = false;
+let clearQueueArmed = false;
+let clearQueueArmTimer = null;
+
+function openTroveUri(uri) {
+  const s = String(uri || '').trim();
+  if (!/^trove:\/\//i.test(s)) return false;
+  try {
+    const a = document.createElement('a');
+    a.href = s;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function resetClearQueueConfirm() {
+  clearQueueArmed = false;
+  if (clearQueueArmTimer) {
+    clearTimeout(clearQueueArmTimer);
+    clearQueueArmTimer = null;
+  }
+  const btn = q('clearQueue');
+  if (btn) {
+    btn.textContent = tr('queueClear', 'Clear');
+    btn.className = 'mini';
+  }
+}
 
 function applyI18n() {
   document.title = tr('extName', 'Trove Collector');
@@ -34,6 +65,11 @@ function applyI18n() {
   for (let i = 0; i < tls.length; i++) {
     const key = tls[i].getAttribute('data-i18n-title');
     if (key) tls[i].setAttribute('title', tr(key, tls[i].getAttribute('title') || ''));
+  }
+  const a11ys = document.querySelectorAll('[data-i18n-aria-label]');
+  for (let i = 0; i < a11ys.length; i++) {
+    const key = a11ys[i].getAttribute('data-i18n-aria-label');
+    if (key) a11ys[i].setAttribute('aria-label', tr(key, a11ys[i].getAttribute('aria-label') || ''));
   }
 }
 
@@ -88,7 +124,7 @@ function paint(on) {
   const s = q('state');
   s.textContent = on ? tr('stateEnabled', 'On') : tr('stateDisabled', 'Off');
   s.className = 'state' + (on ? '' : ' off');
-  ['batch', 'sel', 'capRegion', 'capVisible', 'capFullPage', 'capVideoFrame', 'readerMarkdown', 'bookmark', 'archivePage', 'extractPalette'].forEach(function (id) {
+  ['batch', 'sel', 'capRegion', 'capVisible', 'capFullPage', 'capVideoFrame', 'readerMarkdown', 'bookmark', 'archivePage', 'extractPalette', 'webAnnotation', 'findSimilar'].forEach(function (id) {
     const btn = q(id);
     if (btn) btn.disabled = !on;
   });
@@ -97,7 +133,7 @@ function paint(on) {
 function paintEngineBadge(engine, ver) {
   const b = q('engineBadge');
   if (engine === 'trove-native') {
-    b.textContent = 'Trove Native' + (ver ? (' v' + ver) : '');
+    b.textContent = 'Trove' + (ver ? (' v' + ver) : '');
     b.className = 'badge native';
   } else if (engine === 'legacy') {
     b.textContent = 'Legacy';
@@ -119,6 +155,91 @@ function paintCompat(compat) {
   }
 }
 
+function renderQueueRows(items) {
+  const host = q('queueItems');
+  host.replaceChildren();
+  function element(type, text) {
+    const el = document.createElement(type);
+    if (text) el.textContent = text;
+    return el;
+  }
+  for (const item of items) {
+    const row = element('details');
+    const summary = element('summary', item.title || item.kind);
+    row.append(summary);
+    row.append(element('div', item.error || item.lastError || tr('queuePending', 'Waiting to send')));
+    const actions = element('div');
+    actions.className = 'queue-actions';
+    function addButton(label, action) {
+      const button = element('button', label);
+      button.type = 'button';
+      button.className = 'mini';
+      button.addEventListener('click', action);
+      actions.append(button);
+    }
+    async function submit(msg) {
+      const buttons = actions.querySelectorAll('button');
+      buttons.forEach(function (b) { b.disabled = true; });
+      let result;
+      try { result = await chrome.runtime.sendMessage(Object.assign({ id: item.id }, msg)); }
+      catch (e) { result = { error: e.message }; }
+      if (result && result.committed) {
+        await refreshQueue();
+        setTip(result.error);
+      } else if (result && result.ok && !result.busy) {
+        await refreshQueue();
+        setTip(tr('queueUpdated', 'Queue updated'), true);
+      } else {
+        buttons.forEach(function (b) { b.disabled = false; });
+        setTip((result && result.error) || tr('queueBusy', 'Sync in progress'));
+      }
+    }
+    if (item.canRetry) {
+      const title = element('input');
+      title.value = item.title || '';
+      title.maxLength = 80;
+      title.setAttribute('aria-label', tr('queueTitle', 'Title'));
+      const tags = element('input');
+      tags.value = (item.tags || []).join(', ');
+      tags.placeholder = tr('popupDefaultTags', 'Tags');
+      tags.setAttribute('aria-label', tags.placeholder);
+      const folder = element('select');
+      folder.setAttribute('aria-label', tr('popupTargetFolder', 'Target folder'));
+      const keep = element('option', tr('queueKeep', 'Keep original destination') + (item.folderId ? ' · ' + item.folderId : ''));
+      keep.value = '@keep';
+      folder.append(keep);
+      for (const option of q('targetFolder').options) {
+        const copy = option.cloneNode(true);
+        copy.selected = false;
+        folder.append(copy);
+      }
+      folder.selectedIndex = 0;
+      row.append(title, tags, folder);
+      addButton(tr('queueEdit', 'Save edits'), function () {
+        const msg = { type: 'changeQueueItem', action: 'edit', title: title.value, tags: tags.value.split(/[,，]/) };
+        if (folder.selectedIndex > 0) msg.folderId = folder.value;
+        submit(msg);
+      });
+      addButton(tr('queueRetryOne', 'Retry this item'), function () { submit({ type: 'retryQueueItem' }); });
+      const retry = actions.lastElementChild;
+      function dirty() { retry.disabled = true; }
+      title.addEventListener('input', dirty);
+      tags.addEventListener('input', dirty);
+      folder.addEventListener('change', dirty);
+    } else {
+      row.append(element('div', tr('queueUnavailable', 'Capture unavailable. Capture it again.')));
+    }
+    addButton(tr('queueRemove', 'Remove'), function () {
+      if (window.confirm(tr('queueRemoveConfirm', 'Remove this capture?') + '\n' + item.title)) {
+        submit({ type: 'changeQueueItem', action: 'remove' });
+      }
+    });
+    row.append(actions);
+    host.append(row);
+  }
+}
+
+
 async function refreshQueue() {
   let r = null;
   try { r = await chrome.runtime.sendMessage({ type: 'getQueue' }); } catch (e) { r = null; }
@@ -130,7 +251,9 @@ async function refreshQueue() {
   const failedItems = (r && Array.isArray(r.failedItems)) ? r.failedItems : [];
   const warning = (r && r.warning) || '';
 
-  lastQueuePending = count;
+  const pendingItems = (r && r.items) || [];
+  renderQueueRows(pendingItems.concat(failedItems));
+  lastQueuePending = pendingItems.filter(function (item) { return !item.manual; }).length;
   lastQueueFailed = failedCount;
   lastQueueRetryableFailed = failedItems.some(function (it) { return it && it.retryable; });
 
@@ -138,11 +261,11 @@ async function refreshQueue() {
     const parts = [];
     if (count > 0) parts.push(tr('queuePendingCount', '$1 pending', [count]));
     if (failedCount > 0) parts.push(tr('queueFailedCount', '$1 failed', [failedCount]));
-    if (!parts.length && warning) parts.push(tr('queueSpaceNotice', 'Queue space notice'));
+    if (!parts.length && warning) parts.push(tr('queueSpaceNotice', 'Queue notice'));
     q('queueTxt').textContent = tr('queueLabel', 'Offline queue: $1', [parts.join(' · ')]);
 
     if (flushBtn) {
-      if (count > 0) {
+      if (lastQueuePending > 0) {
         flushBtn.style.display = '';
         flushBtn.textContent = tr('queueFlush', 'Retry Now');
       } else if (lastQueueRetryableFailed) {
@@ -209,14 +332,16 @@ async function loadFolders(savedFolderId) {
 }
 
 async function refresh() {
-  const c = await chrome.storage.local.get({ enabled: true, host: '127.0.0.1', port: 8770, token: '', tags: '', folderId: null });
+  const c = await chrome.storage.local.get({ enabled: true, host: '127.0.0.1', port: 8770, token: '', tags: '', folderId: null, moreToolsOpen: false });
   paint(c.enabled !== false);
+  if (q('moreToolsBox')) q('moreToolsBox').open = !!c.moreToolsOpen;
   q('portInput').value = String(c.port || 8770);
   q('tokenInput').value = String(c.token || '');
   q('quickTags').value = String(c.tags || '');
   q('addr').textContent = c.host + ':' + c.port;
   q('connText').textContent = tr('connDetecting', 'Detecting local Trove (8770–8779)\u2026');
   q('conn').className = 'conn';
+  if (q('offlineBanner')) q('offlineBanner').className = 'offline-banner';
   paintEngineBadge(null);
   paintCompat(null);
   foldersLoaded = false;
@@ -234,24 +359,128 @@ async function refresh() {
     const n = (r.library && r.library.name) || '';
     q('connText').textContent = tr('connConnected', 'Connected') + (n ? ': ' + n : '');
     q('conn').className = 'conn';
+    if (q('offlineBanner')) q('offlineBanner').className = 'offline-banner';
     paintEngineBadge(r.engine, r.version);
     if (c.enabled !== false) setTip('');
     loadTags().catch(function () {});
-    loadFolders(c.folderId).catch(function () {});
+    await loadFolders(c.folderId).catch(function () {});
   } else if (r && r.authRequired) {
-    q('connText').textContent = tr('connAuthRequired', 'Pairing Token Required (X-Trove-Token)');
+    q('connText').textContent = tr('connAuthRequired', 'Pairing Required (6-Digit PIN)');
     q('conn').className = 'conn warn';
+    if (q('offlineBanner')) q('offlineBanner').className = 'offline-banner';
     paintEngineBadge(r.engine || 'trove-native', r.version);
     q('cfgBox').open = true;
-    setTip(tr('tipTokenHint', 'Enter the local pairing token from Trove Settings \u2192 Capture & Watch below'));
+    setTip(tr('tipTokenHint', 'Request a 6-digit PIN below, or enter the code from Trove Settings \u2192 Capture & Watch'));
+    const pinEl = q('pinInput');
+    if (pinEl) setTimeout(function () { pinEl.focus(); }, 30);
   } else {
     q('connText').textContent = tr('connNotRunning', 'Local Trove not running (scanned 8770–8779)');
     q('conn').className = 'conn bad';
+    if (q('offlineBanner')) q('offlineBanner').className = 'offline-banner on';
     paintEngineBadge(null);
   }
   if (c.enabled === false) setTip(tr('tipTurnOnFirst', 'Collector is off: toggle the switch above to enable'));
   await refreshSiteToggle();
   await refreshQueue();
+  await refreshLastCanonicalUri();
+}
+
+let lastCanonicalUri = '';
+
+function setPinHint(msg, kind) {
+  const el = q('pinHint');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'pin-hint' + (kind ? (' ' + kind) : '');
+}
+
+async function copyPopupText(text) {
+  const val = String(text || '');
+  if (!val) return false;
+  try {
+    await navigator.clipboard.writeText(val);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function refreshLastCanonicalUri() {
+  const bar = q('lastUriBar');
+  const valEl = q('lastUriVal');
+  if (!bar || !valEl) return;
+  let r = null;
+  try { r = await chrome.runtime.sendMessage({ type: 'getLastCanonicalUri' }); } catch (e) { r = null; }
+  const info = r && r.last;
+  if (info && info.canonicalUri) {
+    lastCanonicalUri = info.canonicalUri;
+    valEl.textContent = info.canonicalUri;
+    valEl.title = (info.title ? (info.title + ' — ') : '') + info.canonicalUri;
+    bar.className = 'uri-bar on';
+  } else {
+    lastCanonicalUri = '';
+    valEl.textContent = '';
+    bar.className = 'uri-bar';
+  }
+}
+
+function renderSimilarResults(matches) {
+  const box = q('similarBox');
+  const listEl = q('similarList');
+  const titleEl = q('similarTitle');
+  if (!box || !listEl) return;
+  listEl.textContent = '';
+  const arr = Array.isArray(matches) ? matches.slice(0, 5) : [];
+  if (titleEl) {
+    titleEl.textContent = arr.length
+      ? tr('popupSimilarFound', 'Similar in Trove ($1)', [arr.length])
+      : tr('similarOverlayTitle', 'Similar Assets in Trove');
+  }
+  if (!arr.length) {
+    const empty = document.createElement('div');
+    empty.className = 'pin-hint';
+    empty.textContent = tr('similarNoMatches', 'No similar non-private assets found in your active library');
+    listEl.appendChild(empty);
+  } else {
+    for (let i = 0; i < arr.length; i++) {
+      const m = arr[i];
+      const row = document.createElement('div');
+      row.className = 'sim-row';
+      const nm = document.createElement('span');
+      nm.className = 'sim-name';
+      nm.textContent = m.name || m.id;
+      nm.title = m.canonicalUri || m.name || m.id;
+      const sc = document.createElement('span');
+      sc.className = 'sim-score';
+      sc.textContent = Math.round(Math.max(0, Math.min(1, m.score || 0)) * 100) + '%';
+      row.appendChild(nm);
+      row.appendChild(sc);
+      if (m.canonicalUri) {
+        if (/^trove:\/\//i.test(m.canonicalUri)) {
+          const op = document.createElement('button');
+          op.className = 'mini pri';
+          op.type = 'button';
+          op.textContent = tr('btnOpenInTrove', 'Open');
+          op.addEventListener('click', function () {
+            openTroveUri(m.canonicalUri);
+          });
+          row.appendChild(op);
+        }
+        const cp = document.createElement('button');
+        cp.className = 'mini';
+        cp.type = 'button';
+        cp.textContent = tr('btnCopyUriShort', 'Copy URI');
+        cp.addEventListener('click', async function () {
+          if (await copyPopupText(m.canonicalUri)) {
+            setTip(tr('toastCanonicalUriCopied', 'Copied Canonical URI'), true);
+          }
+        });
+        row.appendChild(cp);
+      }
+      listEl.appendChild(row);
+    }
+  }
+  box.className = 'sim-box on';
 }
 
 async function send(action, closeOnOk) {
@@ -269,6 +498,7 @@ async function send(action, closeOnOk) {
   try { r = await chrome.runtime.sendMessage({ type: action }); } catch (e) { r = null; }
   busy = false;
   await refreshQueue();
+  await refreshLastCanonicalUri();
   if (r && r.ok) {
     if (closeOnOk) { window.close(); return; }
     setTip(tr('tipCollectedOk', 'Saved to Trove'), true);
@@ -292,11 +522,140 @@ async function send(action, closeOnOk) {
   ['readerMarkdown', 'startReaderMarkdown', false],
   ['bookmark', 'collectBookmark', false],
   ['archivePage', 'startWebArchive', false],
-  ['extractPalette', 'startExtractPalette', false]
+  ['extractPalette', 'startExtractPalette', false],
+  ['webAnnotation', 'startWebAnnotation', false]
 ].forEach(function (spec) {
   const btn = q(spec[0]);
   if (btn) btn.addEventListener('click', function () { send(spec[1], spec[2]); });
 });
+
+if (q('findSimilar')) {
+  q('findSimilar').addEventListener('click', async function () {
+    if (busy) return;
+    busy = true;
+    setTip(tr('popupSimilarChecking', 'Checking Trove for similar assets\u2026'), true);
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = tabs && tabs[0];
+      if (!tab || !/^https?:/i.test(tab.url || '')) {
+        setTip(tr('errSimilarHttpOnly', 'Reverse similarity check only supports http/https pages'));
+        return;
+      }
+      const r = await chrome.runtime.sendMessage({
+        type: 'findSimilar',
+        url: tab.url || '',
+        title: tab.title || '',
+        query: tab.title || '',
+        topK: 5
+      });
+      if (r && r.ok) {
+        renderSimilarResults(r.matches || []);
+        setTip('');
+      } else {
+        setTip((r && r.error) || tr('errSimilarFailed', 'Similarity check failed'));
+      }
+    } catch (e) {
+      setTip(tr('errSimilarFailed', 'Similarity check failed'));
+    } finally {
+      busy = false;
+    }
+  });
+}
+
+if (q('closeSimilar')) {
+  q('closeSimilar').addEventListener('click', function () {
+    const box = q('similarBox');
+    if (box) box.className = 'sim-box';
+  });
+}
+
+if (q('launchTroveBtn')) {
+  q('launchTroveBtn').addEventListener('click', function () {
+    openTroveUri('trove://');
+  });
+}
+
+if (q('moreToolsBox')) {
+  q('moreToolsBox').addEventListener('toggle', function () {
+    chrome.storage.local.set({ moreToolsOpen: !!this.open });
+  });
+}
+
+if (q('openLastUri')) {
+  q('openLastUri').addEventListener('click', function () {
+    if (!lastCanonicalUri) return;
+    openTroveUri(lastCanonicalUri);
+  });
+}
+
+if (q('copyLastUri')) {
+  q('copyLastUri').addEventListener('click', async function () {
+    if (!lastCanonicalUri) return;
+    if (await copyPopupText(lastCanonicalUri)) {
+      setTip(tr('toastCanonicalUriCopied', 'Copied Canonical URI'), true);
+    }
+  });
+}
+
+if (q('pinInput')) {
+  q('pinInput').addEventListener('input', function () {
+    const cleaned = String(this.value || '').replace(/\D+/g, '').slice(0, 6);
+    if (this.value !== cleaned) this.value = cleaned;
+  });
+  q('pinInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (q('pairPinBtn')) q('pairPinBtn').click();
+    }
+  });
+}
+
+if (q('reqPinBtn')) {
+  q('reqPinBtn').addEventListener('click', async function () {
+    if (busy) return;
+    busy = true;
+    setPinHint(tr('connDetecting', 'Detecting local Trove (8770–8779)\u2026'));
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'pairRequest' });
+      if (r && r.ok) {
+        setPinHint(
+          tr('cfgPinRequestedHint', 'PIN issued in Trove Settings (valid $1s). Enter the 6 digits above.', [r.ttlSeconds || 120]),
+          'ok'
+        );
+        const inp = q('pinInput');
+        if (inp) inp.focus();
+      } else {
+        setPinHint((r && r.error) || tr('errPairRequestFailed', 'Unable to request pairing PIN from local Trove'), 'bad');
+      }
+    } finally {
+      busy = false;
+    }
+  });
+}
+
+if (q('pairPinBtn')) {
+  q('pairPinBtn').addEventListener('click', async function () {
+    if (busy) return;
+    const pin = String((q('pinInput') && q('pinInput').value) || '').replace(/\D+/g, '').slice(0, 6);
+    if (!/^\d{6}$/.test(pin)) {
+      setPinHint(tr('errPairInvalidPinFormat', 'Enter the 6-digit pairing PIN shown in Trove'), 'bad');
+      return;
+    }
+    busy = true;
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'pairExchange', pin: pin });
+      if (r && r.ok) {
+        if (q('pinInput')) q('pinInput').value = '';
+        setPinHint(tr('cfgPinPairedOk', 'Paired with local Trove'), 'ok');
+        await refresh();
+      } else {
+        setPinHint((r && r.error) || tr('errPairInvalidPin', 'Invalid or expired 6-digit PIN'), 'bad');
+      }
+    } finally {
+      busy = false;
+    }
+  });
+}
 
 SHARED.attachTagAutocomplete(q('quickTags'), {
   menuEl: q('tagAc'),
@@ -340,7 +699,20 @@ q('flushQueue').addEventListener('click', async function () {
 });
 
 q('clearQueue').addEventListener('click', async function () {
-  await chrome.runtime.sendMessage({ type: 'clearQueue' });
+  if (!clearQueueArmed) {
+    clearQueueArmed = true;
+    const btn = q('clearQueue');
+    if (btn) {
+      btn.textContent = tr('queueClearConfirm', 'Confirm Clear?');
+      btn.className = 'mini danger';
+    }
+    if (clearQueueArmTimer) clearTimeout(clearQueueArmTimer);
+    clearQueueArmTimer = setTimeout(resetClearQueueConfirm, 4000);
+    return;
+  }
+  resetClearQueueConfirm();
+  const response = await chrome.runtime.sendMessage({ type: 'clearQueue' });
+  if (!response || !response.ok) { setTip(tr('queueBusy', 'Sync in progress')); return; }
   await refreshQueue();
   setTip(tr('queueCleared', 'Cleared offline queue and failure log'), true);
 });

@@ -2,7 +2,7 @@ import CTroveFFI
 import Darwin
 import Foundation
 
-/// Swift mirror of C `TroveIngestEventKind` (1..7 in `trove_ffi.h`), named distinctly
+/// Swift mirror of C `TroveIngestEventKind` (1..8 in `trove_ffi.h` / `ingest_ffi.rs`), named distinctly
 /// to avoid lookup ambiguity with `CTroveFFI.TroveIngestEventKind`.
 enum IngestEventKind: UInt32, Sendable {
     case libraryChanged = 1
@@ -12,6 +12,7 @@ enum IngestEventKind: UInt32, Sendable {
     case importProgress = 5
     case importFinished = 6
     case httpStatus = 7
+    case pairingPinIssued = 8
 }
 
 struct TroveIngestEvent: Sendable {

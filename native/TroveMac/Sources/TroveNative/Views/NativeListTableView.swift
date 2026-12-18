@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Foundation
 import SwiftUI
 
@@ -269,7 +270,7 @@ private final class TroveTableRowView: NSTableRowView {
     }
 }
 
-final class TroveTableView: NSTableView {
+final class TroveTableView: AssetDragTableView {
     weak var coordinator: NativeListTableHostView?
     private var hoverTrackingArea: NSTrackingArea?
     private(set) var hoveredRow: Int = -1
@@ -361,32 +362,31 @@ final class TroveTableView: NSTableView {
 }
 
 final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewDelegate {
-    private static let maxBriefCacheEntries = 1024
-    private static let maxExifCacheEntries = 2048
-
     weak var appState: AppState?
     private let scrollView = NSScrollView()
     private let tableView = TroveTableView()
-    private var briefCache: [UInt32: ItemBrief] = [:]
-    private var exifCameraCache: [UInt32: String] = [:]
-    private var exifCameraAttempted: Set<UInt32> = []
+    private let briefCache = BoundedLRUCache<UInt32, ItemBrief>(maxCount: 1024)
+    // Keep negative EXIF results under the same limit as successful lookups.
+    private let exifCameraCache = BoundedLRUCache<UInt32, String?>(maxCount: 2048)
     private var exifCameraInFlight: Set<UInt32> = []
     private var columnResizePersistWorkItem: DispatchWorkItem?
-    private var folderNameById: [String: String] = [:]
     private var cachedFlatFolders: [FlatFolderItem] = []
     private var lastQueryPtr: OpaquePointer?
     private var lastRev: UInt64 = UInt64.max
     private var lastMetaRev: UInt64 = UInt64.max
+    private var lastScopeForScroll: SidebarScope?
     private var lastCloudSignature: CloudVisibleSignature?
     private var isSyncingSelection = false
     private var isSyncingSortDescriptors = false
+    private var didCompleteInitialTopPin = false
+    private var hasUserCustomizedColumnWidths = false
 
     private struct CloudVisibleSignature: Equatable {
         let isICloud: Bool
         let trackedCount: Int
         let cloudOnlyCount: Int
         let activeDownloadCount: Int
-        let visibleResidencies: [CloudItemResidency]
+        let visibleResidencies: [String: CloudItemResidency]
     }
 
     override var focusRingType: NSFocusRingType {
@@ -418,9 +418,9 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
         }
     }
 
-    private static let hiddenColumnsDefaultsKey = "trove.v08.listHiddenColumns"
-    private static let columnWidthsDefaultsKey = "trove.v08.listColumnWidths"
-    private static let columnOrderDefaultsKey = "trove.v08.listColumnOrder"
+    private static let hiddenColumnsDefaultsKey = "trove.list.hiddenColumns"
+    private static let columnWidthsDefaultsKey = "trove.list.columnWidths"
+    private static let columnOrderDefaultsKey = "trove.list.columnOrder"
 
     private struct ColumnSpec {
         let id: String
@@ -439,30 +439,50 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     }
 
     private static let allColumnSpecs: [ColumnSpec] = [
-        ColumnSpec(id: "name", titleKey: "list.col.name", titleFallback: "名称", width: 300, minW: 180, maxW: 900, sortKey: "name", defaultHidden: false, alwaysVisible: true),
-        ColumnSpec(id: "ext", titleKey: "list.col.ext", titleFallback: "格式", width: 64, minW: 52, maxW: 96, sortKey: "ext", defaultHidden: false, alwaysVisible: false),
-        ColumnSpec(id: "dims", titleKey: "list.col.dims", titleFallback: "分辨率", width: 108, minW: 80, maxW: 160, sortKey: "px", defaultHidden: false, alwaysVisible: false),
-        ColumnSpec(id: "size", titleKey: "list.col.size", titleFallback: "大小", width: 82, minW: 64, maxW: 120, sortKey: "size", defaultHidden: false, alwaysVisible: false),
-        ColumnSpec(id: "star", titleKey: "list.col.star", titleFallback: "评分", width: 82, minW: 68, maxW: 110, sortKey: "star", defaultHidden: false, alwaysVisible: false),
-        ColumnSpec(id: "triage", titleKey: "list.col.triage", titleFallback: "审片", width: 64, minW: 52, maxW: 92, sortKey: nil, defaultHidden: false, alwaysVisible: false),
+        ColumnSpec(id: "name", titleKey: "list.col.name", titleFallback: "名称", width: 224, minW: 160, maxW: 900, sortKey: "name", defaultHidden: false, alwaysVisible: true),
+        ColumnSpec(id: "ext", titleKey: "list.col.ext", titleFallback: "格式", width: 54, minW: 46, maxW: 96, sortKey: "ext", defaultHidden: false, alwaysVisible: false),
+        ColumnSpec(id: "dims", titleKey: "list.col.dims", titleFallback: "分辨率", width: 96, minW: 80, maxW: 160, sortKey: "px", defaultHidden: false, alwaysVisible: false),
+        ColumnSpec(id: "size", titleKey: "list.col.size", titleFallback: "大小", width: 68, minW: 56, maxW: 120, sortKey: "size", defaultHidden: false, alwaysVisible: false),
+        ColumnSpec(id: "star", titleKey: "list.col.star", titleFallback: "评分", width: 74, minW: 66, maxW: 110, sortKey: "star", defaultHidden: false, alwaysVisible: false),
+        ColumnSpec(id: "triage", titleKey: "list.col.triage", titleFallback: "审片", width: 54, minW: 46, maxW: 92, sortKey: nil, defaultHidden: false, alwaysVisible: false),
         ColumnSpec(id: "cloud", titleKey: "list.col.cloud", titleFallback: "iCloud 状态", width: 88, minW: 68, maxW: 140, sortKey: nil, defaultHidden: true, alwaysVisible: false),
-        ColumnSpec(id: "tags", titleKey: "list.col.tags", titleFallback: "标签", width: 180, minW: 90, maxW: 500, sortKey: nil, defaultHidden: false, alwaysVisible: false),
+        ColumnSpec(id: "tags", titleKey: "list.col.tags", titleFallback: "标签", width: 156, minW: 90, maxW: 500, sortKey: nil, defaultHidden: false, alwaysVisible: false),
         ColumnSpec(id: "folders", titleKey: "list.col.folders", titleFallback: "文件夹", width: 140, minW: 80, maxW: 320, sortKey: nil, defaultHidden: true, alwaysVisible: false),
         ColumnSpec(id: "camera", titleKey: "list.col.camera", titleFallback: "相机", width: 130, minW: 80, maxW: 260, sortKey: nil, defaultHidden: true, alwaysVisible: false),
         ColumnSpec(id: "duration", titleKey: "list.col.duration", titleFallback: "时长", width: 72, minW: 56, maxW: 110, sortKey: "duration", defaultHidden: true, alwaysVisible: false),
-        ColumnSpec(id: "btime", titleKey: "list.col.btime", titleFallback: "导入时间", width: 136, minW: 108, maxW: 200, sortKey: "btime", defaultHidden: false, alwaysVisible: false),
+        ColumnSpec(id: "btime", titleKey: "list.col.btime", titleFallback: "导入时间", width: 118, minW: 96, maxW: 200, sortKey: "btime", defaultHidden: false, alwaysVisible: false),
     ]
+
+    /// True top scroll origin accounting for both `scrollView.contentInsets.top` AND the sticky `NSTableHeaderView`.
+    /// Note: `scrollView.contentView.contentInsets.top` already sums `scrollView.contentInsets.top + headerHeight`,
+    /// whereas using `-effectiveTop` directly shifts Row 0 underneath the sticky table header!
+    private func resolvedClipTopInset(fallbackEffectiveTop: CGFloat) -> CGFloat {
+        let clipTop = scrollView.contentView.contentInsets.top
+        if clipTop > fallbackEffectiveTop + 1.0 {
+            return clipTop
+        }
+        let headerH = max(0.0, tableView.headerView?.frame.height ?? 28.0)
+        return fallbackEffectiveTop + headerH
+    }
+
+    private func scrollToTopFlush() {
+        scrollView.tile()
+        let effectiveTop = topContentInset + floatingTopExtra
+        let fullTop = resolvedClipTopInset(fallbackEffectiveTop: effectiveTop)
+        scrollView.contentView.setBoundsOrigin(NSPoint(x: scrollView.contentView.bounds.origin.x, y: -fullTop))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
 
     private func applyScrollInsets(previousEffectiveTop: CGFloat) {
         let effectiveTop = topContentInset + floatingTopExtra
         let effectiveBottom = 72.0 + floatingBottomExtra
+        let prevFullTop = resolvedClipTopInset(fallbackEffectiveTop: previousEffectiveTop)
         let curY = scrollView.contentView.bounds.origin.y
-        let wasAtTop = curY <= -previousEffectiveTop + 8.0
+        let wasAtTop = !didCompleteInitialTopPin || (curY <= -prevFullTop + 12.0)
         scrollView.contentInsets = NSEdgeInsets(top: effectiveTop, left: 0, bottom: effectiveBottom, right: 0)
         scrollView.scrollerInsets = NSEdgeInsets(top: effectiveTop, left: 0, bottom: max(16.0, floatingBottomExtra * 0.25), right: 0)
         if wasAtTop {
-            scrollView.contentView.setBoundsOrigin(NSPoint(x: 0, y: -effectiveTop))
-            scrollView.reflectScrolledClipView(scrollView.contentView)
+            scrollToTopFlush()
         }
     }
 
@@ -513,6 +533,7 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             return Set(Self.allColumnSpecs.filter(\.defaultHidden).map(\.id))
         }()
         let savedWidths = (UserDefaults.standard.dictionary(forKey: Self.columnWidthsDefaultsKey) as? [String: Double]) ?? [:]
+        self.hasUserCustomizedColumnWidths = !savedWidths.isEmpty
         let savedOrder = UserDefaults.standard.stringArray(forKey: Self.columnOrderDefaultsKey) ?? []
         let specById = Dictionary(uniqueKeysWithValues: Self.allColumnSpecs.map { ($0.id, $0) })
         var orderedSpecs: [ColumnSpec] = []
@@ -587,6 +608,9 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     }
 
     func tableViewColumnDidResize(_ notification: Notification) {
+        if window != nil && didCompleteInitialTopPin {
+            hasUserCustomizedColumnWidths = true
+        }
         columnResizePersistWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.columnResizePersistWorkItem = nil
@@ -600,11 +624,35 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func layout() {
+        super.layout()
+        // Adaptively compress Name column in compact windows when user hasn't manually resized columns
+        // so Resolution, Size, Rating, Triage, and Tags stay crisp and readable.
+        if !hasUserCustomizedColumnWidths, bounds.width > 120,
+           let nameCol = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier("name"))
+        {
+            let targetNameW: CGFloat = bounds.width < 680 ? 172 : (bounds.width < 920 ? 216 : 244)
+            if abs(nameCol.width - targetNameW) > 4 {
+                nameCol.width = targetNameW
+            }
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
             QuickLookPresenter.shared.detachIfOwner(self)
+        } else if !didCompleteInitialTopPin {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil else { return }
+                self.scrollToTopFlush()
+                self.didCompleteInitialTopPin = true
+            }
         }
+    }
+
+    func focusTableView() {
+        window?.makeFirstResponder(tableView)
     }
 
     func teardownForRemoval() {
@@ -616,37 +664,21 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
         QuickLookPresenter.shared.detachIfOwner(self)
         briefCache.removeAll(keepingCapacity: false)
         exifCameraCache.removeAll(keepingCapacity: false)
-        exifCameraAttempted.removeAll(keepingCapacity: false)
         exifCameraInFlight.removeAll(keepingCapacity: false)
-        folderNameById.removeAll(keepingCapacity: false)
         cachedFlatFolders.removeAll(keepingCapacity: false)
     }
 
-    private func syncFolderNameCacheIfNeeded(from st: AppState) -> Bool {
-        if cachedFlatFolders == st.flatFolders && (!folderNameById.isEmpty || st.flatFolders.isEmpty) {
-            return false
-        }
-        cachedFlatFolders = st.flatFolders
-        var map: [String: String] = [:]
-        map.reserveCapacity(st.flatFolders.count)
-        for f in st.flatFolders {
-            map[f.id] = f.name
-        }
-        folderNameById = map
-        return true
-    }
-
     private func computeCloudVisibleSignature(for st: AppState) -> CloudVisibleSignature {
-        guard st.isICloudLibrary else {
+        guard st.supportsCloudHydration else {
             return CloudVisibleSignature(
                 isICloud: false,
                 trackedCount: 0,
                 cloudOnlyCount: 0,
                 activeDownloadCount: 0,
-                visibleResidencies: []
+                visibleResidencies: [:]
             )
         }
-        var visibleResidencies: [CloudItemResidency] = []
+        var visibleResidencies: [String: CloudItemResidency] = [:]
         let rowCount = tableView.numberOfRows
         if rowCount > 0, let qh = st.queryHandle, let lib = st.libHandle {
             let vis = tableView.rows(in: tableView.visibleRect)
@@ -656,7 +688,7 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
                 visibleResidencies.reserveCapacity(end - start)
                 for row in start..<end {
                     if let idx = qh.itemIdx(at: row), let iid = lib.itemId(itemIdx: idx) {
-                        visibleResidencies.append(st.cloudResidency(forItemId: iid))
+                        visibleResidencies[iid] = st.cloudResidency(forItemId: iid)
                     }
                 }
             }
@@ -710,31 +742,96 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
         isSyncingSortDescriptors = false
     }
 
-    func syncState() {
+    // MARK: - Contract A (W1): Scroll Anchor Capture & Restore (Exact Wall Parity)
+
+    func captureScrollAnchor() -> (itemIdx: UInt32, offsetY: Float)? {
+        guard let qh = appState?.queryHandle, tableView.numberOfRows > 0 else { return nil }
+        let visRect = tableView.visibleRect
+        let visRows = tableView.rows(in: visRect)
+        guard visRows.length > 0, visRows.location >= 0, visRows.location < qh.total else { return nil }
+        let topRow = visRows.location
+        guard let idx = qh.itemIdx(at: topRow) else { return nil }
+        let rowOriginY = tableView.rect(ofRow: topRow).origin.y
+        let effectiveTop = topContentInset + floatingTopExtra
+        let fullTop = resolvedClipTopInset(fallbackEffectiveTop: effectiveTop)
+        let clipOriginY = scrollView.contentView.bounds.origin.y
+        let visibleTopInTable = clipOriginY + fullTop
+        return (idx, Float(visibleTopInTable - rowOriginY))
+    }
+
+    func restoreScrollAnchor(_ anchor: (itemIdx: UInt32, offsetY: Float)?) {
+        guard let anchor, let qh = appState?.queryHandle, tableView.numberOfRows > 0 else { return }
+        guard let pos = qh.pos(for: anchor.itemIdx), pos >= 0, pos < tableView.numberOfRows else { return }
+        scrollView.tile()
+        let effectiveTop = topContentInset + floatingTopExtra
+        let fullTop = resolvedClipTopInset(fallbackEffectiveTop: effectiveTop)
+        let rowY = tableView.rect(ofRow: pos).origin.y
+        let rawY = rowY + CGFloat(anchor.offsetY) - fullTop
+        let minY = -fullTop
+        let docH = tableView.frame.height
+        let botIns = scrollView.contentInsets.bottom
+        let maxY = max(minY, docH + botIns - scrollView.contentView.bounds.height)
+        let clampedY = min(maxY, max(minY, rawY))
+        scrollView.contentView.setBoundsOrigin(NSPoint(x: scrollView.contentView.bounds.origin.x, y: clampedY))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    func syncState(anchor: (itemIdx: UInt32, offsetY: Float)? = nil) {
         guard let st = appState else { return }
         let curQ = st.queryHandle?.ptr
         let curRev = st.libHandle?.rev ?? 0
         let curMetaRev = st.extendedMeta.revision
-        let foldersChanged = syncFolderNameCacheIfNeeded(from: st)
+        let curScope = st.scope
+        let foldersChanged = cachedFlatFolders != st.flatFolders
+        if foldersChanged { cachedFlatFolders = st.flatFolders }
 
         if curRev != lastRev {
+            // W1: Preserve current scroll position across metadata mutations (star/tag/rename)
+            let sameScope = (lastScopeForScroll == curScope)
+            let preservedAnchor = anchor ?? (sameScope ? captureScrollAnchor() : nil)
             lastRev = curRev
             lastQueryPtr = curQ
             lastMetaRev = curMetaRev
+            lastScopeForScroll = curScope
             briefCache.removeAll(keepingCapacity: true)
             exifCameraCache.removeAll(keepingCapacity: true)
-            exifCameraAttempted.removeAll(keepingCapacity: true)
             exifCameraInFlight.removeAll(keepingCapacity: true)
             tableView.clearHoveredRow()
             tableView.reloadData()
             lastCloudSignature = computeCloudVisibleSignature(for: st)
+            if let preservedAnchor,
+               let qh = st.queryHandle,
+               qh.pos(for: preservedAnchor.itemIdx) != nil
+            {
+                restoreScrollAnchor(preservedAnchor)
+            } else if !sameScope || lastRev == UInt64.max {
+                scrollToTopFlush()
+            }
         } else if curQ != lastQueryPtr {
+            let sameScope = (lastScopeForScroll == curScope)
+            let preservedAnchor = anchor ?? (sameScope ? captureScrollAnchor() : nil)
             lastQueryPtr = curQ
             lastMetaRev = curMetaRev
+            lastScopeForScroll = curScope
             tableView.clearHoveredRow()
             tableView.reloadData()
             lastCloudSignature = computeCloudVisibleSignature(for: st)
+            if let explicit = anchor,
+               let qh = st.queryHandle,
+               qh.pos(for: explicit.itemIdx) != nil
+            {
+                restoreScrollAnchor(explicit)
+            } else if sameScope,
+                      let preservedAnchor,
+                      let qh = st.queryHandle,
+                      qh.pos(for: preservedAnchor.itemIdx) != nil
+            {
+                restoreScrollAnchor(preservedAnchor)
+            } else {
+                scrollToTopFlush()
+            }
         } else {
+            lastScopeForScroll = curScope
             var colsToReload: [String] = []
             if curMetaRev != lastMetaRev {
                 lastMetaRev = curMetaRev
@@ -742,6 +839,13 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             }
             let curCloudSig = computeCloudVisibleSignature(for: st)
             if curCloudSig != lastCloudSignature {
+                // Only redraw previews as files become readable, never on progress ticks.
+                if let previous = lastCloudSignature,
+                   curCloudSig.visibleResidencies.contains(where: { id, state in
+                       state.isLocallyAvailable && previous.visibleResidencies[id]?.isLocallyAvailable == false
+                   }) {
+                    colsToReload.append("name")
+                }
                 lastCloudSignature = curCloudSig
                 colsToReload.append("cloud")
             }
@@ -760,17 +864,17 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     func resetForLibraryChange() {
         briefCache.removeAll(keepingCapacity: true)
         exifCameraCache.removeAll(keepingCapacity: true)
-        exifCameraAttempted.removeAll(keepingCapacity: true)
         exifCameraInFlight.removeAll(keepingCapacity: true)
-        folderNameById.removeAll(keepingCapacity: true)
         cachedFlatFolders.removeAll(keepingCapacity: true)
         AsyncThumbnailCache.shared.clear()
         lastQueryPtr = nil
         lastRev = UInt64.max
         lastMetaRev = UInt64.max
         lastCloudSignature = nil
+        didCompleteInitialTopPin = false
         tableView.clearHoveredRow()
         tableView.reloadData()
+        scrollToTopFlush()
     }
 
     private func syncSelectionFromAppState() {
@@ -795,14 +899,11 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
               let itemIdx = qh.itemIdx(at: row)
         else { return nil }
 
-        if let cached = briefCache[itemIdx] {
+        if let cached = briefCache.get(itemIdx) {
             return (itemIdx, cached)
         }
         if let loaded = lib.itemBrief(itemIdx: itemIdx) {
-            if briefCache.count >= Self.maxBriefCacheEntries {
-                briefCache.removeAll(keepingCapacity: true)
-            }
-            briefCache[itemIdx] = loaded
+            briefCache.set(itemIdx, value: loaded)
             return (itemIdx, loaded)
         }
         return nil
@@ -811,28 +912,17 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     /// Non-blocking EXIF camera reader: returns cached value immediately and hydrates missing rows off-main
     /// so 120Hz scrolling never executes synchronous SQLite/FFI `itemExif` queries on `@MainActor`.
     private func cachedCameraOrScheduleLoad(forItemIdx idx: UInt32) -> String? {
-        if let cached = exifCameraCache[idx] {
-            return cached
-        }
-        if exifCameraAttempted.contains(idx) || exifCameraInFlight.contains(idx) {
-            return nil
-        }
-        guard let lib = appState?.libHandle else { return nil }
+        if let cached = exifCameraCache.get(idx) { return cached }
+        guard let lib = appState?.libHandle, exifCameraInFlight.insert(idx).inserted else { return nil }
         let targetRev = lib.rev
-        exifCameraInFlight.insert(idx)
 
         Task.detached(priority: .utility) { [weak self] in
             let camera = lib.itemExif(itemIdx: idx)?.camera
             await MainActor.run { [weak self] in
-                guard let self, self.appState?.libHandle?.rev == targetRev else { return }
+                guard let self, self.appState?.libHandle === lib, lib.rev == targetRev else { return }
                 self.exifCameraInFlight.remove(idx)
-                self.exifCameraAttempted.insert(idx)
+                self.exifCameraCache.set(idx, value: camera)
                 if let camera, !camera.isEmpty {
-                    if self.exifCameraCache.count >= Self.maxExifCacheEntries {
-                        self.exifCameraCache.removeAll(keepingCapacity: true)
-                        self.exifCameraAttempted.removeAll(keepingCapacity: true)
-                    }
-                    self.exifCameraCache[idx] = camera
                     if let row = self.appState?.queryHandle?.pos(for: idx) {
                         let colIdx = self.tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("camera"))
                         if colIdx >= 0 {
@@ -855,11 +945,11 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     }
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-        guard let st = appState,
-              let qh = st.queryHandle,
-              let lib = st.libHandle,
-              let idx = qh.itemIdx(at: row)
-        else { return nil }
+        guard let st = appState, let qh = st.queryHandle, let lib = st.libHandle else { return nil }
+        if self.tableView.usesBatchDrag {
+            return self.tableView.batchWriter(for: row, in: st, index: qh.itemIdx(at:))
+        }
+        guard let idx = qh.itemIdx(at: row) else { return nil }
         let itemId = lib.itemId(itemIdx: idx)
         let rawOrig = lib.originalPath(itemIdx: idx)
         let rawThumb = lib.thumbPath(itemIdx: idx)
@@ -875,7 +965,7 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             pbItem.setString(url.absoluteString, forType: .fileURL)
         }
         if let itemId {
-            pbItem.setString(itemId, forType: NSPasteboard.PasteboardType("com.trove.item-id"))
+            pbItem.setString(itemId, forType: TroveDragPasteboardType.itemId)
         }
         return pbItem
     }
@@ -905,6 +995,7 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     }
 
     private func promptHandleDroppedLibraryPackage(url: URL, kind: LibraryKind, appState st: AppState) {
+        // macos-ui-lint:disable-next-line UI-SURFACE-006 -- non-blocking NSAlert.beginSheetModal(for:) in AppKit drop delegate
         let alert = NSAlert()
         alert.alertStyle = .informational
         switch kind {
@@ -912,13 +1003,15 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             alert.messageText = TroveL10n.t("wall.drop_library.title", fallback: "切换打开资源库？")
             alert.informativeText = TroveL10n.f("wall.drop_library.body", fallback: "检测到「%@」是 Trove 资源库包体，是否切换打开该资源库（而非作为普通素材导入）？", url.lastPathComponent)
             alert.addButton(withTitle: TroveL10n.t("wall.drop_library.switch_open", fallback: "切换打开"))
-            alert.addButton(withTitle: TroveL10n.t("common.cancel", fallback: "取消"))
+            let cancelBtn = alert.addButton(withTitle: TroveL10n.t("common.cancel", fallback: "取消"))
+            cancelBtn.keyEquivalent = "\u{1b}"
         case .eagleLegacy:
             alert.messageText = TroveL10n.t("wall.drop_eagle.title", fallback: "检测到 Eagle 资源库")
             alert.informativeText = TroveL10n.f("wall.drop_eagle.body", fallback: "「%@」是 Eagle .library 资源库。推荐一键迁移为 .trovelib 原生库（同卷 APFS 零占盘），也可以兼容模式直接切换打开。", url.lastPathComponent)
             alert.addButton(withTitle: TroveL10n.t("wall.drop_eagle.migrate", fallback: "一键迁移为原生库"))
             alert.addButton(withTitle: TroveL10n.t("wall.drop_eagle.compat_open", fallback: "兼容模式打开"))
-            alert.addButton(withTitle: TroveL10n.t("common.cancel", fallback: "取消"))
+            let cancelBtn = alert.addButton(withTitle: TroveL10n.t("common.cancel", fallback: "取消"))
+            cancelBtn.keyEquivalent = "\u{1b}"
         }
 
         let handleResponse: (NSApplication.ModalResponse) -> Void = { response in
@@ -936,10 +1029,17 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             }
         }
 
-        if let hostWindow = window {
+        if let hostWindow = window
+            ?? NSApp.keyWindow
+            ?? NSApp.mainWindow
+            ?? WorkspaceWindowManager.shared.existingMainLibraryWindow(includeMiniaturized: false)
+        {
             alert.beginSheetModal(for: hostWindow, completionHandler: handleResponse)
         } else {
-            handleResponse(alert.runModal())
+            DispatchQueue.main.async { [weak self] in
+                guard let host = self?.window ?? NSApp.keyWindow ?? NSApp.mainWindow else { return }
+                alert.beginSheetModal(for: host, completionHandler: handleResponse)
+            }
         }
     }
 
@@ -1036,31 +1136,24 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             cell.identifier = cellId
             cell.representedItemId = item.id
 
+            let isVirtual = (item.resolvedRepresentation == .virtual) || item.resolvedTraits.contains(.isVirtual)
             var subParts: [String] = []
+            if isVirtual {
+                subParts.append(TroveL10n.t("list.subtitle.inline_virtual", fallback: "轻量内联"))
+            }
             if let dur = item.duration, dur > 0.5 {
                 subParts.append("▶ \(TroveFormat.duration(dur))")
             }
             if !item.folders.isEmpty {
                 subParts.append(TroveL10n.f("list.subtitle.folders_count", fallback: "%d 个文件夹", item.folders.count))
             }
-            if item.missing == true {
+            if !isVirtual && item.missing == true {
                 subParts.append(TroveL10n.t("list.subtitle.missing_file", fallback: "原文件缺失"))
             }
             cell.configure(title: item.name, subtitle: subParts.joined(separator: " · "))
 
             if let lib = appState?.libHandle {
-                let path = lib.thumbPath(itemIdx: info.idx) ?? lib.originalPath(itemIdx: info.idx)
-                let itemId = item.id
-                let cached = AsyncThumbnailCache.shared.requestThumbnail(
-                    itemId: itemId,
-                    path: path,
-                    maxPixel: 96,
-                    fallbackToFileIcon: true
-                ) { [weak cell] img in
-                    guard let cell, cell.representedItemId == itemId else { return }
-                    cell.thumbView.image = img
-                }
-                cell.thumbView.image = cached
+                configurePreview(cell, item: item, itemIdx: info.idx, isVirtual: isVirtual, lib: lib)
             } else {
                 cell.thumbView.image = nil
             }
@@ -1081,7 +1174,7 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
                     self.reloadVisibleRows(columnIds: ["star"])
                     return
                 }
-                self.briefCache.removeValue(forKey: itemIdx)
+                self.briefCache.remove(itemIdx)
                 st.updateItems(ids: [itemId], spec: ["star": nextStar])
             }
             return cell
@@ -1154,7 +1247,7 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             field.stringValue = item.tags.isEmpty ? "—" : item.tags.joined(separator: ", ")
         case "cloud":
             field.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-            if let st = appState, st.isICloudLibrary {
+            if let st = appState, st.supportsCloudHydration {
                 let res = st.cloudResidency(forItemId: item.id)
                 switch res {
                 case .downloadedSynced:
@@ -1187,10 +1280,8 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             field.font = NSFont.systemFont(ofSize: 12, weight: .regular)
             field.textColor = .secondaryLabelColor
             if let st = appState, !item.folders.isEmpty {
-                if folderNameById.isEmpty && !st.flatFolders.isEmpty {
-                    _ = syncFolderNameCacheIfNeeded(from: st)
-                }
-                let names = item.folders.compactMap { folderNameById[$0] }
+                let folders = st.summary.folderById
+                let names = item.folders.compactMap { folders[$0]?.name }
                 field.stringValue = names.isEmpty ? "—" : names.joined(separator: ", ")
             } else {
                 field.stringValue = "—"
@@ -1236,21 +1327,49 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
 
     @objc private func tableDoubleClicked(_ sender: Any?) {
         let row = tableView.clickedRow
-        guard row >= 0, let idx = appState?.queryHandle?.itemIdx(at: row) else { return }
-        appState?.performAssetOpenTrigger(.doubleClick, targetItemIdx: idx, quickLookOwner: self)
+        guard row >= 0, let st = appState, let idx = st.queryHandle?.itemIdx(at: row) else { return }
+        if let iid = st.libHandle?.itemId(itemIdx: idx), !iid.isEmpty {
+            VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+        }
+        st.performAssetOpenTrigger(.doubleClick, targetItemIdx: idx, quickLookOwner: self)
+    }
+
+    private func advanceListSelectionAfterCullIfEnabled(after trigger: CullAdvanceMode) {
+        guard let st = appState, st.cullAdvance == trigger, st.selectedItemIndices.count == 1 else { return }
+        stepReviewRow(1, in: st)
+    }
+
+    private func stepReviewRow(_ delta: Int, in st: AppState) {
+        guard let qh = st.queryHandle, tableView.numberOfRows > 0 else { return }
+        guard let primary = st.primarySelectedIndex,
+              let curRow = qh.pos(for: primary)
+        else { return }
+        let nextRow = max(0, min(tableView.numberOfRows - 1, curRow + delta))
+        guard nextRow != curRow, let nextIdx = qh.itemIdx(at: nextRow) else { return }
+        st.setSelection([nextIdx], primary: nextIdx)
+        tableView.scrollRowToVisible(nextRow)
     }
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
         guard let st = appState else { return false }
+        if st.showQuickJump { return true }
         if PrivacyVaultController.shared.isPrivacyShieldActive {
             return false
         }
         let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
 
-        // Esc -> Close Lightbox or clear selection
+        // Esc -> LIFO aligned with S1 / Contract A
         if event.keyCode == 53 && mods.isEmpty {
             if st.lightboxItemIdx != nil {
                 st.closeLightbox()
+                return true
+            }
+            if st.painterSourceItemIdx != nil {
+                st.painterSourceItemIdx = nil
+                return true
+            }
+            if st.activeSimilarityBanner != nil {
+                st.clearSimilarityMode()
                 return true
             }
             if !st.selectedItemIndices.isEmpty {
@@ -1304,15 +1423,27 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
         guard mods.isEmpty else { return false }
 
         if event.keyCode == 49 { // Space -> Configured action (default: Trove Lightbox)
+            if let p = st.primarySelectedIndex, let iid = st.libHandle?.itemId(itemIdx: p), !iid.isEmpty {
+                VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+            }
             return st.performAssetOpenTrigger(.space, quickLookOwner: self)
         }
         if event.keyCode == 36 || event.keyCode == 76 { // Return -> Configured action
+            if let p = st.primarySelectedIndex, let iid = st.libHandle?.itemId(itemIdx: p), !iid.isEmpty {
+                VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+            }
             if st.performAssetOpenTrigger(.enter, quickLookOwner: self) {
                 return true
             }
         }
 
-        if let ch = event.charactersIgnoringModifiers?.lowercased() {
+        if let raw = event.charactersIgnoringModifiers?.lowercased() {
+            let oneHanded = st.workbench.mode == .review && st.review.oneHanded
+            if oneHanded, raw == "q" || raw == "e" {
+                stepReviewRow(raw == "q" ? -1 : 1, in: st)
+                return true
+            }
+            let ch = oneHanded ? st.review.reviewKey(raw) : raw
             if ch == "b" {
                 if !st.selectedItemIndices.isEmpty {
                     st.toggleShelfForSelection()
@@ -1325,17 +1456,27 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
                 switch ch {
                 case "0", "1", "2", "3", "4", "5":
                     if let star = Int(ch) {
-                        st.updateSelectedItems(spec: ["star": star])
+                        let single = st.selectedItemIndices.count == 1
+                        if st.updateSelectedItems(spec: ["star": star]), star > 0, single {
+                            advanceListSelectionAfterCullIfEnabled(after: .rating)
+                        }
                         return true
                     }
                 case "p":
-                    st.setTriageForSelection(.pick)
+                    let single = st.selectedItemIndices.count == 1
+                    let origPrimary = st.primarySelectedIndex
+                    if st.setTriageForSelection(.pick) && single && st.primarySelectedIndex == origPrimary { advanceListSelectionAfterCullIfEnabled(after: .flag) }
                     return true
                 case "x":
-                    st.setTriageForSelection(.reject)
+                    let single = st.selectedItemIndices.count == 1
+                    let origPrimary = st.primarySelectedIndex
+                    if st.setTriageForSelection(.reject) && single && st.primarySelectedIndex == origPrimary { advanceListSelectionAfterCullIfEnabled(after: .flag) }
                     return true
                 case "u":
                     st.setTriageForSelection(.none)
+                    return true
+                case ".":
+                    _ = st.repeatLastQuickAction()
                     return true
                 case "c":
                     st.openCompare()
@@ -1485,15 +1626,146 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             if !writable { stackItem.toolTip = roReason }
         }
 
-        let moodItem = menu.addItem(withTitle: TroveL10n.t("list.menu.add_moodboard", fallback: "加入情绪板"), action: #selector(ctxAddToMoodboard), keyEquivalent: "")
-        moodItem.target = self
-        moodItem.isEnabled = writable
-        if !writable { moodItem.toolTip = roReason }
+        let boards = st.extendedMeta.doc.moodboards
+        if boards.count > 1 {
+            let moodSub = NSMenu()
+            moodSub.autoenablesItems = false
+            for b in boards {
+                let title = b.id == st.activeMoodboardId
+                    ? TroveL10n.f("canvas.ctx.moodboard_current", fallback: "%@（当前）", b.name)
+                    : b.name
+                let mi = moodSub.addItem(withTitle: title, action: #selector(ctxAddToMoodboard(_:)), keyEquivalent: "")
+                mi.target = self
+                mi.representedObject = b.id
+                mi.isEnabled = writable
+                if !writable { mi.toolTip = roReason }
+            }
+            let moodRoot = menu.addItem(withTitle: TroveL10n.t("list.menu.add_moodboard", fallback: "加入情绪板"), action: nil, keyEquivalent: "")
+            moodRoot.submenu = moodSub
+            moodRoot.isEnabled = writable
+            if !writable { moodRoot.toolTip = roReason }
+        } else {
+            let moodItem = menu.addItem(withTitle: TroveL10n.t("list.menu.add_moodboard", fallback: "加入情绪板"), action: #selector(ctxAddToMoodboard(_:)), keyEquivalent: "")
+            moodItem.target = self
+            moodItem.representedObject = st.activeMoodboardId ?? boards.first?.id
+            moodItem.isEnabled = writable
+            if !writable { moodItem.toolTip = roReason }
+        }
 
-        let renameItem = menu.addItem(withTitle: TroveL10n.t("menu.batch_rename", fallback: "批量重命名…"), action: #selector(ctxBatchRename), keyEquivalent: "")
-        renameItem.target = self
-        renameItem.isEnabled = writable
-        if !writable { renameItem.toolTip = roReason }
+        let trailItem = menu.addItem(
+            withTitle: TroveL10n.t("canvas.ctx.add_to_trail", fallback: "加入当前探索轨迹"),
+            action: #selector(ctxAddToVisualTrail),
+            keyEquivalent: ""
+        )
+        trailItem.target = self
+        trailItem.isEnabled = writable
+        if !writable { trailItem.toolTip = roReason }
+
+        // W8 & W3 Parity: "Explore Visually" submenu & Format Painter
+        if st.selectedItemIndices.count == 1, let primary = st.primarySelectedIndex {
+            let exploreMenu = NSMenu()
+            exploreMenu.autoenablesItems = false
+
+            let simCol = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.find_color_similar", fallback: "查找相近色调"),
+                action: #selector(ctxFindColorSimilar(_:)),
+                keyEquivalent: ""
+            )
+            simCol.target = self
+            simCol.representedObject = NSNumber(value: primary)
+
+            let simVis = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.find_visual_similar", fallback: "查找相似画面"),
+                action: #selector(ctxFindVisualSimilar(_:)),
+                keyEquivalent: ""
+            )
+            simVis.target = self
+            simVis.representedObject = NSNumber(value: primary)
+
+            let imgText = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.image_plus_text", fallback: "以图加词语义搜图…"),
+                action: #selector(ctxStartImagePlusText(_:)),
+                keyEquivalent: ""
+            )
+            imgText.target = self
+            imgText.representedObject = NSNumber(value: primary)
+
+            let radarItem = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.visual_radar", fallback: "多维视觉雷达搜图"),
+                action: #selector(ctxVisualRadarSimilar(_:)),
+                keyEquivalent: ""
+            )
+            radarItem.target = self
+            radarItem.representedObject = NSNumber(value: primary)
+
+            exploreMenu.addItem(.separator())
+
+            let recipePos = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.recipe_add_pos", fallback: "+ 加入视觉配方（正向参考）"),
+                action: #selector(ctxAddVisualRecipePos(_:)),
+                keyEquivalent: ""
+            )
+            recipePos.target = self
+            recipePos.representedObject = NSNumber(value: primary)
+
+            let recipeNeg = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.recipe_add_neg", fallback: "− 加入视觉配方（负向排除）"),
+                action: #selector(ctxAddVisualRecipeNeg(_:)),
+                keyEquivalent: ""
+            )
+            recipeNeg.target = self
+            recipeNeg.representedObject = NSNumber(value: primary)
+
+            let exploreParent = menu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.explore_visually", fallback: "以图探索"),
+                action: nil,
+                keyEquivalent: ""
+            )
+            exploreParent.submenu = exploreMenu
+
+            let paintSrc = menu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.set_painter_source", fallback: "设为格式刷源"),
+                action: #selector(ctxStartPainter(_:)),
+                keyEquivalent: ""
+            )
+            paintSrc.target = self
+            paintSrc.representedObject = NSNumber(value: primary)
+            paintSrc.isEnabled = writable || st.painterSourceItemIdx == primary
+            if !paintSrc.isEnabled { paintSrc.toolTip = roReason }
+        } else if st.selectedItemIndices.count >= 2 {
+            let exploreMenu = NSMenu()
+            exploreMenu.autoenablesItems = false
+            let batchPos = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.recipe_batch_pos", fallback: "+ 将选中项加入视觉配方"),
+                action: #selector(ctxAddSelectedToVisualRecipePos),
+                keyEquivalent: ""
+            )
+            batchPos.target = self
+            let batchNeg = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.recipe_batch_neg", fallback: "− 将选中项排除出视觉配方"),
+                action: #selector(ctxAddSelectedToVisualRecipeNeg),
+                keyEquivalent: ""
+            )
+            batchNeg.target = self
+            let exploreParent = menu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.explore_visually", fallback: "以图探索"),
+                action: nil,
+                keyEquivalent: ""
+            )
+            exploreParent.submenu = exploreMenu
+        }
+
+        if st.selectedItemIndices.count == 1 {
+            let renameSingle = menu.addItem(withTitle: TroveL10n.t("canvas.ctx.rename", fallback: "重命名…"), action: #selector(ctxRename), keyEquivalent: "")
+            renameSingle.target = self
+            renameSingle.isEnabled = writable
+            if !writable { renameSingle.toolTip = roReason }
+        } else {
+            let renameItem = menu.addItem(withTitle: TroveL10n.t("menu.batch_rename", fallback: "批量重命名…"), action: #selector(ctxBatchRename), keyEquivalent: "")
+            renameItem.target = self
+            renameItem.isEnabled = writable
+            if !writable { renameItem.toolTip = roReason }
+        }
 
         let exportItem = menu.addItem(withTitle: TroveL10n.t("list.menu.export_selected", fallback: "导出选中素材… (⇧⌘E)"), action: #selector(ctxExport), keyEquivalent: "")
         exportItem.target = self
@@ -1545,6 +1817,13 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
             trash.target = self
             trash.isEnabled = writable
             if !writable { trash.toolTip = roReason }
+
+            if st.canMoveInPlaceToSystemTrash && st.skipInPlaceHideConfirm {
+                let sysTrash = menu.addItem(withTitle: st.moveToSystemTrashActionTitle, action: #selector(ctxSystemTrash), keyEquivalent: "")
+                sysTrash.target = self
+                sysTrash.isEnabled = writable
+                if !writable { sysTrash.toolTip = roReason }
+            }
         }
         return menu
     }
@@ -1598,11 +1877,91 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     }
     @objc private func ctxToggleShelf() { appState?.toggleShelfForSelection() }
     @objc private func ctxCreateStack() { appState?.createStackFromSelection() }
+    @objc private func ctxRename() { appState?.promptRenamePrimaryItem() }
     @objc private func ctxBatchRename() { appState?.openBatchSheet(.batchRename) }
     @objc private func ctxExport() { appState?.openExportSheet() }
 
-    @objc private func ctxAddToMoodboard() {
-        _ = appState?.addSelectedToMoodboard(boardId: appState?.activeMoodboardId)
+    @objc private func ctxAddToMoodboard(_ sender: NSMenuItem) {
+        let boardId = sender.representedObject as? String ?? appState?.activeMoodboardId
+        _ = appState?.addSelectedToMoodboard(boardId: boardId)
+    }
+
+    @objc private func ctxAddToVisualTrail() {
+        guard let st = appState, let lib = st.libHandle else { return }
+        let ids = st.orderedSelectedIndices().compactMap { lib.itemId(itemIdx: $0) }.filter { !$0.isEmpty }
+        guard !ids.isEmpty else { return }
+        let store = VisualTrailsStore.store(for: st)
+        store.ensureLoaded(for: st)
+        var added = 0
+        for iid in ids.prefix(12) {
+            if store.addStep(assetId: iid, note: "", appState: st) != nil {
+                added += 1
+            }
+        }
+        if added > 0 {
+            st.showToast(
+                TroveL10n.f("trails.toast.added_assets", fallback: "已将 %d 项加入当前探索轨迹", added),
+                severity: .success
+            )
+        }
+    }
+
+    @objc private func ctxFindColorSimilar(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            let idx = n.uint32Value
+            if let st = appState, let iid = st.libHandle?.itemId(itemIdx: idx), !iid.isEmpty {
+                VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+            }
+            appState?.findColorSimilar(itemIdx: idx)
+        }
+    }
+
+    @objc private func ctxFindVisualSimilar(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            let idx = n.uint32Value
+            if let st = appState, let iid = st.libHandle?.itemId(itemIdx: idx), !iid.isEmpty {
+                VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+            }
+            appState?.findVisualSimilar(itemIdx: idx)
+        }
+    }
+
+    @objc private func ctxStartImagePlusText(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            appState?.startImagePlusTextSemanticSearch(itemIdx: n.uint32Value)
+        }
+    }
+
+    @objc private func ctxVisualRadarSimilar(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            appState?.findVisualRadarSimilar(itemIdx: n.uint32Value)
+        }
+    }
+
+    @objc private func ctxAddVisualRecipePos(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            _ = appState?.addItemToVisualRecipe(itemIdx: n.uint32Value, positive: true)
+        }
+    }
+
+    @objc private func ctxAddVisualRecipeNeg(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            _ = appState?.addItemToVisualRecipe(itemIdx: n.uint32Value, positive: false)
+        }
+    }
+
+    @objc private func ctxAddSelectedToVisualRecipePos() {
+        _ = appState?.addSelectedItemsToVisualRecipe(positive: true)
+    }
+
+    @objc private func ctxAddSelectedToVisualRecipeNeg() {
+        _ = appState?.addSelectedItemsToVisualRecipe(positive: false)
+    }
+
+    @objc private func ctxStartPainter(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            appState?.togglePainterSource(itemIdx: n.uint32Value)
+        }
     }
 
     @objc private func ctxQuickLook() { toggleQuickLook() }
@@ -1621,6 +1980,7 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     }
 
     @objc private func ctxTrash() { appState?.moveSelectedToTrash() }
+    @objc private func ctxSystemTrash() { appState?.promptMoveSelectedToSystemTrash() }
     @objc private func ctxRestore() { appState?.restoreSelectedFromTrash() }
 
     func canCopySelection() -> Bool {
@@ -1647,15 +2007,278 @@ final class NativeListTableHostView: NSView, NSTableViewDataSource, NSTableViewD
     func toggleQuickLook() {
         appState?.toggleQuickLook(owner: self)
     }
+
+    // MARK: - Virtual Asset & Rich Media Thumbnail Synthesis (Zero Blank Grey Boxes / Zero Dark-Mode White Paper Icons)
+
+    private func configurePreview(
+        _ cell: ListNameCellView,
+        item: ItemBrief,
+        itemIdx: UInt32,
+        isVirtual: Bool,
+        lib: TroveLibraryHandle
+    ) {
+        let itemId = item.id
+        let ext = item.ext
+        let domain = item.resolvedDomain
+        let revision = lastRev
+        let apply: @MainActor (NSImage?) -> Void = { [weak self, weak cell, weak lib] image in
+            guard let image, let lib, self?.appState?.libHandle === lib, self?.lastRev == revision,
+                  let cell, cell.representedItemId == itemId else { return }
+            cell.thumbView.image = image
+        }
+        let cache = AsyncThumbnailCache.shared
+        let isVideo = AssetTaxonomy.videoContainerExts.contains(ext.lowercased())
+        let usesPlaceholder = isVirtual || isVideo || domain == .motionVideo || domain == .audioSound || domain == .spatial3d
+        let hit: NSImage?
+        if isVirtual {
+            hit = cache.request(.virtual(itemId: itemId, library: lib.path, revision: revision), decode: {
+                let payload = TroveLibraryHandle.parsePayload(from: lib.itemDetailDict(itemIdx: itemIdx))
+                return Self.renderVirtualPayloadThumbnail(payload: payload, ext: ext, domain: domain)
+            }, completion: apply)
+        } else if isVideo, let video = lib.originalPath(itemIdx: itemIdx) {
+            let thumb = lib.thumbPath(itemIdx: itemIdx)
+            hit = cache.request(.video(itemId: itemId, path: video, poster: thumb), decode: {
+                // A supplied poster wins. Only extract a frame if the poster is unavailable.
+                if let thumb, thumb != video, let poster = MediaImageDecoder.loadNSImage(atPath: thumb, maxPixelSize: 96) {
+                    return poster
+                }
+                return Self.videoFrameThumbnail(path: video)
+            }, completion: apply)
+        } else if let path = lib.thumbPath(itemIdx: itemIdx) ?? lib.originalPath(itemIdx: itemIdx) {
+            hit = cache.requestThumbnail(
+                itemId: itemId, path: path, maxPixel: 96, fallbackToFileIcon: !usesPlaceholder, completion: apply
+            )
+        } else {
+            hit = nil
+        }
+        cell.thumbView.image = hit ?? (usesPlaceholder
+            ? Self.makeModalityPlaceholderTile(ext: ext, domain: domain, isVirtual: isVirtual) : nil)
+    }
+
+    private nonisolated static func videoFrameThumbnail(path: String) -> NSImage? {
+        guard ICloudPlatformService.isLocallyReadable(path: path) else { return nil }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 96, height: 96)
+        for time in [CMTime(seconds: 0.2, preferredTimescale: 600), .zero] {
+            if let frame = try? generator.copyCGImage(at: time, actualTime: nil) {
+                return NSImage(cgImage: frame, size: NSSize(width: 38, height: 38))
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func parseHexNSColor(_ hex: String) -> NSColor? {
+        let cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        guard cleaned.count == 6, let val = UInt32(cleaned, radix: 16) else { return nil }
+        let r = CGFloat((val >> 16) & 0xFF) / 255.0
+        let g = CGFloat((val >> 8) & 0xFF) / 255.0
+        let b = CGFloat(val & 0xFF) / 255.0
+        return NSColor(displayP3Red: r, green: g, blue: b, alpha: 1.0)
+    }
+
+    private nonisolated static func renderVirtualPayloadThumbnail(
+        payload: AssetPayloadRecord?,
+        ext: String,
+        domain: AssetDomain
+    ) -> NSImage {
+        let size = NSSize(width: 76, height: 76)
+        if let payload {
+            let swatches = payload.swatchHexColors.compactMap(parseHexNSColor)
+            if !swatches.isEmpty {
+                return NSImage(size: size, flipped: false) { rect in
+                    let clip = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+                    clip.addClip()
+                    let count = CGFloat(swatches.count)
+                    let stripeW = rect.width / max(1, count)
+                    for (idx, col) in swatches.enumerated() {
+                        col.setFill()
+                        let r = NSRect(x: CGFloat(idx) * stripeW, y: 0, width: stripeW + 1, height: rect.height)
+                        r.fill()
+                    }
+                    NSColor.black.withAlphaComponent(0.14).setStroke()
+                    clip.lineWidth = 1.5
+                    clip.stroke()
+                    return true
+                }
+            }
+
+            if payload.typedKind == .easingCurve, let pts = payload.easingControlPoints, pts.count == 4 {
+                return NSImage(size: size, flipped: false) { rect in
+                    let bg = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+                    NSColor(calibratedRed: 0.13, green: 0.16, blue: 0.24, alpha: 1.0).setFill()
+                    bg.fill()
+                    let pad: CGFloat = 14
+                    let w = rect.width - pad * 2
+                    let h = rect.height - pad * 2
+                    NSColor.white.withAlphaComponent(0.18).setStroke()
+                    let axis = NSBezierPath()
+                    axis.move(to: NSPoint(x: pad, y: pad))
+                    axis.line(to: NSPoint(x: pad + w, y: pad))
+                    axis.move(to: NSPoint(x: pad, y: pad))
+                    axis.line(to: NSPoint(x: pad, y: pad + h))
+                    axis.lineWidth = 1.5
+                    axis.stroke()
+                    let p0 = NSPoint(x: pad, y: pad)
+                    let p1 = NSPoint(x: pad + CGFloat(pts[0]) * w, y: pad + CGFloat(max(0, min(1.15, pts[1]))) * h)
+                    let p2 = NSPoint(x: pad + CGFloat(pts[2]) * w, y: pad + CGFloat(max(0, min(1.15, pts[3]))) * h)
+                    let p3 = NSPoint(x: pad + w, y: pad + h)
+                    let curve = NSBezierPath()
+                    curve.move(to: p0)
+                    curve.curve(to: p3, controlPoint1: p1, controlPoint2: p2)
+                    NSColor(calibratedRed: 0.32, green: 0.78, blue: 0.98, alpha: 1.0).setStroke()
+                    curve.lineWidth = 4.0
+                    curve.lineCapStyle = .round
+                    curve.stroke()
+                    return true
+                }
+            }
+
+            if payload.typedKind == .promptTemplate {
+                return makeBadgeCardImage(
+                    topColor: NSColor(calibratedRed: 0.25, green: 0.20, blue: 0.44, alpha: 1.0),
+                    bottomColor: NSColor(calibratedRed: 0.15, green: 0.13, blue: 0.28, alpha: 1.0),
+                    symbolName: "sparkles",
+                    tint: NSColor(calibratedRed: 0.76, green: 0.66, blue: 1.0, alpha: 1.0),
+                    tagText: "PROMPT"
+                )
+            }
+
+            if payload.typedKind == .markdownNote {
+                return makeBadgeCardImage(
+                    topColor: NSColor(calibratedRed: 0.14, green: 0.24, blue: 0.34, alpha: 1.0),
+                    bottomColor: NSColor(calibratedRed: 0.10, green: 0.17, blue: 0.25, alpha: 1.0),
+                    symbolName: "doc.text.fill",
+                    tint: NSColor(calibratedRed: 0.54, green: 0.80, blue: 0.98, alpha: 1.0),
+                    tagText: "NOTE"
+                )
+            }
+        }
+        return makeModalityPlaceholderTile(ext: ext, domain: domain, isVirtual: true)
+    }
+
+    private nonisolated static func makeModalityPlaceholderTile(
+        ext: String,
+        domain: AssetDomain,
+        isVirtual: Bool
+    ) -> NSImage {
+        let extUpper = ext.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let tag = extUpper.isEmpty ? (isVirtual ? "NOTE" : "FILE") : String(extUpper.prefix(5))
+        switch domain {
+        case .motionVideo:
+            return makeBadgeCardImage(
+                topColor: NSColor(calibratedRed: 0.23, green: 0.16, blue: 0.34, alpha: 1.0),
+                bottomColor: NSColor(calibratedRed: 0.14, green: 0.10, blue: 0.22, alpha: 1.0),
+                symbolName: "film.fill",
+                tint: NSColor(calibratedRed: 0.78, green: 0.60, blue: 1.0, alpha: 1.0),
+                tagText: tag
+            )
+        case .audioSound:
+            return makeBadgeCardImage(
+                topColor: NSColor(calibratedRed: 0.34, green: 0.14, blue: 0.24, alpha: 1.0),
+                bottomColor: NSColor(calibratedRed: 0.20, green: 0.09, blue: 0.15, alpha: 1.0),
+                symbolName: "waveform",
+                tint: NSColor(calibratedRed: 1.0, green: 0.56, blue: 0.74, alpha: 1.0),
+                tagText: tag
+            )
+        case .spatial3d:
+            return makeBadgeCardImage(
+                topColor: NSColor(calibratedRed: 0.12, green: 0.25, blue: 0.28, alpha: 1.0),
+                bottomColor: NSColor(calibratedRed: 0.08, green: 0.16, blue: 0.19, alpha: 1.0),
+                symbolName: "cube.transparent.fill",
+                tint: NSColor(calibratedRed: 0.44, green: 0.90, blue: 0.86, alpha: 1.0),
+                tagText: tag
+            )
+        default:
+            if extUpper == "MD" {
+                return makeBadgeCardImage(
+                    topColor: NSColor(calibratedRed: 0.14, green: 0.24, blue: 0.34, alpha: 1.0),
+                    bottomColor: NSColor(calibratedRed: 0.10, green: 0.17, blue: 0.25, alpha: 1.0),
+                    symbolName: "doc.text.fill",
+                    tint: NSColor(calibratedRed: 0.54, green: 0.80, blue: 0.98, alpha: 1.0),
+                    tagText: "MD"
+                )
+            }
+            return makeBadgeCardImage(
+                topColor: NSColor(calibratedRed: 0.20, green: 0.22, blue: 0.26, alpha: 1.0),
+                bottomColor: NSColor(calibratedRed: 0.14, green: 0.15, blue: 0.18, alpha: 1.0),
+                symbolName: isVirtual ? "paintpalette.fill" : "doc.fill",
+                tint: NSColor(calibratedRed: 0.78, green: 0.82, blue: 0.88, alpha: 1.0),
+                tagText: tag
+            )
+        }
+    }
+
+    private nonisolated static func makeBadgeCardImage(
+        topColor: NSColor,
+        bottomColor: NSColor,
+        symbolName: String,
+        tint: NSColor,
+        tagText: String
+    ) -> NSImage {
+        let size = NSSize(width: 76, height: 76)
+        return NSImage(size: size, flipped: false) { rect in
+            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+            if let grad = NSGradient(starting: topColor, ending: bottomColor) {
+                grad.draw(in: path, angle: -90)
+            } else {
+                topColor.setFill()
+                path.fill()
+            }
+            if let sym = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 24, weight: .medium)
+                    .applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
+                let configured = sym.withSymbolConfiguration(cfg) ?? sym
+                let symSize = configured.size
+                let targetRect = NSRect(
+                    x: (rect.width - symSize.width) * 0.5,
+                    y: rect.height * 0.42 - symSize.height * 0.35,
+                    width: symSize.width,
+                    height: symSize.height
+                )
+                configured.draw(in: targetRect)
+            }
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 13, weight: .bold),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.84),
+            ]
+            let attrStr = NSAttributedString(string: tagText, attributes: attrs)
+            let strSize = attrStr.size()
+            attrStr.draw(at: NSPoint(x: (rect.width - strSize.width) * 0.5, y: 8))
+            return true
+        }
+    }
 }
 
 struct NativeListTableRepresentable: NSViewRepresentable {
     let appState: AppState
+    @ObservedObject private var searchDSL: SearchDSLStore
+    @ObservedObject private var cloudSync: CloudSyncStore
+    @ObservedObject private var cloudHydration: ICloudHydrationManager
     var topContentInset: CGFloat
     var floatingTopExtra: CGFloat = 0
     var floatingBottomExtra: CGFloat = 0
     var layoutRevision: UInt64
     var selection: Set<UInt32>
+
+    init(
+        appState: AppState,
+        topContentInset: CGFloat,
+        floatingTopExtra: CGFloat = 0,
+        floatingBottomExtra: CGFloat = 0,
+        layoutRevision: UInt64,
+        selection: Set<UInt32>
+    ) {
+        self.appState = appState
+        self._searchDSL = ObservedObject(wrappedValue: appState.searchDSL)
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
+        self._cloudHydration = ObservedObject(wrappedValue: appState.cloudHydration)
+        self.topContentInset = topContentInset
+        self.floatingTopExtra = floatingTopExtra
+        self.floatingBottomExtra = floatingBottomExtra
+        self.layoutRevision = layoutRevision
+        self.selection = selection
+    }
 
     final class Coordinator {
         var lastTopInset: CGFloat = -1
@@ -1685,10 +2308,10 @@ struct NativeListTableRepresentable: NSViewRepresentable {
         context.coordinator.lastMetaRevision = appState.extendedMeta.revision
         context.coordinator.lastSortKey = appState.sortKey
         context.coordinator.lastCloudStamp = (
-            appState.isICloudLibrary,
+            appState.supportsCloudHydration,
             appState.cloudItemResidencyById.count,
             appState.cloudOnlyCount,
-            appState.cloudHydration.activeItemIds.count
+            cloudHydration.activeItemIds.count
         )
         context.coordinator.lastSelection = selection
         v.syncState()
@@ -1696,6 +2319,9 @@ struct NativeListTableRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NativeListTableHostView, context: Context) {
+        if appState.listView !== nsView {
+            appState.listView = nsView
+        }
         let c = context.coordinator
         var needsSync = false
         if abs(c.lastTopInset - topContentInset) > 0.5 {
@@ -1723,10 +2349,10 @@ struct NativeListTableRepresentable: NSViewRepresentable {
             needsSync = true
         }
         let curCloudStamp = (
-            appState.isICloudLibrary,
+            appState.supportsCloudHydration,
             appState.cloudItemResidencyById.count,
             appState.cloudOnlyCount,
-            appState.cloudHydration.activeItemIds.count
+            cloudHydration.activeItemIds.count
         )
         if c.lastCloudStamp != curCloudStamp {
             c.lastCloudStamp = curCloudStamp

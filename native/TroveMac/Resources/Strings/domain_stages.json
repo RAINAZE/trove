@@ -1,0 +1,3162 @@
+{
+  "archive.compressed_ratio": {
+    "en": " · Compressed %1$@ (-%2$lld%%)",
+    "zh-Hans": " · 压缩后 %1$@ (-%2$lld%%)"
+  },
+  "archive.copied_path_toast": {
+    "en": "Copied archive entry path",
+    "zh-Hans": "已复制归档内路径"
+  },
+  "archive.copied_preview_toast": {
+    "en": "Copied text preview",
+    "zh-Hans": "已复制文本预览"
+  },
+  "archive.copy_path_help": {
+    "en": "Copy archive entry path",
+    "zh-Hans": "复制归档内路径"
+  },
+  "archive.copy_preview_help": {
+    "en": "Copy text preview",
+    "zh-Hans": "复制文本预览内容"
+  },
+  "audio.ai.batch.done": {
+    "en": "Batch transcription complete: %lld transcribed, %lld reused from cache (indexed in FTS5)",
+    "zh-Hans": "批量语音转写完成：新增 %lld 项，复用缓存 %lld 项（时间码已写入全文索引）"
+  },
+  "audio.ai.batch.none_eligible": {
+    "en": "No transcribable local audio or video files in selection",
+    "zh-Hans": "所选素材中没有可转写的本地音视频文件"
+  },
+  "audio.ai.batch.none_privacy": {
+    "en": "Selected media is protected by privacy rules or unavailable locally",
+    "zh-Hans": "所选音视频受隐私规则保护或无本地文件，未启动批量转写"
+  },
+  "audio.ai.batch.paused": {
+    "en": "Paused batch transcription (%lld completed)",
+    "zh-Hans": "已暂停批量转写（已完成 %lld 项）"
+  },
+  "audio.ai.copy_transcript": {
+    "en": "Copy Transcript",
+    "zh-Hans": "复制全文"
+  },
+  "audio.ai.indexed_toast": {
+    "en": "Transcript and sound tags added to full-text search",
+    "zh-Hans": "语音转写与声音标签已写入全文检索"
+  },
+  "audio.ai.jump_to_seg": {
+    "en": "Click to jump to %@ and play",
+    "zh-Hans": "点按跳转至 %@ 播放"
+  },
+  "audio.ai.locale.auto": {
+    "en": "Auto",
+    "zh-Hans": "自动"
+  },
+  "audio.ai.locale.en": {
+    "en": "English",
+    "zh-Hans": "English"
+  },
+  "audio.ai.locale.ja": {
+    "en": "日本語",
+    "zh-Hans": "日本語"
+  },
+  "audio.ai.locale.ko": {
+    "en": "한국어",
+    "zh-Hans": "한국어"
+  },
+  "audio.ai.locale.zh": {
+    "en": "Simplified Chinese",
+    "zh-Hans": "简体中文"
+  },
+  "audio.ai.locale_tip": {
+    "en": "Select on-device speech recognition language",
+    "zh-Hans": "选择端侧语音识别语言"
+  },
+  "audio.ai.no_speech": {
+    "en": "No speech segments detected (may be instrumental/SFX or offline speech model unavailable)",
+    "zh-Hans": "未识别到可转写语音词段（可能为纯音效/器乐，或当前语言尚未下载系统离线语音包）"
+  },
+  "audio.ai.privacy_locked": {
+    "en": "AI Indexing Disabled",
+    "zh-Hans": "AI 索引已禁止"
+  },
+  "audio.ai.privacy_locked_tip": {
+    "en": "AI indexing is disabled for this asset or folder (ai_indexing_allowed = 0)",
+    "zh-Hans": "该素材或所在文件夹已禁用 AI 索引（ai_indexing_allowed = 0）"
+  },
+  "audio.ai.status.cloud_or_missing": {
+    "en": "Original file is missing or cloud-only. Download before transcribing.",
+    "zh-Hans": "原文件缺失或仅存于云端，请先下载后再转写"
+  },
+  "audio.ai.status.empty_speech": {
+    "en": "No speech detected (may be SFX or instrumental).",
+    "zh-Hans": "未检测到可转写语音（可能为纯音效或器乐）"
+  },
+  "audio.ai.status.intel_on_device_unsupported": {
+    "en": "Apple's on-device Speech Recognition requires Apple Silicon (M1 or later) and is not available on Intel Macs. Local SoundAnalysis acoustic tagging remains available.",
+    "zh-Hans": "Apple 端侧离线语音识别需要 Apple 芯片（M1 及以上），Intel Mac 暂不支持离线语音转写（本地声学标签分析仍可正常使用）。"
+  },
+  "audio.ai.status.offline_model_missing": {
+    "en": "Offline speech model for %@ is not installed. Download it in macOS Dictation Settings.",
+    "zh-Hans": "当前语言（%@）尚未下载系统端侧离线语音包，请在 macOS 听写设置中下载"
+  },
+  "audio.ai.status.permission_denied": {
+    "en": "Speech Recognition permission denied. Enable Trove in System Settings → Privacy & Security → Speech Recognition.",
+    "zh-Hans": "未获得 macOS 语音识别权限，请在「系统设置 → 隐私与安全性 → 语音识别」中允许 Trove"
+  },
+  "audio.ai.status.timeout": {
+    "en": "On-device transcription timed out (exceeded 120s limit).",
+    "zh-Hans": "端侧语音转写超时（超过 120 秒限制）"
+  },
+  "audio.ai.status.unsupported": {
+    "en": "On-device speech recognition does not support this audio file: %@",
+    "zh-Hans": "端侧语音识别不支持此音频文件：%@"
+  },
+  "audio.ai.transcribe_btn": {
+    "en": "Transcribe On-Device",
+    "zh-Hans": "端侧语音转写"
+  },
+  "audio.ai.transcribe_tip": {
+    "en": "100% local Apple Speech + SoundAnalysis — zero cloud upload",
+    "zh-Hans": "100% 本地 Apple Speech + SoundAnalysis 离线转写，绝不上传云端"
+  },
+  "audio.ai.transcribing": {
+    "en": "Transcribing On-Device…",
+    "zh-Hans": "端侧识别中…"
+  },
+  "audio.ai.transcript_title": {
+    "en": "On-Device Speech & Sound Analysis",
+    "zh-Hans": "端侧语音转写与声学分析"
+  },
+  "audio.dock.a11y": {
+    "en": "Global Ambient Audio Dock",
+    "zh-Hans": "全局音频试听台"
+  },
+  "audio.dock.clear_io": {
+    "en": "Clear I..O Selection",
+    "zh-Hans": "清除 I..O 选区"
+  },
+  "audio.dock.close": {
+    "en": "Stop & Close Audition Dock",
+    "zh-Hans": "停止试听并关闭试听台"
+  },
+  "audio.dock.dismiss_error": {
+    "en": "Dismiss Error",
+    "zh-Hans": "关闭错误提示"
+  },
+  "audio.dock.drag_slice_tip": {
+    "en": "Drag slice to export lossless WAV (zero directory pollution)",
+    "zh-Hans": "拖拽此切片直接导出无损 WAV（不污染原位目录）"
+  },
+  "audio.dock.loop": {
+    "en": "Seamless Loop (L)",
+    "zh-Hans": "无缝循环 (L)"
+  },
+  "audio.dock.mute": {
+    "en": "Mute",
+    "zh-Hans": "静音"
+  },
+  "audio.dock.open_stage": {
+    "en": "Open Full Audio Studio Stage",
+    "zh-Hans": "打开完整声音舞台"
+  },
+  "audio.dock.pause": {
+    "en": "Pause",
+    "zh-Hans": "暂停"
+  },
+  "audio.dock.play": {
+    "en": "Play",
+    "zh-Hans": "播放"
+  },
+  "audio.dock.rate": {
+    "en": "Playback Speed",
+    "zh-Hans": "播放倍速"
+  },
+  "audio.dock.set_in": {
+    "en": "Set In Point (I)",
+    "zh-Hans": "设置入点 (I)"
+  },
+  "audio.dock.set_out": {
+    "en": "Set Out Point (O)",
+    "zh-Hans": "设置出点 (O)"
+  },
+  "audio.dock.stems_badge": {
+    "en": "%d Stems",
+    "zh-Hans": "%d 轨"
+  },
+  "audio.dock.stems_tip": {
+    "en": "Multi-Track Stem Solo / Mute Mixer",
+    "zh-Hans": "多轨 Stem 静音 / 独奏调音"
+  },
+  "audio.dock.unmute": {
+    "en": "Unmute",
+    "zh-Hans": "取消静音"
+  },
+  "audio.dock.volume_tip": {
+    "en": "Volume & Mute",
+    "zh-Hans": "音量调节与静音"
+  },
+  "audio.error.cloud_only": {
+    "en": "Audio is stored in iCloud only; download original first: %@",
+    "zh-Hans": "音频文件仅存于云端，请先下载原文件：%@"
+  },
+  "audio.error.dismiss_help": {
+    "en": "Dismiss error notice",
+    "zh-Hans": "关闭错误提示"
+  },
+  "audio.error.export_failed": {
+    "en": "Lossless WAV slice export failed: %@",
+    "zh-Hans": "无损 WAV 切片导出失败：%@"
+  },
+  "audio.error.file_missing": {
+    "en": "Audio file not found: %@",
+    "zh-Hans": "音频文件不存在：%@"
+  },
+  "audio.error.invalid_region": {
+    "en": "Invalid slice range: %.2fs .. %.2fs",
+    "zh-Hans": "无效的切片区间：%.2fs .. %.2fs"
+  },
+  "audio.error.no_active": {
+    "en": "No audio asset is currently active",
+    "zh-Hans": "当前没有正在试听的音频资产"
+  },
+  "audio.error.unsupported_format": {
+    "en": "Unsupported audio format or corrupted file: %@",
+    "zh-Hans": "暂不支持此音频格式或文件已损坏：%@"
+  },
+  "audio.harmonic.audition": {
+    "en": "Audition",
+    "zh-Hans": "试听"
+  },
+  "audio.harmonic.empty": {
+    "en": "No harmonically compatible tracks (BPM ±6% or Camelot ±1 / relative key) found in this library",
+    "zh-Hans": "当前库中未找到 BPM ±6% 或 Camelot ±1 / 同调兼容音频"
+  },
+  "audio.harmonic.no_meta": {
+    "en": "This audio asset has no BPM, Camelot key, or UCS metadata yet; compatible matches will appear after acoustic scanning",
+    "zh-Hans": "当前音频缺少 BPM / Camelot 调性 / UCS 标签，完成声学扫描后将自动推荐兼容曲目"
+  },
+  "audio.harmonic.open_ab": {
+    "en": "A/B Loudness Compare",
+    "zh-Hans": "A/B 等响度比稿"
+  },
+  "audio.harmonic.relative_ring": {
+    "en": "Relative Key",
+    "zh-Hans": "内外圈同调"
+  },
+  "audio.harmonic.same_key": {
+    "en": "Same Key",
+    "zh-Hans": "同调"
+  },
+  "audio.harmonic.strip_title": {
+    "en": "Harmonic Matches (BPM ±6% · Camelot ±1 / Relative · UCS)",
+    "zh-Hans": "谐波兼容推荐 (BPM ±6% · Camelot ±1 / 内外圈 · UCS)"
+  },
+  "audio.hover.cloud_only": {
+    "en": "Cloud Only · Click to Download",
+    "zh-Hans": "仅云端 · 点按下载"
+  },
+  "audio.hover.missing_file": {
+    "en": "Original Missing",
+    "zh-Hans": "原文件缺失"
+  },
+  "audio.hover.no_output_device": {
+    "en": "No Audio Output Device",
+    "zh-Hans": "无可用音频输出设备"
+  },
+  "audio.hover.unsupported": {
+    "en": "Unsupported Audio Format",
+    "zh-Hans": "暂不支持此音频格式"
+  },
+  "audio.hover.unsupported_wma": {
+    "en": "Live Preview Unsupported · WMA",
+    "zh-Hans": "不支持实时预览 · WMA"
+  },
+  "audio.lens.bpm_help": {
+    "en": "Filter audio by BPM tempo range",
+    "zh-Hans": "按 BPM 速度区间快速筛选音频"
+  },
+  "audio.lens.hover_audition": {
+    "en": "Hover Audition",
+    "zh-Hans": "悬停试听"
+  },
+  "audio.lens.hover_audition_help": {
+    "en": "Turn hover audio audition on or off",
+    "zh-Hans": "开启或关闭悬停音频快速试听"
+  },
+  "audio.lens.loop": {
+    "en": "Loop",
+    "zh-Hans": "循环"
+  },
+  "audio.lens.loop_help": {
+    "en": "Turn loop playback on or off for audio audition",
+    "zh-Hans": "开启或关闭音频试听循环播放"
+  },
+  "audio.lens.stems_help": {
+    "en": "Show only audio with multitrack stems",
+    "zh-Hans": "仅显示包含多轨分轨的音频"
+  },
+  "audio.stage.drag_wav": {
+    "en": "Drag WAV (%.1fs)",
+    "zh-Hans": "拖出 WAV (%.1fs)"
+  },
+  "audio.stage.hover_time": {
+    "en": "Cursor %@ · Drag to select I..O slice",
+    "zh-Hans": "光标 %@ · 拖动可框选 I..O 切片"
+  },
+  "audio.stage.loading_wave": {
+    "en": "Extracting 144-bar audio waveform…",
+    "zh-Hans": "正在提取 144-bar 真实波形…"
+  },
+  "audio.stage.set_in": {
+    "en": "Set In (I)",
+    "zh-Hans": "设入点 I"
+  },
+  "audio.stage.set_out": {
+    "en": "Set Out (O)",
+    "zh-Hans": "设出点 O"
+  },
+  "audio.stage.stems_pill": {
+    "en": "STEM·%d",
+    "zh-Hans": "STEM·%d"
+  },
+  "audio.stage.wave_hint": {
+    "en": "Click to seek · Drag I..O selection to export lossless WAV",
+    "zh-Hans": "点按跳转 · 拖拽框选 I..O 选区并直接拖出无损 WAV"
+  },
+  "audio.stems.gain_tip": {
+    "en": "Stem Gain",
+    "zh-Hans": "音轨增益"
+  },
+  "audio.stems.mixer_title": {
+    "en": "Multi-Track Stem Mixer",
+    "zh-Hans": "多轨 Stem 调音台"
+  },
+  "audio.stems.mute_tip": {
+    "en": "Mute Track",
+    "zh-Hans": "静音此音轨 (Mute)"
+  },
+  "audio.stems.solo_tip": {
+    "en": "Solo Track",
+    "zh-Hans": "独奏此音轨 (Solo)"
+  },
+  "audio.stems.tracks_count": {
+    "en": "%d Synced Stems",
+    "zh-Hans": "%d 轨同步混音"
+  },
+  "audio.stems.unavailable": {
+    "en": "File missing or cloud-only",
+    "zh-Hans": "文件缺失或仅存于云端"
+  },
+  "audio.strip.col.duration": {
+    "en": "Duration",
+    "zh-Hans": "时长"
+  },
+  "audio.strip.col.key": {
+    "en": "Key",
+    "zh-Hans": "调性"
+  },
+  "audio.strip.col.name": {
+    "en": "Name",
+    "zh-Hans": "名称"
+  },
+  "audio.strip.col.ucs": {
+    "en": "UCS Category",
+    "zh-Hans": "UCS 分类"
+  },
+  "audio.strip.col.waveform": {
+    "en": "Waveform (Drag I..O to export WAV)",
+    "zh-Hans": "波形 (拖选 I..O 可直接拖出 WAV)"
+  },
+  "audio.strip.ctx.audition": {
+    "en": "Audition Now",
+    "zh-Hans": "立即试听"
+  },
+  "audio.strip.ctx.compare_ab": {
+    "en": "Equal-Loudness A/B Compare (LUFS Matched)",
+    "zh-Hans": "等响度 A/B 对比 (LUFS 自动补偿)"
+  },
+  "audio.strip.ctx.copy_paths": {
+    "en": "Copy File Path",
+    "zh-Hans": "复制文件路径"
+  },
+  "audio.strip.ctx.open_stage": {
+    "en": "Open in Audio Studio",
+    "zh-Hans": "在声音舞台中打开"
+  },
+  "audio.strip.ctx.reveal": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "audio.strip.drag_slice_badge": {
+    "en": "%.1fs Drag",
+    "zh-Hans": "%.1fs 拖出"
+  },
+  "audio.strip.missing": {
+    "en": "Original Missing",
+    "zh-Hans": "原文件缺失"
+  },
+  "audio.transport.back_5s": {
+    "en": "Back 5 seconds",
+    "zh-Hans": "后退 5 秒"
+  },
+  "audio.transport.forward_5s": {
+    "en": "Forward 5 seconds",
+    "zh-Hans": "前进 5 秒"
+  },
+  "book.cbr.unsupported_detail": {
+    "en": "This .cbr file uses the proprietary RAR archive format. The built-in reader supports ZIP / CBZ — open it with Quick Look or an external comic reader, or repackage as .cbz.",
+    "zh-Hans": "此 .cbr 文件使用专有 RAR 压缩格式，内置画册阅读器支持 ZIP / CBZ。可使用快速查看或外部漫画阅读器打开，或转换为 .cbz。"
+  },
+  "book.cbr.unsupported_title": {
+    "en": "RAR Comic Archives (.cbr) Not Natively Supported",
+    "zh-Hans": "暂不支持 RAR 压缩漫画 (.cbr)"
+  },
+  "book.cover_solo": {
+    "en": "Solo Cover",
+    "zh-Hans": "封面单页"
+  },
+  "book.cover_solo_help": {
+    "en": "Display page 1 as a standalone cover in 2-up spread mode",
+    "zh-Hans": "双页跨页时第 1 页作为独立封面显示"
+  },
+  "book.csv.empty": {
+    "en": "Spreadsheet file is empty or uses an unsupported encoding",
+    "zh-Hans": "表格文件为空或编码不受支持"
+  },
+  "book.csv.truncated": {
+    "en": "Previewing first 500 rows / 64 columns for responsiveness",
+    "zh-Hans": "仅预览前 500 行 / 64 列以保持流畅"
+  },
+  "book.epub.drm_algo": {
+    "en": "DRM-encrypted EPUB content detected (%@). Please open with an authorized reader.",
+    "zh-Hans": "检测到受 DRM 加密保护的电子书内容（%@），请使用授权阅读器打开"
+  },
+  "book.epub.drm_detected": {
+    "en": "DRM-protected eBook detected (Apple FairPlay / Adobe ADEPT) and cannot be decrypted.",
+    "zh-Hans": "检测到受 DRM 保护的电子书（Apple FairPlay / Adobe ADEPT），无法直接解密渲染"
+  },
+  "book.epub.drm_title": {
+    "en": "DRM-Protected eBook",
+    "zh-Hans": "受 DRM 保护的电子书"
+  },
+  "book.epub.theme_help": {
+    "en": "Switch reading theme (Light, Sepia, or Dark)",
+    "zh-Hans": "切换电子书阅读主题（亮色 / 护眼 / 深色）"
+  },
+  "book.excerpt_help": {
+    "en": "Render current page as a Display P3 image into Moodboard with a bidirectional book_excerpt jump link",
+    "zh-Hans": "将当前页渲染为 Display P3 图片加入情绪板，并建立 book_excerpt 双向回跳链接"
+  },
+  "book.excerpt_moodboard": {
+    "en": "Excerpt to Moodboard",
+    "zh-Hans": "摘录到情绪板"
+  },
+  "book.excerpt_page_n": {
+    "en": "Excerpt Page %d to Moodboard",
+    "zh-Hans": "摘录第 %d 页到情绪板"
+  },
+  "book.excerpt_render_failed": {
+    "en": "Failed to render page excerpt image",
+    "zh-Hans": "渲染本页摘录图失败"
+  },
+  "book.excerpt_save_failed": {
+    "en": "Failed to save excerpt page to Moodboard",
+    "zh-Hans": "保存摘录页到情绪板失败"
+  },
+  "book.excerpt_saved": {
+    "en": "Excerpted page %d to Moodboard (bidirectional jump-back linked)",
+    "zh-Hans": "已摘录第 %d 页到情绪板（支持双向回跳原书）"
+  },
+  "book.loading": {
+    "en": "Loading Artbook / eBook…",
+    "zh-Hans": "正在加载画册 / 电子书…"
+  },
+  "book.ltr": {
+    "en": "LTR",
+    "zh-Hans": "左→右"
+  },
+  "book.next_page": {
+    "en": "Next Page",
+    "zh-Hans": "下一页"
+  },
+  "book.parse_failed": {
+    "en": "Unable to parse document content",
+    "zh-Hans": "无法解析该文档内容"
+  },
+  "book.pdf.locked_subtitle": {
+    "en": "Enter the document password to preview pages and table of contents",
+    "zh-Hans": "输入文档密码以在只读画册视图中预览页面与目录"
+  },
+  "book.pdf.locked_title": {
+    "en": "This PDF Is Password-Protected",
+    "zh-Hans": "该 PDF 已设置密码保护"
+  },
+  "book.pdf.parse_failed": {
+    "en": "Unable to open or parse PDF document",
+    "zh-Hans": "无法打开或解析 PDF 文档"
+  },
+  "book.pdf.password_placeholder": {
+    "en": "Enter PDF password…",
+    "zh-Hans": "输入 PDF 密码…"
+  },
+  "book.pdf.unlock_btn": {
+    "en": "Unlock",
+    "zh-Hans": "解锁"
+  },
+  "book.pdf.wrong_password": {
+    "en": "Incorrect password. Please try again.",
+    "zh-Hans": "密码不正确，请重试"
+  },
+  "book.prev_page": {
+    "en": "Previous Page",
+    "zh-Hans": "上一页"
+  },
+  "book.rtf.parse_failed": {
+    "en": "Unable to parse RTF document",
+    "zh-Hans": "无法解析该 RTF 富文本文档"
+  },
+  "book.rtl": {
+    "en": "RTL",
+    "zh-Hans": "右→左"
+  },
+  "book.rtl_help": {
+    "en": "Toggle right-to-left reading direction for manga / RTL books",
+    "zh-Hans": "切换日漫 / 阿拉伯语从右到左阅读方向"
+  },
+  "book.search_not_found": {
+    "en": "No matches for \"%@\" in document",
+    "zh-Hans": "未在文档中找到「%@」"
+  },
+  "book.search_placeholder": {
+    "en": "Search in book…",
+    "zh-Hans": "页内搜索关键词…"
+  },
+  "book.spread_one_up": {
+    "en": "Single Page",
+    "zh-Hans": "单页视图"
+  },
+  "book.spread_two_up": {
+    "en": "2-Up Spread",
+    "zh-Hans": "双页跨页"
+  },
+  "book.theme.dark": {
+    "en": "Dark",
+    "zh-Hans": "深色"
+  },
+  "book.theme.light": {
+    "en": "Light",
+    "zh-Hans": "亮色"
+  },
+  "book.theme.sepia": {
+    "en": "Sepia",
+    "zh-Hans": "护眼"
+  },
+  "book.toc_count": {
+    "en": "Contents (%d)",
+    "zh-Hans": "目录 (%d)"
+  },
+  "book.zoom_reset": {
+    "en": "Reset zoom to 100%",
+    "zh-Hans": "重置缩放至 100%"
+  },
+  "code.copy": {
+    "en": "Copy Code",
+    "zh-Hans": "复制代码"
+  },
+  "code.css_blocks": {
+    "en": "%d rules",
+    "zh-Hans": "%d 规则块"
+  },
+  "code.css_colors_count": {
+    "en": "Extracted Palette (%d)",
+    "zh-Hans": "提取色板 (%d)"
+  },
+  "code.css_inspector": {
+    "en": "Style Tokens",
+    "zh-Hans": "样式令牌解析"
+  },
+  "code.css_inspector_title": {
+    "en": "CSS Style Tokens",
+    "zh-Hans": "CSS 样式令牌解析"
+  },
+  "code.css_metrics_count": {
+    "en": "Type / Spacing / Radius (%d)",
+    "zh-Hans": "字号 / 间距 / 圆角 (%d)"
+  },
+  "code.css_no_tokens": {
+    "en": "No CSS variables (--*), color values, or spacing/type declarations found",
+    "zh-Hans": "未检测到 CSS 变量（--*）、色值或间距/字号声明"
+  },
+  "code.css_vars_count": {
+    "en": "CSS Custom Properties (%d)",
+    "zh-Hans": "CSS 自定义属性 (%d)"
+  },
+  "code.edit_help": {
+    "en": "Edit inline code snippet",
+    "zh-Hans": "编辑内联代码片段"
+  },
+  "code.edit_hint": {
+    "en": "Editing inline code snippet",
+    "zh-Hans": "正在编辑内联代码片段"
+  },
+  "code.empty_html_preview": {
+    "en": "HTML content is empty. Edit and save to preview in the offline sandbox.",
+    "zh-Hans": "HTML 内容为空，编辑并保存后将自动在离线沙箱渲染"
+  },
+  "code.find_help": {
+    "en": "Find in Code (⌘F)",
+    "zh-Hans": "在代码内搜索 (⌘F)"
+  },
+  "code.find_next": {
+    "en": "Next Match",
+    "zh-Hans": "下一处匹配"
+  },
+  "code.find_placeholder": {
+    "en": "Find in code…",
+    "zh-Hans": "搜索代码内容…"
+  },
+  "code.find_prev": {
+    "en": "Previous Match",
+    "zh-Hans": "上一处匹配"
+  },
+  "code.hide_preview": {
+    "en": "Hide Split Preview",
+    "zh-Hans": "隐藏分屏预览"
+  },
+  "code.json_format": {
+    "en": "Format JSON",
+    "zh-Hans": "格式化 JSON"
+  },
+  "code.json_format_help": {
+    "en": "Prettify minified JSON or JSONC",
+    "zh-Hans": "一键美化压缩的 JSON/JSONC"
+  },
+  "code.json_invalid": {
+    "en": "Couldn’t parse JSON. Check the syntax.",
+    "zh-Hans": "JSON 解析失败，请检查语法"
+  },
+  "code.json_raw": {
+    "en": "Raw JSON",
+    "zh-Hans": "原始 JSON"
+  },
+  "code.line_count": {
+    "en": "%d lines",
+    "zh-Hans": "%d 行"
+  },
+  "code.load_more": {
+    "en": "Load More (+2,000 lines)",
+    "zh-Hans": "加载更多 (+2000 行)"
+  },
+  "code.offline_preview": {
+    "en": "Offline Safe Preview",
+    "zh-Hans": "禁网安全预览"
+  },
+  "code.preparing_sandbox": {
+    "en": "Preparing safe sandbox…",
+    "zh-Hans": "准备安全沙箱…"
+  },
+  "code.sandbox_preview": {
+    "en": "Safe Sandbox Preview",
+    "zh-Hans": "安全沙箱预览"
+  },
+  "code.saved": {
+    "en": "Code snippet saved",
+    "zh-Hans": "代码片段已保存"
+  },
+  "code.show_preview": {
+    "en": "Show Split Preview",
+    "zh-Hans": "开启分屏预览"
+  },
+  "code.svg_raster_failed": {
+    "en": "SVG passed sanitization, but system rasterization failed (unsupported filter or malformed path)",
+    "zh-Hans": "SVG 已通过安全净化，但系统光栅化渲染失败（可能包含不支持的滤镜或畸形路径）"
+  },
+  "code.svg_rejected": {
+    "en": "SVGSanitizer blocked unsafe elements (scripts / XXE / external references)",
+    "zh-Hans": "SVGSanitizer 已拦截不安全节点（脚本 / XXE / 外部引用）"
+  },
+  "code.svg_sanitizing": {
+    "en": "Sanitizing & rasterizing SVG…",
+    "zh-Hans": "SVGSanitizer 净化渲染中…"
+  },
+  "code.truncated_banner": {
+    "en": "Showing first %d of %d lines for smooth scrolling",
+    "zh-Hans": "当前仅显示前 %d / %d 行以保持流畅"
+  },
+  "code.wrap_help": {
+    "en": "Toggle Line Wrap",
+    "zh-Hans": "切换自动换行"
+  },
+  "font.action.activate_session": {
+    "en": "Activate Temporarily",
+    "zh-Hans": "临时激活字体"
+  },
+  "font.action.activate_temp": {
+    "en": "Activate Temp",
+    "zh-Hans": "一键临时激活"
+  },
+  "font.action.activate_tooltip": {
+    "en": "Zero-copy macOS session activation — automatically unregistered when Trove quits",
+    "zh-Hans": "零拷贝在 macOS 当前会话临时注册，退出 Trove 自动卸载"
+  },
+  "font.action.copy_css": {
+    "en": "Copy @font-face",
+    "zh-Hans": "复制 @font-face"
+  },
+  "font.action.copy_css_family": {
+    "en": "Copy Full Family @font-face (%d Styles)",
+    "zh-Hans": "复制完整字族 @font-face（%d 个字重）"
+  },
+  "font.action.copy_css_fontface": {
+    "en": "Copy @font-face",
+    "zh-Hans": "复制 @font-face"
+  },
+  "font.action.copy_css_single": {
+    "en": "Copy Current Style @font-face",
+    "zh-Hans": "复制当前字重 @font-face"
+  },
+  "font.action.deactivate_session": {
+    "en": "Deactivate",
+    "zh-Hans": "停用字体"
+  },
+  "font.action.deactivate_temp": {
+    "en": "Activated",
+    "zh-Hans": "已临时激活"
+  },
+  "font.activation.err.already_system_installed": {
+    "en": "This font is already installed in macOS and ready to use in external apps",
+    "zh-Hans": "该字体已在 macOS 系统中安装，可直接于外部应用使用"
+  },
+  "font.activation.err.empty_asset_id": {
+    "en": "Font asset identifier is empty and cannot be activated",
+    "zh-Hans": "字体资产标识为空，无法激活"
+  },
+  "font.activation.err.no_valid_files": {
+    "en": "No valid local font files found to activate",
+    "zh-Hans": "未找到可激活的本地字体文件"
+  },
+  "font.activation.err.registration_failed": {
+    "en": "Failed to activate font \"%@\": %@",
+    "zh-Hans": "激活字体「%@」失败：%@"
+  },
+  "font.activation.err.unsupported_format": {
+    "en": "Format (.%@) does not support macOS session activation (TTF/OTF/TTC/OTC/DFONT only)",
+    "zh-Hans": "当前格式（.%@）不支持 macOS 系统会话激活（仅支持 TTF/OTF/TTC/OTC/DFONT）"
+  },
+  "font.badge.cjk": {
+    "en": "CJK",
+    "zh-Hans": "中日韩"
+  },
+  "font.badge.commercial_ok": {
+    "en": "Commercial OK",
+    "zh-Hans": "可商用"
+  },
+  "font.badge.system_installed": {
+    "en": "System Installed",
+    "zh-Hans": "系统已安装"
+  },
+  "font.badge.system_installed_tooltip": {
+    "en": "This font is already installed in macOS or Font Book — no temporary activation needed",
+    "zh-Hans": "该字体已安装于 macOS 系统或字体册，无需临时激活"
+  },
+  "font.badge.variable": {
+    "en": "Variable",
+    "zh-Hans": "可变字体"
+  },
+  "font.error.web_font_unsupported": {
+    "en": "Web fonts (WOFF/WOFF2) support live preview only and cannot be session-activated",
+    "zh-Hans": "Web 字体（WOFF/WOFF2）仅支持试字预览，不支持系统会话激活"
+  },
+  "font.filter.cjk_all": {
+    "en": "All Scripts",
+    "zh-Hans": "全部字库"
+  },
+  "font.filter.cjk_any": {
+    "en": "Has CJK",
+    "zh-Hans": "含中日韩"
+  },
+  "font.filter.cjk_jp": {
+    "en": "Japanese",
+    "zh-Hans": "日文"
+  },
+  "font.filter.cjk_kr": {
+    "en": "Korean",
+    "zh-Hans": "韩文"
+  },
+  "font.filter.cjk_sc": {
+    "en": "Simplified Chinese",
+    "zh-Hans": "简体中文"
+  },
+  "font.filter.cjk_tc": {
+    "en": "Traditional Chinese",
+    "zh-Hans": "繁体中文"
+  },
+  "font.filter.reset": {
+    "en": "Reset font filters",
+    "zh-Hans": "重置字体筛选条件"
+  },
+  "font.filter.style_all": {
+    "en": "All Styles",
+    "zh-Hans": "全部风格"
+  },
+  "font.filter.style_display": {
+    "en": "Display",
+    "zh-Hans": "展示"
+  },
+  "font.filter.style_handwriting": {
+    "en": "Handwriting",
+    "zh-Hans": "手写"
+  },
+  "font.filter.style_mono": {
+    "en": "Monospace",
+    "zh-Hans": "等宽"
+  },
+  "font.filter.style_sans": {
+    "en": "Sans-Serif",
+    "zh-Hans": "无衬线"
+  },
+  "font.filter.style_serif": {
+    "en": "Serif",
+    "zh-Hans": "衬线"
+  },
+  "font.filter.style_short": {
+    "en": "Style",
+    "zh-Hans": "风格"
+  },
+  "font.ot.dlig": {
+    "en": "Discretionary Ligatures",
+    "zh-Hans": "装饰连字"
+  },
+  "font.ot.liga": {
+    "en": "Standard Ligatures",
+    "zh-Hans": "标准连字"
+  },
+  "font.ot.onum": {
+    "en": "Oldstyle Figures",
+    "zh-Hans": "旧式数字"
+  },
+  "font.ot.smcp": {
+    "en": "Small Caps",
+    "zh-Hans": "小型大写"
+  },
+  "font.ot.tnum": {
+    "en": "Tabular Figures",
+    "zh-Hans": "等宽数字"
+  },
+  "font.ot.zero": {
+    "en": "Slashed Zero",
+    "zh-Hans": "斜杠零"
+  },
+  "font.pairing.b_size": {
+    "en": "Body %.0fpt",
+    "zh-Hans": "正文 %.0fpt"
+  },
+  "font.pairing.body_tag": {
+    "en": "Body",
+    "zh-Hans": "正文 Body"
+  },
+  "font.pairing.copy_css": {
+    "en": "Copy Pairing CSS",
+    "zh-Hans": "复制配对 CSS"
+  },
+  "font.pairing.default_body": {
+    "en": "Good typography pairs expressive display contrast with calm, effortless body legibility across Chinese and Latin scripts — 0123456789.",
+    "zh-Hans": "优秀的标题与正文配对，在对比与统一之间建立清晰的信息节奏。Good typography pairs expressive display contrast with calm, effortless body legibility across Chinese and Latin scripts — 0123456789."
+  },
+  "font.pairing.default_heading": {
+    "en": "Designing Typographic Hierarchy · 字体的秩序与呼吸",
+    "zh-Hans": "字体的秩序与呼吸 · Designing Typographic Hierarchy"
+  },
+  "font.pairing.edit_body": {
+    "en": "Body specimen text…",
+    "zh-Hans": "正文试排文本…"
+  },
+  "font.pairing.edit_heading": {
+    "en": "Heading specimen text…",
+    "zh-Hans": "标题试排文本…"
+  },
+  "font.pairing.h_size": {
+    "en": "Heading %.0fpt",
+    "zh-Hans": "标题 %.0fpt"
+  },
+  "font.pairing.heading_tag": {
+    "en": "Heading H1",
+    "zh-Hans": "标题 H1"
+  },
+  "font.pairing.line_height": {
+    "en": "Leading %.2f",
+    "zh-Hans": "行距 %.2f"
+  },
+  "font.pairing.pick_file": {
+    "en": "Choose a Second Font File for Pairing…",
+    "zh-Hans": "选择第二款配对字体文件…"
+  },
+  "font.pairing.pick_local": {
+    "en": "Local Font…",
+    "zh-Hans": "本地字体…"
+  },
+  "font.pairing.same_family": {
+    "en": "Pair With Current Font",
+    "zh-Hans": "当前字体自配对"
+  },
+  "font.pairing.second_font_label": {
+    "en": "Paired Font:",
+    "zh-Hans": "配对字体:"
+  },
+  "font.pairing.subhead_sample": {
+    "en": "01. Scale, Contrast & Typographic Rhythm",
+    "zh-Hans": "01. 视觉层级与字重节奏 — Scale, Contrast & Rhythm"
+  },
+  "font.pairing.swap_help": {
+    "en": "Swap Heading and Body fonts",
+    "zh-Hans": "交换标题与正文字体"
+  },
+  "font.pairing.toast.copied_css": {
+    "en": "Copied Dual-Font Pairing CSS to clipboard",
+    "zh-Hans": "已复制双字体配对 CSS 到剪贴板"
+  },
+  "font.pairing.tracking": {
+    "en": "Track %+.1f",
+    "zh-Hans": "字距 %+.1f"
+  },
+  "font.preset.default": {
+    "en": "Default Bilingual",
+    "zh-Hans": "默认中英混排"
+  },
+  "font.preset.numerals": {
+    "en": "Numerals 0123456789",
+    "zh-Hans": "数字 0123456789"
+  },
+  "font.preset.pangram": {
+    "en": "English Pangram",
+    "zh-Hans": "Pangram 全字母"
+  },
+  "font.preset.punctuation": {
+    "en": "Punctuation & Symbols",
+    "zh-Hans": "标点符号"
+  },
+  "font.preset.punctuation_text": {
+    "en": "“Quotes” «Guillemets» — … · §¶©®@#$%^&*()_+-=[]{}|;:',.<>?/ fi fl",
+    "zh-Hans": "“引号”《书名》——… · §¶©®@#$%^&*()_+-=[]{}|;:',.<>?/ fi fl"
+  },
+  "font.preset.zh_classic": {
+    "en": "Chinese Classic",
+    "zh-Hans": "中文经典"
+  },
+  "font.preset.zh_classic_text": {
+    "en": "永和九年，岁在癸丑，暮春之初，会于会稽山阴之兰亭",
+    "zh-Hans": "永和九年，岁在癸丑，暮春之初，会于会稽山阴之兰亭"
+  },
+  "font.stage.fallback.eot_note": {
+    "en": "Legacy Embedded OpenType (EOT) web fonts are not natively supported by macOS CoreText. Use Quick Look or open in a default app.",
+    "zh-Hans": "EOT 旧版嵌入式 Web 字体不受 macOS CoreText 原生解析支持，可使用 Quick Look 或默认应用查看。"
+  },
+  "font.stage.fallback.generic_note": {
+    "en": "Unable to inspect this %@ font via CoreText (format may be unsupported or file damaged). System Quick Look preview is shown below.",
+    "zh-Hans": "无法通过 CoreText 解析此 %@ 字体文件（可能格式受限或文件已损坏），以下提供系统 Quick Look 预览。"
+  },
+  "font.stage.fallback.quicklook": {
+    "en": "System Quick Look",
+    "zh-Hans": "系统 Quick Look 预览"
+  },
+  "font.stage.fallback.woff2_note": {
+    "en": "WOFF2 compressed web fonts are not directly decoded in-process by CoreText for glyph/axis inspection. Quick Look preview and @font-face CSS export remain available.",
+    "zh-Hans": "WOFF2 压缩 Web 字体暂不支持 CoreText 进程内直接拆解字形与可变轴，已提供 Quick Look 预览与 @font-face CSS 导出。"
+  },
+  "font.stage.family_waterfall": {
+    "en": "Family Weight Comparison (26 pt)",
+    "zh-Hans": "全家福字重对照 (26 pt)"
+  },
+  "font.stage.glyph_cat.all": {
+    "en": "All",
+    "zh-Hans": "全部"
+  },
+  "font.stage.glyph_cat.cjk": {
+    "en": "CJK",
+    "zh-Hans": "中日韩汉字"
+  },
+  "font.stage.glyph_cat.latin": {
+    "en": "Latin",
+    "zh-Hans": "拉丁字母"
+  },
+  "font.stage.glyph_cat.symbols": {
+    "en": "Numerals & Symbols",
+    "zh-Hans": "数字与符号"
+  },
+  "font.stage.glyph_copied": {
+    "en": "Copied glyph \"%@\" (%@)",
+    "zh-Hans": "已复制字形「%@」(%@)"
+  },
+  "font.stage.glyph_copy_char": {
+    "en": "Copy Character",
+    "zh-Hans": "复制字符"
+  },
+  "font.stage.glyph_copy_codepoint": {
+    "en": "Copy Codepoint (%@)",
+    "zh-Hans": "复制码点 (%@)"
+  },
+  "font.stage.glyph_copy_html": {
+    "en": "Copy HTML Entity (%@)",
+    "zh-Hans": "复制 HTML 实体 (%@)"
+  },
+  "font.stage.glyph_count_shown": {
+    "en": "Showing %d / %d codepoints · Click to copy",
+    "zh-Hans": "显示 %d / %d 个码点 · 点按复制"
+  },
+  "font.stage.glyph_search_placeholder": {
+    "en": "Search character or U+XXXX codepoint…",
+    "zh-Hans": "搜索字符或 U+XXXX 码点…"
+  },
+  "font.stage.glyphs_empty": {
+    "en": "No matching glyphs for current filter",
+    "zh-Hans": "当前筛选条件下无匹配字形"
+  },
+  "font.stage.glyphs_upm_meta": {
+    "en": "%d glyphs · UPM %u",
+    "zh-Hans": "%d 字形 · UPM %u"
+  },
+  "font.stage.loading": {
+    "en": "Inspecting font family & OpenType glyphs…",
+    "zh-Hans": "正在解析字体家族与 OpenType 字形…"
+  },
+  "font.stage.loading_glyphs": {
+    "en": "Extracting font character map…",
+    "zh-Hans": "正在提取字体字符表…"
+  },
+  "font.stage.mode.glyphs": {
+    "en": "Glyphs",
+    "zh-Hans": "字形表"
+  },
+  "font.stage.mode.pairing": {
+    "en": "Pairing",
+    "zh-Hans": "配对试排"
+  },
+  "font.stage.mode.paragraph": {
+    "en": "Paragraph",
+    "zh-Hans": "段落排版"
+  },
+  "font.stage.mode.waterfall": {
+    "en": "Waterfall",
+    "zh-Hans": "瀑布试字"
+  },
+  "font.stage.para.line_height": {
+    "en": "Line Height",
+    "zh-Hans": "行高"
+  },
+  "font.stage.para.sample_en": {
+    "en": "Typography exists to honor content. Careful letter-spacing, balanced line height, and crisp OpenType kerning let complex bilingual paragraphs breathe naturally. Numerals (0123456789) and punctuation (“quotes” — em-dashes & ligatures: fi, fl) stay clear on screen and in print.",
+    "zh-Hans": "Typography exists to honor content. Careful letter-spacing, balanced line height, and crisp OpenType kerning let complex bilingual paragraphs breathe naturally. Numerals (0123456789) and punctuation (“quotes” — em-dashes & ligatures: fi, fl) stay clear on screen and in print."
+  },
+  "font.stage.para.sample_zh": {
+    "en": "永和九年，岁在癸丑，暮春之初，会于会稽山阴之兰亭，修禊事也。群贤毕至，少长咸集。此地有崇山峻岭，茂林修竹；又有清流激湍，映带左右，引以为流觞曲水，列坐其次。虽无丝竹管弦之盛，一觞一咏，亦足以畅叙幽情。",
+    "zh-Hans": "永和九年，岁在癸丑，暮春之初，会于会稽山阴之兰亭，修禊事也。群贤毕至，少长咸集。此地有崇山峻岭，茂林修竹；又有清流激湍，映带左右，引以为流觞曲水，列坐其次。虽无丝竹管弦之盛，一觞一咏，亦足以畅叙幽情。"
+  },
+  "font.stage.para.size": {
+    "en": "Size",
+    "zh-Hans": "字号"
+  },
+  "font.stage.para.tracking": {
+    "en": "Tracking",
+    "zh-Hans": "字距"
+  },
+  "font.stage.reset_axes": {
+    "en": "Reset Defaults",
+    "zh-Hans": "重置默认"
+  },
+  "font.stage.styles_count": {
+    "en": "%d Styles",
+    "zh-Hans": "%d 字重"
+  },
+  "font.stage.toggle_canvas": {
+    "en": "Toggle Light / Dark Paper",
+    "zh-Hans": "切换深浅纸面"
+  },
+  "font.toast.activated": {
+    "en": "Temporarily activated %d font file(s) for this session",
+    "zh-Hans": "已临时激活 %d 个字体文件（退出 Trove 自动清理）"
+  },
+  "font.toast.deactivated": {
+    "en": "Deactivated temporary font (%d file(s))",
+    "zh-Hans": "已卸载临时字体（%d 个文件）"
+  },
+  "font.toast.deactivated_released": {
+    "en": "Released temporary activation reference for this font",
+    "zh-Hans": "已解除当前字体的临时激活引用"
+  },
+  "font.tryout.default_sample": {
+    "en": "The quick brown fox jumps over the lazy dog 0123456789",
+    "zh-Hans": "永和九年，岁在癸丑 · The quick brown fox 0123456789"
+  },
+  "font.tryout.expand_family": {
+    "en": "Expand Families",
+    "zh-Hans": "展开字族"
+  },
+  "font.tryout.placeholder": {
+    "en": "Type custom live font preview text…",
+    "zh-Hans": "输入全局试字预览文本…"
+  },
+  "font.tryout.presets": {
+    "en": "Presets",
+    "zh-Hans": "预设"
+  },
+  "font.tryout.presets_tooltip": {
+    "en": "Switch sample preview text presets",
+    "zh-Hans": "切换常用试字预览预设"
+  },
+  "font.tryout.size_tooltip": {
+    "en": "Adjust live font tryout point size",
+    "zh-Hans": "调整试字墙预览字号"
+  },
+  "lut.color.input_space_help": {
+    "en": "Input Color Management: standard sRGB or Camera Log (S-Log3 / C-Log2 / Apple Log / V-Log)",
+    "zh-Hans": "输入色彩管理：支持标准 sRGB 及 S-Log3 / C-Log2 / Apple Log / V-Log 转换"
+  },
+  "lut.color.interp_help": {
+    "en": "Industry-standard Tetrahedral 3D LUT interpolation or Trilinear interpolation",
+    "zh-Hans": "四面体 (Tetrahedral) 行业标准 3D LUT 精确插值 / 三线性插值"
+  },
+  "lut.control.bypass_compare": {
+    "en": "Compare Original",
+    "zh-Hans": "原图对比"
+  },
+  "lut.control.bypass_help": {
+    "en": "Toggle before-and-after LUT comparison",
+    "zh-Hans": "一键切换 LUT 滤镜前/后原图对比"
+  },
+  "lut.control.bypass_original": {
+    "en": "Original",
+    "zh-Hans": "原图"
+  },
+  "lut.control.intensity": {
+    "en": "Intensity",
+    "zh-Hans": "强度"
+  },
+  "lut.error.file_too_large": {
+    "en": "LUT file is too large (%lld B > limit %lld B)",
+    "zh-Hans": "LUT 文件过大（%lld B > 上限 %lld B）"
+  },
+  "lut.error.invalid_domain": {
+    "en": "Invalid LUT DOMAIN_MIN / DOMAIN_MAX range",
+    "zh-Hans": "无效的 LUT DOMAIN_MIN / DOMAIN_MAX 范围"
+  },
+  "lut.error.invalid_size": {
+    "en": "Invalid LUT size (%d; supported range 2..65)",
+    "zh-Hans": "无效的 LUT 尺寸（%d，允许范围 2..65）"
+  },
+  "lut.error.truncated_data": {
+    "en": "Incomplete LUT data (expected %d entries, got %d)",
+    "zh-Hans": "LUT 数据不完整（期望 %d 项，实得 %d 项）"
+  },
+  "lut.error.unreadable": {
+    "en": "Unable to read LUT file",
+    "zh-Hans": "无法读取 LUT 文件"
+  },
+  "lut.interp.tetrahedral": {
+    "en": "Tetrahedral",
+    "zh-Hans": "四面体插值"
+  },
+  "lut.interp.trilinear": {
+    "en": "Trilinear",
+    "zh-Hans": "三线性插值"
+  },
+  "lut.log.srgb": {
+    "en": "Rec.709 / sRGB (Bypass)",
+    "zh-Hans": "Rec.709 / sRGB（直通）"
+  },
+  "lut.log_dir.decode_ref": {
+    "en": "Decode Log Plate to Rec.709",
+    "zh-Hans": "Log 底图还原 Rec.709"
+  },
+  "lut.log_dir.encode_ref": {
+    "en": "Encode Plate to Log Input",
+    "zh-Hans": "底图转 Log 输入"
+  },
+  "lut.panel.pick_wall_ref": {
+    "en": "Choose Shared Test Reference Image for LUT Filter Wall",
+    "zh-Hans": "选择 LUT 滤镜墙共享测试参考图"
+  },
+  "lut.ref.builtin_chart": {
+    "en": "Built-in 24-Patch Chart",
+    "zh-Hans": "内置 24 色卡"
+  },
+  "lut.ref.custom_image": {
+    "en": "Custom Reference",
+    "zh-Hans": "自选参考图"
+  },
+  "lut.ref.library_image": {
+    "en": "Library Reference",
+    "zh-Hans": "库内参考图"
+  },
+  "lut.ref.pick_local": {
+    "en": "Choose Local Reference Image…",
+    "zh-Hans": "选取本地测试参考图…"
+  },
+  "lut.ref.use_library_image": {
+    "en": "Use Selected / Library Reference",
+    "zh-Hans": "使用选中 / 库内参考图"
+  },
+  "lut.stage.after_badge": {
+    "en": "After · %d%%",
+    "zh-Hans": "调色后 · %d%%"
+  },
+  "lut.stage.before_badge": {
+    "en": "Before · Original",
+    "zh-Hans": "Before · 原图"
+  },
+  "lut.stage.builtin_chart_badge": {
+    "en": "Color Chart",
+    "zh-Hans": "内置色卡"
+  },
+  "lut.stage.bypass_active": {
+    "en": "Bypass (Original)",
+    "zh-Hans": "原图 Bypass"
+  },
+  "lut.stage.bypass_hold_tip": {
+    "en": "Hold Space or B to preview original; click to lock bypass",
+    "zh-Hans": "按住 Space 或 B 键临时预览原图，点按锁定切换"
+  },
+  "lut.stage.bypass_idle": {
+    "en": "Compare Original",
+    "zh-Hans": "对比原图"
+  },
+  "lut.stage.copy_graded_image": {
+    "en": "Copy Graded",
+    "zh-Hans": "复制调色图"
+  },
+  "lut.stage.copy_graded_image_tip": {
+    "en": "Copy graded reference image at current intensity to clipboard (⌘C)",
+    "zh-Hans": "将当前强度调色后的参考图复制为图像（⌘C）"
+  },
+  "lut.stage.copy_params": {
+    "en": "Copy Parameters",
+    "zh-Hans": "复制参数"
+  },
+  "lut.stage.copy_path": {
+    "en": "Copy Path",
+    "zh-Hans": "复制路径"
+  },
+  "lut.stage.export_baked_cube": {
+    "en": "Export Baked .cube (%d%%)…",
+    "zh-Hans": "导出烘焙 .cube（%d%% 强度）…"
+  },
+  "lut.stage.export_menu": {
+    "en": "Export",
+    "zh-Hans": "导出"
+  },
+  "lut.stage.export_png": {
+    "en": "Export Graded PNG…",
+    "zh-Hans": "导出调色后 PNG…"
+  },
+  "lut.stage.loading": {
+    "en": "Parsing 3D LUT…",
+    "zh-Hans": "正在解析 3D LUT…"
+  },
+  "lut.stage.panel_export_cube": {
+    "en": "Export Baked 3D LUT (.cube)",
+    "zh-Hans": "导出烘焙 3D LUT (.cube)"
+  },
+  "lut.stage.panel_export_png": {
+    "en": "Export Graded PNG",
+    "zh-Hans": "导出调色结果 PNG"
+  },
+  "lut.stage.panel_pick_ref": {
+    "en": "Choose LUT Preview Reference Image",
+    "zh-Hans": "选择 LUT 预览测试参考图"
+  },
+  "lut.stage.pick_ref": {
+    "en": "Change Reference…",
+    "zh-Hans": "更换测试图…"
+  },
+  "lut.stage.reset_chart": {
+    "en": "Reset Chart",
+    "zh-Hans": "恢复色卡"
+  },
+  "lut.stage.scopes_btn": {
+    "en": "Scopes",
+    "zh-Hans": "示波器"
+  },
+  "lut.stage.scopes_help": {
+    "en": "Toggle real-time video scopes: Waveform (⌥W) / RGB Parade (⌥P) / Vectorscope (⌥D)",
+    "zh-Hans": "开启实时视频示波器：Waveform (⌥W) / RGB Parade (⌥P) / Vectorscope (⌥D)"
+  },
+  "lut.stage.scopes_off": {
+    "en": "Turn Off Scopes",
+    "zh-Hans": "关闭示波器"
+  },
+  "lut.stage.split_compare": {
+    "en": "Split Wipe",
+    "zh-Hans": "卷帘对比"
+  },
+  "lut.stage.split_label": {
+    "en": "Split",
+    "zh-Hans": "分割"
+  },
+  "lut.toast.copied_image": {
+    "en": "Copied graded image to clipboard",
+    "zh-Hans": "已复制调色结果图像到剪贴板"
+  },
+  "lut.toast.copied_params": {
+    "en": "Copied LUT parameters to clipboard",
+    "zh-Hans": "已复制 LUT 参数摘要到剪贴板"
+  },
+  "lut.toast.copied_path": {
+    "en": "Copied LUT file path to clipboard",
+    "zh-Hans": "已复制 LUT 文件路径到剪贴板"
+  },
+  "lut.toast.export_failed": {
+    "en": "Failed to render graded image",
+    "zh-Hans": "渲染调色结果失败"
+  },
+  "lut.toast.exported_cube": {
+    "en": "Exported baked .cube: %@",
+    "zh-Hans": "已导出烘焙 .cube：%@"
+  },
+  "lut.toast.exported_png": {
+    "en": "Exported graded PNG: %@",
+    "zh-Hans": "已导出调色 PNG：%@"
+  },
+  "lut.toast.hdr_ref_unsupported": {
+    "en": "HDR / EXR floating-point maps are not supported as 8-bit LUT reference images; please select a standard 2D image",
+    "zh-Hans": "HDR / EXR 浮点全景图不支持作为 8-bit LUT 测试底图，请选择常规 2D 图片"
+  },
+  "lut.toast.no_ref_image": {
+    "en": "No suitable reference image found in the library. Select an image or choose a local file.",
+    "zh-Hans": "未找到可用作测试底图的图片素材，请先在库中选中一张图片或从本地选取"
+  },
+  "motion.capture_frame": {
+    "en": "Capture Frame to Library",
+    "zh-Hans": "截取当前帧入库"
+  },
+  "motion.live.hold_hint": {
+    "en": "LIVE · Hold to Play",
+    "zh-Hans": "LIVE · 按住实播"
+  },
+  "motion.live.mute": {
+    "en": "Mute",
+    "zh-Hans": "静音"
+  },
+  "motion.live.play_toggle": {
+    "en": "Loop Live Video",
+    "zh-Hans": "循环播放实况视频"
+  },
+  "motion.live.stop_loop": {
+    "en": "Stop Live Loop",
+    "zh-Hans": "停止实况播放"
+  },
+  "motion.live.unmute": {
+    "en": "Unmute",
+    "zh-Hans": "取消静音"
+  },
+  "motion.lut.builtin_rec709": {
+    "en": "Built-in Log → Rec.709",
+    "zh-Hans": "内置 Log → Rec.709"
+  },
+  "motion.lut.bypass_off": {
+    "en": "Original A/B",
+    "zh-Hans": "原片 A/B"
+  },
+  "motion.lut.bypass_on": {
+    "en": "LUT On",
+    "zh-Hans": "LUT 开"
+  },
+  "motion.lut.loaded": {
+    "en": "Loaded 3D LUT “%@”",
+    "zh-Hans": "已加载 3D LUT「%@」"
+  },
+  "motion.lut.mount_cube": {
+    "en": "Mount .cube 3D LUT…",
+    "zh-Hans": "挂载 .cube 3D LUT…"
+  },
+  "motion.lut.mounted_toast": {
+    "en": "Mounted 3D LUT: %@ (%d³)",
+    "zh-Hans": "已挂载 3D LUT：%@ (%d³)"
+  },
+  "motion.lut.panel_title": {
+    "en": "Select Temporary 3D LUT (.cube)",
+    "zh-Hans": "选择临时挂载的 3D LUT (.cube)"
+  },
+  "motion.lut.rec709_quick": {
+    "en": "Rec.709 Preview",
+    "zh-Hans": "Rec.709 还原"
+  },
+  "motion.lut.unload": {
+    "en": "Unload LUT",
+    "zh-Hans": "卸载 LUT"
+  },
+  "motion.seq.badge": {
+    "en": "Image Sequence · %d Frames",
+    "zh-Hans": "图像序列 · %d 帧"
+  },
+  "motion.seq.loading": {
+    "en": "Loading image sequence…",
+    "zh-Hans": "正在加载图像序列…"
+  },
+  "motion.seq.next_frame": {
+    "en": "Next Frame",
+    "zh-Hans": "下一帧"
+  },
+  "motion.seq.prev_frame": {
+    "en": "Previous Frame",
+    "zh-Hans": "上一帧"
+  },
+  "motion.tools.toggle": {
+    "en": "VFX / LUT",
+    "zh-Hans": "VFX / LUT"
+  },
+  "motion.vfx.bg_checker": {
+    "en": "Checker",
+    "zh-Hans": "棋盘格"
+  },
+  "motion.vfx.bg_dark": {
+    "en": "Dark",
+    "zh-Hans": "暗底"
+  },
+  "motion.vfx.bg_label": {
+    "en": "Plate",
+    "zh-Hans": "底图"
+  },
+  "motion.vfx.bg_light": {
+    "en": "Light",
+    "zh-Hans": "亮底"
+  },
+  "motion.vfx.bg_test_plate": {
+    "en": "Test Plate",
+    "zh-Hans": "测试图底"
+  },
+  "motion.vfx.blend_add": {
+    "en": "Add",
+    "zh-Hans": "Add"
+  },
+  "motion.vfx.blend_label": {
+    "en": "Blend",
+    "zh-Hans": "混合"
+  },
+  "motion.vfx.blend_luma_matte": {
+    "en": "Luma Matte",
+    "zh-Hans": "亮度遮罩"
+  },
+  "motion.vfx.blend_normal": {
+    "en": "Normal",
+    "zh-Hans": "正常"
+  },
+  "motion.vfx.blend_screen": {
+    "en": "Screen",
+    "zh-Hans": "滤色"
+  },
+  "sandbox.backdrop.checker": {
+    "en": "Checker",
+    "zh-Hans": "棋盘格"
+  },
+  "sandbox.backdrop.dark": {
+    "en": "Dark",
+    "zh-Hans": "深色"
+  },
+  "sandbox.backdrop.light": {
+    "en": "Light",
+    "zh-Hans": "浅色"
+  },
+  "sandbox.badge.offline_runtime": {
+    "en": "Offline Sandbox · No Network",
+    "zh-Hans": "离线沙箱 · 禁网"
+  },
+  "sandbox.badge.offline_static": {
+    "en": "Offline Sandbox · No Network / Scripts",
+    "zh-Hans": "离线沙箱 · 禁网禁脚本"
+  },
+  "sandbox.err.rule_compile_failed": {
+    "en": "Offline network-blocking rule compilation failed; sandbox aborted load (fail-closed)",
+    "zh-Hans": "离线禁网规则编译失败，沙箱已按 fail-closed 原则中止加载"
+  },
+  "sandbox.external_link.body": {
+    "en": "Trove's preview sandbox is fully offline and blocked an external navigation. Open this URL in your default browser?\n%@",
+    "zh-Hans": "Trove 预览沙箱已完全断网并拦截了外部跳转。是否信任并在默认浏览器中打开：\n%@"
+  },
+  "sandbox.external_link.open": {
+    "en": "Open in Browser",
+    "zh-Hans": "在浏览器打开"
+  },
+  "sandbox.external_link.title": {
+    "en": "Open External Link in Browser?",
+    "zh-Hans": "在外部浏览器中打开链接？"
+  },
+  "sandbox.loading": {
+    "en": "Preparing offline sandbox…",
+    "zh-Hans": "正在构建离线安全沙箱…"
+  },
+  "sandbox.loop_toggle": {
+    "en": "Toggle Loop",
+    "zh-Hans": "切换循环播放"
+  },
+  "sandbox.lottie.layers_title": {
+    "en": "Layers (%d)",
+    "zh-Hans": "图层结构 (%d)"
+  },
+  "sandbox.lottie.palette_title": {
+    "en": "Extracted Palette (%d · Click to Copy)",
+    "zh-Hans": "提取色板 (%d · 点按复制)"
+  },
+  "sandbox.lottie.scrub": {
+    "en": "Scrub Animation Timeline",
+    "zh-Hans": "拖动帧时间轴"
+  },
+  "sandbox.meta.canvas_size": {
+    "en": "Canvas Size",
+    "zh-Hans": "画布尺寸"
+  },
+  "sandbox.meta.duration": {
+    "en": "Duration",
+    "zh-Hans": "时长"
+  },
+  "sandbox.meta.file_size": {
+    "en": "File Size",
+    "zh-Hans": "文件大小"
+  },
+  "sandbox.meta.format_version": {
+    "en": "Format Version",
+    "zh-Hans": "格式版本"
+  },
+  "sandbox.meta.fps": {
+    "en": "Frame Rate",
+    "zh-Hans": "帧率"
+  },
+  "sandbox.meta.layers": {
+    "en": "Layers",
+    "zh-Hans": "图层数"
+  },
+  "sandbox.rive.realtime_hint": {
+    "en": "Rive Interactive Canvas (click canvas to trigger state machine)",
+    "zh-Hans": "Rive 实时交互画布（点按画布触发状态机）"
+  },
+  "sandbox.rule_fail_closed": {
+    "en": "Offline Sandbox Security Rules Failed to Load (Blocked)",
+    "zh-Hans": "离线沙箱安全规则加载失败（已安全阻断）"
+  },
+  "sandbox.runtime.copy_url": {
+    "en": "Copy Download URL",
+    "zh-Hans": "复制下载链接"
+  },
+  "sandbox.runtime.download_btn": {
+    "en": "Download",
+    "zh-Hans": "下载"
+  },
+  "sandbox.runtime.download_card_title": {
+    "en": "Get Official Offline Runtime (%@)",
+    "zh-Hans": "获取官方离线运行时（%@）"
+  },
+  "sandbox.runtime.enable_guide": {
+    "en": "How to Enable Interactive Playback",
+    "zh-Hans": "如何启用交互播放"
+  },
+  "sandbox.runtime.import_local": {
+    "en": "Import Local Runtime…",
+    "zh-Hans": "导入本地运行时…"
+  },
+  "sandbox.runtime.missing_lottie_err": {
+    "en": "Could not find lottie.min.js in the selection.",
+    "zh-Hans": "未在所选内容中找到 lottie.min.js。"
+  },
+  "sandbox.runtime.missing_rive_err": {
+    "en": "Could not find both rive.js and rive.wasm in the selection.",
+    "zh-Hans": "未在所选内容中同时找到 rive.js 与 rive.wasm。"
+  },
+  "sandbox.runtime.open_dir": {
+    "en": "Open runtimes Folder",
+    "zh-Hans": "打开 runtimes 目录"
+  },
+  "sandbox.runtime.panel_title": {
+    "en": "Select Local Sandbox Runtime File or Folder",
+    "zh-Hans": "选择本地沙箱运行时文件或目录"
+  },
+  "sandbox.runtime.pick_lottie_msg": {
+    "en": "Select local lottie.min.js (or a folder containing it). It will be copied into Trove's local Application Support folder.",
+    "zh-Hans": "请选择本地 lottie.min.js（或包含它的文件夹），将安全存放在本机应用支持目录中。"
+  },
+  "sandbox.runtime.pick_rive_msg": {
+    "en": "Select local rive.js and rive.wasm (or a folder containing them). They will be copied into Trove's local Application Support folder.",
+    "zh-Hans": "请选择本地 rive.js 与 rive.wasm（或包含它们的文件夹），将安全存放在本机应用支持目录中。"
+  },
+  "sandbox.runtime.sheet_subtitle": {
+    "en": "Loads in a fully offline sandbox without modifying your library",
+    "zh-Hans": "完全离线沙箱加载，不向素材库写入任何文件"
+  },
+  "sandbox.runtime.sheet_title": {
+    "en": "Enable Offline %@ Playback",
+    "zh-Hans": "启用 %@ 离线交互播放"
+  },
+  "sandbox.runtime.step1": {
+    "en": "1. Prepare the local runtime file: %@",
+    "zh-Hans": "1. 准备本地运行时文件：%@"
+  },
+  "sandbox.runtime.step2": {
+    "en": "2. Place it in this folder (or click “Import Local Runtime…” below to copy it automatically):",
+    "zh-Hans": "2. 放置目录（或直接点按下方「导入本地运行时…」自动复制）："
+  },
+  "sandbox.runtime.step3": {
+    "en": "3. After import, the sandbox refreshes automatically with playback controls, speed, and frame scrubbing.",
+    "zh-Hans": "3. 导入完成后会自动刷新沙箱，立即支持播放控制、倍速与帧时间轴拖动。"
+  },
+  "sandbox.runtime_missing.subtitle": {
+    "en": "To keep the main app zero-dependency and clean, interactive runtimes are neither bundled nor auto-downloaded. Below is the pure-Swift offline inspection summary:",
+    "zh-Hans": "为保持主包纯净零第三方依赖，交互播放运行时不随 App 打包，也不会在后台自动联网下载。以下为纯 Swift 离线探针解析结果："
+  },
+  "sandbox.runtime_missing.title": {
+    "en": "Local %@ Runtime Not Installed",
+    "zh-Hans": "未安装本地 %@ 按需运行时"
+  },
+  "sandbox.static.unavailable": {
+    "en": "Unable to load this document in the offline sandbox (file missing, cloud-only, or exceeds 16 MB limit).",
+    "zh-Hans": "无法在离线沙箱中加载此文档（文件不存在、位于云端或超过 16 MB 限制）"
+  },
+  "sandbox.transport.pause": {
+    "en": "Pause",
+    "zh-Hans": "暂停播放"
+  },
+  "sandbox.transport.play": {
+    "en": "Play",
+    "zh-Hans": "开始播放"
+  },
+  "sandbox.unsupported_motion.subtitle": {
+    "en": "To preserve zero third-party dependencies, Trove does not bundle proprietary %@ binary decoders. Open with an external player or Quick Look.",
+    "zh-Hans": "为遵循零第三方依赖红线，Trove 不内嵌 %@ 私有二进制解码器。请使用外部播放器或系统快速查看打开。"
+  },
+  "sandbox.unsupported_motion.title": {
+    "en": "Built-in Playback Not Supported for Proprietary %@ Motion",
+    "zh-Hans": "暂不支持内置播放 %@ 专有二进制动效"
+  },
+  "shader.badge.source_only": {
+    "en": "Source Preview",
+    "zh-Hans": "源码预览"
+  },
+  "shader.badge.tripped": {
+    "en": "Tripped",
+    "zh-Hans": "已熔断"
+  },
+  "shader.copied": {
+    "en": "Copied shader source",
+    "zh-Hans": "已复制着色器源码"
+  },
+  "shader.copy_source": {
+    "en": "Copy Source",
+    "zh-Hans": "复制源码"
+  },
+  "shader.done_edit": {
+    "en": "Done Editing",
+    "zh-Hans": "退出编辑"
+  },
+  "shader.err.canary_gpu": {
+    "en": "128×128 canary GPU error (circuit-breaker tripped): %@",
+    "zh-Hans": "128×128 金丝雀试跑 GPU 异常（已熔断）：%@"
+  },
+  "shader.err.canary_timeout": {
+    "en": "128×128 canary timed out (%.1f ms > 120 ms, tripped)",
+    "zh-Hans": "128×128 金丝雀试跑超时（%.1f ms > 120 ms，已熔断）"
+  },
+  "shader.err.compile_failed": {
+    "en": "Metal shader compilation failed: %@",
+    "zh-Hans": "Metal 着色器编译失败：%@"
+  },
+  "shader.err.empty": {
+    "en": "Shader source is empty",
+    "zh-Hans": "着色器源码为空"
+  },
+  "shader.err.forbidden": {
+    "en": "Sandbox blocked unsafe shader syntax: %@",
+    "zh-Hans": "沙箱拦截了不安全着色器语法：%@"
+  },
+  "shader.err.no_metal": {
+    "en": "No Metal GPU device available on this system",
+    "zh-Hans": "当前系统无可用 Metal GPU 设备"
+  },
+  "shader.err.read_failed": {
+    "en": "Unable to read shader source file",
+    "zh-Hans": "无法读取着色器源码文件"
+  },
+  "shader.err.too_large": {
+    "en": "Shader source exceeds size limit (%d B)",
+    "zh-Hans": "着色器源码过大（%d B）"
+  },
+  "shader.err.unbalanced_braces": {
+    "en": "Unbalanced braces in shader source",
+    "zh-Hans": "着色器大括号不匹配"
+  },
+  "shader.err.unsupported_lang": {
+    "en": "%@ live execution is not supported in the Metal sandbox yet; showing read-only source preview (MSL & GLSL/Shadertoy fragment shaders supported)",
+    "zh-Hans": "%@ 暂不支持在 Metal 实时沙箱内编译运行，已切换为只读源码预览（支持 MSL 与 GLSL/Shadertoy 片段着色器）"
+  },
+  "shader.fallback_title": {
+    "en": "Circuit-Breaker Tripped — Switched to Static Source View",
+    "zh-Hans": "已自动熔断并降级为静态源码视图"
+  },
+  "shader.hide_source": {
+    "en": "Hide Source",
+    "zh-Hans": "隐藏源码"
+  },
+  "shader.live_edit": {
+    "en": "Live Edit",
+    "zh-Hans": "实时编辑"
+  },
+  "shader.live_edit_help": {
+    "en": "Edit in an in-memory sandbox and press ⌘↩ to recompile",
+    "zh-Hans": "内存沙箱实时编辑并按 ⌘↩ 重新编译"
+  },
+  "shader.recompile": {
+    "en": "Recompile (⌘↩)",
+    "zh-Hans": "重编译 (⌘↩)"
+  },
+  "shader.reset_params": {
+    "en": "Reset Parameters",
+    "zh-Hans": "重置参数"
+  },
+  "shader.reset_time": {
+    "en": "Reset u_time = 0",
+    "zh-Hans": "重置 u_time = 0"
+  },
+  "shader.revert_draft": {
+    "en": "Revert",
+    "zh-Hans": "还原"
+  },
+  "shader.run": {
+    "en": "Run",
+    "zh-Hans": "运行"
+  },
+  "shader.save_virtual_help": {
+    "en": "Save changes to this inline shader asset",
+    "zh-Hans": "保存修改到此内联着色器资产"
+  },
+  "shader.saved_virtual": {
+    "en": "Shader source saved",
+    "zh-Hans": "着色器源码已保存"
+  },
+  "shader.show_source": {
+    "en": "Show Source",
+    "zh-Hans": "查看源码"
+  },
+  "shader.static_lang_title": {
+    "en": "%@ Read-Only Static Preview",
+    "zh-Hans": "%@ 静态只读预览"
+  },
+  "shader.validating": {
+    "en": "Validating shader subset & running 128×128 GPU canary…",
+    "zh-Hans": "正在校验着色器子集并执行 128×128 金丝雀安全试跑…"
+  },
+  "spatial.3d.anim.pause": {
+    "en": "Pause Animation",
+    "zh-Hans": "暂停动画"
+  },
+  "spatial.3d.anim.play": {
+    "en": "Play Animation",
+    "zh-Hans": "播放动画"
+  },
+  "spatial.3d.error.empty_file": {
+    "en": "Model file is empty or corrupted",
+    "zh-Hans": "模型文件为空或已损坏"
+  },
+  "spatial.3d.error.file_missing": {
+    "en": "Model file is missing or its volume is offline",
+    "zh-Hans": "模型文件不存在或所在磁盘已离线"
+  },
+  "spatial.3d.error.icloud_stub": {
+    "en": "Model file has not been downloaded from iCloud Drive yet",
+    "zh-Hans": "模型文件尚未从 iCloud Drive 下载到本地"
+  },
+  "spatial.3d.fallback.draco": {
+    "en": "Draco mesh compression detected (KHR_draco_mesh_compression); switched to Quick Look preview",
+    "zh-Hans": "检测到 Draco 网格压缩（KHR_draco_mesh_compression），已切换系统 Quick Look 预览"
+  },
+  "spatial.3d.fallback.footer_hint": {
+    "en": "Interactive rendering supports GLB / glTF / USDZ / OBJ / STL / DAE / SCN / PLY / ABC",
+    "zh-Hans": "原生交互支持 GLB / glTF / USDZ / OBJ / STL / DAE / SCN / PLY / ABC"
+  },
+  "spatial.3d.fallback.format": {
+    "en": "%@ format is not natively parsed for interactive meshes; switched to Quick Look preview",
+    "zh-Hans": "%@ 格式暂不支持原生交互网格解析，已切换系统 Quick Look 预览"
+  },
+  "spatial.3d.fallback.gltf_ext": {
+    "en": "Unsupported glTF extension detected (%@); switched to Quick Look preview",
+    "zh-Hans": "检测到未支持的 glTF 扩展（%@），已切换系统 Quick Look 预览"
+  },
+  "spatial.3d.fallback.ktx2": {
+    "en": "KTX2 / BasisU compressed textures detected (KHR_texture_basisu); switched to Quick Look preview",
+    "zh-Hans": "检测到 KTX2 / BasisU 压缩纹理（KHR_texture_basisu），已切换系统 Quick Look 预览"
+  },
+  "spatial.3d.fallback.meshopt": {
+    "en": "Meshopt compression detected (EXT_meshopt_compression); switched to Quick Look preview",
+    "zh-Hans": "检测到 Meshopt 压缩（EXT_meshopt_compression），已切换系统 Quick Look 预览"
+  },
+  "spatial.3d.fallback.subtitle": {
+    "en": "System Quick Look Preview",
+    "zh-Hans": "系统 Quick Look 预览模式"
+  },
+  "spatial.3d.fallback.too_large": {
+    "en": "Model exceeds the 256 MB interactive limit; switched to Quick Look preview",
+    "zh-Hans": "模型体积超过 256 MB 交互上限，已切换系统 Quick Look 预览"
+  },
+  "spatial.3d.fallback.unparseable": {
+    "en": "Could not parse this %@ model directly; switched to Quick Look preview",
+    "zh-Hans": "无法直接解析此 %@ 模型，已切换系统 Quick Look 预览"
+  },
+  "spatial.3d.gltf_extensions": {
+    "en": "Required glTF Extensions (Compression / Encoding)",
+    "zh-Hans": "所需 glTF 扩展（压缩 / 编码）"
+  },
+  "spatial.3d.header_stats": {
+    "en": "%d meshes · %@ tris · %@ verts",
+    "zh-Hans": "%d 网格 · %@ 三角面 · %@ 顶点"
+  },
+  "spatial.3d.hint": {
+    "en": "Drag to orbit · Scroll to zoom · Double-click to reset",
+    "zh-Hans": "左键轨道旋转 · 滚轮缩放 · 双击复位视角"
+  },
+  "spatial.3d.hint_shortcuts": {
+    "en": "Drag to orbit · Scroll to zoom · Double-click / R to reset · W wireframe",
+    "zh-Hans": "拖拽旋转 · 滚轮缩放 · 双击 / R 复位 · W 线框"
+  },
+  "spatial.3d.loading": {
+    "en": "Loading 3D Model…",
+    "zh-Hans": "正在加载 3D 模型…"
+  },
+  "spatial.3d.mode.clay": {
+    "en": "Clay",
+    "zh-Hans": "白模"
+  },
+  "spatial.3d.mode.normals": {
+    "en": "Normals",
+    "zh-Hans": "法线"
+  },
+  "spatial.3d.mode.shaded": {
+    "en": "Shaded",
+    "zh-Hans": "材质"
+  },
+  "spatial.3d.mode.wireframe": {
+    "en": "Wireframe",
+    "zh-Hans": "线框"
+  },
+  "spatial.3d.morph_inspect": {
+    "en": "Morph",
+    "zh-Hans": "变形"
+  },
+  "spatial.3d.reset_view": {
+    "en": "Reset View",
+    "zh-Hans": "复位视角"
+  },
+  "spatial.3d.reset_view.help": {
+    "en": "Reset to default studio camera (R or double-click canvas)",
+    "zh-Hans": "复位默认影棚视角（快捷键 R 或双击画布）"
+  },
+  "spatial.3d.show_metadata": {
+    "en": "Back to Metadata",
+    "zh-Hans": "返回元数据卡"
+  },
+  "spatial.3d.try_quicklook": {
+    "en": "Try Quick Look",
+    "zh-Hans": "尝试 Quick Look"
+  },
+  "spatial.3d.turntable": {
+    "en": "Turntable",
+    "zh-Hans": "自动旋转"
+  },
+  "spatial.3d.turntable.help": {
+    "en": "Toggle 360° turntable auto-rotation (pauses while dragging)",
+    "zh-Hans": "开启或关闭 360° 转台自动旋转（拖拽时自动暂停）"
+  },
+  "spatial.action.open_default_app": {
+    "en": "Open in Default App",
+    "zh-Hans": "在默认应用中打开"
+  },
+  "spatial.action.reveal_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "spatial.badge.exr2d": {
+    "en": "2D EXR",
+    "zh-Hans": "2D EXR"
+  },
+  "spatial.badge.hdri": {
+    "en": "360° HDRI",
+    "zh-Hans": "360° HDRI"
+  },
+  "spatial.badge.icloud_stub": {
+    "en": "iCloud",
+    "zh-Hans": "iCloud 云端"
+  },
+  "spatial.badge.model3d": {
+    "en": "3D Model",
+    "zh-Hans": "3D 模型"
+  },
+  "spatial.badge.pbr": {
+    "en": "PBR Material",
+    "zh-Hans": "PBR 材质球"
+  },
+  "spatial.badge.splat": {
+    "en": "3DGS Splat",
+    "zh-Hans": "3DGS 点云泼溅"
+  },
+  "spatial.env.reset_with_title": {
+    "en": "Reset Environment (%@)",
+    "zh-Hans": "重置环境光（%@）"
+  },
+  "spatial.exr.flat2d.hint": {
+    "en": "Linear 32-bit float EXR 2D preview",
+    "zh-Hans": "线性 32-bit 浮点 EXR 2D 预览"
+  },
+  "spatial.exr.flat2d.subtitle": {
+    "en": "Non-2:1 HDR EXR · 2D Exposure Inspection",
+    "zh-Hans": "非 2:1 全景高动态 EXR · 2D 曝光检视模式"
+  },
+  "spatial.exr.loading": {
+    "en": "Decoding 2D EXR image…",
+    "zh-Hans": "正在解码 2D EXR 图像…"
+  },
+  "spatial.hdri.active_env": {
+    "en": "Active 3D Environment",
+    "zh-Hans": "当前为 3D 环境光"
+  },
+  "spatial.hdri.error.decode_failed": {
+    "en": "Unable to decode this HDRI panorama; verify the file or open in Default App",
+    "zh-Hans": "无法解码此 HDRI 全景文件，请确认文件完整或使用默认应用打开"
+  },
+  "spatial.hdri.exposure": {
+    "en": "Exposure %+.1f EV",
+    "zh-Hans": "曝光 %+.1f EV"
+  },
+  "spatial.hdri.loading": {
+    "en": "Decoding 32-bit HDRI…",
+    "zh-Hans": "正在解码 32-bit HDRI…"
+  },
+  "spatial.hdri.probes": {
+    "en": "Chrome / Diffuse Light Probes",
+    "zh-Hans": "镀铬 / 漫反射光照探针"
+  },
+  "spatial.hdri.set_as_env": {
+    "en": "Set as 3D Stage Environment",
+    "zh-Hans": "设为 3D 舞台环境光"
+  },
+  "spatial.hdri.toast.reset_env": {
+    "en": "Restored default 3D studio environment lighting",
+    "zh-Hans": "已恢复默认 3D 影棚环境光"
+  },
+  "spatial.hdri.toast.set_env": {
+    "en": "Applied as 3D stage IBL environment",
+    "zh-Hans": "已设为 3D 舞台环境光 (IBL)"
+  },
+  "spatial.hdri.view.flat2d": {
+    "en": "2D Unwrap",
+    "zh-Hans": "2D 展开"
+  },
+  "spatial.hdri.view.sphere": {
+    "en": "360° Sphere",
+    "zh-Hans": "360° 球面"
+  },
+  "spatial.hud.anims": {
+    "en": "Anims",
+    "zh-Hans": "动画"
+  },
+  "spatial.hud.bones": {
+    "en": "Bones",
+    "zh-Hans": "骨骼"
+  },
+  "spatial.hud.bounds": {
+    "en": "Bounds",
+    "zh-Hans": "包围盒"
+  },
+  "spatial.hud.mats": {
+    "en": "Mats",
+    "zh-Hans": "材质"
+  },
+  "spatial.hud.morphs": {
+    "en": "Morphs",
+    "zh-Hans": "变形"
+  },
+  "spatial.hud.tris": {
+    "en": "Tris",
+    "zh-Hans": "三角面"
+  },
+  "spatial.hud.verts": {
+    "en": "Verts",
+    "zh-Hans": "顶点"
+  },
+  "spatial.icloud.dataless_body": {
+    "en": "To avoid triggering bulk iCloud downloads, click \"Download Original\" below before starting 3D or HDRI rendering.",
+    "zh-Hans": "为避免自动触发 iCloud 下载风暴，请在底部点按「下载原文件」后再进行 3D / HDRI 渲染。"
+  },
+  "spatial.icloud.dataless_footer": {
+    "en": "Original file is still in iCloud; automatic parsing paused",
+    "zh-Hans": "iCloud 云端文件未下载到本地，已暂停自动解析"
+  },
+  "spatial.icloud.dataless_subtitle": {
+    "en": "Original file is in iCloud; download to enable interactive 3D / HDRI preview",
+    "zh-Hans": "原文件位于 iCloud 云端，下载后可开启 3D / HDRI 交互预览"
+  },
+  "spatial.icloud.dataless_title": {
+    "en": "Original Not Downloaded (iCloud Placeholder)",
+    "zh-Hans": "原文件尚未下载到本地（iCloud 云端占位）"
+  },
+  "spatial.lookdev.button": {
+    "en": "Look-Dev PBR / IBL",
+    "zh-Hans": "Look-Dev 材质/光"
+  },
+  "spatial.lookdev.hdri_empty": {
+    "en": "No .hdr or .exr environment maps found in this library",
+    "zh-Hans": "当前库未发现 .hdr / .exr 环境贴图"
+  },
+  "spatial.lookdev.hdri_section": {
+    "en": "HDRI Environment (IBL)",
+    "zh-Hans": "HDRI 环境光 (IBL)"
+  },
+  "spatial.lookdev.ibl_intensity": {
+    "en": "IBL Intensity",
+    "zh-Hans": "环境光强度"
+  },
+  "spatial.lookdev.pbr_active": {
+    "en": "Trying On 3D",
+    "zh-Hans": "3D 试穿中"
+  },
+  "spatial.lookdev.pbr_empty": {
+    "en": "No PBR material bundles or .mtlx assets found in this library",
+    "zh-Hans": "当前库未发现可用 PBR 材质束（支持 PBR 纹理组或 .mtlx）"
+  },
+  "spatial.lookdev.pbr_hint_stage": {
+    "en": "Open any PBR material bundle and click \"Try On 3D Model\" to preview here",
+    "zh-Hans": "打开任意 PBR 材质束点按「试穿到 3D 模型」即可联动预览"
+  },
+  "spatial.lookdev.pbr_maps_count": {
+    "en": "%d texture maps",
+    "zh-Hans": "%d 通道贴图"
+  },
+  "spatial.lookdev.pbr_section": {
+    "en": "Library PBR Material Try-On",
+    "zh-Hans": "库内 PBR 材质试穿"
+  },
+  "spatial.lookdev.reset_pbr": {
+    "en": "Restore Model Material (%@)",
+    "zh-Hans": "恢复原材质（%@）"
+  },
+  "spatial.lookdev.restore_original": {
+    "en": "Restore Model Material",
+    "zh-Hans": "恢复模型原材质"
+  },
+  "spatial.lookdev.restore_studio_ibl": {
+    "en": "Reset Studio IBL",
+    "zh-Hans": "恢复影棚光"
+  },
+  "spatial.lookdev.title": {
+    "en": "3D Look-Dev Material & Lighting",
+    "zh-Hans": "3D Look-Dev 联动试穿"
+  },
+  "spatial.lookdev.toast.pbr_cleared": {
+    "en": "Restored original 3D model materials",
+    "zh-Hans": "已恢复 3D 模型原始材质"
+  },
+  "spatial.lookdev.toast.pbr_equipped": {
+    "en": "Equipped \"%@\" as 3D model try-on material",
+    "zh-Hans": "已将「%@」设为 3D 模型试穿材质"
+  },
+  "spatial.lookdev.try_on_3d": {
+    "en": "Try On 3D Model",
+    "zh-Hans": "试穿到 3D 模型"
+  },
+  "spatial.mtlx.loaded_maps_subtitle": {
+    "en": "%@ · Bound %d sibling texture(s)",
+    "zh-Hans": "%@ · 已绑定 %d 张同目录贴图"
+  },
+  "spatial.mtlx.no_textures_notice": {
+    "en": "No bindable local texture maps were found in the same directory; displaying parsed MaterialX shaders and node graph.",
+    "zh-Hans": "此 MaterialX 文档未在同目录找到可绑定的本地贴图文件，已展示解析到的着色器与节点结构。"
+  },
+  "spatial.mtlx.section.missing_images": {
+    "en": "Referenced External Textures (Not Found in Directory)",
+    "zh-Hans": "引用的外部贴图（同目录未找到）"
+  },
+  "spatial.mtlx.section.nodes": {
+    "en": "Node Graph Composition",
+    "zh-Hans": "节点图组成"
+  },
+  "spatial.mtlx.section.params": {
+    "en": "Key Parameters",
+    "zh-Hans": "主要参数"
+  },
+  "spatial.mtlx.section.shaders": {
+    "en": "Materials & Surface Shaders",
+    "zh-Hans": "材质与着色器节点"
+  },
+  "spatial.pbr.channel": {
+    "en": "Channel",
+    "zh-Hans": "通道"
+  },
+  "spatial.pbr.container_hint": {
+    "en": "Procedural material containers without baked maps display node & archive metadata",
+    "zh-Hans": "程序化材质容器不含离线烘焙贴图时，展示节点与归档元数据"
+  },
+  "spatial.pbr.export.empty": {
+    "en": "No local PBR texture files available to export",
+    "zh-Hans": "没有可导出的本地 PBR 贴图文件"
+  },
+  "spatial.pbr.export.failed": {
+    "en": "PBR export failed: %@",
+    "zh-Hans": "PBR 导出失败：%@"
+  },
+  "spatial.pbr.export.panel_title": {
+    "en": "Choose PBR Export Destination (%@)",
+    "zh-Hans": "选择 PBR 规范命名导出目标目录（%@）"
+  },
+  "spatial.pbr.export.success": {
+    "en": "Using %@ naming, exported %d texture(s) to %@",
+    "zh-Hans": "已按 %@ 规范导出 %d 张贴图至 %@"
+  },
+  "spatial.pbr.export_pack": {
+    "en": "Export Standard Pack…",
+    "zh-Hans": "规范命名导出…"
+  },
+  "spatial.pbr.flip_normal_y": {
+    "en": "Flip Normal Y",
+    "zh-Hans": "法线 Y 翻转"
+  },
+  "spatial.pbr.flip_normal_y.help": {
+    "en": "Toggle OpenGL (+Y) vs DirectX (-Y) normal map green channel convention",
+    "zh-Hans": "切换 OpenGL (+Y) 与 DirectX (-Y) 法线贴图绿色通道方向"
+  },
+  "spatial.pbr.light_azimuth.help": {
+    "en": "Rotate key light azimuth (or hold ⌥ and drag on canvas)",
+    "zh-Hans": "旋转主光源方位角（也可按住 ⌥ 拖移画布）"
+  },
+  "spatial.pbr.loading": {
+    "en": "Inspecting PBR material maps…",
+    "zh-Hans": "正在解析 PBR 材质贴图…"
+  },
+  "spatial.pbr.loading_textures": {
+    "en": "Decoding textures…",
+    "zh-Hans": "正在解码贴图…"
+  },
+  "spatial.pbr.shape.cube": {
+    "en": "Cube",
+    "zh-Hans": "立方体"
+  },
+  "spatial.pbr.shape.plane": {
+    "en": "Tiled Plane",
+    "zh-Hans": "平铺平面"
+  },
+  "spatial.pbr.shape.sphere": {
+    "en": "Shader Ball",
+    "zh-Hans": "材质球"
+  },
+  "spatial.pbr.tiling": {
+    "en": "Tiling %.0f×",
+    "zh-Hans": "平铺 %.0f×"
+  },
+  "spatial.probing": {
+    "en": "Detecting asset format…",
+    "zh-Hans": "正在识别资产格式…"
+  },
+  "spatial.sbsar.embedded_preview_caption": {
+    "en": "Extracted embedded Substance archive preview (baking procedural graphs requires Substance Engine or Default App)",
+    "zh-Hans": "已提取 Substance 归档内嵌预览图（程序化参数烘焙需使用 Substance 引擎或默认应用）"
+  },
+  "spatial.sbsar.meta_line": {
+    "en": "Size %@ · %d archive entries%@",
+    "zh-Hans": "体积 %@ · %d 个归档条目%@"
+  },
+  "spatial.sbsar.no_preview_notice": {
+    "en": "No embedded static preview image found in SBSAR archive; showing Quick Look and archive metadata",
+    "zh-Hans": "SBSAR 程序化材质包未内嵌静态预览贴图，已提供系统 Quick Look 与归档元数据"
+  },
+  "spatial.splat.error.parse_failed": {
+    "en": "Unable to parse this 3DGS point cloud; switched to Quick Look preview",
+    "zh-Hans": "无法解析此 3DGS 点云文件，已尝试系统 Quick Look 预览"
+  },
+  "spatial.splat.hint": {
+    "en": "Drag to orbit · Scroll to zoom · OOM point-budget guard active",
+    "zh-Hans": "拖拽轨道旋转 · 滚轮缩放 · 已启用 OOM 点云上限保护"
+  },
+  "spatial.splat.loading": {
+    "en": "Loading 3DGS Gaussian splats…",
+    "zh-Hans": "正在解析 3DGS 高斯点云…"
+  },
+  "spatial.splat.point_size": {
+    "en": "Splat Size %.1f px",
+    "zh-Hans": "泼溅点径 %.1f px"
+  },
+  "spatial.splat.summary.full": {
+    "en": "%@ 3DGS splats",
+    "zh-Hans": "%@ 个 3DGS 高斯点"
+  },
+  "spatial.splat.summary.subsampled": {
+    "en": "Safely subsampled %@ / %@ splats",
+    "zh-Hans": "已安全抽样渲染 %@ / %@ 点"
+  },
+  "spatial3d.meta.animations": {
+    "en": "Animations",
+    "zh-Hans": "动画轨道"
+  },
+  "spatial3d.meta.arch": {
+    "en": "Architecture",
+    "zh-Hans": "架构"
+  },
+  "spatial3d.meta.blender_version": {
+    "en": "Blender Version",
+    "zh-Hans": "Blender 版本"
+  },
+  "spatial3d.meta.c4d_desc": {
+    "en": "Maxon Cinema 4D project file",
+    "zh-Hans": "Maxon Cinema 4D 工程文件"
+  },
+  "spatial3d.meta.compression": {
+    "en": "Compression",
+    "zh-Hans": "压缩格式"
+  },
+  "spatial3d.meta.encoding": {
+    "en": "Encoding",
+    "zh-Hans": "编码"
+  },
+  "spatial3d.meta.fbx_version": {
+    "en": "FBX Version",
+    "zh-Hans": "FBX 版本"
+  },
+  "spatial3d.meta.file_size": {
+    "en": "File Size",
+    "zh-Hans": "文件大小"
+  },
+  "spatial3d.meta.format_note": {
+    "en": "Format",
+    "zh-Hans": "格式说明"
+  },
+  "spatial3d.meta.generator": {
+    "en": "Generator",
+    "zh-Hans": "导出工具"
+  },
+  "spatial3d.meta.gltf_version": {
+    "en": "glTF Version",
+    "zh-Hans": "glTF 版本"
+  },
+  "spatial3d.meta.materials": {
+    "en": "Materials",
+    "zh-Hans": "材质数"
+  },
+  "spatial3d.meta.meshes": {
+    "en": "Meshes",
+    "zh-Hans": "网格数"
+  },
+  "spatial3d.meta.model_parts": {
+    "en": "3D Model Parts",
+    "zh-Hans": "3D 模型组件"
+  },
+  "spatial3d.meta.nodes": {
+    "en": "Nodes",
+    "zh-Hans": "节点数"
+  },
+  "spatial3d.meta.openvdb_version": {
+    "en": "OpenVDB Version",
+    "zh-Hans": "OpenVDB 格式版本"
+  },
+  "spatial3d.meta.package_entries": {
+    "en": "Package Entries",
+    "zh-Hans": "包内条目"
+  },
+  "spatial3d.meta.textures": {
+    "en": "Textures",
+    "zh-Hans": "贴图数"
+  },
+  "spatial3d.meta.voxel_grids": {
+    "en": "Voxel Grids",
+    "zh-Hans": "体素网格"
+  },
+  "video.capture.failed": {
+    "en": "Failed to capture current video frame",
+    "zh-Hans": "当前视频帧抓取失败"
+  },
+  "video.channel.alpha_matte": {
+    "en": "Alpha Matte",
+    "zh-Hans": "Alpha 灰度遮罩"
+  },
+  "video.channel.normal": {
+    "en": "Standard RGBA",
+    "zh-Hans": "标准 RGBA"
+  },
+  "video.channel.rgb_only": {
+    "en": "RGB Only (Ignore Alpha)",
+    "zh-Hans": "仅 RGB（忽略透明）"
+  },
+  "video.channel.section": {
+    "en": "Channel View",
+    "zh-Hans": "通道视图"
+  },
+  "video.distill.import_failed": {
+    "en": "Failed to import distilled highlight clip",
+    "zh-Hans": "高光片段入库失败"
+  },
+  "video.distill.success_keep": {
+    "en": "Imported distilled highlight clip with inherited tags, rating & notes",
+    "zh-Hans": "已提纯高光片段入库并继承标签、评分与笔记"
+  },
+  "video.distill.success_reject": {
+    "en": "Imported distilled highlight clip and marked original Rejected (file kept)",
+    "zh-Hans": "已提纯高光片段入库并标原片为淘汰（原文件已保留）"
+  },
+  "video.error.decode_failed": {
+    "en": "AVFoundation cannot decode this video codec natively. Try Quick Look or open in your default player.",
+    "zh-Hans": "系统 AVFoundation 无法播放该视频编码，可尝试 Quick Look 或默认应用打开。"
+  },
+  "video.error.decode_failed_detail": {
+    "en": "Unable to decode video (%@). Try Quick Look or open in your default app.",
+    "zh-Hans": "系统播放器无法解码该视频（%@），可尝试 Quick Look 或默认应用打开。"
+  },
+  "video.error.unsupported_container": {
+    "en": "%@ containers or codecs are not natively supported by AVFoundation. Open with Quick Look or an external player (e.g. IINA / VLC).",
+    "zh-Hans": "%@ 容器或视频编码暂不被系统 AVFoundation 原生解码，请使用系统 Quick Look 或外部播放器（如 IINA / VLC）打开。"
+  },
+  "video.export.error.cancelled": {
+    "en": "Export cancelled",
+    "zh-Hans": "已取消导出"
+  },
+  "video.export.error.cloud_only": {
+    "en": "Video is cloud-only; download original first: %@",
+    "zh-Hans": "视频仅存于云端，请先下载原文件：%@"
+  },
+  "video.export.error.failed": {
+    "en": "Video export failed: %@",
+    "zh-Hans": "视频导出失败：%@"
+  },
+  "video.export.error.frame_failed": {
+    "en": "Failed to extract video frame",
+    "zh-Hans": "无法提取当前视频帧"
+  },
+  "video.export.error.image_encode": {
+    "en": "Image encoding failed",
+    "zh-Hans": "图像编码失败"
+  },
+  "video.export.error.invalid_range": {
+    "en": "Invalid export range: %.2fs – %.2fs",
+    "zh-Hans": "无效的导出区间：%.2fs – %.2fs"
+  },
+  "video.export.error.missing": {
+    "en": "Video file not found: %@",
+    "zh-Hans": "视频文件不存在：%@"
+  },
+  "video.export.error.session_unavailable": {
+    "en": "Container does not support export preset (%@)",
+    "zh-Hans": "当前视频容器不支持此导出预设（%@）"
+  },
+  "video.export.preset.h264": {
+    "en": "H.264 High Quality",
+    "zh-Hans": "H.264 高画质"
+  },
+  "video.export.preset.hevc": {
+    "en": "HEVC High Quality",
+    "zh-Hans": "HEVC 高画质"
+  },
+  "video.export.preset.passthrough": {
+    "en": "Lossless Passthrough Trim",
+    "zh-Hans": "无损直通裁剪 (Passthrough)"
+  },
+  "video.export.preset.prores": {
+    "en": "Apple ProRes 422",
+    "zh-Hans": "Apple ProRes 422"
+  },
+  "video.guide.crop_1_1": {
+    "en": "1:1 Square Crop",
+    "zh-Hans": "1:1 方形裁切"
+  },
+  "video.guide.crop_239": {
+    "en": "2.39:1 Anamorphic Scope",
+    "zh-Hans": "2.39:1 变形宽银幕"
+  },
+  "video.guide.crop_4_5": {
+    "en": "4:5 Social Portrait",
+    "zh-Hans": "4:5 社媒竖图"
+  },
+  "video.guide.crop_9_16": {
+    "en": "9:16 Vertical Crop",
+    "zh-Hans": "9:16 竖屏裁切"
+  },
+  "video.guide.crosshair": {
+    "en": "Center Crosshair & Safe Frame",
+    "zh-Hans": "中心十字准星"
+  },
+  "video.guide.none": {
+    "en": "No Guides",
+    "zh-Hans": "无参考线"
+  },
+  "video.guide.social_9_16": {
+    "en": "9:16 Short-Form Safe Zone",
+    "zh-Hans": "9:16 短视频安全区"
+  },
+  "video.guide.thirds": {
+    "en": "Rule of Thirds",
+    "zh-Hans": "三分构图线"
+  },
+  "video.hud.lut_bypassed": {
+    "en": "Original Bypass (\\)",
+    "zh-Hans": "原片直通 (\\)"
+  },
+  "video.hud.mirrored": {
+    "en": "Mirrored",
+    "zh-Hans": "镜像"
+  },
+  "video.lens.audio.all": {
+    "en": "All Audio",
+    "zh-Hans": "全部音轨"
+  },
+  "video.lens.codec.all": {
+    "en": "All Codecs",
+    "zh-Hans": "全部编码"
+  },
+  "video.lens.duration.all": {
+    "en": "Duration",
+    "zh-Hans": "时长"
+  },
+  "video.lens.filter.any": {
+    "en": "Any",
+    "zh-Hans": "不限"
+  },
+  "video.lens.fps.all": {
+    "en": "FPS",
+    "zh-Hans": "帧率"
+  },
+  "video.lens.highlight_reel": {
+    "en": "Highlight Reel",
+    "zh-Hans": "高光连播"
+  },
+  "video.lens.highlight_reel.help": {
+    "en": "Play marked highlight segments continuously across the current scope",
+    "zh-Hans": "连续播放当前范围内已标记的视频高光片段"
+  },
+  "video.lens.hover_audio.off_help": {
+    "en": "Hover preview muted (click to enable sound, or hold ⌥ while hovering to audition)",
+    "zh-Hans": "悬停预览静音（点按开启原声，或悬停时按住 ⌥ 临时试听）"
+  },
+  "video.lens.hover_audio.on_help": {
+    "en": "Hover preview audio enabled (click to mute; hold ⌥ when muted for temporary audition)",
+    "zh-Hans": "已开启悬停原声试听（点按关闭；关闭时仍可按住 ⌥ 临时试听）"
+  },
+  "video.lens.mode.filmstrip": {
+    "en": "Filmstrip",
+    "zh-Hans": "胶片条带"
+  },
+  "video.lens.mode.filmstrip.help": {
+    "en": "Switch to 5-frame horizontal filmstrip contact-sheet view",
+    "zh-Hans": "切换为 5 帧横向胶片接触表视图"
+  },
+  "video.lens.mode.grid": {
+    "en": "Grid",
+    "zh-Hans": "网格"
+  },
+  "video.lens.mode.grid.help": {
+    "en": "Switch to adaptive video grid view",
+    "zh-Hans": "切换为自适应视频网格视图"
+  },
+  "video.lens.ratio.all": {
+    "en": "All",
+    "zh-Hans": "全部"
+  },
+  "video.lens.ratio.menu": {
+    "en": "Aspect",
+    "zh-Hans": "画幅"
+  },
+  "video.lens.res.all": {
+    "en": "Resolution",
+    "zh-Hans": "分辨率"
+  },
+  "video.lens.reset_filters": {
+    "en": "Reset",
+    "zh-Hans": "重置"
+  },
+  "video.lens.reset_filters.help": {
+    "en": "Clear all active video filters",
+    "zh-Hans": "清除全部视频筛选条件"
+  },
+  "video.lens.shuffle": {
+    "en": "Shuffle",
+    "zh-Hans": "随机漫游"
+  },
+  "video.lens.shuffle.active_help": {
+    "en": "Shuffle active (click again to reshuffle; click × or right-click to exit)",
+    "zh-Hans": "随机漫游已开启（再次点按换一批顺序，点 × 或右键退出）"
+  },
+  "video.lens.shuffle.clear": {
+    "en": "Exit Shuffle",
+    "zh-Hans": "退出随机漫游"
+  },
+  "video.lens.shuffle.clear_help": {
+    "en": "Exit Shuffle and restore normal sort order",
+    "zh-Hans": "退出随机漫游并恢复排序"
+  },
+  "video.lens.shuffle.help": {
+    "en": "Browse videos in the current filter scope in a shuffled order",
+    "zh-Hans": "以随机顺序漫游当前筛选范围内的视频"
+  },
+  "video.lens.shuffle.reroll": {
+    "en": "Reshuffle Order",
+    "zh-Hans": "重新随机洗牌"
+  },
+  "video.lens.tech.alpha": {
+    "en": "Alpha Channel",
+    "zh-Hans": "Alpha 透明通道"
+  },
+  "video.lens.tech.count": {
+    "en": "Specs +%d",
+    "zh-Hans": "规格 +%d"
+  },
+  "video.lens.tech.has_audio": {
+    "en": "Has Audio",
+    "zh-Hans": "有声"
+  },
+  "video.lens.tech.has_markers": {
+    "en": "Has Markers",
+    "zh-Hans": "含标记"
+  },
+  "video.lens.tech.has_subtitles": {
+    "en": "Has Subtitles",
+    "zh-Hans": "含字幕"
+  },
+  "video.lens.tech.log": {
+    "en": "Log Footage",
+    "zh-Hans": "Log 灰度素材"
+  },
+  "video.lens.tech.section.annotations": {
+    "en": "Markers & Subtitles",
+    "zh-Hans": "标记与字幕"
+  },
+  "video.lens.tech.section.audio": {
+    "en": "Audio Track",
+    "zh-Hans": "音轨状态"
+  },
+  "video.lens.tech.section.codec": {
+    "en": "Video Codec",
+    "zh-Hans": "视频编码"
+  },
+  "video.lens.tech.section.color_alpha": {
+    "en": "Color & Alpha",
+    "zh-Hans": "色彩与通道"
+  },
+  "video.lens.tech.section.watch": {
+    "en": "Watch Activity",
+    "zh-Hans": "观看足迹"
+  },
+  "video.lens.tech.silent": {
+    "en": "Silent",
+    "zh-Hans": "静音"
+  },
+  "video.lens.tech.title": {
+    "en": "Specs",
+    "zh-Hans": "规格"
+  },
+  "video.lens.watch.all": {
+    "en": "All Watch States",
+    "zh-Hans": "全部观看状态"
+  },
+  "video.lens.watch.frequent": {
+    "en": "Frequently Watched (≥3×)",
+    "zh-Hans": "常看 (≥3 次)"
+  },
+  "video.lens.watch.frequent_short": {
+    "en": "Frequent",
+    "zh-Hans": "常看"
+  },
+  "video.lens.watch.stale30d": {
+    "en": "Not Watched in 30d",
+    "zh-Hans": "30 天未看"
+  },
+  "video.lens.watch.unwatched": {
+    "en": "Unwatched",
+    "zh-Hans": "未观看"
+  },
+  "video.lens.watch.watched": {
+    "en": "Watched",
+    "zh-Hans": "已观看"
+  },
+  "video.lut.browse_disk": {
+    "en": "Browse…",
+    "zh-Hans": "本地浏览…"
+  },
+  "video.lut.builtin_cameras": {
+    "en": "Built-In Camera Log Curves",
+    "zh-Hans": "内置电影机 Log 曲线"
+  },
+  "video.lut.bypass_active_off": {
+    "en": "3D LUT Preview: Bypassed",
+    "zh-Hans": "3D LUT 预览：原片直通"
+  },
+  "video.lut.bypass_active_on": {
+    "en": "3D LUT Preview: On",
+    "zh-Hans": "3D LUT 预览：开"
+  },
+  "video.lut.bypass_hint": {
+    "en": "Press \\ anytime to toggle instant Original A/B bypass",
+    "zh-Hans": "按 \\ 键可随时一键切换原片对比 (Bypass)"
+  },
+  "video.lut.empty": {
+    "en": "No .cube / .3dl / .look files found in this library",
+    "zh-Hans": "当前资源库暂无 .cube / .3dl / .look 文件"
+  },
+  "video.lut.library_section": {
+    "en": "Library 3D LUTs",
+    "zh-Hans": "资源库中的 3D LUT"
+  },
+  "video.lut.loading": {
+    "en": "Searching library LUTs…",
+    "zh-Hans": "正在检索库内 LUT…"
+  },
+  "video.lut.mounted_rec709": {
+    "en": "Mounted built-in Log → Rec.709 curve",
+    "zh-Hans": "已快速挂载内置 Log → Rec.709"
+  },
+  "video.lut.picker_title": {
+    "en": "3D LUT / Log Restoration",
+    "zh-Hans": "3D LUT / Log 还原"
+  },
+  "video.lut.search_placeholder": {
+    "en": "Filter library LUTs…",
+    "zh-Hans": "筛选库内 LUT…"
+  },
+  "video.lut.split_after": {
+    "en": "LUT",
+    "zh-Hans": "LUT"
+  },
+  "video.lut.split_before": {
+    "en": "ORIG",
+    "zh-Hans": "原片"
+  },
+  "video.lut.split_wipe": {
+    "en": "Before / After Split Wipe",
+    "zh-Hans": "前后对比卷帘"
+  },
+  "video.lut.unload": {
+    "en": "Unload",
+    "zh-Hans": "卸载"
+  },
+  "video.marker.added_toast": {
+    "en": "Added video shot marker",
+    "zh-Hans": "已添加视频镜头标记"
+  },
+  "video.marker.color.blue": {
+    "en": "Blue · Shot",
+    "zh-Hans": "蓝色 · 镜头"
+  },
+  "video.marker.color.green": {
+    "en": "Green · Select",
+    "zh-Hans": "绿色 · 精选"
+  },
+  "video.marker.color.orange": {
+    "en": "Orange · Cut Point",
+    "zh-Hans": "橙色 · 剪辑点"
+  },
+  "video.marker.color.purple": {
+    "en": "Purple · VFX / Ref",
+    "zh-Hans": "紫色 · 视效/参考"
+  },
+  "video.marker.color.red": {
+    "en": "Red · Fix / Issue",
+    "zh-Hans": "红色 · 待修"
+  },
+  "video.marker.default_range_title": {
+    "en": "Range Marker #%d",
+    "zh-Hans": "区间标记 #%d"
+  },
+  "video.marker.default_title": {
+    "en": "Shot Marker #%d",
+    "zh-Hans": "镜头标记 #%d"
+  },
+  "video.marker.range_added_toast": {
+    "en": "Added range shot marker",
+    "zh-Hans": "已添加区间镜头标记"
+  },
+  "video.markers.add_point": {
+    "en": "Add Marker (M)",
+    "zh-Hans": "添加标记 (M)"
+  },
+  "video.markers.add_range": {
+    "en": "Range Marker (⇧M)",
+    "zh-Hans": "区间标记 (⇧M)"
+  },
+  "video.markers.drawer_title": {
+    "en": "Shot Markers (%d)",
+    "zh-Hans": "镜头标记 (%d)"
+  },
+  "video.markers.empty": {
+    "en": "Press M to add a shot marker, or ⇧M for a range marker",
+    "zh-Hans": "按 M 添加镜头标记，按 ⇧M 添加区间标记"
+  },
+  "video.markers.export_csv": {
+    "en": "Export CSV (Premiere / Frame.io)…",
+    "zh-Hans": "导出 CSV (Premiere / Frame.io)…"
+  },
+  "video.markers.export_edl": {
+    "en": "Export CMX 3600 EDL…",
+    "zh-Hans": "导出 CMX 3600 EDL…"
+  },
+  "video.markers.export_fcpxml": {
+    "en": "Export FCPXML v1.10 (FCP / DaVinci)…",
+    "zh-Hans": "导出 FCPXML v1.10 (FCP / DaVinci)…"
+  },
+  "video.markers.export_help": {
+    "en": "Export markers to NLE (FCPXML / EDL / CSV)",
+    "zh-Hans": "导出标记至剪辑软件 (FCPXML / EDL / CSV)"
+  },
+  "video.markers.exported": {
+    "en": "Exported %d markers to %@",
+    "zh-Hans": "已导出 %d 条标记至 %@"
+  },
+  "video.markers.note_placeholder": {
+    "en": "Shot note (framing, camera move, feedback…)",
+    "zh-Hans": "镜头备注（构图/运镜/修改意见…）"
+  },
+  "video.markers.search_placeholder": {
+    "en": "Search marker titles or notes…",
+    "zh-Hans": "搜索标记标题或备注…"
+  },
+  "video.markers.title_placeholder": {
+    "en": "Marker title",
+    "zh-Hans": "标记标题"
+  },
+  "video.markers.untitled": {
+    "en": "Untitled Marker",
+    "zh-Hans": "未命名标记"
+  },
+  "video.mkv.copy_frame": {
+    "en": "Copy Frame",
+    "zh-Hans": "复制帧"
+  },
+  "video.mkv.frame_copied": {
+    "en": "Copied hardware-decoded keyframe to clipboard",
+    "zh-Hans": "已复制当前硬解关键帧到剪贴板"
+  },
+  "video.mkv.vt_badge": {
+    "en": "VideoToolbox Hardware Preview",
+    "zh-Hans": "VideoToolbox 硬解预览"
+  },
+  "video.mkv.vt_decoding": {
+    "en": "Hardware-decoding MKV/WebM keyframes via VideoToolbox…",
+    "zh-Hans": "正在通过 VideoToolbox 硬解 MKV/WebM 关键帧…"
+  },
+  "video.outbound.contact_sheet_exported": {
+    "en": "Exported contact sheet: %@",
+    "zh-Hans": "已导出接触表：%@"
+  },
+  "video.outbound.copy_frame": {
+    "en": "Copy Current Frame (⌘⇧C)",
+    "zh-Hans": "复制当前帧 (⌘⇧C)"
+  },
+  "video.outbound.distill_highlight": {
+    "en": "Distill Highlight to Library (I..O)",
+    "zh-Hans": "仅留高光提纯入库 (I..O)"
+  },
+  "video.outbound.distill_highlight_need_io": {
+    "en": "Distill Highlight (Set I / O Range First)",
+    "zh-Hans": "仅留高光提纯（请先按 I / O 设区间）"
+  },
+  "video.outbound.distill_keep_orig": {
+    "en": "Import Highlight Only (Keep Original)",
+    "zh-Hans": "仅留高光入库（保留原片）"
+  },
+  "video.outbound.distill_need_io_toast": {
+    "en": "Set In (I) and Out (O) points first to distill a highlight clip",
+    "zh-Hans": "请先按 I 和 O 设置高光入/出点区间"
+  },
+  "video.outbound.distill_reject_orig": {
+    "en": "Import Highlight & Mark Original Rejected",
+    "zh-Hans": "仅留高光入库并标原片淘汰"
+  },
+  "video.outbound.export_contact_sheet": {
+    "en": "Export 4×4 Storyboard Contact Sheet PNG…",
+    "zh-Hans": "导出 4×4 故事板接触表 PNG…"
+  },
+  "video.outbound.export_frame": {
+    "en": "Export Current Frame…",
+    "zh-Hans": "导出当前帧…"
+  },
+  "video.outbound.export_gif": {
+    "en": "Export I..O Animated GIF…",
+    "zh-Hans": "导出 I..O 动图 GIF…"
+  },
+  "video.outbound.frame_copied": {
+    "en": "Copied current video frame to clipboard",
+    "zh-Hans": "已复制当前视频帧到剪贴板"
+  },
+  "video.outbound.frame_exported": {
+    "en": "Exported frame: %@",
+    "zh-Hans": "已导出当前帧：%@"
+  },
+  "video.outbound.gif_exported": {
+    "en": "Exported GIF: %@",
+    "zh-Hans": "已导出 GIF：%@"
+  },
+  "video.outbound.menu_label": {
+    "en": "Export",
+    "zh-Hans": "导出"
+  },
+  "video.outbound.open_default": {
+    "en": "Open in Default App",
+    "zh-Hans": "使用默认应用打开"
+  },
+  "video.outbound.quicklook": {
+    "en": "Quick Look Preview",
+    "zh-Hans": "系统 Quick Look 预览"
+  },
+  "video.outbound.reveal_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "video.outbound.save_frame_lib": {
+    "en": "Save Frame to Library (Link to Video)",
+    "zh-Hans": "保存当前帧入库（关联原视频）"
+  },
+  "video.outbound.section.clip": {
+    "en": "Subclip & Storyboard",
+    "zh-Hans": "剪辑与接触表"
+  },
+  "video.outbound.section.frame": {
+    "en": "Current Frame",
+    "zh-Hans": "当前帧"
+  },
+  "video.outbound.section.markers": {
+    "en": "NLE Shot Markers",
+    "zh-Hans": "NLE 镜头标记"
+  },
+  "video.outbound.subclip_exported": {
+    "en": "Exported subclip: %@",
+    "zh-Hans": "已导出片段：%@"
+  },
+  "video.outbound.trim_subclip": {
+    "en": "Trim & Export I..O Subclip",
+    "zh-Hans": "裁剪并导出 I..O 片段"
+  },
+  "video.outbound.trim_subclip_need_io": {
+    "en": "Trim Subclip (Set I / O Range First)",
+    "zh-Hans": "裁剪片段（请先按 I / O 设区间）"
+  },
+  "video.peek.context_menu": {
+    "en": "16-Frame Storyboard Peek",
+    "zh-Hans": "全片 16 帧速览"
+  },
+  "video.peek.dataless.desc": {
+    "en": "To prevent unexpected iCloud download storms, storyboard previews are generated only after the original file is downloaded locally.",
+    "zh-Hans": "为避免后台触发大体积云端下载流量，接触表预览仅在原文件已下载至本地后生成。"
+  },
+  "video.peek.dataless.title": {
+    "en": "Video Stored in iCloud Only",
+    "zh-Hans": "视频仅保存在 iCloud 云端"
+  },
+  "video.peek.decode_failed.desc": {
+    "en": "Quick storyboard extraction is unavailable for this codec or container. Open it in Lightbox or an external player.",
+    "zh-Hans": "当前视频容器或编码暂不支持快速抽帧预览，可在灯箱或外部播放器中查看。"
+  },
+  "video.peek.decode_failed.title": {
+    "en": "Unable to Generate Storyboard",
+    "zh-Hans": "无法生成视频接触表"
+  },
+  "video.peek.footer_hint": {
+    "en": "Click any frame to jump directly to that timestamp in Lightbox",
+    "zh-Hans": "点按任意关键画面可直接跳转至灯箱对应时间点"
+  },
+  "video.peek.frame_a11y": {
+    "en": "Frame #%d at %@",
+    "zh-Hans": "画面 #%d，时间点 %@"
+  },
+  "video.peek.frame_a11y_hint": {
+    "en": "Jump to this timestamp in Lightbox",
+    "zh-Hans": "点按在灯箱中跳转至此时间点"
+  },
+  "video.peek.jump_hint": {
+    "en": "Jump to %@",
+    "zh-Hans": "点按跳转至 %@"
+  },
+  "video.peek.missing.desc": {
+    "en": "The original video file is missing, moved, or on an offline external volume.",
+    "zh-Hans": "原始视频文件缺失、已移至他处，或所在外置卷当前离线。"
+  },
+  "video.peek.missing.title": {
+    "en": "Original Video Unavailable",
+    "zh-Hans": "无法读取视频原文件"
+  },
+  "video.peek.progress": {
+    "en": "Extracting %d / %d frames…",
+    "zh-Hans": "正在提取 %d / %d 帧…"
+  },
+  "video.peek.sampling_note": {
+    "en": "%d frames · 5%%–95%% uniform sampling",
+    "zh-Hans": "%d 帧 · 5%% – 95%% 均匀采样"
+  },
+  "video.reel.empty_toast": {
+    "en": "No video markers in the current scope yet — press M in Lightbox to mark highlights",
+    "zh-Hans": "当前视图的视频尚无时间标记，在灯箱按 M 添加标记后即可高光连播"
+  },
+  "video.reel.exit": {
+    "en": "Exit Highlight Reel",
+    "zh-Hans": "退出高光连播"
+  },
+  "video.reel.loop": {
+    "en": "Loop Highlight Reel",
+    "zh-Hans": "循环高光连播"
+  },
+  "video.reel.loop_off_help": {
+    "en": "Highlight Reel Loop: Off",
+    "zh-Hans": "高光连播循环：关"
+  },
+  "video.reel.loop_on_help": {
+    "en": "Highlight Reel Loop: On",
+    "zh-Hans": "高光连播循环：开"
+  },
+  "video.reel.next": {
+    "en": "Next Highlight",
+    "zh-Hans": "下一个高光片段"
+  },
+  "video.reel.pill_progress": {
+    "en": "Highlight Reel %d/%d",
+    "zh-Hans": "高光连播 %d/%d"
+  },
+  "video.reel.prev": {
+    "en": "Previous Highlight",
+    "zh-Hans": "上一个高光片段"
+  },
+  "video.reel.started_toast": {
+    "en": "Highlight Reel started (%d marked clips)",
+    "zh-Hans": "已开启高光连播（共 %d 个标记片段）"
+  },
+  "video.resume.banner": {
+    "en": "Resumed at %@",
+    "zh-Hans": "已自动续播至 %@"
+  },
+  "video.resume.dismiss_help": {
+    "en": "Dismiss resume banner",
+    "zh-Hans": "关闭续播提示"
+  },
+  "video.resume.restart": {
+    "en": "Start Over (0:00)",
+    "zh-Hans": "从头开始 (0:00)"
+  },
+  "video.shuffle.rerolled": {
+    "en": "Video order reshuffled",
+    "zh-Hans": "已随机重排视频列表"
+  },
+  "video.speed.auto_mute_tag": {
+    "en": "(Auto-Muted)",
+    "zh-Hans": "(自动静音)"
+  },
+  "video.timeline.close_hotspot": {
+    "en": "Close Hotspot Details",
+    "zh-Hans": "关闭热区详情"
+  },
+  "video.timeline.filter_help": {
+    "en": "Filter and highlight matching timeline hotspots",
+    "zh-Hans": "按关键词高亮时间轴命中热区"
+  },
+  "video.timeline.filter_placeholder": {
+    "en": "Filter dialogue / semantic / bookmarks…",
+    "zh-Hans": "筛选台词/语义/书签…"
+  },
+  "video.timeline.hits_badge": {
+    "en": "%d hits",
+    "zh-Hans": "命中 %d"
+  },
+  "video.timeline.kf_label": {
+    "en": "Keyframe #%d",
+    "zh-Hans": "关键帧 #%d"
+  },
+  "video.timeline.lane.bookmarks": {
+    "en": "Bookmarks",
+    "zh-Hans": "书签"
+  },
+  "video.timeline.lane.dialogue": {
+    "en": "Dialogue",
+    "zh-Hans": "台词"
+  },
+  "video.timeline.lane.keyframes": {
+    "en": "Keyframes",
+    "zh-Hans": "关键帧语义"
+  },
+  "video.timeline.push_all_reel": {
+    "en": "Send Hotspots to Reel (%d)",
+    "zh-Hans": "热区送入高光连播 (%d)"
+  },
+  "video.timeline.push_hits_reel": {
+    "en": "Send All Hits to Reel (%d)",
+    "zh-Hans": "全部命中送入连播 (%d)"
+  },
+  "video.timeline.send_spot_reel": {
+    "en": "Send to Highlight Reel",
+    "zh-Hans": "送入高光连播"
+  },
+  "video.timeline.timecode_cycle_help": {
+    "en": "Click to cycle timecode format (SMPTE / Frames / Milliseconds)",
+    "zh-Hans": "点按切换时间码格式（SMPTE / 帧号 / 毫秒）"
+  },
+  "video.timeline.toast.pushed_reel": {
+    "en": "Sent %d matched segment(s) to Highlight Reel",
+    "zh-Hans": "已将 %d 个命中片段送入高光连播队列"
+  },
+  "video.toolbar.contact_peek": {
+    "en": "Storyboard Peek",
+    "zh-Hans": "关键帧速览"
+  },
+  "video.toolbar.contact_peek_help": {
+    "en": "Quick Storyboard Peek (click any frame to jump)",
+    "zh-Hans": "全片关键帧速览（点按画面跳转时间点）"
+  },
+  "video.toolbar.flip_h_help": {
+    "en": "Flip Horizontally (F)",
+    "zh-Hans": "水平镜像翻转 (F)"
+  },
+  "video.toolbar.guides_help": {
+    "en": "Composition Guides & Social Safe Zones (G to cycle)",
+    "zh-Hans": "构图参考线与社媒安全区 (G 键轮换)"
+  },
+  "video.toolbar.lut": {
+    "en": "3D LUT",
+    "zh-Hans": "3D LUT"
+  },
+  "video.toolbar.lut_bypass_help": {
+    "en": "Press \\ to toggle 3D LUT / Original bypass",
+    "zh-Hans": "按 \\ 快速切换 3D LUT / 原片对比"
+  },
+  "video.toolbar.lut_orig": {
+    "en": "ORIG",
+    "zh-Hans": "原片"
+  },
+  "video.toolbar.markers_help": {
+    "en": "Toggle Shot Markers Drawer",
+    "zh-Hans": "展开/收起镜头标记抽屉"
+  },
+  "video.toolbar.rotate_help": {
+    "en": "Rotate 90° Clockwise",
+    "zh-Hans": "顺时针旋转 90°"
+  },
+  "video.toolbar.transcript_help": {
+    "en": "Toggle Subtitles & On-Device Transcript Drawer",
+    "zh-Hans": "展开/收起字幕与端侧语音转写抽屉"
+  },
+  "video.toolbar.vfx_channel": {
+    "en": "Channel / VFX",
+    "zh-Hans": "通道 / 混合"
+  },
+  "video.toolbar.vfx_channel_help": {
+    "en": "Alpha Matte / RGB Channel / Blend Modes / Checkerboard",
+    "zh-Hans": "Alpha 遮罩 / RGB 通道 / 混合模式 / 棋盘格底图"
+  },
+  "video.toolbar.zoom_help": {
+    "en": "Video Zoom (Z toggles 1× / 2×)",
+    "zh-Hans": "画面缩放 (Z 键在 1× / 2× 间切换)"
+  },
+  "video.transcript.cancel": {
+    "en": "Cancel Transcription",
+    "zh-Hans": "取消语音转写"
+  },
+  "video.transcript.copied": {
+    "en": "Copied full transcript text",
+    "zh-Hans": "已复制全部字幕文本"
+  },
+  "video.transcript.copy_all": {
+    "en": "Copy All Subtitles",
+    "zh-Hans": "复制全部字幕"
+  },
+  "video.transcript.drawer_title": {
+    "en": "Subtitles & Transcript",
+    "zh-Hans": "字幕与语音转写"
+  },
+  "video.transcript.embedded_tracks": {
+    "en": "%d Embedded Subtitle Track(s)",
+    "zh-Hans": "内嵌字幕轨 %d"
+  },
+  "video.transcript.empty": {
+    "en": "No companion .srt / .vtt subtitle file found. Run on-device offline speech transcription above.",
+    "zh-Hans": "未发现同行 .srt / .vtt 字幕文件，可点按上方按钮进行端侧离线语音转写"
+  },
+  "video.transcript.run_btn": {
+    "en": "Transcribe On-Device",
+    "zh-Hans": "端侧语音转写"
+  },
+  "video.transcript.running": {
+    "en": "Transcribing On-Device…",
+    "zh-Hans": "端侧转写中…"
+  },
+  "video.transcript.search_placeholder": {
+    "en": "Search transcript keywords…",
+    "zh-Hans": "搜索字幕关键词…"
+  },
+  "video.transcript.source_cached": {
+    "en": "Cached On-Device Transcript",
+    "zh-Hans": "端侧缓存转写"
+  },
+  "video.transcript.source_file": {
+    "en": "Subtitle File: %@",
+    "zh-Hans": "外部字幕：%@"
+  },
+  "video.transcript.source_ondevice": {
+    "en": "Apple On-Device Transcription",
+    "zh-Hans": "Apple 端侧语音转写"
+  },
+  "video.transport.add_marker": {
+    "en": "Add Shot Marker (M point / ⇧M range)",
+    "zh-Hans": "添加镜头标记 (M 点标记 / ⇧M 区间标记)"
+  },
+  "video.transport.clear_io": {
+    "en": "Clear In / Out Range",
+    "zh-Hans": "清除入/出点"
+  },
+  "video.transport.loop_help": {
+    "en": "Toggle Loop / A-B Range Loop",
+    "zh-Hans": "循环播放 / A-B 区间循环"
+  },
+  "video.transport.mute_help": {
+    "en": "Mute / Unmute",
+    "zh-Hans": "静音 / 取消静音"
+  },
+  "video.transport.pause": {
+    "en": "Pause",
+    "zh-Hans": "暂停"
+  },
+  "video.transport.play": {
+    "en": "Sync Play",
+    "zh-Hans": "同步播放"
+  },
+  "video.transport.play_pause": {
+    "en": "Play / Pause (Space / K)",
+    "zh-Hans": "播放 / 暂停 (Space / K)"
+  },
+  "video.transport.set_in": {
+    "en": "Set In Point (I)",
+    "zh-Hans": "设置入点 In (I)"
+  },
+  "video.transport.set_out": {
+    "en": "Set Out Point (O)",
+    "zh-Hans": "设置出点 Out (O)"
+  },
+  "video.transport.shuttle_back": {
+    "en": "Reverse Shuttle (J: -1× / -2× / -4×)",
+    "zh-Hans": "倒放穿梭 (J: -1× / -2× / -4×)"
+  },
+  "video.transport.shuttle_fwd": {
+    "en": "Forward Shuttle (L: 1× / 2× / 4× / 8×)",
+    "zh-Hans": "快进穿梭 (L: 1× / 2× / 4× / 8×)"
+  },
+  "video.transport.speed_help": {
+    "en": "Playback Speed (0.1× – 4×, pitch-preserved, auto-muted at extremes)",
+    "zh-Hans": "倍速播放 (0.1× – 4×，保持音高，极速自动静音)"
+  },
+  "video.transport.step_back_1": {
+    "en": "Previous Frame (,)",
+    "zh-Hans": "上一帧 (,)"
+  },
+  "video.transport.step_back_10": {
+    "en": "Step Back 10 Frames (⇧,)",
+    "zh-Hans": "后退 10 帧 (⇧,)"
+  },
+  "video.transport.step_fwd_1": {
+    "en": "Next Frame (.)",
+    "zh-Hans": "下一帧 (.)"
+  },
+  "video.transport.step_fwd_10": {
+    "en": "Step Forward 10 Frames (⇧.)",
+    "zh-Hans": "前进 10 帧 (⇧.)"
+  },
+  "video.vfx.popover_title": {
+    "en": "Channel Inspection & VFX Compositing",
+    "zh-Hans": "通道检查与 VFX 合成"
+  },
+  "video.vfx.reset": {
+    "en": "Reset",
+    "zh-Hans": "重置"
+  },
+  "video.zoom.reset_hint": {
+    "en": "Reset (Z)",
+    "zh-Hans": "重置 (Z)"
+  }
+}

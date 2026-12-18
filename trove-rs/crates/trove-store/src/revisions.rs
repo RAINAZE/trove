@@ -14,10 +14,11 @@
 //!   a fully reversible `undo_log` entry (`undo` / `redo` round-trips both DB and bytes on disk).
 
 use rand::RngCore;
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -31,7 +32,52 @@ use crate::{
 
 pub const REVISION_MEMBER_ROLE: &str = "revision";
 
-const VALID_SOURCES: &[&str] = &["manual", "external_edit", "pre_restore"];
+const VALID_SOURCES: &[&str] = &[
+    "manual",
+    "external_edit",
+    "external_edit_pre",
+    "pre_edit",
+    "pre_restore",
+];
+
+/// Returns `true` for internal revision scratch/trash dotfiles under `media/<shard2>/`.
+pub(crate) fn is_revision_scratch_dotfile(fname: &str) -> bool {
+    fname.starts_with(".rev_")
+}
+
+/// Collect all revision scratch/trash dotfile basenames still referenced by `undo_log` so GC
+/// and `health_check` never touch live Undo/Redo slots while reclaiming pruned orphans.
+pub(crate) fn collect_undo_referenced_rev_filenames(conn: &Connection) -> HashSet<String> {
+    let mut active = HashSet::new();
+    let Ok(mut stmt) = conn.prepare("SELECT undo_ops_json, redo_ops_json FROM undo_log") else {
+        return active;
+    };
+    let Ok(mut rows) = stmt.query([]) else {
+        return active;
+    };
+    while let Ok(Some(r)) = rows.next() {
+        for col in [0usize, 1usize] {
+            let Ok(raw) = r.get::<_, String>(col) else { continue };
+            let Ok(Value::Array(ops)) = serde_json::from_str::<Value>(&raw) else { continue };
+            for op in ops {
+                let Some(obj) = op.as_object() else { continue };
+                if obj.get("kind").and_then(Value::as_str) != Some("fs_move") {
+                    continue;
+                }
+                for key in ["from_path", "to_path"] {
+                    if let Some(p_str) = obj.get(key).and_then(Value::as_str) {
+                        if let Some(name) = Path::new(p_str).file_name().and_then(|s| s.to_str()) {
+                            if is_revision_scratch_dotfile(name) {
+                                active.insert(name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    active
+}
 
 fn default_true() -> bool {
     true
@@ -121,8 +167,9 @@ pub struct DeleteRevisionResult {
     pub deleted_member_id: String,
 }
 
-/// Compute managed revision relative path inside `media/`:
+/// Legacy v0.9.5 managed revision relative path inside `media/`:
 /// `<shard2>/<parentId>__rev<N>__<stem>.<ext>`.
+/// Retained for backward-compatible parsing/migration; new revisions use `revision_media_rel_path_hlc`.
 pub fn revision_media_rel_path(parent_id: &str, rev_num: i64, name: &str, ext: &str) -> String {
     let digest = Sha1::digest(parent_id.as_bytes());
     let shard = digest[0];
@@ -132,6 +179,21 @@ pub fn revision_media_rel_path(parent_id: &str, rev_num: i64, name: &str, ext: &
         format!("{shard:02x}/{parent_id}__rev{rev_num}__{safe_stem}")
     } else {
         format!("{shard:02x}/{parent_id}__rev{rev_num}__{safe_stem}.{clean_ext}")
+    }
+}
+
+/// v1.0.0 collision-free HLC managed revision relative path inside `media/`:
+/// `<shard2>/<parentId>__rev_<hlc_b32>__<stem>.<ext>`.
+pub fn revision_media_rel_path_hlc(parent_id: &str, hlc_b32: &str, name: &str, ext: &str) -> String {
+    let digest = Sha1::digest(parent_id.as_bytes());
+    let shard = digest[0];
+    let safe_stem = sanitize_filename_segment(name, "asset", 64);
+    let safe_hlc = sanitize_filename_segment(hlc_b32, "0", 32);
+    let clean_ext = trove_types::norm_ext(ext);
+    if clean_ext.is_empty() {
+        format!("{shard:02x}/{parent_id}__rev_{safe_hlc}__{safe_stem}")
+    } else {
+        format!("{shard:02x}/{parent_id}__rev_{safe_hlc}__{safe_stem}.{clean_ext}")
     }
 }
 
@@ -297,9 +359,10 @@ impl Store {
         asset: &AssetRow,
         start_rev_num: i64,
     ) -> StoreResult<(i64, String, PathBuf)> {
-        let mut rev_num = start_rev_num.max(1);
+        let rev_num = start_rev_num.max(1);
         for _ in 0..1024 {
-            let rel = revision_media_rel_path(&asset.id, rev_num, &asset.name, &asset.ext);
+            let hlc_b32 = crate::tx::next_hlc_b32();
+            let rel = revision_media_rel_path_hlc(&asset.id, &hlc_b32, &asset.name, &asset.ext);
             let abs = media_root.join(&rel);
             if !path_is_inside(&abs, media_root) {
                 return Err(StoreError::InvalidArgument(format!(
@@ -318,7 +381,6 @@ impl Store {
             if !db_taken && !abs.exists() && rel != asset.rel_path {
                 return Ok((rev_num, rel, abs));
             }
-            rev_num += 1;
         }
         Err(StoreError::Conflict(format!(
             "unable to allocate free revision filename for asset {}",
@@ -436,6 +498,7 @@ impl Store {
         let res = (|| -> StoreResult<CreateRevisionResult> {
             let size_bytes = fs::metadata(&rev_abs)?.len().min(i64::MAX as u64) as i64;
             let (fs_dev, fs_ino, file_mtime_ns) = stat_dev_ino_mtime_ns(&rev_abs);
+            let (active_dev, active_ino, active_mtime_ns) = stat_dev_ino_mtime_ns(&active_abs);
             let (prefix_sha1, sha256_bytes) = compute_cas_hashes_streaming(&rev_abs)?
                 .ok_or_else(|| {
                     StoreError::Io(std::io::Error::other(
@@ -493,6 +556,30 @@ impl Store {
                     &prefix_sha1,
                     &sha256_bytes,
                     &meta_json,
+                ],
+            )?;
+            // Atomically refresh the active asset's CAS hashes, size & stat metadata so
+            // external edits never trigger false-positive bit-rot on `verify_sha256`.
+            tx.execute(
+                "UPDATE assets
+                 SET size_bytes = ?1,
+                     fs_dev = ?2,
+                     fs_ino = ?3,
+                     file_mtime_ns = ?4,
+                     content_prefix_sha1 = ?5,
+                     content_sha256 = ?6,
+                     mtime_ms = ?7,
+                     is_missing = 0
+                 WHERE id = ?8",
+                params![
+                    size_bytes,
+                    active_dev,
+                    active_ino,
+                    active_mtime_ns,
+                    &prefix_sha1,
+                    &sha256_bytes,
+                    created_at_ms,
+                    &asset.id,
                 ],
             )?;
             tx.commit()?;
@@ -790,7 +877,9 @@ impl Store {
         })
     }
 
-    /// Delete one revision record and its corresponding `media/` revision file.
+    /// Delete one revision record and move its corresponding `media/` revision file into a
+    /// reversible `.rev_trash_*` slot recorded in `undo_log` (cleaned up on `compact()` / GC
+    /// once evicted from the undo window).
     pub fn delete_revision(
         &mut self,
         req: &DeleteRevisionRequest,
@@ -802,17 +891,17 @@ impl Store {
             return Err(StoreError::InvalidArgument("memberId cannot be empty".into()));
         }
 
-        let rev_rel: Option<String> = self
+        let rev_info: Option<(String, String)> = self
             .conn
             .query_row(
-                "SELECT rel_path
+                "SELECT rel_path, sub_label
                  FROM asset_members
                  WHERE id = ?1 AND parent_asset_id = ?2 AND role = ?3",
                 params![member_id, &asset.id, REVISION_MEMBER_ROLE],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let Some(rev_rel) = rev_rel else {
+        let Some((rev_rel, sub_label)) = rev_info else {
             return Err(StoreError::NotFound(format!(
                 "revision member {member_id} not found for asset {}",
                 asset.id
@@ -826,27 +915,145 @@ impl Store {
             )));
         }
 
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "DELETE FROM asset_members WHERE id = ?1 AND parent_asset_id = ?2 AND role = ?3",
-            params![member_id, &asset.id, REVISION_MEMBER_ROLE],
-        )?;
-        tx.commit()?;
+        let before_agg = self
+            .load_asset_aggregate_by_id(&asset.id)?
+            .ok_or_else(|| StoreError::NotFound(format!("asset aggregate missing: {}", asset.id)))?;
 
-        // Never delete the active file even if malformed metadata pointed at it.
+        // Never move/delete the active file even if malformed metadata pointed at it.
+        let mut moved_to_trash: Option<(PathBuf, PathBuf)> = None;
         if rev_rel != asset.rel_path && rev_abs.exists() {
             if let Ok(sym) = fs::symlink_metadata(&rev_abs) {
                 if !sym.file_type().is_symlink() && sym.is_file() {
-                    let _ = fs::remove_file(&rev_abs);
+                    let parent = rev_abs.parent().ok_or_else(|| {
+                        StoreError::InvalidArgument("revision file has no parent directory".into())
+                    })?;
+                    let nonce = random_nonce_hex();
+                    let clean_ext = trove_types::norm_ext(&asset.ext);
+                    let trash_name = if clean_ext.is_empty() {
+                        format!(".rev_trash_{nonce}")
+                    } else {
+                        format!(".rev_trash_{nonce}.{clean_ext}")
+                    };
+                    let trash_abs = parent.join(trash_name);
+                    if !path_is_inside(&trash_abs, &media_root) {
+                        return Err(StoreError::InvalidArgument(
+                            "revision trash slot escapes managed media root".into(),
+                        ));
+                    }
+                    fs::rename(&rev_abs, &trash_abs)?;
+                    moved_to_trash = Some((rev_abs.clone(), trash_abs));
                 }
             }
+        }
+
+        let db_res = (|| -> StoreResult<()> {
+            let now = now_ms();
+            {
+                let tx = self
+                    .conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                tx.execute(
+                    "DELETE FROM asset_members WHERE id = ?1 AND parent_asset_id = ?2 AND role = ?3",
+                    params![member_id, &asset.id, REVISION_MEMBER_ROLE],
+                )?;
+                crate::tx::sync::record_tombstone_in_tx(&tx, "asset_member", member_id, "", now)?;
+                tx.commit()?;
+            }
+
+            let after_agg = self
+                .load_asset_aggregate_by_id(&asset.id)?
+                .ok_or_else(|| {
+                    StoreError::NotFound(format!("asset aggregate missing after delete: {}", asset.id))
+                })?;
+
+            let mut undo_ops = Vec::with_capacity(2);
+            let mut redo_ops = Vec::with_capacity(2);
+            if let Some((ref orig_p, ref trash_p)) = moved_to_trash {
+                let orig_s = orig_p.to_string_lossy().into_owned();
+                let trash_s = trash_p.to_string_lossy().into_owned();
+                undo_ops.push(UndoOp::FsMove {
+                    from_path: trash_s.clone(),
+                    to_path: orig_s.clone(),
+                });
+                redo_ops.push(UndoOp::FsMove {
+                    from_path: orig_s,
+                    to_path: trash_s,
+                });
+            }
+            undo_ops.push(UndoOp::UpsertAsset {
+                snapshot: Box::new(before_agg),
+            });
+            redo_ops.push(UndoOp::UpsertAsset {
+                snapshot: Box::new(after_agg),
+            });
+
+            let rev_label = if sub_label.trim().is_empty() {
+                member_id.to_string()
+            } else {
+                sub_label
+            };
+            self.commit_custom_undo_entry(
+                "revision.delete",
+                &format!("删除版本《{}》({})", asset.name, rev_label),
+                &undo_ops,
+                &redo_ops,
+                vec![asset.id.clone()],
+                Vec::new(),
+            )?;
+            Ok(())
+        })();
+
+        if let Err(e) = db_res {
+            if let Some((orig_p, trash_p)) = moved_to_trash {
+                let _ = fs::rename(&trash_p, &orig_p);
+            }
+            return Err(e);
         }
 
         Ok(DeleteRevisionResult {
             deleted_member_id: member_id.to_string(),
         })
+    }
+
+    /// Garbage-collect orphan `.rev_pre_*`, `.rev_redo_*`, `.rev_trash_*`, `.rev_swap_*`, and
+    /// `.rev_rb_*` dotfiles under `media/` that are no longer referenced by any active `undo_log`
+    /// entry. Safe no-op on In-Place, read-only, or conflicted stores.
+    pub fn gc_orphan_revision_files(&self) -> StoreResult<usize> {
+        if self.mode != StoreMode::Managed || !self.is_writable() {
+            return Ok(0);
+        }
+        let media_dir = self.root_dir.join("media");
+        if !media_dir.is_dir() {
+            return Ok(0);
+        }
+        let canon_media = fs::canonicalize(&media_dir).unwrap_or(media_dir);
+        let active_refs = collect_undo_referenced_rev_filenames(&self.conn);
+        let mut removed = 0usize;
+
+        if let Ok(shards) = fs::read_dir(&canon_media) {
+            for shard_ent in shards.flatten() {
+                if !shard_ent.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                    continue;
+                }
+                if let Ok(files) = fs::read_dir(shard_ent.path()) {
+                    for f in files.flatten() {
+                        let Ok(ft) = f.file_type() else { continue };
+                        if ft.is_symlink() || !ft.is_file() {
+                            continue;
+                        }
+                        let fname = f.file_name().to_string_lossy().into_owned();
+                        if !is_revision_scratch_dotfile(&fname) || active_refs.contains(&fname) {
+                            continue;
+                        }
+                        let p = f.path();
+                        if path_is_inside(&p, &canon_media) && fs::remove_file(&p).is_ok() {
+                            removed += 1;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(removed)
     }
 
     /// Workflow-get dispatcher helper for `revisions:<assetId>` (ready for 1-line glue in `store_ffi.rs`).
@@ -1175,7 +1382,16 @@ mod tests {
         assert_eq!(c1_val["sizeBytes"], json!(v1_bytes.len()));
         assert_eq!(c1_val["sha256Hex"], json!(hex_lower(&sha256_bytes(v1_bytes))));
         let rev1_rel = c1_val["relPath"].as_str().unwrap().to_string();
-        assert!(rev1_rel.ends_with("/ART1__rev1__hero.png"), "got {rev1_rel}");
+        assert!(
+            rev1_rel.contains("/ART1__rev_") && rev1_rel.ends_with("__hero.png"),
+            "expected HLC revision filename, got {rev1_rel}"
+        );
+        let hlc_part = rev1_rel
+            .split("/ART1__rev_")
+            .nth(1)
+            .and_then(|s| s.strip_suffix("__hero.png"))
+            .unwrap_or("");
+        assert_eq!(hlc_part.len(), 24, "expected 24-char Crockford Base32 HLC, got {hlc_part}");
         assert!(lib_dir.join("media").join(&rev1_rel).is_file());
 
         // 2. Simulate external edit on active file & create rev2 (`external_edit`)
@@ -1312,6 +1528,221 @@ mod tests {
         // User root still contains ONLY `shot.png` (zero pollution!)
         let entries: Vec<_> = fs::read_dir(&inplace_root).unwrap().collect();
         assert_eq!(entries.len(), 1);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn v100_p0_01_external_edit_cas_refresh_legacy_compat_undo_delete_orphan_gc_and_full_bit_rot() {
+        let base = std::env::temp_dir().join(format!(
+            "trove_v100_p0_01_{}_{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let lib_dir = base.join("P001.trovelib");
+        let mut store = Store::create_managed(&lib_dir, "P001").unwrap();
+
+        let v1_bytes = b"master-v1-initial-bytes";
+        let v2_bytes = b"master-v2-external-photoshop-edit-bytes";
+        let active_abs = seed_managed_asset(
+            &mut store,
+            &lib_dir,
+            "EXT1",
+            "ex/EXT1__hero.png",
+            "hero",
+            "png",
+            v1_bytes,
+        );
+
+        // 1. Simulate external edit -> create_revision must atomically refresh assets.content_sha256 & size_bytes
+        //    so verify_sha256 bit-rot check sees ZERO false positives!
+        fs::write(&active_abs, v2_bytes).unwrap();
+        let rev_ext = store
+            .create_revision(&CreateRevisionRequest {
+                asset_id: "EXT1".into(),
+                label: Some("PS Save".into()),
+                source: Some("external_edit_pre".into()),
+            })
+            .unwrap();
+        assert!(rev_ext.rel_path.contains("/EXT1__rev_") && rev_ext.rel_path.ends_with("__hero.png"));
+        let listed_ext = store.list_revisions("EXT1").unwrap();
+        assert_eq!(listed_ext.revisions[0].source, "external_edit_pre");
+
+        // Verify assets table CAS metadata was refreshed to v2_bytes
+        let (db_size, db_sha): (i64, Vec<u8>) = store
+            .conn()
+            .query_row(
+                "SELECT size_bytes, content_sha256 FROM assets WHERE id = 'EXT1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(db_size, v2_bytes.len() as i64);
+        assert_eq!(db_sha, sha256_bytes(v2_bytes));
+
+        // Full SHA-256 bit-rot check must pass with 0 corrupted items
+        let hc_clean = store
+            .health_check_ex(Some(&crate::BitRotCheckOptions {
+                verify_sha256: true,
+                ..Default::default()
+            }))
+            .unwrap();
+        let br_clean = hc_clean.bit_rot.as_ref().expect("bit_rot enabled");
+        assert_eq!(
+            br_clean.corrupted.len(),
+            0,
+            "external edit CAS refresh must prevent false bit-rot: {:?}",
+            br_clean.corrupted
+        );
+
+        // Also accept `pre_edit` source alias
+        let rev_pre = store
+            .create_revision(&CreateRevisionRequest {
+                asset_id: "EXT1".into(),
+                label: Some("Pre Edit".into()),
+                source: Some("pre_edit".into()),
+            })
+            .unwrap();
+        assert!(store
+            .list_revisions("EXT1")
+            .unwrap()
+            .revisions
+            .iter()
+            .any(|r| r.member_id == rev_pre.member_id && r.source == "pre_edit"));
+
+        // 2. Legacy `_revN_` filename backward compatibility (read, restore, delete)
+        let legacy_bytes = b"legacy-v0-rev-filename-bytes";
+        let legacy_rel = "ex/EXT1__rev1__hero.png";
+        let legacy_abs = lib_dir.join("media").join(legacy_rel);
+        fs::write(&legacy_abs, legacy_bytes).unwrap();
+        let legacy_sha = sha256_bytes(legacy_bytes);
+        let legacy_meta = serde_json::json!({
+            "rev_num": 1,
+            "label": "Legacy Rev",
+            "source": "manual",
+            "created_at_ms": 1000,
+        })
+        .to_string();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO asset_members (
+                    id, parent_asset_id, root_id, rel_path, role, sort_order, sub_label, ext,
+                    size_bytes, file_mtime_ns, content_sha256, is_missing, meta_json
+                 ) VALUES ('REV_LEGACY_1', 'EXT1', 'managed', ?1, 'revision', 0, 'Legacy Rev', 'png', ?2, 0, ?3, 0, ?4)",
+                rusqlite::params![legacy_rel, legacy_bytes.len() as i64, legacy_sha, legacy_meta],
+            )
+            .unwrap();
+        let listed = store.list_revisions("EXT1").unwrap();
+        assert!(listed
+            .revisions
+            .iter()
+            .any(|r| r.member_id == "REV_LEGACY_1" && r.rel_path == legacy_rel));
+
+        // 3. `delete_revision` Undo/Redo round-trip + undo-referenced `.rev_trash_*` preservation during GC
+        store
+            .delete_revision(&DeleteRevisionRequest {
+                asset_id: "EXT1".into(),
+                member_id: rev_pre.member_id.clone(),
+            })
+            .unwrap();
+        assert!(!lib_dir.join("media").join(&rev_pre.rel_path).exists());
+        assert!(!store
+            .list_revisions("EXT1")
+            .unwrap()
+            .revisions
+            .iter()
+            .any(|r| r.member_id == rev_pre.member_id));
+
+        // Place an unreferenced stale `.rev_tmp_orphan_999` dotfile in media/<shard2>/
+        let orphan_dot = lib_dir.join("media/ex/.rev_tmp_orphan_999");
+        fs::write(&orphan_dot, b"stale-crash-temp").unwrap();
+        let hc_orphan = store.health_check().unwrap();
+        assert!(
+            hc_orphan.orphan_media_count >= 1,
+            "unreferenced .rev_* scratch file must be flagged as orphan"
+        );
+
+        // `gc_orphan_revision_files()` must delete the unreferenced orphan while KEEPING undo-referenced `.rev_trash_*`!
+        let gc_res = store.gc_orphan_revision_files().unwrap();
+        assert_eq!(gc_res, 1);
+        assert!(!orphan_dot.exists());
+
+        // Undo `delete_revision` -> restores file on disk & DB row!
+        let undo_rep = store.undo().unwrap();
+        assert!(undo_rep.performed);
+        assert!(
+            undo_rep.label.as_deref().unwrap_or("").contains("删除版本")
+                || undo_rep.touched_asset_ids.contains(&"EXT1".to_string())
+        );
+        assert!(lib_dir.join("media").join(&rev_pre.rel_path).is_file());
+        assert!(store
+            .list_revisions("EXT1")
+            .unwrap()
+            .revisions
+            .iter()
+            .any(|r| r.member_id == rev_pre.member_id));
+
+        // Redo `delete_revision` -> removes it again
+        let redo_rep = store.redo().unwrap();
+        assert!(redo_rep.performed);
+        assert!(!lib_dir.join("media").join(&rev_pre.rel_path).exists());
+
+        // Also test `compact()` cleans new orphan `.rev_*` files
+        let orphan_dot2 = lib_dir.join("media/ex/.rev_swap_abandoned_42");
+        fs::write(&orphan_dot2, b"abandoned").unwrap();
+        let _ = store.compact().unwrap();
+        assert!(!orphan_dot2.exists(), "compact() must GC orphan .rev_* files");
+
+        // 4. Full bit-rot detection across BOTH `asset_members` AND `asset_payloads`
+        // 4a. Create virtual asset (whose `asset_payloads.content_sha256` is auto-recorded) and tamper body_text
+        let (virt_id, _) = store
+            .create_virtual_asset(
+                crate::VirtualAssetCreate {
+                    payload_kind: "markdown_note".into(),
+                    name: "Archival Note".into(),
+                    body_text: "original-verified-markdown-body".into(),
+                    ..Default::default()
+                },
+                "create note",
+            )
+            .unwrap();
+        store
+            .conn()
+            .execute(
+                "UPDATE asset_payloads SET body_text = 'SILENTLY-CORRUPTED-BODY' WHERE asset_id = ?1",
+                rusqlite::params![virt_id],
+            )
+            .unwrap();
+
+        // 4b. Corrupt the legacy revision file on disk without updating `asset_members.content_sha256`
+        fs::write(&legacy_abs, b"BIT-ROT-CORRUPTED-REVISION-BYTES").unwrap();
+
+        let br = store
+            .health_check_ex(Some(&crate::BitRotCheckOptions {
+                verify_sha256: true,
+                ..Default::default()
+            }))
+            .unwrap()
+            .bit_rot
+            .expect("bit_rot enabled");
+        assert!(
+            br.corrupted.iter().any(|c| {
+                c.asset_id == "EXT1"
+                    && c.source_table.as_deref() == Some("asset_members")
+                    && c.member_id.as_deref() == Some("REV_LEGACY_1")
+            }),
+            "bit-rot check must catch corrupted asset_members file: {:?}",
+            br.corrupted
+        );
+        assert!(
+            br.corrupted.iter().any(|c| {
+                c.asset_id == virt_id && c.source_table.as_deref() == Some("asset_payloads")
+            }),
+            "bit-rot check must catch tampered asset_payloads content: {:?}",
+            br.corrupted
+        );
 
         let _ = fs::remove_dir_all(&base);
     }

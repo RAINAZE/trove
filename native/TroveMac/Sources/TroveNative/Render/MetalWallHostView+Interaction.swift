@@ -3,43 +3,6 @@ import CTroveFFI
 import Foundation
 import UniformTypeIdentifiers
 
-// MARK: - Lazy File-URL Provider for Large Multi-Select Drags (Zero MainActor Path Storm)
-
-private final class WallDragFileURLProvider: NSObject, NSPasteboardItemDataProvider {
-    private weak var libHandle: TroveLibraryHandle?
-    private var itemIdxByPasteboardItem: [ObjectIdentifier: UInt32] = [:]
-
-    init(lib: TroveLibraryHandle) {
-        self.libHandle = lib
-        super.init()
-    }
-
-    func register(item: NSPasteboardItem, itemIdx: UInt32) {
-        itemIdxByPasteboardItem[ObjectIdentifier(item)] = itemIdx
-    }
-
-    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
-        guard type == .fileURL,
-              let lib = libHandle,
-              let idx = itemIdxByPasteboardItem[ObjectIdentifier(item)]
-        else { return }
-        let rawOrig = lib.originalPath(itemIdx: idx)
-        let rawThumb = lib.thumbPath(itemIdx: idx)
-        let localDiskPath: String? = {
-            if let p = rawOrig, !p.isEmpty, !ApplePhotosURI.isApplePhotosPath(p) { return p }
-            if let p = rawThumb, !p.isEmpty, !ApplePhotosURI.isApplePhotosPath(p) { return p }
-            return nil
-        }()
-        guard let path = localDiskPath else { return }
-        let url = URL(fileURLWithPath: path)
-        item.setString(url.absoluteString, forType: .fileURL)
-    }
-
-    func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {
-        itemIdxByPasteboardItem.removeAll(keepingCapacity: false)
-    }
-}
-
 // MARK: - Input, Selection, Keyboard, Drag & Drop, Context Menu & QuickLook
 
 extension MetalWallHostView {
@@ -59,6 +22,9 @@ extension MetalWallHostView {
         if phase == .mayBegin { return }
         if (phase == .ended || phase == .cancelled) && zoomSession == nil { return }
 
+        modifierScrollZoomSettleWork?.cancel()
+        modifierScrollZoomSettleWork = nil
+
         if phase == .began || zoomSession == nil {
             if let s = startOrReuseZoomSession(source: .pinch, atWindowPoint: windowPoint) {
                 zoomSession = s
@@ -68,26 +34,69 @@ extension MetalWallHostView {
         }
 
         guard var session = zoomSession else { return }
-        session.source = .pinch
-        session.springTargetCols = nil
+        let shouldAnimate = st.displayOptions.enableAnimations && !cachedReduceMotion
+        let now = CACurrentMediaTime()
+        let range = session.minCols...session.maxCols
+        let logMin = logf(Float(max(1, session.minCols)))
+        let logMax = logf(Float(max(session.minCols, session.maxCols)))
 
-        let sf = min(1.42, max(0.70, 1.0 + delta))
-        session.targetFloatCols = min(Float(session.maxCols), max(Float(session.minCols), session.targetFloatCols / sf))
-        if !st.displayOptions.enableAnimations {
-            session.renderedFloatCols = session.targetFloatCols
-            session.displayedCols = Self.nearestZoomRung(for: session.renderedFloatCols, in: session.minCols...session.maxCols)
+        session.source = .pinch
+        session.springTargetLogCols = nil
+
+        // Perceptually uniform symmetric log-space pinch (`u = ln(cols)`, positive magnification => smaller u / zoom in).
+        let clampedDelta = min(0.35, max(-0.35, delta))
+        if phase != .ended && phase != .cancelled {
+            session.rawTargetLogCols = min(logMax + 0.85, max(logMin - 0.85, session.rawTargetLogCols - clampedDelta))
+            let mapped = shouldAnimate
+                ? Self.rubberBandLog(session.rawTargetLogCols, min: logMin, max: logMax)
+                : min(logMax, max(logMin, session.rawTargetLogCols))
+            if session.lastInputTime > 0.0 {
+                let idt = Float(now - session.lastInputTime)
+                if idt > 0.001 && idt < 0.060 {
+                    let instLogVel = (mapped - session.lastInputLogCols) / idt
+                    session.gestureLogVelEMA = session.gestureLogVelEMA * 0.65 + instLogVel * 0.35
+                } else if idt >= 0.060 {
+                    session.gestureLogVelEMA = 0.0
+                }
+            }
+            session.targetLogCols = mapped
+            session.lastInputLogCols = mapped
+            session.lastInputTime = now
+        }
+
+        if !shouldAnimate {
+            let clampedLog = min(logMax, max(logMin, session.targetLogCols))
+            session.rawTargetLogCols = clampedLog
+            session.targetLogCols = clampedLog
+            session.renderedLogCols = clampedLog
+            session.logVelocity = 0.0
+            let snapImmediate = Self.nearestZoomRung(for: expf(clampedLog), in: range)
+            if session.layoutsByCols[snapImmediate] != nil {
+                session.displayedCols = snapImmediate
+            }
             session.handoffFromCols = nil
+            session.handoffReverseTopAlpha = nil
+            clearZoomResiduals()
+            session.residualsActive = false
         }
 
         let vw = max(240.0, Float(bounds.width))
         let gx = Float(st.displayOptions.gapX)
-        liveCardWidth = Self.cardWidthForExactCols(Int(session.targetFloatCols.rounded()), vw: vw, gx: gx)
-        ensureZoomBracketLayouts(in: &session, st: st)
+        let clampedColsEst = min(session.maxCols, max(session.minCols, Int(expf(min(logMax, max(logMin, session.targetLogCols))).rounded())))
+        liveCardWidth = Self.cardWidthForExactCols(clampedColsEst, vw: vw, gx: gx)
 
         if phase == .ended || phase == .cancelled {
-            let snapCols = Self.nearestZoomRung(for: session.targetFloatCols, in: session.minCols...session.maxCols)
-            if !st.displayOptions.enableAnimations
-                || (abs(Float(snapCols) - session.renderedFloatCols) < 0.002
+            let pauseSinceLast = now - session.lastInputTime
+            let releaseVel: Float = (pauseSinceLast > 0.060) ? 0.0 : session.gestureLogVelEMA
+            // WYSIWYG Release (Zero Surprise Reflow & Zero Inertial Overshoot):
+            // Never launch extra column reflows or snap backward after lifting fingers — stay on `displayedCols`
+            // inside its symmetric basin, or cleanly finish 1 lagged rung if fast pinch already crossed past it.
+            let snapCols: Int = shouldAnimate
+                ? Self.resolveReleaseSnapCols(for: session)
+                : Self.nearestZoomRung(for: expf(min(logMax, max(logMin, session.targetLogCols))), in: range)
+            let snapLog = logf(Float(max(1, snapCols)))
+            if !shouldAnimate
+                || (abs(snapLog - session.renderedLogCols) < 0.0005
                     && session.displayedCols == snapCols
                     && session.handoffFromCols == nil)
             {
@@ -95,13 +104,164 @@ extension MetalWallHostView {
                 requestRender()
                 return
             }
-            session.targetFloatCols = Float(snapCols)
-            session.springTargetCols = Float(snapCols)
+            session.rawTargetLogCols = snapLog
+            session.targetLogCols = snapLog
+            session.springTargetLogCols = snapLog
+            session.lastMorphRungChangeTime = 0.0
+            session.logVelocity = Self.clampedZoomReleaseVelocity(
+                rawVel: releaseVel,
+                renderedLogCols: session.renderedLogCols,
+                snapLog: snapLog
+            )
+            scheduleZoomRungPrebuild(in: &session, st: st, priorityCols: [snapCols])
+            zoomSession = session
+            syncLiveZoomHudState(for: session)
+            requestRender()
+            return
         }
 
+        scheduleZoomRungPrebuild(in: &session, st: st)
         zoomSession = session
         syncLiveZoomHudState(for: session)
         requestRender()
+    }
+
+    /// Intercepts `⌘/⌥ + ScrollWheel` for cursor-anchored log-space zoom (precise trackpad & discrete mouse wheel).
+    func handleModifierScrollZoom(_ event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard mods.contains(.command) || mods.contains(.option) else { return false }
+        guard let st = appState, st.layoutMode != .list, activeLayout != nil else { return false }
+
+        // Swallow trackpad inertial momentum tail while modifier is held so it neither scrolls vertically nor runs away.
+        if event.momentumPhase != [] {
+            return true
+        }
+
+        let dy = Float(event.scrollingDeltaY)
+        if abs(dy) < 0.001 && event.phase != .ended && event.phase != .cancelled {
+            return true
+        }
+
+        suspendWallHoverStreams(fadeOutAudio: false)
+        modifierScrollZoomSettleWork?.cancel()
+        modifierScrollZoomSettleWork = nil
+
+        let shouldAnimate = st.displayOptions.enableAnimations && !cachedReduceMotion
+        let winPt = event.locationInWindow
+
+        if !event.hasPreciseScrollingDeltas {
+            // Discrete mouse wheel: step one column rung per click anchored at pointer.
+            guard abs(dy) >= 0.01 else { return true }
+            let deltaSteps = dy > 0 ? -1 : 1
+            stepZoomColumns(deltaSteps, atWindowPoint: winPt)
+            return true
+        }
+
+        // High-precision trackpad scroll with ⌘/⌥: continuous log-space anchored zoom + 150ms settle spring.
+        if event.phase == .began || zoomSession == nil {
+            guard let s = startOrReuseZoomSession(source: .scrollWheel, atWindowPoint: winPt) else {
+                return true
+            }
+            zoomSession = s
+        }
+        guard var session = zoomSession else { return true }
+        let now = CACurrentMediaTime()
+        let range = session.minCols...session.maxCols
+        let logMin = logf(Float(max(1, session.minCols)))
+        let logMax = logf(Float(max(session.minCols, session.maxCols)))
+
+        session.source = .scrollWheel
+        session.springTargetLogCols = nil
+
+        if event.phase != .ended && event.phase != .cancelled {
+            let deltaLog = min(0.25, max(-0.25, dy * 0.0055))
+            session.rawTargetLogCols = min(logMax + 0.85, max(logMin - 0.85, session.rawTargetLogCols - deltaLog))
+            let mapped = shouldAnimate
+                ? Self.rubberBandLog(session.rawTargetLogCols, min: logMin, max: logMax)
+                : min(logMax, max(logMin, session.rawTargetLogCols))
+            session.targetLogCols = mapped
+            session.lastInputLogCols = mapped
+            session.lastInputTime = now
+        }
+
+        if !shouldAnimate {
+            let clampedLog = min(logMax, max(logMin, session.targetLogCols))
+            session.rawTargetLogCols = clampedLog
+            session.targetLogCols = clampedLog
+            session.renderedLogCols = clampedLog
+            session.logVelocity = 0.0
+            let snapCols = Self.nearestZoomRung(for: expf(clampedLog), in: range)
+            if event.phase == .ended || event.phase == .cancelled {
+                commitZoomSession(cols: snapCols, session: session)
+                requestRender()
+                return true
+            }
+            if session.layoutsByCols[snapCols] != nil {
+                session.displayedCols = snapCols
+            }
+            clearZoomResiduals()
+            session.residualsActive = false
+        }
+
+        let vw = max(240.0, Float(bounds.width))
+        let gx = Float(st.displayOptions.gapX)
+        let clampedColsEst = min(session.maxCols, max(session.minCols, Int(expf(min(logMax, max(logMin, session.targetLogCols))).rounded())))
+        liveCardWidth = Self.cardWidthForExactCols(clampedColsEst, vw: vw, gx: gx)
+
+        if event.phase == .ended || event.phase == .cancelled {
+            let snapCols = Self.resolveReleaseSnapCols(for: session)
+            let snapLog = logf(Float(max(1, snapCols)))
+            session.rawTargetLogCols = snapLog
+            session.targetLogCols = snapLog
+            session.springTargetLogCols = snapLog
+            session.logVelocity = Self.clampedZoomReleaseVelocity(
+                rawVel: session.logVelocity,
+                renderedLogCols: session.renderedLogCols,
+                snapLog: snapLog
+            )
+            session.lastMorphRungChangeTime = 0.0
+            scheduleZoomRungPrebuild(in: &session, st: st, priorityCols: [snapCols])
+            zoomSession = session
+            syncLiveZoomHudState(for: session)
+            requestRender()
+            return true
+        }
+
+        scheduleZoomRungPrebuild(in: &session, st: st)
+        zoomSession = session
+        syncLiveZoomHudState(for: session)
+        requestRender()
+
+        let wi = DispatchWorkItem { [weak self] in
+            guard let self, let st = self.appState, var zs = self.zoomSession, zs.source == .scrollWheel else { return }
+            let snapCols = Self.resolveReleaseSnapCols(for: zs)
+            let animate = st.displayOptions.enableAnimations && !self.cachedReduceMotion
+            if !animate {
+                self.commitZoomSession(cols: snapCols, session: zs)
+                self.requestRender()
+                return
+            }
+            let snapLog = logf(Float(max(1, snapCols)))
+            zs.rawTargetLogCols = snapLog
+            zs.targetLogCols = snapLog
+            zs.springTargetLogCols = snapLog
+            zs.logVelocity = Self.clampedZoomReleaseVelocity(
+                rawVel: zs.logVelocity,
+                renderedLogCols: zs.renderedLogCols,
+                snapLog: snapLog
+            )
+            zs.lastMorphRungChangeTime = 0.0
+            self.scheduleZoomRungPrebuild(in: &zs, st: st, priorityCols: [snapCols])
+            self.zoomSession = zs
+            self.syncLiveZoomHudState(for: zs)
+            self.requestRender()
+        }
+        modifierScrollZoomSettleWork = wi
+        // Trackpad gestures deliver explicit `.ended`; use a generous 400 ms safety fallback so brief
+        // mid-gesture pauses (180–350 ms) never prematurely snap back and fight resumed scrolling.
+        let settleDelay: TimeInterval = (event.phase != []) ? 0.40 : 0.24
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay, execute: wi)
+        return true
     }
 
     func handleMouseMoved(_ event: NSEvent, in doc: NSView) {
@@ -116,10 +276,11 @@ extension MetalWallHostView {
         let pt = doc.convert(event.locationInWindow, from: nil)
         guard let lay = activeLayout, let st = appState else { return }
 
-        let secHit = lay.sections.first(where: { Float(pt.y) >= $0.y && Float(pt.y) <= $0.y + $0.h })?.key
+        let secHit = lay.section(at: pt.y)?.key
         var needRender = updateHoveredSection(secHit)
 
-        let hit: UInt32? = secHit != nil ? nil : lay.hitTestItem(x: Float(pt.x), y: Float(pt.y))
+        let card = secHit == nil ? lay.hitTestCard(x: Float(pt.x), y: pt.y) : nil
+        let hit = card?.rect.item_idx
         if hit != hoveredIdx {
             hoveredIdx = hit
             needRender = true
@@ -127,7 +288,7 @@ extension MetalWallHostView {
 
         let optionHeld = event.modifierFlags.contains(.option)
 
-        if let hit, let rect = lay.rectV4(for: hit), let lib = st.libHandle {
+        if let hit, let rect = card?.rect, let lib = st.libHandle {
             if rect.media_kind == MediaKind.video.rawValue {
                 // Entering/scrubbing a video card: yield audio hover & animated hover.
                 AudioHoverPreviewController.shared.cancelHover(fadeOut: true)
@@ -240,11 +401,15 @@ extension MetalWallHostView {
               let st = appState,
               let lay = activeLayout,
               let hit = hoveredIdx,
-              let rect = lay.rectV4(for: hit),
+              let win = window,
               let lib = st.libHandle
         else { return }
+        let docPt = documentView.convert(win.mouseLocationOutsideOfEventStream, from: nil)
+        guard let rect = lay.hitTestCard(x: Float(docPt.x), y: docPt.y)?.rect, rect.item_idx == hit else { return }
 
-        let optionHeld = event.modifierFlags.contains(.option)
+        // W7: Suppress Option-gated hover audio while solo Option X-Ray is active so holding ⌥ to inspect cards never blasts audio unexpectedly.
+        let rawOptionHeld = event.modifierFlags.contains(.option)
+        let optionHeld = rawOptionHeld && !isOptionXRayActive
         if rect.media_kind == MediaKind.video.rawValue {
             skimCache?.updateHoverAudioPolicy(
                 lensAudioEnabled: st.videoLensState.hoverAudioEnabled,
@@ -254,10 +419,8 @@ extension MetalWallHostView {
             )
             requestRender()
         } else if (rect.media_kind == MediaKind.audio.rawValue || rect.cardGrammar == .audioWaveform),
-                  let win = window,
                   let iid = fastItemId(for: hit, lib: lib)
         {
-            let docPt = documentView.convert(win.mouseLocationOutsideOfEventStream, from: nil)
             let isSeamlessLoop = (rect.media_flags & TroveMediaFlags.tileable) != 0
             AudioHoverPreviewController.shared.handleHover(
                 itemIdx: Int(hit),
@@ -288,15 +451,16 @@ extension MetalWallHostView {
     }
 
     func handleMouseDown(_ event: NSEvent, in doc: NSView) {
+        itemPress = nil
         let pt = doc.convert(event.locationInWindow, from: nil)
         guard let st = appState, let lay = activeLayout else { return }
 
-        if let sec = lay.sections.first(where: { Float(pt.y) >= $0.y && Float(pt.y) <= $0.y + $0.h }) {
+        if let sec = lay.section(at: pt.y) {
             st.toggleGroupCollapse(sec.key)
             return
         }
 
-        let hit = lay.hitTestItem(x: Float(pt.x), y: Float(pt.y))
+        let hit = lay.hitTestItem(x: Float(pt.x), y: pt.y)
         let mods = event.modifierFlags
         let cmdOrShift = mods.contains(.command) || mods.contains(.shift)
 
@@ -306,14 +470,18 @@ extension MetalWallHostView {
                 requestRender()
                 return
             }
-            dragStartContentPoint = pt
-            dragCandidateIdx = idx
             marqueeStartContentPoint = nil
             marqueeCurrentContentRect = nil
-            st.handleItemClick(
-                itemIdx: idx,
-                command: mods.contains(.command),
-                shift: mods.contains(.shift)
+            // Pressing a selected card can start a drag. Only commit a collapse or
+            // Command-toggle on release if the press never became a drag.
+            let deferClick = event.clickCount == 1 && st.selectedItemIndices.contains(idx)
+                && (st.selectedItemIndices.count > 1 || mods.contains(.command))
+            if !deferClick {
+                st.handleItemClick(itemIdx: idx, command: mods.contains(.command), shift: mods.contains(.shift))
+            }
+            itemPress = ItemPress(
+                origin: pt, index: idx, selectionVersion: st.selectionState.selectionVersion,
+                deferredClick: deferClick ? mods : nil
             )
             if event.clickCount == 2 {
                 suspendWallHoverStreams(fadeOutAudio: false)
@@ -321,8 +489,6 @@ extension MetalWallHostView {
             }
         } else {
             suspendWallHoverStreams(fadeOutAudio: false)
-            dragStartContentPoint = nil
-            dragCandidateIdx = nil
             marqueeStartContentPoint = pt
             marqueeCurrentContentRect = CGRect(origin: pt, size: .zero)
             marqueePreSelection = cmdOrShift ? st.selectedItemIndices : []
@@ -372,71 +538,62 @@ extension MetalWallHostView {
             return
         }
 
-        // Drag out to Finder / Sidebar
-        guard let start = dragStartContentPoint,
-              let candIdx = dragCandidateIdx,
-              let lib = appState?.libHandle
-        else { return }
-        let dist = hypot(pt.x - start.x, pt.y - start.y)
-        guard dist > 6.0 else { return }
-        suspendWallHoverStreams(fadeOutAudio: false)
-        dragStartContentPoint = nil
+        let items = takeDragItems(at: pt)
+        guard !items.isEmpty else { return }
+        let session = doc.beginDraggingSession(with: items, event: event, source: self)
+        session.draggingFormation = .pile
+    }
 
-        let indices: [UInt32]
-        if let sel = appState?.selectedItemIndices, sel.contains(candIdx) {
-            var ordered: [UInt32] = [candIdx]
-            ordered.reserveCapacity(sel.count)
-            for idx in sel where idx != candIdx {
-                ordered.append(idx)
-            }
-            indices = ordered
-        } else {
-            indices = [candIdx]
+    func takeDragItems(at pt: NSPoint) -> [NSDraggingItem] {
+        guard let press = itemPress, hypot(pt.x - press.origin.x, pt.y - press.origin.y) > 6 else { return [] }
+        itemPress = nil
+        guard let st = appState, let lib = st.libHandle,
+              st.selectionState.selectionVersion == press.selectionVersion,
+              !st.privacyVault.isPrivacyShieldActive, st.selectedItemIndices.contains(press.index) else { return [] }
+        suspendWallHoverStreams(fadeOutAudio: false)
+
+        var indices = [press.index]
+        indices.reserveCapacity(st.selectedItemIndices.count)
+        for idx in st.orderedSelectedIndices() where idx != press.index {
+            indices.append(idx)
         }
 
-        // Cap visible pile icons & avoid synchronous disk decodes / LaunchServices `icon(forFile:)` stats on MainActor.
-        // For large drags (>64 items), supply `.fileURL` lazily via NSPasteboardItemDataProvider so Sidebar/Shelf drags
-        // incur zero uncapped synchronous `originalPath` FFI storms.
+        batchDrag = nil
+        if indices.count > AssetBatchDrag.individualLimit {
+            guard let batch = AssetBatchDrag(indices: indices, in: st) else { return [] }
+            batchDrag = batch
+            let preview = fastItemId(for: press.index, lib: lib).flatMap { id in
+                let path = lib.thumbPath(itemIdx: press.index) ?? lib.originalPath(itemIdx: press.index)
+                return AsyncThumbnailCache.shared.cachedImage(itemId: id, path: path, maxPixel: 128)
+                    ?? AsyncThumbnailCache.shared.cachedImage(itemId: id, path: path, maxPixel: 256)
+            }
+            return [batch.draggingItem(at: pt, preview: preview)]
+        }
+
         let maxPreviewStack = 3
-        let eagerPathLimit = 64
-        let lazyProvider: WallDragFileURLProvider? = indices.count > eagerPathLimit ? WallDragFileURLProvider(lib: lib) : nil
         var extIconCache: [String: NSImage] = [:]
         let fallbackImageIcon = NSWorkspace.shared.icon(for: .image)
         let baseFrame = NSRect(x: pt.x - 28, y: pt.y - 28, width: 56, height: 56)
         var items: [NSDraggingItem] = []
         items.reserveCapacity(indices.count)
-        let itemIdPasteboardType = NSPasteboard.PasteboardType("com.trove.item-id")
 
         for (i, idx) in indices.enumerated() {
             let pbItem = NSPasteboardItem()
             let itemId = fastItemId(for: idx, lib: lib)
             if let itemId {
-                pbItem.setString(itemId, forType: itemIdPasteboardType)
+                pbItem.setString(itemId, forType: TroveDragPasteboardType.itemId)
             }
 
-            var resolvedPathForIcon: String? = nil
-            if let lazyProvider, i >= maxPreviewStack {
-                lazyProvider.register(item: pbItem, itemIdx: idx)
-                pbItem.setDataProvider(lazyProvider, forTypes: [.fileURL])
-            } else {
-                let rawOrig = lib.originalPath(itemIdx: idx)
-                let rawThumb = lib.thumbPath(itemIdx: idx)
-                let localDiskPath: String? = {
-                    if let p = rawOrig, !p.isEmpty, !ApplePhotosURI.isApplePhotosPath(p) {
-                        return p
-                    }
-                    if let p = rawThumb, !p.isEmpty, !ApplePhotosURI.isApplePhotosPath(p) {
-                        return p
-                    }
-                    return nil
-                }()
-                if let path = localDiskPath {
-                    resolvedPathForIcon = path
-                    let url = URL(fileURLWithPath: path)
-                    pbItem.setString(url.absoluteString, forType: .fileURL)
-                } else if itemId == nil {
-                    continue
-                }
+            let rawOrig = lib.originalPath(itemIdx: idx)
+            let rawThumb = lib.thumbPath(itemIdx: idx)
+            let previewPath = rawThumb ?? rawOrig
+            let resolvedPathForIcon = [rawOrig, rawThumb].compactMap { $0 }.first {
+                !$0.isEmpty && !ApplePhotosURI.isApplePhotosPath($0)
+            }
+            if let path = resolvedPathForIcon {
+                pbItem.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
+            } else if itemId == nil {
+                continue
             }
 
             let dItem = NSDraggingItem(pasteboardWriter: pbItem)
@@ -449,9 +606,9 @@ extension MetalWallHostView {
                 {
                     dragImg = inspImg
                 } else if let itemId {
-                    dragImg = AsyncThumbnailCache.shared.cachedImage(itemId: itemId, maxPixel: 128)
-                        ?? AsyncThumbnailCache.shared.cachedImage(itemId: itemId, maxPixel: 256)
-                        ?? AsyncThumbnailCache.shared.cachedImage(itemId: itemId, maxPixel: 512)
+                    dragImg = AsyncThumbnailCache.shared.cachedImage(itemId: itemId, path: previewPath, maxPixel: 128)
+                        ?? AsyncThumbnailCache.shared.cachedImage(itemId: itemId, path: previewPath, maxPixel: 256)
+                        ?? AsyncThumbnailCache.shared.cachedImage(itemId: itemId, path: previewPath, maxPixel: 512)
                 }
                 if dragImg == nil {
                     let ext = resolvedPathForIcon.map { URL(fileURLWithPath: $0).pathExtension.lowercased() } ?? ""
@@ -479,11 +636,7 @@ extension MetalWallHostView {
             }
             items.append(dItem)
         }
-        if !items.isEmpty {
-            activeDragFileProvider = lazyProvider
-            let session = doc.beginDraggingSession(with: items, event: event, source: self)
-            session.draggingFormation = .pile
-        }
+        return items
     }
 
     func handleMouseUp(_ event: NSEvent, in doc: NSView) {
@@ -495,14 +648,17 @@ extension MetalWallHostView {
             marqueeLastAppliedPrimary = nil
             requestRender()
         }
-        dragStartContentPoint = nil
-        dragCandidateIdx = nil
+        guard let press = itemPress else { return }
+        itemPress = nil
+        guard let mods = press.deferredClick, let st = appState,
+              st.selectionState.selectionVersion == press.selectionVersion else { return }
+        st.handleItemClick(itemIdx: press.index, command: mods.contains(.command), shift: mods.contains(.shift))
     }
 
     @discardableResult
     private func selectRightClickedItemIfNeeded(for event: NSEvent, in doc: NSView) -> UInt32? {
         let pt = doc.convert(event.locationInWindow, from: nil)
-        let hit = activeLayout?.hitTestItem(x: Float(pt.x), y: Float(pt.y))
+        let hit = activeLayout?.hitTestItem(x: Float(pt.x), y: pt.y)
         if let hit,
            let st = appState,
            !st.selectedItemIndices.contains(hit) {
@@ -513,6 +669,7 @@ extension MetalWallHostView {
     }
 
     func handleRightMouseDown(_ event: NSEvent, in doc: NSView) {
+        suspendWallHoverStreams(fadeOutAudio: false)
         selectRightClickedItemIfNeeded(for: event, in: doc)
     }
 
@@ -589,6 +746,8 @@ extension MetalWallHostView {
                 keyEquivalent: ""
             )
             stkItem.target = self
+            stkItem.isEnabled = writable
+            if !writable { stkItem.toolTip = readOnlyTip }
         }
 
         let shelfItem = menu.addItem(
@@ -609,6 +768,8 @@ extension MetalWallHostView {
                 let mi = moodMenu.addItem(withTitle: title, action: #selector(ctxAddToMoodboard(_:)), keyEquivalent: "")
                 mi.target = self
                 mi.representedObject = b.id
+                mi.isEnabled = writable
+                if !writable { mi.toolTip = readOnlyTip }
             }
             let moodParent = menu.addItem(
                 withTitle: TroveL10n.t("canvas.ctx.add_to_moodboard", fallback: "加入情绪板"),
@@ -616,6 +777,8 @@ extension MetalWallHostView {
                 keyEquivalent: ""
             )
             moodParent.submenu = moodMenu
+            moodParent.isEnabled = writable
+            if !writable { moodParent.toolTip = readOnlyTip }
         } else {
             let moodItem = menu.addItem(
                 withTitle: TroveL10n.t("canvas.ctx.add_to_moodboard", fallback: "加入情绪板"),
@@ -624,7 +787,18 @@ extension MetalWallHostView {
             )
             moodItem.target = self
             moodItem.representedObject = st.activeMoodboardId ?? boards.first?.id
+            moodItem.isEnabled = writable
+            if !writable { moodItem.toolTip = readOnlyTip }
         }
+
+        let trailItem = menu.addItem(
+            withTitle: TroveL10n.t("canvas.ctx.add_to_trail", fallback: "加入当前探索轨迹"),
+            action: #selector(ctxAddToVisualTrail),
+            keyEquivalent: ""
+        )
+        trailItem.target = self
+        trailItem.isEnabled = writable
+        if !writable { trailItem.toolTip = readOnlyTip }
 
         let qlItem = menu.addItem(
             withTitle: TroveL10n.t("canvas.ctx.quick_look", fallback: "快速查看"),
@@ -665,7 +839,11 @@ extension MetalWallHostView {
 
         if count == 1, let primary = st.primarySelectedIndex {
             menu.addItem(.separator())
-            let simCol = menu.addItem(
+
+            // W8: Consolidated "Explore Visually" submenu surfacing Trove's Color-OT, Visual Similar, Image+Text, Visual Recipe & Radar engines
+            let exploreMenu = NSMenu()
+            exploreMenu.autoenablesItems = false
+            let simCol = exploreMenu.addItem(
                 withTitle: TroveL10n.t("canvas.ctx.find_color_similar", fallback: "查找相近色调"),
                 action: #selector(ctxFindColorSimilar),
                 keyEquivalent: ""
@@ -673,13 +851,54 @@ extension MetalWallHostView {
             simCol.target = self
             simCol.representedObject = NSNumber(value: primary)
 
-            let simVis = menu.addItem(
+            let simVis = exploreMenu.addItem(
                 withTitle: TroveL10n.t("canvas.ctx.find_visual_similar", fallback: "查找相似画面"),
                 action: #selector(ctxFindVisualSimilar),
                 keyEquivalent: ""
             )
             simVis.target = self
             simVis.representedObject = NSNumber(value: primary)
+
+            let imgText = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.image_plus_text", fallback: "以图加词语义搜图…"),
+                action: #selector(ctxStartImagePlusText(_:)),
+                keyEquivalent: ""
+            )
+            imgText.target = self
+            imgText.representedObject = NSNumber(value: primary)
+
+            let radarItem = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.visual_radar", fallback: "多维视觉雷达搜图"),
+                action: #selector(ctxVisualRadarSimilar(_:)),
+                keyEquivalent: ""
+            )
+            radarItem.target = self
+            radarItem.representedObject = NSNumber(value: primary)
+
+            exploreMenu.addItem(.separator())
+
+            let recipePos = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.recipe_add_pos", fallback: "+ 加入视觉配方（正向参考）"),
+                action: #selector(ctxAddVisualRecipePos(_:)),
+                keyEquivalent: ""
+            )
+            recipePos.target = self
+            recipePos.representedObject = NSNumber(value: primary)
+
+            let recipeNeg = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.recipe_add_neg", fallback: "− 加入视觉配方（负向排除）"),
+                action: #selector(ctxAddVisualRecipeNeg(_:)),
+                keyEquivalent: ""
+            )
+            recipeNeg.target = self
+            recipeNeg.representedObject = NSNumber(value: primary)
+
+            let exploreParent = menu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.explore_visually", fallback: "以图探索"),
+                action: nil,
+                keyEquivalent: ""
+            )
+            exploreParent.submenu = exploreMenu
 
             let paintSrc = menu.addItem(
                 withTitle: TroveL10n.t("canvas.ctx.set_painter_source", fallback: "设为格式刷源"),
@@ -690,6 +909,28 @@ extension MetalWallHostView {
             paintSrc.representedObject = NSNumber(value: primary)
             paintSrc.isEnabled = writable || st.painterSourceItemIdx == primary
             if !paintSrc.isEnabled { paintSrc.toolTip = readOnlyTip }
+        } else if count >= 2 {
+            menu.addItem(.separator())
+            let exploreMenu = NSMenu()
+            exploreMenu.autoenablesItems = false
+            let batchPos = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.recipe_batch_pos", fallback: "+ 将选中项加入视觉配方"),
+                action: #selector(ctxAddSelectedToVisualRecipePos),
+                keyEquivalent: ""
+            )
+            batchPos.target = self
+            let batchNeg = exploreMenu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.recipe_batch_neg", fallback: "− 将选中项排除出视觉配方"),
+                action: #selector(ctxAddSelectedToVisualRecipeNeg),
+                keyEquivalent: ""
+            )
+            batchNeg.target = self
+            let exploreParent = menu.addItem(
+                withTitle: TroveL10n.t("canvas.ctx.explore_visually", fallback: "以图探索"),
+                action: nil,
+                keyEquivalent: ""
+            )
+            exploreParent.submenu = exploreMenu
         }
 
         menu.addItem(.separator())
@@ -702,24 +943,32 @@ extension MetalWallHostView {
             keyEquivalent: ""
         )
         pickMi.target = self
+        pickMi.isEnabled = writable
+        if !writable { pickMi.toolTip = readOnlyTip }
         let rejMi = triMenu.addItem(
             withTitle: TroveL10n.t("canvas.ctx.triage_reject", fallback: "淘汰"),
             action: #selector(ctxTriageReject),
             keyEquivalent: ""
         )
         rejMi.target = self
+        rejMi.isEnabled = writable
+        if !writable { rejMi.toolTip = readOnlyTip }
         let clrMi = triMenu.addItem(
             withTitle: TroveL10n.t("canvas.ctx.triage_clear", fallback: "清除标记"),
             action: #selector(ctxTriageClear),
             keyEquivalent: ""
         )
         clrMi.target = self
+        clrMi.isEnabled = writable
+        if !writable { clrMi.toolTip = readOnlyTip }
         let triParent = menu.addItem(
             withTitle: TroveL10n.t("canvas.ctx.triage_menu", fallback: "审片标记"),
             action: nil,
             keyEquivalent: ""
         )
         triParent.submenu = triMenu
+        triParent.isEnabled = writable
+        if !writable { triParent.toolTip = readOnlyTip }
 
         let rateMenu = NSMenu()
         rateMenu.autoenablesItems = false
@@ -792,7 +1041,7 @@ extension MetalWallHostView {
             exportItem.toolTip = TroveL10n.t("canvas.ctx.export_offline_tip", fallback: "原位目录当前离线，无法导出")
         }
 
-        if st.isICloudLibrary || !st.cloudConflictVersions.isEmpty || st.hasSyncConflict {
+        if st.supportsCloudHydration || !st.cloudConflictVersions.isEmpty || st.hasSyncConflict {
             let selectedIds = st.selectedItemIds()
             let beforeCount = menu.items.count
             ICloudContextMenuBuilder.appendCloudSubmenuIfRelevant(
@@ -832,6 +1081,16 @@ extension MetalWallHostView {
             trashItem.target = self
             trashItem.isEnabled = writable
             if !writable { trashItem.toolTip = readOnlyTip }
+
+            if st.canMoveInPlaceToSystemTrash && st.skipInPlaceHideConfirm {
+                let sysTrashTitle = count > 1
+                    ? "\(st.moveToSystemTrashActionTitle) (\(count))"
+                    : st.moveToSystemTrashActionTitle
+                let sysTrashItem = menu.addItem(withTitle: sysTrashTitle, action: #selector(ctxSystemTrash), keyEquivalent: "")
+                sysTrashItem.target = self
+                sysTrashItem.isEnabled = writable
+                if !writable { sysTrashItem.toolTip = readOnlyTip }
+            }
         }
 
         if hit == nil, st.libHandle != nil, writable, ClipboardService.canPaste() {
@@ -940,9 +1199,33 @@ extension MetalWallHostView {
         _ = appState?.addSelectedToMoodboard(boardId: boardId)
     }
 
+    @objc private func ctxAddToVisualTrail() {
+        guard let st = appState, let lib = st.libHandle else { return }
+        let ids = st.orderedSelectedIndices().compactMap { lib.itemId(itemIdx: $0) }.filter { !$0.isEmpty }
+        guard !ids.isEmpty else { return }
+        let store = VisualTrailsStore.store(for: st)
+        store.ensureLoaded(for: st)
+        var added = 0
+        for iid in ids.prefix(12) {
+            if store.addStep(assetId: iid, note: "", appState: st) != nil {
+                added += 1
+            }
+        }
+        if added > 0 {
+            st.showToast(
+                TroveL10n.f("trails.toast.added_assets", fallback: "已将 %d 项加入当前探索轨迹", added),
+                severity: .success
+            )
+        }
+    }
+
     @objc private func ctxOpenLightbox(_ sender: NSMenuItem) {
         if let n = sender.representedObject as? NSNumber {
-            appState?.openLightbox(itemIdx: n.uint32Value)
+            let idx = n.uint32Value
+            if let st = appState, let iid = st.libHandle?.itemId(itemIdx: idx), !iid.isEmpty {
+                VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+            }
+            appState?.openLightbox(itemIdx: idx)
         }
     }
 
@@ -962,14 +1245,54 @@ extension MetalWallHostView {
 
     @objc private func ctxFindColorSimilar(_ sender: NSMenuItem) {
         if let n = sender.representedObject as? NSNumber {
-            appState?.findColorSimilar(itemIdx: n.uint32Value)
+            let idx = n.uint32Value
+            if let st = appState, let iid = st.libHandle?.itemId(itemIdx: idx), !iid.isEmpty {
+                VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+            }
+            appState?.findColorSimilar(itemIdx: idx)
         }
     }
 
     @objc private func ctxFindVisualSimilar(_ sender: NSMenuItem) {
         if let n = sender.representedObject as? NSNumber {
-            appState?.findVisualSimilar(itemIdx: n.uint32Value)
+            let idx = n.uint32Value
+            if let st = appState, let iid = st.libHandle?.itemId(itemIdx: idx), !iid.isEmpty {
+                VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+            }
+            appState?.findVisualSimilar(itemIdx: idx)
         }
+    }
+
+    @objc private func ctxStartImagePlusText(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            appState?.startImagePlusTextSemanticSearch(itemIdx: n.uint32Value)
+        }
+    }
+
+    @objc private func ctxVisualRadarSimilar(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            appState?.findVisualRadarSimilar(itemIdx: n.uint32Value)
+        }
+    }
+
+    @objc private func ctxAddVisualRecipePos(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            _ = appState?.addItemToVisualRecipe(itemIdx: n.uint32Value, positive: true)
+        }
+    }
+
+    @objc private func ctxAddVisualRecipeNeg(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? NSNumber {
+            _ = appState?.addItemToVisualRecipe(itemIdx: n.uint32Value, positive: false)
+        }
+    }
+
+    @objc private func ctxAddSelectedToVisualRecipePos() {
+        _ = appState?.addSelectedItemsToVisualRecipe(positive: true)
+    }
+
+    @objc private func ctxAddSelectedToVisualRecipeNeg() {
+        _ = appState?.addSelectedItemsToVisualRecipe(positive: false)
     }
 
     @objc private func ctxStartPainter(_ sender: NSMenuItem) {
@@ -1028,6 +1351,7 @@ extension MetalWallHostView {
     @objc private func ctxBatchRename() { appState?.openBatchSheet(.batchRename) }
     @objc private func ctxExportSelected() { appState?.openExportSheet() }
     @objc private func ctxTrash() { appState?.moveSelectedToTrash() }
+    @objc private func ctxSystemTrash() { appState?.promptMoveSelectedToSystemTrash() }
     @objc private func ctxRestore() { appState?.restoreSelectedFromTrash() }
 
     @objc private func ctxCloudDownload() {
@@ -1062,8 +1386,17 @@ extension MetalWallHostView {
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
         guard let st = appState else { return false }
+        if st.showQuickJump { return true }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let coreMods = mods.intersection([.command, .control, .option, .shift])
+
+        if st.lightboxItemIdx != nil {
+            if event.keyCode == 53 && coreMods.isEmpty {
+                st.closeLightbox()
+                return true
+            }
+            return false
+        }
 
         if event.keyCode == 49 {
             if coreMods == .option { // ⌥Space -> Always QuickLook
@@ -1091,18 +1424,33 @@ extension MetalWallHostView {
                     return true
                 }
                 suspendWallHoverStreams(fadeOutAudio: false)
+                if let p = st.primarySelectedIndex, let iid = st.libHandle?.itemId(itemIdx: p), !iid.isEmpty {
+                    VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+                }
                 return st.performAssetOpenTrigger(.space, quickLookOwner: self)
             }
         }
         if (event.keyCode == 36 || event.keyCode == 76) && coreMods.isEmpty { // Return / Enter -> Configured action
             suspendWallHoverStreams(fadeOutAudio: false)
+            if let p = st.primarySelectedIndex, let iid = st.libHandle?.itemId(itemIdx: p), !iid.isEmpty {
+                VisualTrailsStore.store(for: st).autoRecordAssetIfActive(assetId: iid, appState: st)
+            }
             if st.performAssetOpenTrigger(.enter, quickLookOwner: self) {
                 return true
             }
         }
-        if event.keyCode == 53 { // Escape
+        if event.keyCode == 53 { // Escape (LIFO aligned with S1 / Contract A)
             if st.lightboxItemIdx != nil {
                 st.closeLightbox()
+                return true
+            }
+            if st.painterSourceItemIdx != nil {
+                st.painterSourceItemIdx = nil
+                requestRender()
+                return true
+            }
+            if st.activeSimilarityBanner != nil {
+                st.clearSimilarityMode()
                 return true
             }
             if !st.selectedItemIndices.isEmpty {
@@ -1126,39 +1474,56 @@ extension MetalWallHostView {
                 return true
             }
         }
+        // W3 Safety Parity: ⌘⌫ / ⌘⌦ NEVER restores in Trash scope (matches NativeListTableView & MainApp.swift)
         if mods.contains(.command), (event.keyCode == 51 || event.keyCode == 117) {
-            if !st.selectedItemIndices.isEmpty {
-                if st.scope == .trash {
-                    st.restoreSelectedFromTrash()
-                } else {
-                    st.moveSelectedToTrash()
-                }
+            if st.scope == .trash {
+                return false
+            }
+            if !st.selectedItemIndices.isEmpty && st.isWritable {
+                st.moveSelectedToTrash()
                 return true
             }
             return false
-        }
-        if mods.contains(.command), let ch = event.charactersIgnoringModifiers, let digit = Int(ch), (0...5).contains(digit) {
-            if !st.selectedItemIndices.isEmpty {
-                st.updateSelectedItems(spec: ["star": digit])
-                return true
-            }
         }
         if mods.intersection([.command, .control, .option]).isEmpty,
            let ch = event.charactersIgnoringModifiers,
            let digit = Int(ch), (0...5).contains(digit),
            !st.selectedItemIndices.isEmpty {
-            st.updateSelectedItems(spec: ["star": digit])
+            let singleSelection = st.selectedItemIndices.count == 1
+            if st.updateSelectedItems(spec: ["star": digit]), digit > 0, singleSelection, st.cullAdvance == .rating {
+                navigateSelection(dx: 1, dy: 0, extend: false)
+            }
             return true
         }
         if mods.intersection([.command, .control, .option]).isEmpty,
-           let ch = event.charactersIgnoringModifiers?.lowercased() {
+           let raw = event.charactersIgnoringModifiers?.lowercased() {
+            let oneHanded = st.workbench.mode == .review && st.review.oneHanded && !mods.contains(.shift)
+            if oneHanded, raw == "q" || raw == "e" {
+                navigateSelection(dx: raw == "q" ? -1 : 1, dy: 0, extend: false)
+                return true
+            }
+            let ch = oneHanded ? st.review.reviewKey(raw) : raw
             switch ch {
             case "p" where !st.selectedItemIndices.isEmpty:
-                st.setTriageForSelection(.pick); return true
+                let singleSelection = st.selectedItemIndices.count == 1
+                let origPrimary = st.primarySelectedIndex
+                if st.setTriageForSelection(.pick) && singleSelection && st.cullAdvance == .flag && st.primarySelectedIndex == origPrimary {
+                    navigateSelection(dx: 1, dy: 0, extend: false)
+                }
+                return true
             case "x" where !st.selectedItemIndices.isEmpty:
-                st.setTriageForSelection(.reject); return true
+                let singleSelection = st.selectedItemIndices.count == 1
+                let origPrimary = st.primarySelectedIndex
+                if st.setTriageForSelection(.reject) && singleSelection && st.cullAdvance == .flag && st.primarySelectedIndex == origPrimary {
+                    navigateSelection(dx: 1, dy: 0, extend: false)
+                }
+                return true
             case "u" where !st.selectedItemIndices.isEmpty:
-                st.setTriageForSelection(.none); return true
+                st.setTriageForSelection(.none)
+                return true
+            case "." where !st.selectedItemIndices.isEmpty && !mods.contains(.shift):
+                _ = st.repeatLastQuickAction()
+                return true
             case "b":
                 if !st.selectedItemIndices.isEmpty {
                     st.toggleShelfForSelection()
@@ -1166,9 +1531,9 @@ extension MetalWallHostView {
                     st.showShelf.toggle()
                 }
                 return true
-            case "c" where st.selectedItemIndices.count >= 2:
+            case "c" where !st.selectedItemIndices.isEmpty:
                 st.openCompare(); return true
-            case "n" where st.selectedItemIndices.count >= 2:
+            case "n" where !st.selectedItemIndices.isEmpty:
                 st.openSurvey(); return true
             default: break
             }
@@ -1188,9 +1553,20 @@ extension MetalWallHostView {
             scrollToY(baseY + Float(bounds.height * 0.85), smooth: true)
             return true
         case 115: scrollToTop(animated: true); return true
-        case 119: scrollToY(Float(documentView.frame.height), smooth: true); return true
+        case 119:
+            // W3 500k f64 invariant: never cast >16M pt document height through Float32
+            let totalH64 = activeLayout?.totalHeight64 ?? Double(documentView.frame.height)
+            let (_, maxSY) = scrollYBounds64(forContentHeight64: totalH64)
+            setScrollY64(maxSY, resetVelocity: true)
+            return true
         default: return false
         }
+    }
+
+    /// Contract A convenience hook matching `NativeListTableHostView.restoreScrollAnchor(_:)`.
+    func restoreScrollAnchor(_ anchor: (itemIdx: UInt32, offsetY: Float)?) {
+        guard let anchor, let lay = activeLayout, let r = lay.rectV4(for: anchor.itemIdx) else { return }
+        setScrollY64(r.y + Double(anchor.offsetY), resetVelocity: true)
     }
 
     private func navigateSelection(dx: Int, dy: Int, extend: Bool) {
@@ -1221,7 +1597,7 @@ extension MetalWallHostView {
             let searchMinY: Double = dy < 0 ? max(0.0, cur.y - span) : (cur.y + hD * 0.4)
             let searchMaxY: Double = dy < 0 ? (cur.y + hD * 0.6) : (cur.y + span)
 
-            lay.forEachVisibleRectV4(minY: searchMinY, maxY: searchMaxY, stamp: &dedupStamp, stampGen: &stampGen) { ri, cand in
+            lay.forEachVisibleRectV4(minY: searchMinY, maxY: searchMaxY) { ri, cand in
                 if ri == curRectPos { return }
                 let candCy = cand.y + Double(cand.h) * 0.5
                 let deltaY = candCy - cy
@@ -1250,7 +1626,7 @@ extension MetalWallHostView {
     func scrollItemIntoView(rectV4 r: TroveCardRectV4, smooth: Bool = true) {
         let topPad = Double(topContentInset + displayedTopExtra) + 12.0
         let botPad = Double(72.0 + displayedBottomExtra) + 8.0
-        let curY = currentScrollY64
+        let curY = resizeSession.map { Double($0.liveScrollY) } ?? currentScrollY64
         let vh = Double(bounds.height)
         let targetY: Double?
         if r.y < curY + topPad {
@@ -1280,8 +1656,12 @@ extension MetalWallHostView {
         context == .outsideApplication ? .copy : [.copy, .move]
     }
 
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        batchDrag?.moved(to: screenPoint, from: self, session: session, state: appState)
+    }
+
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        activeDragFileProvider = nil
+        batchDrag = nil
     }
 
     private func droppedLibraryPackage(from urls: [URL], currentLibraryPath: String) -> (url: URL, kind: LibraryKind)? {

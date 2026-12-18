@@ -302,10 +302,23 @@ fn finalize_v3_probe(
         dm.meta_json = merge_meta_json_fields(dm.meta_json.take(), extra);
     }
 
-    if ext_low == "webp"
-        && out.base.frame_count <= 1
-        && (out.base.media_flags & MEDIA_FLAG_ANIMATED) == 0
-    {
+    let is_truly_animated = out.base.frame_count > 1
+        || (out.base.media_flags & MEDIA_FLAG_ANIMATED) != 0;
+    if matches!(ext_low, "webp" | "png" | "avif" | "heics") {
+        if is_truly_animated {
+            out.traits |= trait_bits::ANIMATED;
+            out.domain = AssetDomain::MotionVideo;
+            out.subtype = AssetSubtype::AnimatedImage;
+        } else {
+            out.traits &= !trait_bits::ANIMATED;
+            if ext_low == "webp" || ext_low == "heics" {
+                out.domain = AssetDomain::Visual2d;
+                out.subtype = AssetSubtype::RasterImage;
+            }
+        }
+    } else if matches!(ext_low, "gif" | "apng") && !is_truly_animated {
+        // Demote single-frame static GIF / APNG so Lightbox renders them on the 2D static stage
+        // instead of failing in the multi-frame animated decoder.
         out.traits &= !trait_bits::ANIMATED;
         out.domain = AssetDomain::Visual2d;
         out.subtype = AssetSubtype::RasterImage;
@@ -669,8 +682,34 @@ fn probe_reader_v3(
         probe_ooxml_zip(r, ext_low, &mut out);
     } else if is_zip && matches!(ext_low, "zip" | "eaglepack" | "trovepack") {
         probe_generic_zip_archive(r, &mut out);
+    } else if ext_low == "ts" && {
+        // Distinguish MPEG-TS transport stream (sync byte 0x47 every 188 or 192 bytes) from TypeScript source.
+        let probe_buf = read_bounded_prefix(r, 1024);
+        let is_ts_188 = probe_buf.len() >= 377
+            && probe_buf[0] == 0x47
+            && probe_buf[188] == 0x47
+            && probe_buf[376] == 0x47;
+        let is_ts_192 = probe_buf.len() >= 389
+            && probe_buf[4] == 0x47
+            && probe_buf[196] == 0x47
+            && probe_buf[388] == 0x47;
+        is_ts_188 || is_ts_192
+    } {
+        out.domain = AssetDomain::MotionVideo;
+        out.subtype = AssetSubtype::VideoClip;
+        out.card_grammar = CardGrammar::VisualCanvas;
+        out.traits &= !(trait_bits::CODE_SNIPPET | trait_bits::READABLE_TEXT);
+        out.traits |= trait_bits::ANIMATED | trait_bits::HAS_AUDIO;
+        if let Some(vp) = pre_video.or_else(|| probe_video_reader(r, total_len, head_slice)) {
+            apply_video_probe_v3(&vp, &mut out);
+        }
     } else if (out.domain == AssetDomain::MotionVideo
-        && matches!(ext_low, "mp4" | "mov" | "qt" | "m4v" | "mkv" | "webm" | "avi" | "3gp"))
+        && matches!(
+            ext_low,
+            "mp4" | "mov" | "qt" | "m4v" | "mkv" | "webm" | "avi" | "3gp"
+                | "m2ts" | "mts" | "ogv" | "ivf" | "flv" | "wmv" | "mpg" | "mpeg"
+                | "mxf" | "insv" | "crm" | "nev"
+        ))
         || &head_slice[0..4] == &[0x1A, 0x45, 0xDF, 0xA3]
     {
         if let Some(vp) = pre_video.or_else(|| probe_video_reader(r, total_len, head_slice)) {

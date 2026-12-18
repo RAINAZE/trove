@@ -7,7 +7,7 @@ import SwiftUI
 
 @MainActor
 final class InspectorState: ObservableObject {
-    @Published var isPresented: Bool = true
+    @Published var isPresented: Bool = false
     @Published var selectedItemIdx: UInt32?
     @Published var selectedDetail: [String: Any]?
     @Published var selectedOriginalPath: String?
@@ -16,6 +16,36 @@ final class InspectorState: ObservableObject {
     @Published var annotationDraft: String = ""
     @Published var urlDraft: String = ""
     var previewLoadedForItemIdx: UInt32?
+}
+
+struct LibraryCanvasError: Equatable, Identifiable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case openLibraryFailed
+        case reloadLibraryFailed
+    }
+
+    let id: UUID
+    let kind: Kind
+    let libraryPath: String
+    let libraryName: String
+    let message: String
+    let timestamp: Date
+
+    init(
+        id: UUID = UUID(),
+        kind: Kind,
+        libraryPath: String,
+        libraryName: String,
+        message: String,
+        timestamp: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.libraryPath = libraryPath
+        self.libraryName = libraryName
+        self.message = message
+        self.timestamp = timestamp
+    }
 }
 
 /// Decoupled selection state so high-frequency clicks, Shift/Cmd range selection, and arrow
@@ -31,12 +61,27 @@ final class SelectionState: ObservableObject {
 @MainActor
 final class WallHudState: ObservableObject {
     @Published var selectedCount: Int = 0
+    @Published var hasSelection: Bool = false
     @Published var hasBatchSelection: Bool = false
+    @Published var primarySelectionStar: Int = 0
+    @Published var primarySelectionTriage: Int = 0
+    /// Non-nil when all selected items share the same star rating (0...5); nil indicates mixed multi-select.
+    @Published var unanimousSelectionStar: Int? = nil
+    /// Non-nil when all selected items share the same triage flag (-1/0/1); nil indicates mixed multi-select.
+    @Published var unanimousSelectionTriage: Int? = nil
     @Published var layoutCols: Int = 1
     @Published var layoutRevision: UInt64 = 0
     @Published var viewportWidth: Float = 960.0
     @Published var liveZoomCols: Int? = nil
     @Published var liveZoomNorm: Double? = nil
+}
+
+struct ScopeBreadcrumbItem: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let sfSymbol: String
+    let targetScope: SidebarScope
+    let isCurrent: Bool
 }
 
 /// Coalesced value snapshot for library summary metadata so `applySummaryDict` emits a single
@@ -46,7 +91,7 @@ struct LibrarySummarySnapshot: Equatable {
     var libraryName: String = "Trove"
     var libraryKind: LibraryKind = .troveManaged
     var sourceProvider: String? = nil
-    var isWritable: Bool = true
+    var storageWritable: Bool = true
     var canUndo: Bool = false
     var canRedo: Bool = false
     var undoLabel: String = ""
@@ -69,7 +114,17 @@ struct LibrarySummarySnapshot: Equatable {
     var syncConflictFiles: [String] = []
     var isCloudSyncedPath: Bool = false
     var isICloudLibrary: Bool = false
+    var cloudStorageKind: CloudStorageProviderKind = .local
+    var cloudCapabilities: CloudProviderCapabilities = []
     var cloudProviderName: String = "Local"
+
+    var isFileProviderCloudLibrary: Bool { cloudStorageKind.isFileProvider }
+    var supportsCloudHydration: Bool { cloudCapabilities.contains(.datalessHydration) }
+    var supportsCloudEviction: Bool { cloudCapabilities.contains(.eviction) }
+    var supportsCloudSoftLease: Bool { libraryKind == .troveManaged && cloudCapabilities.contains(.softLease) }
+    var supportsCloudFilePresenter: Bool { libraryKind == .troveManaged && cloudCapabilities.contains(.filePresenter) }
+    var supportsCloudLightweightPreviews: Bool { libraryKind == .troveManaged && cloudCapabilities.contains(.lightweightPreviews) }
+    var supportsNSFileVersionConflicts: Bool { cloudCapabilities.contains(.nsFileVersionConflicts) }
     var lastWriterHostName: String? = nil
     var lastWriterTimestampMs: Int64? = nil
     var xmpMode: XmpSidecarMode = .off
@@ -87,20 +142,27 @@ struct LibrarySummarySnapshot: Equatable {
     var tagCountByLower: [String: Int] = [:]
     var writableFolders: [FlatFolderItem] = []
     var folderById: [String: FlatFolderItem] = [:]
+    var folderParentById: [String: String] = [:]
 
     mutating func rebuildDerivedCaches() {
         var effMap: [String: FolderPrivacyState] = [:]
         effMap.reserveCapacity(max(flatFolders.count, folderPrivacy.count))
         var aiBlocked = Set<String>()
         var mcpBlocked = Set<String>()
+        var parentMap: [String: String] = [:]
+        parentMap.reserveCapacity(flatFolders.count)
 
         func walkPrivacy(
             _ nodes: [FolderTreeNode],
+            parentId: String?,
             parentAI: Bool,
             parentMCP: Bool,
             parentCloud: Bool
         ) {
             for node in nodes {
+                if let parentId {
+                    parentMap[node.id] = parentId
+                }
                 let own = folderPrivacy[node.id] ?? .defaultAllowed
                 let effAI = parentAI && own.aiIndexingAllowed
                 let effMCP = parentMCP && own.mcpVisible
@@ -113,11 +175,18 @@ struct LibrarySummarySnapshot: Equatable {
                 if !effAI { aiBlocked.insert(node.id) }
                 if !effMCP { mcpBlocked.insert(node.id) }
                 if !node.children.isEmpty {
-                    walkPrivacy(node.children, parentAI: effAI, parentMCP: effMCP, parentCloud: effCloud)
+                    walkPrivacy(
+                        node.children,
+                        parentId: node.id,
+                        parentAI: effAI,
+                        parentMCP: effMCP,
+                        parentCloud: effCloud
+                    )
                 }
             }
         }
-        walkPrivacy(folderTree, parentAI: true, parentMCP: true, parentCloud: true)
+        walkPrivacy(folderTree, parentId: nil, parentAI: true, parentMCP: true, parentCloud: true)
+        folderParentById = parentMap
         for (fid, st) in folderPrivacy {
             if effMap[fid] == nil {
                 effMap[fid] = st
@@ -170,7 +239,7 @@ struct LibrarySummarySnapshot: Equatable {
         lhs.libraryName == rhs.libraryName
             && lhs.libraryKind == rhs.libraryKind
             && lhs.sourceProvider == rhs.sourceProvider
-            && lhs.isWritable == rhs.isWritable
+            && lhs.storageWritable == rhs.storageWritable
             && lhs.canUndo == rhs.canUndo
             && lhs.canRedo == rhs.canRedo
             && lhs.undoLabel == rhs.undoLabel
@@ -193,6 +262,8 @@ struct LibrarySummarySnapshot: Equatable {
             && lhs.syncConflictFiles == rhs.syncConflictFiles
             && lhs.isCloudSyncedPath == rhs.isCloudSyncedPath
             && lhs.isICloudLibrary == rhs.isICloudLibrary
+            && lhs.cloudStorageKind == rhs.cloudStorageKind
+            && lhs.cloudCapabilities == rhs.cloudCapabilities
             && lhs.cloudProviderName == rhs.cloudProviderName
             && lhs.lastWriterHostName == rhs.lastWriterHostName
             && lhs.lastWriterTimestampMs == rhs.lastWriterTimestampMs
@@ -210,22 +281,6 @@ enum QuickJumpLaunchMode: String, Equatable, Sendable {
     case standard
     case quickFileFolder
     case quickTag
-}
-
-/// Snapshot of search, structured filters, workspace lens, and cloud filter captured alongside
-/// each `navHistory` scope entry so `⌘[` / `⌘]` restores the full browsing state cleanly.
-struct NavigationQuerySnapshot: Equatable {
-    var searchText: String
-    var filters: ActiveFilters
-    var activeLens: WorkspaceLens
-    var cloudFilterMode: CloudFilterMode
-
-    static let empty = NavigationQuerySnapshot(
-        searchText: "",
-        filters: ActiveFilters(),
-        activeLens: .autoAdaptive,
-        cloudFilterMode: .all
-    )
 }
 
 @MainActor
@@ -268,10 +323,13 @@ final class AppState: ObservableObject {
         if let peer = cloudSoftLeasePeer {
             return .icloudSoftLease(hostName: peer.hostName)
         }
+        if let netReason = networkVolumeReadOnlyReason {
+            return netReason
+        }
         if isInPlaceOfflineReadOnly {
             return .inPlaceOffline
         }
-        if !isWritable {
+        if !summary.storageWritable {
             if libraryKind == .eagleLegacy {
                 return .eagleLocked
             }
@@ -303,40 +361,118 @@ final class AppState: ObservableObject {
     @Published var libraryPath: String = "" {
         didSet {
             if oldValue != libraryPath {
-                peopleBrowseState.reset()
+                peopleBrowseState = PeopleBrowseState()
+                peopleWorkspace.reset()
                 showDSLAssistPopover = false
                 activeWorkspacePresetId = nil
-                navQuerySnapshots = [.empty]
                 loadRecentSearchesForCurrentLibrary()
                 loadWorkspacePresetsForCurrentLibrary()
             }
         }
     }
     @Published var isLoadingLibrary: Bool = false
-    @Published var showSetupWizard: LibrarySetupWizardMode? = nil
+    @Published var canvasError: LibraryCanvasError? = nil
     @Published var isReconcilingInPlace: Bool = false
-    @Published var cloudSyncState: CloudSyncState = .local
-    @Published var cloudStorageSummary: CloudStorageSummary = .empty
-    @Published var cloudItemResidencyById: [String: CloudItemResidency] = [:]
-    @Published var cloudOnlyCount: Int = 0
-    @Published var cloudConflictVersions: [CloudVersionDescriptor] = []
-    @Published var cloudSoftLeasePeer: CloudSoftLeaseInfo? = nil
-    @Published var cloudSyncLogs: [CloudSyncLogEntry] = []
-    @Published var discoveredICloudLibraries: [URL] = []
-    @Published var isCloudSyncPaused: Bool = false
-    @Published var cloudFilterMode: CloudFilterMode = .all
-    @Published var isHydratingLibraryIndex: Bool = false
-    @Published var cloudSyncPolicy: ICloudSyncPolicy = ICloudSyncPolicy.load()
     @Published var recentLibraries: [RecentLibraryEntry] = []
-    @Published var showCreateVirtualSheetKind: VirtualPayloadKind? = nil
     @Published var applePhotosAuthState: ApplePhotosAuthState = .notDetermined
     @Published var applePhotosAdjustedIds: Set<String> = []
-    @Published var showApplePhotosImportSheet: Bool = false
+    @Published var isApplePhotosPaletteBackfilling: Bool = false
+    @Published var applePhotosPaletteBackfillStatus: String = ""
+    @Published var applePhotosMissingPaletteCount: Int = 0
+
+    // MARK: - Decoupled Domain Sub-Stores (eliminates monolithic AppState objectWillChange storms)
+    let workbench = WorkspaceTaskStore()
+    let review = ReviewSessionStore()
+    let toastHud = ToastHudStore()
+    let searchDSL = SearchDSLStore()
+    let cloudSync = CloudSyncStore()
+    let sheetRouter = SheetRouterStore()
+    let agentProposals = AgentProposalsStore()
+    let filterScent = FilterScentAndMUSStore()
+    let warburgResonance = WarburgResonanceStore()
+
     let applePhotosSync = ApplePhotosSyncCoordinator()
     let lensState = WorkspaceLensState()
     let fontLensState = FontLensState()
     let lutLensState = LUTLensState()
     let videoLensState = VideoLensState()
+
+    // Non-`@Published` forwarding accessors over `cloudSync`
+    var cloudSyncState: CloudSyncState { get { cloudSync.cloudSyncState } set { cloudSync.cloudSyncState = newValue } }
+    var cloudStorageSummary: CloudStorageSummary { get { cloudSync.cloudStorageSummary } set { cloudSync.cloudStorageSummary = newValue } }
+    var cloudItemResidencyById: [String: CloudItemResidency] { get { cloudSync.cloudItemResidencyById } set { cloudSync.cloudItemResidencyById = newValue } }
+    var cloudOnlyCount: Int { get { cloudSync.cloudOnlyCount } set { cloudSync.cloudOnlyCount = newValue } }
+    var cloudConflictVersions: [CloudVersionDescriptor] { get { cloudSync.cloudConflictVersions } set { cloudSync.cloudConflictVersions = newValue } }
+    var cloudSoftLeasePeer: CloudSoftLeaseInfo? { get { cloudSync.cloudSoftLeasePeer } set { cloudSync.cloudSoftLeasePeer = newValue } }
+    var cloudSyncLogs: [CloudSyncLogEntry] { get { cloudSync.cloudSyncLogs } set { cloudSync.cloudSyncLogs = newValue } }
+    var discoveredICloudLibraries: [URL] { get { cloudSync.discoveredICloudLibraries } set { cloudSync.discoveredICloudLibraries = newValue } }
+    var isCloudSyncPaused: Bool { get { cloudSync.isCloudSyncPaused } set { cloudSync.isCloudSyncPaused = newValue } }
+    var cloudFilterMode: CloudFilterMode { get { cloudSync.cloudFilterMode } set { cloudSync.cloudFilterMode = newValue } }
+    var isHydratingLibraryIndex: Bool { get { cloudSync.isHydratingLibraryIndex } set { cloudSync.isHydratingLibraryIndex = newValue } }
+    var cloudSyncPolicy: ICloudSyncPolicy { get { cloudSync.cloudSyncPolicy } set { cloudSync.cloudSyncPolicy = newValue } }
+
+    // Non-`@Published` forwarding accessors over `sheetRouter`
+    var showSetupWizard: LibrarySetupWizardMode? { get { sheetRouter.showSetupWizard } set { sheetRouter.showSetupWizard = newValue } }
+    var showCreateVirtualSheetKind: VirtualPayloadKind? { get { sheetRouter.showCreateVirtualSheetKind } set { sheetRouter.showCreateVirtualSheetKind = newValue } }
+    var showApplePhotosImportSheet: Bool { get { sheetRouter.showApplePhotosImportSheet } set { sheetRouter.showApplePhotosImportSheet = newValue } }
+    var showQuickJump: Bool { get { sheetRouter.showQuickJump } set { sheetRouter.showQuickJump = newValue } }
+    var quickJumpLaunchMode: QuickJumpLaunchMode { get { sheetRouter.quickJumpLaunchMode } set { sheetRouter.quickJumpLaunchMode = newValue } }
+    var showShortcutCheatSheet: Bool { get { sheetRouter.showShortcutCheatSheet } set { sheetRouter.showShortcutCheatSheet = newValue } }
+    var showViewOptions: Bool { get { sheetRouter.showViewOptions } set { sheetRouter.showViewOptions = newValue } }
+    var showTagOntologySheet: Bool { get { sheetRouter.showTagOntologySheet } set { sheetRouter.showTagOntologySheet = newValue } }
+    var showSmartRulesSheet: Bool { get { sheetRouter.showSmartRulesSheet } set { sheetRouter.showSmartRulesSheet = newValue } }
+    var showAIStudioSheet: Bool { get { sheetRouter.showAIStudioSheet } set { sheetRouter.showAIStudioSheet = newValue } }
+    var activeBatchSheet: BatchSheetRoute? { get { sheetRouter.activeBatchSheet } set { sheetRouter.activeBatchSheet = newValue } }
+    var aiStudioTab: AIStudioTab { get { sheetRouter.aiStudioTab } set { sheetRouter.aiStudioTab = newValue } }
+    var selectedSettingsTab: SettingsTab { get { sheetRouter.selectedSettingsTab } set { sheetRouter.selectedSettingsTab = newValue } }
+    var showNewFolderSheet: Bool { get { sheetRouter.showNewFolderSheet } set { sheetRouter.showNewFolderSheet = newValue } }
+    var newFolderParentId: String? { get { sheetRouter.newFolderParentId } set { sheetRouter.newFolderParentId = newValue } }
+    var newFolderNameDraft: String { get { sheetRouter.newFolderNameDraft } set { sheetRouter.newFolderNameDraft = newValue } }
+    var renameTargetItemIdx: UInt32? { get { sheetRouter.renameTargetItemIdx } set { sheetRouter.renameTargetItemIdx = newValue } }
+    var renameItemDraft: String { get { sheetRouter.renameItemDraft } set { sheetRouter.renameItemDraft = newValue } }
+    var renameItemAlsoRenameDiskFile: Bool { get { sheetRouter.renameItemAlsoRenameDiskFile } set { sheetRouter.renameItemAlsoRenameDiskFile = newValue } }
+    var renameFolderId: String? { get { sheetRouter.renameFolderId } set { sheetRouter.renameFolderId = newValue } }
+    var renameFolderDraft: String { get { sheetRouter.renameFolderDraft } set { sheetRouter.renameFolderDraft = newValue } }
+    var pendingInPlaceDeleteItems: [InPlaceDeleteItem] { get { sheetRouter.pendingInPlaceDeleteItems } set { sheetRouter.pendingInPlaceDeleteItems = newValue } }
+    var isPerformingInPlaceSystemTrash: Bool { get { sheetRouter.isPerformingInPlaceSystemTrash } set { sheetRouter.isPerformingInPlaceSystemTrash = newValue } }
+    var inPlaceDeleteErrorMessage: String? { get { sheetRouter.inPlaceDeleteErrorMessage } set { sheetRouter.inPlaceDeleteErrorMessage = newValue } }
+    var pendingInPlaceIngestDestination: PendingInPlaceIngestDestination? { get { sheetRouter.pendingInPlaceIngestDestination } set { sheetRouter.pendingInPlaceIngestDestination = newValue } }
+    var contactPeekTarget: VideoContactPeekTarget? { get { sheetRouter.contactPeekTarget } set { sheetRouter.contactPeekTarget = newValue } }
+
+    // Non-`@Published` forwarding accessors over `toastHud`
+    var toastQueue: [InteractiveToastItem] { get { toastHud.toastQueue } set { toastHud.toastQueue = newValue } }
+    var isToastHoverPaused: Bool { get { toastHud.isToastHoverPaused } set { toastHud.isToastHoverPaused = newValue } }
+    var toastMessage: String? { get { toastHud.toastMessage } set { toastHud.toastMessage = newValue } }
+    var showShelf: Bool { get { toastHud.showShelf } set { toastHud.showShelf = newValue } }
+    var shelfItemIds: [String] { get { toastHud.shelfItemIds } set { toastHud.shelfItemIds = newValue } }
+    var painterSourceItemIdx: UInt32? { get { toastHud.painterSourceItemIdx } set { toastHud.painterSourceItemIdx = newValue } }
+    var activeSimilarityBanner: String? { get { toastHud.activeSimilarityBanner } set { toastHud.activeSimilarityBanner = newValue } }
+
+    // Non-`@Published` forwarding accessors over `searchDSL`
+    var searchText: String { get { searchDSL.searchText } set { searchDSL.searchText = newValue } }
+    var filters: ActiveFilters { get { searchDSL.filters } set { searchDSL.filters = newValue } }
+    var currentFacets: QueryFacets { get { searchDSL.currentFacets } set { searchDSL.currentFacets = newValue } }
+    var showFilterBar: Bool { get { searchDSL.showFilterBar } set { searchDSL.showFilterBar = newValue } }
+    var showAdvancedFilterDrawer: Bool { get { searchDSL.showAdvancedFilterDrawer } set { searchDSL.showAdvancedFilterDrawer = newValue } }
+    var showDSLAssistPopover: Bool { get { searchDSL.showDSLAssistPopover } set { searchDSL.showDSLAssistPopover = newValue } }
+    var recentSearches: [String] { get { searchDSL.recentSearches } set { searchDSL.recentSearches = newValue } }
+    var searchMode: SearchMode { get { searchDSL.searchMode } set { searchDSL.searchMode = newValue } }
+    var semanticNegativeQuery: String { get { searchDSL.semanticNegativeQuery } set { searchDSL.semanticNegativeQuery = newValue } }
+    var semanticSensitivity: SemanticSensitivity { get { searchDSL.semanticSensitivity } set { searchDSL.semanticSensitivity = newValue } }
+    var semanticReferenceItemIdx: UInt32? { get { searchDSL.semanticReferenceItemIdx } set { searchDSL.semanticReferenceItemIdx = newValue } }
+    var semanticScoreById: [String: Float] { get { searchDSL.semanticScoreById } set { searchDSL.semanticScoreById = newValue } }
+    var semanticLatencyMs: Double { get { searchDSL.semanticLatencyMs } set { searchDSL.semanticLatencyMs = newValue } }
+    var isSemanticSearching: Bool { get { searchDSL.isSemanticSearching } set { searchDSL.isSemanticSearching = newValue } }
+    var semanticStatusMessage: String? { get { searchDSL.semanticStatusMessage } set { searchDSL.semanticStatusMessage = newValue } }
+    var semanticExcludedIds: Set<String> { get { searchDSL.semanticExcludedIds } set { searchDSL.semanticExcludedIds = newValue } }
+    var isSemanticExcluding: Bool { get { searchDSL.isSemanticExcluding } set { searchDSL.isSemanticExcluding = newValue } }
+    var isSemanticExclusionTruncated: Bool { get { searchDSL.isSemanticExclusionTruncated } set { searchDSL.isSemanticExclusionTruncated = newValue } }
+    var semanticExclusionLatencyMs: Double { get { searchDSL.semanticExclusionLatencyMs } set { searchDSL.semanticExclusionLatencyMs = newValue } }
+    var semanticExclusionStatusMessage: String? { get { searchDSL.semanticExclusionStatusMessage } set { searchDSL.semanticExclusionStatusMessage = newValue } }
+    var activeWhitelistIds: [String]? { get { searchDSL.activeWhitelistIds } set { searchDSL.activeWhitelistIds = newValue } }
+    var randSeed: UInt64 { get { searchDSL.randSeed } set { searchDSL.randSeed = newValue } }
+    var videoShuffleSeed: UInt64? { get { searchDSL.videoShuffleSeed } set { searchDSL.videoShuffleSeed = newValue } }
+    var watchSortOverride: WatchSortOverride? { get { searchDSL.watchSortOverride } set { searchDSL.watchSortOverride = newValue } }
 
     // Source-compatible read/write forwarders over coalesced `summary` snapshot
     var libraryName: String { get { summary.libraryName } set { if summary.libraryName != newValue { summary.libraryName = newValue } } }
@@ -352,7 +488,7 @@ final class AppState: ObservableObject {
     }
     var isApplePhotosLibrary: Bool { summary.sourceProvider == ApplePhotosURI.sourceProviderKey }
     var needsApplePhotosAuthorization: Bool { isApplePhotosLibrary && !applePhotosAuthState.canReadLibrary }
-    var isWritable: Bool { get { summary.isWritable } set { if summary.isWritable != newValue { summary.isWritable = newValue } } }
+    var isWritable: Bool { activeReadOnlyReason == nil }
     var canUndo: Bool { get { summary.canUndo } set { if summary.canUndo != newValue { summary.canUndo = newValue } } }
     var canRedo: Bool { get { summary.canRedo } set { if summary.canRedo != newValue { summary.canRedo = newValue } } }
     var undoLabel: String { get { summary.undoLabel } set { if summary.undoLabel != newValue { summary.undoLabel = newValue } } }
@@ -402,6 +538,15 @@ final class AppState: ObservableObject {
     var syncConflictFiles: [String] { get { summary.syncConflictFiles } set { if summary.syncConflictFiles != newValue { summary.syncConflictFiles = newValue } } }
     var isCloudSyncedPath: Bool { get { summary.isCloudSyncedPath } set { if summary.isCloudSyncedPath != newValue { summary.isCloudSyncedPath = newValue } } }
     var isICloudLibrary: Bool { get { summary.isICloudLibrary } set { if summary.isICloudLibrary != newValue { summary.isICloudLibrary = newValue } } }
+    var cloudStorageKind: CloudStorageProviderKind { get { summary.cloudStorageKind } set { if summary.cloudStorageKind != newValue { summary.cloudStorageKind = newValue } } }
+    var cloudCapabilities: CloudProviderCapabilities { get { summary.cloudCapabilities } set { if summary.cloudCapabilities != newValue { summary.cloudCapabilities = newValue } } }
+    var isFileProviderCloudLibrary: Bool { summary.isFileProviderCloudLibrary }
+    var supportsCloudHydration: Bool { summary.supportsCloudHydration }
+    var supportsCloudEviction: Bool { summary.supportsCloudEviction }
+    var supportsCloudSoftLease: Bool { summary.supportsCloudSoftLease }
+    var supportsCloudFilePresenter: Bool { summary.supportsCloudFilePresenter }
+    var supportsCloudLightweightPreviews: Bool { summary.supportsCloudLightweightPreviews }
+    var supportsNSFileVersionConflicts: Bool { summary.supportsNSFileVersionConflicts }
     var cloudProviderName: String { get { summary.cloudProviderName } set { if summary.cloudProviderName != newValue { summary.cloudProviderName = newValue } } }
     var lastWriterHostName: String? { get { summary.lastWriterHostName } set { if summary.lastWriterHostName != newValue { summary.lastWriterHostName = newValue } } }
     var lastWriterTimestampMs: Int64? { get { summary.lastWriterTimestampMs } set { if summary.lastWriterTimestampMs != newValue { summary.lastWriterTimestampMs = newValue } } }
@@ -423,9 +568,13 @@ final class AppState: ObservableObject {
     var domainCounts: [DomainStat] { get { summary.domainCounts } set { if summary.domainCounts != newValue { summary.domainCounts = newValue } } }
 
     // MARK: - Navigation, Search, Filters & View Preferences
-    @Published var scope: SidebarScope = .all
+    @Published var scope: SidebarScope = .all {
+        didSet {
+            if oldValue == .inbox && scope != .inbox { workbench.inboxBatch = nil }
+        }
+    }
+    let peopleWorkspace = PeopleWorkspace()
     @Published var peopleBrowseState: PeopleBrowseState = PeopleBrowseState()
-    @Published var searchText: String = ""
     @Published var sortField: SortField = .btime
     @Published var sortDirection: SortDirection = .desc
 
@@ -472,36 +621,10 @@ final class AppState: ObservableObject {
     var gridFitMode: GridFitMode { displayOptions.fitMode }
     var showCaptions: Bool { displayOptions.showCaptions }
 
-    @Published var filters: ActiveFilters = ActiveFilters()
-    @Published var currentFacets: QueryFacets = .empty
-    @Published var showFilterBar: Bool = false
-    @Published var showAdvancedFilterDrawer: Bool = false
-    @Published var showQuickJump: Bool = false {
-        didSet {
-            if !showQuickJump && quickJumpLaunchMode != .standard {
-                quickJumpLaunchMode = .standard
-            }
-        }
-    }
-    @Published var quickJumpLaunchMode: QuickJumpLaunchMode = .standard
-    @Published var showShortcutCheatSheet: Bool = false
-    @Published var showDSLAssistPopover: Bool = false
-    @Published var recentSearches: [String] = []
     @Published var workspacePresets: [WorkspaceScenePreset] = []
     @Published var activeWorkspacePresetId: String? = nil
-    @Published var preferredSidebarVisible: Bool? = nil
-    @Published var showViewOptions: Bool = false
-    @Published var showShelf: Bool = false
-    @Published var shelfItemIds: [String] = []
     @Published var compareItemIndices: [UInt32]? = nil
     @Published var surveyItemIndices: [UInt32]? = nil
-    @Published var painterSourceItemIdx: UInt32? = nil
-    @Published var showTagOntologySheet: Bool = false
-    @Published var showSmartRulesSheet: Bool = false
-    @Published var showAIStudioSheet: Bool = false
-    @Published var activeBatchSheet: BatchSheetRoute? = nil
-    @Published var aiStudioTab: AIStudioTab = .overview
-    @Published var selectedSettingsTab: SettingsTab = .general
     @Published var isSafeModeActive: Bool = TroveDiagnostics.launchedInSafeMode
     @Published var customFolderColors: [String: String] = [:]
     @Published var itemRotationQuarters: [String: Int] = [:]
@@ -509,7 +632,7 @@ final class AppState: ObservableObject {
         didSet {
             guard oldValue != lightboxStageBackground else { return }
             if shouldPersistUserPreferences {
-                UserDefaults.standard.set(lightboxStageBackground.rawValue, forKey: "trove.v08.lightboxStageBg")
+                UserDefaults.standard.set(lightboxStageBackground.rawValue, forKey: "trove.lightbox.stageBackground")
             }
         }
     }
@@ -538,9 +661,28 @@ final class AppState: ObservableObject {
         }
     }
 
-    static let spaceOpenActionDefaultsKey = "trove.v09.openAction.space"
-    static let enterOpenActionDefaultsKey = "trove.v09.openAction.enter"
-    static let doubleClickOpenActionDefaultsKey = "trove.v09.openAction.doubleClick"
+    static let spaceOpenActionDefaultsKey = "trove.openAction.space"
+    static let enterOpenActionDefaultsKey = "trove.openAction.enter"
+    static let doubleClickOpenActionDefaultsKey = "trove.openAction.doubleClick"
+    static let inspectorPresentedDefaultsKey = "trove.inspector.isPresented"
+    static let skipInPlaceHideConfirmDefaultsKey = "trove.inPlace.skipHideConfirm"
+
+    @Published var skipInPlaceHideConfirm: Bool = false {
+        didSet {
+            guard oldValue != skipInPlaceHideConfirm else { return }
+            if shouldPersistUserPreferences {
+                UserDefaults.standard.set(skipInPlaceHideConfirm, forKey: Self.skipInPlaceHideConfirmDefaultsKey)
+            }
+        }
+    }
+
+    func setSkipInPlaceHideConfirm(_ skip: Bool) {
+        if shouldPersistUserPreferences {
+            WorkspaceWindowManager.shared.setSkipInPlaceHideConfirm(skip, originatingSession: self)
+        } else {
+            skipInPlaceHideConfirm = skip
+        }
+    }
 
     var assetOpenPreferences: AssetOpenPreferences {
         get {
@@ -564,7 +706,7 @@ final class AppState: ObservableObject {
         didSet {
             guard oldValue != keepMenuBarResident else { return }
             if shouldPersistUserPreferences {
-                UserDefaults.standard.set(keepMenuBarResident, forKey: "trove.v08.keepMenuBarResident")
+                UserDefaults.standard.set(keepMenuBarResident, forKey: "trove.app.keepMenuBarResident")
             }
         }
     }
@@ -576,27 +718,8 @@ final class AppState: ObservableObject {
             }
         }
     }
-    @Published var toastQueue: [InteractiveToastItem] = []
-    @Published var isToastHoverPaused: Bool = false
-    @Published var searchMode: SearchMode = .keyword
-    @Published var semanticNegativeQuery: String = ""
-    @Published var semanticSensitivity: SemanticSensitivity {
-        didSet {
-            if oldValue != semanticSensitivity, shouldPersistUserPreferences {
-                UserDefaults.standard.set(semanticSensitivity.rawValue, forKey: Self.semanticSensitivityDefaultsKey)
-            }
-        }
-    }
-    @Published var semanticReferenceItemIdx: UInt32? = nil
-    @Published var semanticScoreById: [String: Float] = [:]
-    @Published var semanticLatencyMs: Double = 0
-    @Published var isSemanticSearching: Bool = false
-    @Published var semanticStatusMessage: String? = nil
     @Published var activeMoodboardId: String? = nil
     @Published var collapsedGroupKeys: Set<String> = []
-    @Published var activeSimilarityBanner: String? = nil
-    @Published var activeWhitelistIds: [String]? = nil
-    @Published var randSeed: UInt64 = 0x5EED_0700
 
     var showInspector: Bool {
         get { inspector.isPresented }
@@ -648,23 +771,6 @@ final class AppState: ObservableObject {
     // MARK: - Modal / Overlay State
     @Published var lightboxItemIdx: UInt32?
     @Published var lightboxHighlightPersonId: String? = nil
-    @Published var toastMessage: String?
-
-    @Published var showNewFolderSheet: Bool = false
-    @Published var newFolderParentId: String? = nil
-    @Published var newFolderNameDraft: String = ""
-
-    @Published var renameTargetItemIdx: UInt32? = nil
-    @Published var renameItemDraft: String = ""
-    @Published var renameItemAlsoRenameDiskFile: Bool = false
-
-    @Published var renameFolderId: String? = nil
-    @Published var renameFolderDraft: String = ""
-
-    @Published var pendingInPlaceDeleteItems: [InPlaceDeleteItem] = []
-    @Published var isPerformingInPlaceSystemTrash: Bool = false
-    @Published var inPlaceDeleteErrorMessage: String? = nil
-    @Published var pendingInPlaceIngestDestination: PendingInPlaceIngestDestination? = nil
 
     var pendingInPlaceDeleteOnConfirmed: (@MainActor () -> Void)? = nil
     var pendingInPlaceIngestContinuation: (@MainActor (String?) -> Void)? = nil
@@ -682,7 +788,7 @@ final class AppState: ObservableObject {
         let height: Int
     }
 
-    enum WatchSortOverride: String, CaseIterable, Identifiable {
+    enum WatchSortOverride: String, CaseIterable, Identifiable, Codable {
         case playCount = "playcount"
         case lastViewed = "lastviewed"
 
@@ -700,17 +806,16 @@ final class AppState: ObservableObject {
 
     let privacyVault = PrivacyVaultController.shared
     let highlightReel = HighlightReelState()
-    @Published var videoShuffleSeed: UInt64? = nil
-    @Published var watchSortOverride: WatchSortOverride? = nil
-    @Published var contactPeekTarget: VideoContactPeekTarget? = nil
 
     // MARK: - Core Subsystems & Handles
     let inspector = InspectorState()
     let mediaPipeline: MediaDecodePipeline?
+    var initialBakeTask: Task<Void, Never>?
     let extendedMeta = ExtendedMetadataStore()
     let vision = VisionIntelligence()
     let aiModels = AIModelManager()
     let semanticEngine = SemanticSearchEngine()
+    let visualRecipe = VisualRecipeSessionStore()
     let faceEngine = FaceRecognitionEngine()
     let backgroundAIQueue: BackgroundAIQueue
     let libraryOps: LibraryOperationsController
@@ -725,10 +830,12 @@ final class AppState: ObservableObject {
     let cloudKVS = ICloudKVSBridge()
     var cloudPresentedURL: URL? = nil
     var cloudStatusRefreshTask: Task<Void, Never>? = nil
+    var openLibraryHydrationTask: Task<Void, Never>? = nil
 
     var preSimilaritySortField: SortField? = nil
     var preSimilaritySortDirection: SortDirection? = nil
     var semanticSearchTask: Task<Void, Never>?
+    var semanticExclusionTask: Task<Void, Never>?
     var libraryWatcher: LibraryWatcher?
     var libHandle: TroveLibraryHandle?
     var queryHandle: TroveQueryHandle?
@@ -745,31 +852,66 @@ final class AppState: ObservableObject {
     }
     var lastSyncedViewMetaKey: ViewMetaSyncKey?
 
+    struct QueryContextSignature: Equatable {
+        let libraryPath: String
+        let scope: SidebarScope
+        let searchText: String
+        let filters: ActiveFilters
+        let activeWhitelistIds: [String]?
+        let cloudFilterMode: CloudFilterMode
+    }
+
+    struct NavigationSelectionSnapshot: Equatable {
+        let itemIds: [String]
+        let primaryItemId: String?
+        static let empty = NavigationSelectionSnapshot(itemIds: [], primaryItemId: nil)
+    }
+
+    enum RepeatableQuickAction: Equatable {
+        case addToFolder(folderId: String, folderName: String)
+        case moveToFolder(folderId: String, folderName: String)
+        case addTags([String])
+        case removeTags([String])
+
+        var displayLabel: String {
+            switch self {
+            case .addToFolder(_, let name):
+                return TroveL10n.f("quickaction.repeat.add_folder", fallback: "归档到「%@」", name)
+            case .moveToFolder(_, let name):
+                return TroveL10n.f("quickaction.repeat.move_folder", fallback: "移动到「%@」", name)
+            case .addTags(let tags):
+                return TroveL10n.f("quickaction.repeat.add_tags", fallback: "添加标签 %@", tags.map { "#\($0)" }.joined(separator: " "))
+            case .removeTags(let tags):
+                return TroveL10n.f("quickaction.repeat.remove_tags", fallback: "移除标签 %@", tags.map { "#\($0)" }.joined(separator: " "))
+            }
+        }
+    }
+
     weak var wallView: MetalWallHostView?
     weak var listView: NativeListTableHostView?
     var pendingScrollAnchor: (itemIdx: UInt32, offsetY: Float)?
+    var lastQueryContextSignature: QueryContextSignature?
+    var pendingPostRemovalSelectionPos: Int?
+    var pendingPostRemovalLightboxPos: Int?
+    var lastRepeatableQuickAction: RepeatableQuickAction?
+    @Published var quickJumpHistoryVersion: UInt64 = 0
+    var quickJumpUseCounts = UserDefaults.standard.dictionary(forKey: "trove.quickJump.mru") as? [String: Int] ?? [:]
+    var quickJumpRecentOrder: [String] = (UserDefaults.standard.stringArray(forKey: "trove.quickJump.mruRecent") ?? [])
 
     var viewportWidth: Float = 960.0 {
         didSet { if abs(oldValue - viewportWidth) > 0.5 { syncHudState() } }
     }
-    var navHistory: [SidebarScope] = [.all]
-    var navScrollAnchors: [(itemIdx: UInt32, offsetY: Float)?] = [nil]
-    var navQuerySnapshots: [NavigationQuerySnapshot] = [.empty]
-    var navCursor: Int = 0
-    var isRestoringNavigationSnapshot: Bool = false
-    var navSnapshotPushDebounceTask: Task<Void, Never>?
+    var navigation = NavigationHistory()
+    let queryLifecycle = QueryLifecycle()
+    var isRestoringNavigationSnapshot: Bool { queryLifecycle.restoringHistory }
     let writeQueue = DispatchQueue(label: "com.trove.native.write", qos: .userInitiated)
     var inspectorLoadTask: Task<Void, Never>?
     var inspectorPreviewTask: Task<Void, Never>?
     var inspectorLoadGeneration: UInt64 = 0
-    var asyncQueryTask: Task<Void, Never>?
-    var queryGeneration: UInt64 = 0
     var searchDebounceTask: Task<Void, Never>?
-    var toastTask: Task<Void, Never>?
     var displayOptionsSaveWorkItem: DispatchWorkItem?
     var recentLibrariesSaveWorkItem: DispatchWorkItem?
     private var cancellables: Set<AnyCancellable> = []
-    private static let semanticSensitivityDefaultsKey = "trove.semanticSensitivity"
 
     var shouldPersistUserPreferences: Bool {
         #if TROVE_VERIFY
@@ -792,7 +934,7 @@ final class AppState: ObservableObject {
     init(
         windowSessionId: UUID = UUID(),
         isPrimaryWindowSession: Bool = true,
-        cloudProvider: CloudStorageProvider = SystemICloudDriveProvider.shared
+        cloudProvider: CloudStorageProvider = FileProviderStorageAdapter.shared
     ) {
         self.windowSessionId = windowSessionId
         self.isPrimaryWindowSession = isPrimaryWindowSession
@@ -805,13 +947,19 @@ final class AppState: ObservableObject {
             TroveBackgroundScheduler.shared.resolveSessionQueue = { $0.backgroundAIQueue }
         }
 
+        LegacyDefaultsMigrator.migrateIfNeeded()
         let ud = UserDefaults.standard
         self.displayOptions = CanvasDisplayOptions.load()
         self.appearanceMode = AppearanceMode(rawValue: ud.string(forKey: "trove.appearanceMode") ?? "") ?? .system
         self.appIconStyle = AppIconStyle(rawValue: ud.string(forKey: "trove.appIconStyle") ?? "") ?? .emerald
-        self.semanticSensitivity = SemanticSensitivity(rawValue: ud.string(forKey: Self.semanticSensitivityDefaultsKey) ?? "") ?? .balanced
-        self.keepMenuBarResident = ud.bool(forKey: "trove.v08.keepMenuBarResident")
-        if let rawBg = ud.string(forKey: "trove.v08.lightboxStageBg"),
+        self.keepMenuBarResident = ud.bool(forKey: "trove.app.keepMenuBarResident")
+        #if !TROVE_VERIFY
+        if let savedInspector = ud.object(forKey: Self.inspectorPresentedDefaultsKey) as? Bool {
+            self.inspector.isPresented = savedInspector
+        }
+        self.skipInPlaceHideConfirm = ud.bool(forKey: Self.skipInPlaceHideConfirmDefaultsKey)
+        #endif
+        if let rawBg = ud.string(forKey: "trove.lightbox.stageBackground"),
            let bg = LightboxStageBackground(rawValue: rawBg)
         {
             self.lightboxStageBackground = bg
@@ -847,15 +995,38 @@ final class AppState: ObservableObject {
             TrovePaths.applyBackupExclusionsIfNeeded()
         }
 
+        self.searchDSL.shouldPersistPreferences = { [weak self] in
+            self?.shouldPersistUserPreferences ?? true
+        }
+
         // Forward child ObservableObject updates only for sub-stores read directly via `@ObservedObject var appState`.
-        // `cloudMigrator` and `cloudKVS` are observed directly by every UI consumer (`SidebarCloudStatusFooter`,
-        // `ICloudMoveLibrarySheet`, `ICloudSettingsTab`), so forwarding them into root `AppState` is unnecessary.
+        // `toastHud`, `searchDSL`, `cloudSync`, `cloudHydration`, `sheetRouter`, `cloudMigrator`, and `cloudKVS` are observed
+        // directly by their UI consumers so high-frequency transient updates never broadcast across `AppState`.
         forwardChanges(from: extendedMeta)
-        forwardChanges(from: cloudHydration)
         forwardChanges(from: lensState)
         forwardChanges(from: videoLensState)
         forwardChanges(from: privacyVault)
         forwardChanges(from: highlightReel)
+
+        // Edge-triggered low-frequency read-only transitions from `cloudSync` so any view reading
+        // `appState.activeReadOnlyReason` / `appState.readOnlyReasonMessage` updates without idle OWC storms.
+        cloudSync.$cloudConflictVersions
+            .map(\.isEmpty)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        cloudSync.$isHydratingLibraryIndex
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        cloudSync.$cloudSoftLeasePeer
+            .map { $0?.hostName }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
 
         extendedMeta.onHistoryUpdated = { [weak self] hist in
             guard let self else { return }
@@ -872,11 +1043,7 @@ final class AppState: ObservableObject {
             self?.showToast(msg, severity: .error)
         }
         extendedMeta.canMutateManagedStore = { [weak self] in
-            self?.canMutateManagedStore ?? false
-        }
-
-        privacyVault.addVaultStateListener(id: windowSessionId) { [weak self] in
-            self?.handlePrivacyVaultStateChanged()
+            self?.isWritable ?? false
         }
 
         NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
@@ -890,6 +1057,31 @@ final class AppState: ObservableObject {
             .sink { [weak self] _ in
                 self?.refreshWritableStatus(silent: true)
                 self?.refreshCloudStatus(silent: true)
+                self?.onAppDidBecomeActiveApplePhotosCheck()
+            }
+            .store(in: &cancellables)
+
+        inspector.$isPresented
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] presented in
+                guard let self, self.shouldPersistUserPreferences else { return }
+                UserDefaults.standard.set(presented, forKey: Self.inspectorPresentedDefaultsKey)
+            }
+            .store(in: &cancellables)
+
+        inspector.$selectedDetail
+            .sink { [weak self] det in
+                guard let self,
+                      self.selectedItemIndices.count == 1,
+                      let idx = self.primarySelectedIndex ?? self.selectedItemIndices.first,
+                      self.inspector.selectedItemIdx == idx,
+                      let det
+                else { return }
+                let star = max(0, min(5, (det["star"] as? Int) ?? 0))
+                if self.hudState.primarySelectionStar != star {
+                    self.hudState.primarySelectionStar = star
+                }
             }
             .store(in: &cancellables)
 
@@ -905,11 +1097,28 @@ final class AppState: ObservableObject {
         // Clear loaded CoreML models whenever the user installs, imports, or deletes a pack.
         aiModels.onPackMutated = { [weak self] domain in
             guard let self else { return }
+            let url = self.libraryPath.isEmpty ? nil : URL(fileURLWithPath: self.libraryPath)
             switch domain {
             case .semantic:
+                self.cancelSemanticSearchForModelChange()
                 self.semanticEngine.invalidateRuntime()
+                self.semanticEngine.loadForLibrary(nil)
+                if let url {
+                    self.semanticEngine.loadForLibrary(url, packId: self.aiModels.activeSemanticPackId)
+                }
             case .face:
+                let replacingCatalog = !self.faceEngine.people.isEmpty
                 self.faceEngine.invalidateRuntime()
+                self.peopleWorkspace.reset()
+                self.peopleBrowseState = PeopleBrowseState()
+                if replacingCatalog {
+                    _ = self.libHandle?.replacePeopleMap([:])
+                    self.fallbackFromRemovedPersonScope(validLabels: [])
+                }
+                self.faceEngine.loadForLibrary(url, appState: self)
+                if replacingCatalog && self.filters.peopleQuery == nil {
+                    self.runQueryAndLayout()
+                }
             }
         }
 
@@ -929,7 +1138,7 @@ final class AppState: ObservableObject {
             if self.videoLensState.displayMode != .filmstrip {
                 self.wallView?.releaseVideoFilmstripCache()
             }
-            self.pendingScrollAnchor = self.wallView?.captureScrollAnchor()
+            self.pendingScrollAnchor = self.captureActiveScrollAnchor()
             self.recomputeLayoutOnly()
         }
         videoLensState.onHoverAudioChanged = { [weak self] in
@@ -948,34 +1157,35 @@ final class AppState: ObservableObject {
     /// When `keepIngestAlive == true` (last window closed in menu-bar resident mode), preserves
     /// `libHandle` and `ingestManager` (`127.0.0.1:8770` + Watch Folder) while flushing metadata,
     /// checkpointing WAL, and releasing GPU wall caches.
-    func shutdownSession(synchronousCheckpoint: Bool = true, keepIngestAlive: Bool = false) {
+    func shutdownSession(synchronousCheckpoint: Bool = false, keepIngestAlive: Bool = false) {
+        rememberCurrentWorkspace()
+        workbench.flush()
+        review.flush()
         flushDisplayOptionsSync()
         flushRecentLibrariesSync()
-        searchDebounceTask?.cancel()
-        searchDebounceTask = nil
-        navSnapshotPushDebounceTask?.cancel()
-        navSnapshotPushDebounceTask = nil
-        asyncQueryTask?.cancel()
-        asyncQueryTask = nil
-        semanticSearchTask?.cancel()
-        semanticSearchTask = nil
+        cancelPendingSearch()
         inspectorLoadTask?.cancel()
         inspectorLoadTask = nil
         inspectorPreviewTask?.cancel()
         inspectorPreviewTask = nil
-        toastTask?.cancel()
-        toastTask = nil
+        toastHud.cancelTasks()
         extendedMeta.flushSync()
-        VideoWatchTracker.shared.flushAndEndSession(lib: libHandle, isReadOnly: !canMutateManagedStore)
-        privacyVault.lockVault(libraryKey: currentVaultLibraryKey)
+        VideoWatchTracker.shared.flushAndEndSession(lib: libHandle, isReadOnly: !isWritable)
         if !keepIngestAlive {
             privacyVault.removeVaultStateListener(id: windowSessionId)
         }
+        privacyVault.lockVault(libraryKey: currentVaultLibraryKey)
         highlightReel.stop()
         contactPeekTarget = nil
         Task { await VideoContactPeekCache.shared.clearCache() }
         _ = checkpointCurrentLibrary(truncate: true, synchronous: synchronousCheckpoint)
-        mediaPipeline?.clear()
+        initialBakeTask?.cancel()
+        initialBakeTask = nil
+        if keepIngestAlive {
+            mediaPipeline?.clear()
+        } else {
+            mediaPipeline?.unbindLibrary()
+        }
         AmbientAudioEngine.shared.stop()
         AudioHoverPreviewController.shared.stopImmediately()
         wallView?.releaseFontLiveWallCache()
@@ -988,7 +1198,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        backgroundAIQueue.cancelAll()
+        backgroundAIQueue.resetForLibraryChange()
         TroveBackgroundScheduler.shared.releaseFallbackQueue(for: self)
         libraryOps.cancelAllForTermination()
         exportController.cancelAllForTermination()
@@ -1001,9 +1211,11 @@ final class AppState: ObservableObject {
         importController.cancelCurrentImport()
         cloudStatusRefreshTask?.cancel()
         cloudStatusRefreshTask = nil
+        openLibraryHydrationTask?.cancel()
+        openLibraryHydrationTask = nil
         cloudHydration.cancelAll(provider: cloudProvider)
         cloudMigrator.cancel()
-        if !libraryPath.isEmpty && libraryKind == .troveManaged && isICloudLibrary {
+        if !libraryPath.isEmpty && supportsCloudSoftLease {
             cloudSoftLease.release(libraryURL: URL(fileURLWithPath: libraryPath))
         }
         WorkspaceWindowManager.shared.unregisterCloudPresenter(for: self)
@@ -1011,10 +1223,17 @@ final class AppState: ObservableObject {
         ingestManager.shutdown()
         libraryWatcher?.stop()
         libraryWatcher = nil
+        agentProposals.stopWatching()
+        filterScent.reset()
+        warburgResonance.reset()
         queryHandle = nil
         layoutHandle = nil
+        workbench.bind(libraryID: "")
+        review.bind(libraryID: "")
         libHandle = nil
-        peopleBrowseState.reset()
+        canvasError = nil
+        peopleBrowseState = PeopleBrowseState()
+        peopleWorkspace.reset()
     }
 
     func toggleFloatingMoodboard(boardId: String? = nil) {
@@ -1064,14 +1283,7 @@ final class AppState: ObservableObject {
     }
 
     func applyAppearance() {
-        switch appearanceMode {
-        case .system:
-            NSApp?.appearance = nil
-        case .light:
-            NSApp?.appearance = NSAppearance(named: .aqua)
-        case .dark:
-            NSApp?.appearance = NSAppearance(named: .darkAqua)
-        }
+        NSApp?.appearance = appearanceMode.preferredNSAppearance
     }
 
     func applyAppIcon() {
@@ -1090,9 +1302,57 @@ final class AppState: ObservableObject {
 
     func syncHudState() {
         let sc = selectedItemIndices.count
+        let hasSel = sc >= 1
         let batch = sc >= 2
+        var nextStar = 0
+        var nextTriage = 0
+        var nextUnanimousStar: Int? = nil
+        var nextUnanimousTriage: Int? = nil
+        if sc == 1, let idx = selectedItemIndices.first, let lib = libHandle {
+            if inspector.selectedItemIdx == idx, let detStar = inspector.selectedDetail?["star"] as? Int {
+                nextStar = max(0, min(5, detStar))
+            } else if let brief = lib.itemBrief(itemIdx: idx) {
+                nextStar = max(0, min(5, brief.star ?? 0))
+            }
+            if let iid = lib.itemId(itemIdx: idx) {
+                nextTriage = extendedMeta.triageFlag(for: iid).rawValue
+            }
+            nextUnanimousStar = nextStar
+            nextUnanimousTriage = nextTriage
+        } else if sc >= 2, sc <= 256, let lib = libHandle {
+            var starSame = true
+            var firstStar: Int? = nil
+            var triageSame = true
+            var firstTriage: Int? = nil
+            for idx in selectedItemIndices {
+                if starSame {
+                    let s = max(0, min(5, lib.itemBrief(itemIdx: idx)?.star ?? 0))
+                    if let first = firstStar {
+                        if first != s { starSame = false }
+                    } else {
+                        firstStar = s
+                    }
+                }
+                if triageSame {
+                    let t: Int = lib.itemId(itemIdx: idx).map { extendedMeta.triageFlag(for: $0).rawValue } ?? 0
+                    if let first = firstTriage {
+                        if first != t { triageSame = false }
+                    } else {
+                        firstTriage = t
+                    }
+                }
+                if !starSame && !triageSame { break }
+            }
+            if starSame { nextUnanimousStar = firstStar }
+            if triageSame { nextUnanimousTriage = firstTriage }
+        }
         if hudState.selectedCount != sc { hudState.selectedCount = sc }
+        if hudState.hasSelection != hasSel { hudState.hasSelection = hasSel }
         if hudState.hasBatchSelection != batch { hudState.hasBatchSelection = batch }
+        if hudState.primarySelectionStar != nextStar { hudState.primarySelectionStar = nextStar }
+        if hudState.primarySelectionTriage != nextTriage { hudState.primarySelectionTriage = nextTriage }
+        if hudState.unanimousSelectionStar != nextUnanimousStar { hudState.unanimousSelectionStar = nextUnanimousStar }
+        if hudState.unanimousSelectionTriage != nextUnanimousTriage { hudState.unanimousSelectionTriage = nextUnanimousTriage }
         if hudState.layoutCols != layoutCols { hudState.layoutCols = layoutCols }
         if hudState.layoutRevision != layoutRevision { hudState.layoutRevision = layoutRevision }
         if abs(hudState.viewportWidth - viewportWidth) > 0.5 { hudState.viewportWidth = viewportWidth }
@@ -1104,7 +1364,67 @@ final class AppState: ObservableObject {
     }
 
     func openSetupWizard(_ mode: LibrarySetupWizardMode) {
+        sheetRouter.wizardInitialImportURLs = []
+        sheetRouter.wizardInitialMountURL = nil
         showSetupWizard = mode
+    }
+
+    func openSetupWizardWithImportURLs(_ urls: [URL]) {
+        sheetRouter.wizardInitialMountURL = nil
+        sheetRouter.wizardInitialImportURLs = urls
+        showSetupWizard = .create
+    }
+
+    func openSetupWizardWithMountURL(_ url: URL) {
+        sheetRouter.wizardInitialImportURLs = []
+        sheetRouter.wizardInitialMountURL = url
+        showSetupWizard = .mountInPlace
+    }
+
+    var isDemoLibrary: Bool {
+        DemoLibraryGenerator.isDemoLibraryPath(libraryPath)
+    }
+
+    var isListCanvasActive: Bool {
+        effectiveLayoutModeRaw == WallLayoutMode.list.rawValue
+    }
+
+    func captureActiveScrollAnchor() -> (itemIdx: UInt32, offsetY: Float)? {
+        if isFaceGrid { return peopleWorkspace.assetAnchor }
+        if isListCanvasActive {
+            return listView?.captureScrollAnchor() ?? wallView?.captureScrollAnchor()
+        }
+        return wallView?.captureScrollAnchor()
+    }
+
+    /// Restores keyboard first responder to the active browsing canvas (Wall or List)
+    /// after dismissing transient overlays (Quick Jump, Cheat Sheet, Search, DSL Assist).
+    func restoreCanvasFocus() {
+        guard libHandle != nil, !scope.isNonWallScope, !isFaceGrid, !showQuickJump, !showShortcutCheatSheet else { return }
+        let targetWin = WorkspaceWindowManager.shared.window(for: windowSessionId)
+            ?? wallView?.window
+            ?? listView?.window
+            ?? NSApp.keyWindow
+        guard let win = targetWin, win.attachedSheet == nil else { return }
+        if isListCanvasActive, let lv = listView, lv.window === win {
+            if let tv = Self.firstFocusableTableView(in: lv) {
+                win.makeFirstResponder(tv)
+            } else {
+                win.makeFirstResponder(lv)
+            }
+        } else if let wv = wallView, wv.window === win {
+            win.makeFirstResponder(wv.documentView)
+        }
+    }
+
+    private static func firstFocusableTableView(in root: NSView) -> NSTableView? {
+        if let tv = root as? NSTableView { return tv }
+        for sub in root.subviews {
+            if let found = firstFocusableTableView(in: sub) {
+                return found
+            }
+        }
+        return nil
     }
 
     func openLibraryManager() {
@@ -1195,9 +1515,25 @@ final class AppState: ObservableObject {
     }
 
     var moveToTrashActionTitle: String {
-        libraryKind == .inPlaceFolder
-            ? TroveL10n.t("term.hide_or_trash", fallback: "隐藏或移到废纸篓…")
-            : TroveL10n.t("term.move_to_trash", fallback: "移到废纸篓")
+        if isApplePhotosLibrary {
+            return skipInPlaceHideConfirm
+                ? TroveL10n.t("term.hide_from_trove_immediate", fallback: "从 Trove 隐藏")
+                : TroveL10n.t("term.hide_from_trove", fallback: "从 Trove 隐藏…")
+        }
+        if libraryKind == .inPlaceFolder {
+            return skipInPlaceHideConfirm
+                ? TroveL10n.t("term.hide_from_trove_immediate", fallback: "从 Trove 隐藏")
+                : TroveL10n.t("term.hide_or_trash", fallback: "隐藏或移到废纸篓…")
+        }
+        return TroveL10n.t("term.move_to_trash", fallback: "移到废纸篓")
+    }
+
+    var moveToSystemTrashActionTitle: String {
+        TroveL10n.t("term.move_to_system_trash_ellipsis", fallback: "移至 macOS 系统废纸篓…")
+    }
+
+    var canMoveInPlaceToSystemTrash: Bool {
+        libraryKind == .inPlaceFolder && !isApplePhotosLibrary
     }
 
     var restoreFromTrashActionTitle: String {
@@ -1249,347 +1585,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// True when any long-running process (AI indexing/download, library create/mount/migrate/open,
-    /// import, Apple Photos sync/import, cloud hydrate/migrate, export, duplicate scan/merge,
-    /// maintenance, transcription) is running in this session so closing a window preserves work
-    /// out of sight rather than terminating the session.
-    var hasActiveLongRunningTasks: Bool {
-        isLoadingLibrary
-            || isReconcilingInPlace
-            || isPerformingInPlaceSystemTrash
-            || importController.isImporting
-            || ingestManager.isScanningWatch
-            || vision.isIndexingOCR
-            || vision.isIndexingVision
-            || semanticEngine.isBuilding
-            || semanticEngine.isIndexingVideoKeyframes
-            || faceEngine.isScanning
-            || aiModels.downloadProgress.isActive
-            || backgroundAIQueue.isRunning
-            || cloudHydration.isHydrating
-            || cloudMigrator.phase.isActive
-            || applePhotosSync.isSyncing
-            || libraryOps.hasActiveOperations
-            || exportController.hasActiveExports
-            || duplicateController.hasActiveWork
-            || SmartCullingEngine.shared.isAnalyzing
-            || LocalVLMHub.shared.isEnriching
-            || MediaTranscriptionManager.shared.hasActiveTranscriptions
-    }
-
-    /// Unified active background task list powering the Sidebar Multi-Task Activity Queue Popover.
-    var activeActivityTasks: [ActivityTaskItem] {
-        var list: [ActivityTaskItem] = []
-
-        if isLoadingLibrary {
-            list.append(ActivityTaskItem(
-                id: "lib.open.\(String(windowSessionId.uuidString.prefix(8)))",
-                kind: .libraryOpen,
-                title: TroveL10n.t("task.library_open", fallback: "正在打开与索引资源库"),
-                detail: libraryName,
-                fraction: 0,
-                isIndeterminate: true,
-                canCancel: false,
-                onCancel: nil
-            ))
-        }
-
-        if let p = importController.progress, p.isActive {
-            let detail = p.currentFileName.isEmpty
-                ? "\(p.processedFiles) / \(max(1, p.totalFiles))"
-                : "\(p.processedFiles)/\(max(1, p.totalFiles)) · \(p.currentFileName)"
-            list.append(ActivityTaskItem(
-                id: "import.\(p.jobId)",
-                kind: .import,
-                title: p.phase == .scanning
-                    ? TroveL10n.t("task.import_scanning", fallback: "扫描导入文件")
-                    : TroveL10n.t("task.import_streaming", fallback: "流式导入素材"),
-                detail: detail,
-                fraction: p.fraction,
-                isIndeterminate: p.totalFiles <= 0,
-                canCancel: !p.isCancelling,
-                onCancel: { [weak self] in self?.importController.cancelCurrentImport() }
-            ))
-        }
-
-        if ingestManager.isScanningWatch {
-            list.append(ActivityTaskItem(
-                id: "ingest.watch.scan",
-                kind: .import,
-                title: TroveL10n.t("task.watch_scan", fallback: "扫描监听文件夹"),
-                detail: TroveL10n.t("task.watch_scan.detail", fallback: "自动导入新增素材"),
-                fraction: 0,
-                isIndeterminate: true,
-                canCancel: false,
-                onCancel: nil
-            ))
-        }
-
-        if isReconcilingInPlace {
-            list.append(ActivityTaskItem(
-                id: "reconcile.inplace.\(String(windowSessionId.uuidString.prefix(8)))",
-                kind: .reconcile,
-                title: TroveL10n.t("task.reconcile", fallback: "原位目录对账"),
-                detail: TroveL10n.t("task.reconcile.detail", fallback: "同步磁盘变更与侧车元数据"),
-                fraction: 0,
-                isIndeterminate: true,
-                canCancel: false,
-                onCancel: nil
-            ))
-        }
-
-        if isPerformingInPlaceSystemTrash {
-            list.append(ActivityTaskItem(
-                id: "inplace.trash.\(String(windowSessionId.uuidString.prefix(8)))",
-                kind: .batchOperation,
-                title: TroveL10n.t("task.inplace_trash", fallback: "移到系统废纸篓"),
-                detail: TroveL10n.t("task.inplace_trash.detail", fallback: "正在将选中文件移入废纸篓"),
-                fraction: 0,
-                isIndeterminate: true,
-                canCancel: false,
-                onCancel: nil
-            ))
-        }
-
-        if applePhotosSync.isSyncing {
-            let total = applePhotosSync.totalCount
-            let done = applePhotosSync.processedCount
-            let detail = total > 0
-                ? "\(done) / \(total) · \(applePhotosSync.phaseLabel)"
-                : applePhotosSync.phaseLabel
-            list.append(ActivityTaskItem(
-                id: "apple_photos.sync.\(ObjectIdentifier(applePhotosSync).hashValue)",
-                kind: .applePhotosSync,
-                title: TroveL10n.t("task.apple_photos_sync", fallback: "同步 Apple 照片索引"),
-                detail: detail,
-                fraction: total > 0 ? min(1.0, Double(done) / Double(total)) : 0,
-                isIndeterminate: total <= 0,
-                canCancel: true,
-                onCancel: { [weak self] in self?.applePhotosSync.cancelActiveSync() }
-            ))
-        }
-
-        if vision.isIndexingOCR {
-            list.append(ActivityTaskItem(
-                id: "vision.ocr",
-                kind: .ocr,
-                title: TroveL10n.t("task.ocr", fallback: "OCR 文字索引"),
-                detail: "\(vision.ocrProcessedCount) / \(max(1, vision.ocrTotalCandidates))",
-                fraction: vision.ocrProgress,
-                isIndeterminate: vision.ocrTotalCandidates <= 0,
-                canCancel: true,
-                onCancel: { [weak self] in self?.vision.cancelOCR() },
-                onOpenUI: { [weak self] in self?.openAIStudio(tab: .overview) }
-            ))
-        }
-
-        if vision.isIndexingVision {
-            list.append(ActivityTaskItem(
-                id: "vision.fp",
-                kind: .vision,
-                title: TroveL10n.t("task.vision", fallback: "视觉特征指纹"),
-                detail: "\(vision.visionProcessedCount) / \(max(1, vision.visionTotalCandidates))",
-                fraction: vision.visionProgress,
-                isIndeterminate: vision.visionTotalCandidates <= 0,
-                canCancel: true,
-                onCancel: { [weak self] in self?.vision.cancelFeaturePrints() },
-                onOpenUI: { [weak self] in self?.openAIStudio(tab: .overview) }
-            ))
-        }
-
-        if semanticEngine.isBuilding {
-            list.append(ActivityTaskItem(
-                id: "ai.semantic",
-                kind: .semantic,
-                title: TroveL10n.t("task.semantic", fallback: "SigLIP 2 语义索引"),
-                detail: "\(semanticEngine.indexedCount) / \(max(1, semanticEngine.totalCandidates))",
-                fraction: semanticEngine.buildProgress,
-                isIndeterminate: semanticEngine.totalCandidates <= 0,
-                canCancel: true,
-                onCancel: { [weak self] in self?.semanticEngine.cancelBuild() },
-                onOpenUI: { [weak self] in self?.openAIStudio(tab: .overview) }
-            ))
-        }
-
-        if faceEngine.isScanning {
-            list.append(ActivityTaskItem(
-                id: "ai.face",
-                kind: .face,
-                title: TroveL10n.t("task.face", fallback: "人物检测与聚类"),
-                detail: "\(faceEngine.scannedCount) / \(max(1, faceEngine.totalCandidates))",
-                fraction: faceEngine.scanProgress,
-                isIndeterminate: faceEngine.totalCandidates <= 0,
-                canCancel: true,
-                onCancel: { [weak self] in self?.faceEngine.cancelScan() },
-                onOpenUI: { [weak self] in self?.openAIStudio(tab: .overview) }
-            ))
-        }
-
-        if cloudHydration.isHydrating {
-            let cur = cloudHydration.currentFileName
-            let done = cloudHydration.completedCount
-            let total = max(1, cloudHydration.totalQueuedCount)
-            let detail = cur.isEmpty ? "\(done) / \(total)" : "\(done)/\(total) · \(cur)"
-            list.append(ActivityTaskItem(
-                id: "cloud.hydrate.\(ObjectIdentifier(cloudHydration).hashValue)",
-                kind: .cloudHydrate,
-                title: TroveL10n.t("task.cloud_hydrate", fallback: "从 iCloud 下载素材"),
-                detail: detail,
-                fraction: cloudHydration.overallFraction,
-                isIndeterminate: cloudHydration.overallFraction <= 0,
-                canCancel: true,
-                onCancel: { [weak self] in
-                    guard let self else { return }
-                    self.cloudHydration.cancelAll(provider: self.cloudProvider)
-                }
-            ))
-        }
-
-        if cloudMigrator.phase.isActive {
-            list.append(ActivityTaskItem(
-                id: "cloud.migrate.\(ObjectIdentifier(cloudMigrator).hashValue)",
-                kind: .cloudMigrate,
-                title: TroveL10n.t("task.cloud_migrate", fallback: "iCloud 资源库迁移"),
-                detail: cloudMigrator.detailText.isEmpty ? cloudMigrator.phase.label : cloudMigrator.detailText,
-                fraction: cloudMigrator.progress,
-                isIndeterminate: cloudMigrator.progress <= 0.05,
-                canCancel: true,
-                onCancel: { [weak self] in self?.cloudMigrator.cancel() },
-                onOpenUI: { [weak self] in self?.openBatchSheet(.cloudMove) }
-            ))
-        }
-
-        switch cloudSyncState {
-        case .hydratingIndex(let frac):
-            list.append(ActivityTaskItem(
-                id: "cloud.sync.index",
-                kind: .cloudSync,
-                title: TroveL10n.t("task.cloud_sync_index", fallback: "获取 iCloud 资源库索引"),
-                detail: cloudSyncState.label,
-                fraction: frac,
-                isIndeterminate: frac <= 0,
-                canCancel: false,
-                onCancel: nil
-            ))
-        case .remoteReloading:
-            list.append(ActivityTaskItem(
-                id: "cloud.sync.reload",
-                kind: .cloudSync,
-                title: TroveL10n.t("task.cloud_sync_reload", fallback: "同步远端 Mac 更新"),
-                detail: TroveL10n.t("task.cloud_sync_reload.detail", fallback: "重新加载 catalog.sqlite"),
-                fraction: 0,
-                isIndeterminate: true,
-                canCancel: false,
-                onCancel: nil
-            ))
-        default:
-            break
-        }
-
-        let dl = aiModels.downloadProgress
-        if dl.isActive {
-            list.append(ActivityTaskItem(
-                id: "ai.model.\(dl.packId ?? "dl")",
-                kind: .modelDownload,
-                title: TroveL10n.t("task.model_download", fallback: "下载本地 AI 模型"),
-                detail: dl.phase.isEmpty ? "\(Int(dl.fraction * 100))%" : dl.phase,
-                fraction: dl.fraction,
-                isIndeterminate: dl.fraction <= 0,
-                canCancel: true,
-                onCancel: { [weak self] in self?.aiModels.cancelInstall() },
-                onOpenUI: { [weak self] in self?.openAIStudio(tab: .models) }
-            ))
-        }
-
-        return list
-    }
-
-    /// Merges session-local `activeActivityTasks` with global `TroveBackgroundScheduler` tasks
-    /// (deduplicating tasks tracked by both subsystems) as the single source of truth for Sidebar,
-    /// collapsed-sidebar pill, and Diagnostics.
-    func mergedActivityTasks(
-        schedulerTasks: [ActivityTask]? = nil
-    ) -> [ActivityTaskItem] {
-        let resolvedSchedulerTasks = schedulerTasks ?? TroveBackgroundScheduler.shared.activeTasks
-        var list = activeActivityTasks
-        var seenIds = Set<String>(list.map(\.id))
-
-        for st in resolvedSchedulerTasks {
-            if st.kind == .semanticIndex && semanticEngine.isBuilding && st.id == "ai.semantic.index" { continue }
-            if st.kind == .faceScan && faceEngine.isScanning { continue }
-            if st.kind == .ocr && vision.isIndexingOCR { continue }
-            if st.kind == .featurePrint && vision.isIndexingVision { continue }
-            if st.kind == .modelDownload && aiModels.downloadProgress.isActive { continue }
-            if st.kind == .importAssets && importController.isImporting && st.id.hasPrefix("import.") { continue }
-            if st.kind == .inPlaceReconcile && isReconcilingInPlace && seenIds.contains(st.id) { continue }
-            if seenIds.contains(st.id) { continue }
-            seenIds.insert(st.id)
-
-            let mappedKind: ActivityTaskKind = {
-                switch st.kind {
-                case .semanticIndex: return .semantic
-                case .faceScan: return .face
-                case .ocr: return .ocr
-                case .featurePrint: return .vision
-                case .smartCulling: return .smartCulling
-                case .vlmEnrichment: return .vlmEnrichment
-                case .modelDownload: return .modelDownload
-                case .l0Bake: return .l0Bake
-                case .inPlaceReconcile: return .reconcile
-                case .silentIncremental: return .silentIncremental
-                case .libraryCreate: return .libraryCreate
-                case .libraryOpen: return .libraryOpen
-                case .libraryMount: return .libraryMount
-                case .libraryMigrate: return .libraryMigrate
-                case .importAssets: return .import
-                case .applePhotosSync: return .applePhotosSync
-                case .applePhotosImport: return .applePhotosImport
-                case .exportAssets: return .exportAssets
-                case .duplicateScan: return .duplicateScan
-                case .duplicateMerge: return .duplicateMerge
-                case .cloudHydrate: return .cloudHydrate
-                case .cloudMigrate: return .cloudMigrate
-                case .cloudConflict: return .cloudConflict
-                case .audioTranscribe: return .audioTranscribe
-                case .maintenance: return .maintenance
-                case .batchOperation: return .batchOperation
-                case .custom: return .custom
-                }
-            }()
-
-            let stateBadge = (st.state == .running || st.state == .queued) ? "" : " · \(st.state.statusLabel)"
-            let detailText = st.detail.isEmpty
-                ? (st.total > 0 ? "\(st.processed)/\(st.total)\(stateBadge)" : st.state.statusLabel)
-                : "\(st.detail)\(stateBadge)"
-            let taskId = st.id
-            let cancelAction: (@MainActor () -> Void)? = st.canCancel ? { @MainActor in
-                TroveBackgroundScheduler.shared.cancelTask(id: taskId)
-            } : nil
-            let togglePauseAction: (@MainActor () -> Void)? = st.canPause ? { @MainActor in
-                TroveBackgroundScheduler.shared.togglePauseTask(id: taskId)
-            } : nil
-            let openUIAction: (@MainActor () -> Void)? = st.canOpenUI ? { @MainActor in
-                TroveBackgroundScheduler.shared.openTaskUI(id: taskId)
-            } : nil
-
-            list.append(ActivityTaskItem(
-                id: taskId,
-                kind: mappedKind,
-                title: st.title,
-                detail: detailText,
-                fraction: st.progress ?? 0,
-                isIndeterminate: st.progress == nil,
-                canCancel: st.canCancel,
-                onCancel: cancelAction,
-                canPause: st.canPause,
-                isPaused: st.state == .pausedUser,
-                onTogglePause: togglePauseAction,
-                onOpenUI: openUIAction
-            ))
-        }
-        return list
-    }
-
     func openSettings(tab: SettingsTab = .general) {
         selectedSettingsTab = tab
         if !(NSApp?.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) ?? false) {
@@ -1606,16 +1601,27 @@ final class AppState: ObservableObject {
                 || message.contains("已删除")
                 || message.contains("已更新")
                 || message.contains("已移入")
+                || message.contains("已移出")
+                || message.contains("已移动")
                 || message.contains("已隐藏")
+                || message.contains("已还原")
                 || message.contains("已添加标签")
+                || message.contains("已移除标签")
                 || message.contains("已重命名")
+                || message.contains("已评分")
+                || message.contains("已合并")
                 || lower.contains("archived")
+                || lower.contains("filed")
                 || lower.contains("deleted")
                 || lower.contains("updated")
                 || lower.contains("moved")
+                || lower.contains("removed")
                 || lower.contains("hidden")
+                || lower.contains("restored")
                 || lower.contains("tagged")
                 || lower.contains("renamed")
+                || lower.contains("rated")
+                || lower.contains("merged")
         )
         let sev: ToastSeverity = (message.contains("失败") || message.contains("拒绝") || message.contains("冲突")
             || lower.contains("error") || lower.contains("failed") || lower.contains("denied") || lower.contains("conflict"))
@@ -1627,85 +1633,45 @@ final class AppState: ObservableObject {
         _ message: String,
         severity: ToastSeverity = .info,
         undoable: Bool = false,
+        onUndo: (@MainActor () -> Void)? = nil,
         viewActionTitle: String? = nil,
         onView: (@MainActor () -> Void)? = nil
     ) {
-        var undoAction: (@MainActor () -> Void)? = nil
-        if undoable {
-            undoAction = { @MainActor [weak self] in
-                self?.undoLast()
+        let resolvedUndo: (@MainActor () -> Void)? = {
+            if let onUndo { return onUndo }
+            if undoable {
+                return { @MainActor [weak self] in
+                    self?.undoLast()
+                }
             }
-        }
-        let item = InteractiveToastItem(
-            message: message,
+            return nil
+        }()
+        toastHud.enqueueToast(
+            message,
             severity: severity,
-            showsUndo: undoable && isWritable,
+            showsUndo: undoable && (onUndo != nil || isWritable),
             viewActionTitle: viewActionTitle,
-            onUndo: undoAction,
+            onUndo: resolvedUndo,
             onView: onView
         )
-        // Deduplicate identical consecutive message
-        if let last = toastQueue.last, last.message == message {
-            toastQueue.removeLast()
-        }
-        toastQueue.append(item)
-        if toastQueue.count > 4 {
-            toastQueue.removeFirst(toastQueue.count - 4)
-        }
-        toastMessage = message
-        scheduleToastDismiss()
     }
 
     func dismissToast(id: UUID) {
-        toastQueue.removeAll { $0.id == id }
-        toastMessage = toastQueue.last?.message
-        if toastQueue.isEmpty {
-            toastTask?.cancel()
-            toastTask = nil
-        } else if !isToastHoverPaused {
-            scheduleToastDismiss()
-        }
+        toastHud.dismissToast(id: id)
     }
 
     func dismissAllToasts() {
-        toastTask?.cancel()
-        toastTask = nil
-        toastQueue.removeAll()
-        toastMessage = nil
+        toastHud.dismissAllToasts()
     }
 
     func setToastHoverPaused(_ paused: Bool) {
-        isToastHoverPaused = paused
-        if paused {
-            toastTask?.cancel()
-            toastTask = nil
-        } else if !toastQueue.isEmpty {
-            scheduleToastDismiss()
-        }
-    }
-
-    private func scheduleToastDismiss() {
-        toastTask?.cancel()
-        guard !isToastHoverPaused, let visible = toastQueue.last else { return }
-        let targetId = visible.id
-        let hasInteractive = visible.showsUndo || visible.onView != nil
-        let delayNs: UInt64 = hasInteractive ? 4_200_000_000 : 2_800_000_000
-        toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delayNs)
-            guard !Task.isCancelled else { return }
-            guard let self, !self.isToastHoverPaused else { return }
-            self.toastQueue.removeAll { $0.id == targetId }
-            self.toastMessage = self.toastQueue.last?.message
-            if !self.toastQueue.isEmpty {
-                self.scheduleToastDismiss()
-            }
-        }
+        toastHud.setToastHoverPaused(paused)
     }
 
     // MARK: - Navigation & Scope Metadata
 
-    var currentScopeTitle: String {
-        switch scope {
+    func scopeDisplayTitle(_ target: SidebarScope) -> String {
+        switch target {
         case .all: return TroveL10n.t("scope.all", fallback: "全部素材")
         case .inbox: return TroveL10n.t("scope.inbox", fallback: "收件箱")
         case .unfiled: return TroveL10n.t("scope.unfiled", fallback: "未分类")
@@ -1719,7 +1685,7 @@ final class AppState: ObservableObject {
         case .people: return TroveL10n.t("scope.people", fallback: "人物")
         case .moodboards: return TroveL10n.t("scope.moodboards", fallback: "情绪板")
         case .folder(let id):
-            return flatFolders.first(where: { $0.id == id })?.name ?? TroveL10n.t("scope.folder_fallback", fallback: "文件夹")
+            return summary.folderById[id]?.name ?? TroveL10n.t("scope.folder_fallback", fallback: "文件夹")
         case .smartFolder(let id):
             return smartFolders.first(where: { $0.id == id })?.name ?? TroveL10n.t("scope.smart_folder_fallback", fallback: "智能文件夹")
         case .tag(let name):
@@ -1735,27 +1701,129 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Returns ancestor folder IDs from root down to parent (excluding `folderId` itself) for breadcrumbs and sidebar auto-reveal.
+    func ancestorFolderIds(for folderId: String) -> [String] {
+        var chain: [String] = []
+        var visited = Set<String>([folderId])
+        var cur = summary.folderParentById[folderId]
+        while let parent = cur, visited.insert(parent).inserted {
+            chain.append(parent)
+            cur = summary.folderParentById[parent]
+        }
+        return chain.reversed()
+    }
+
+    /// Returns a clickable hierarchical breadcrumb trail for nested scopes (folders, tags, people, smart folders, domains/formats).
+    /// Returns an empty array on top-level root views (`.all`, `.people`, `.moodboards`, etc.) to keep Day-0 and root chrome calm.
+    func activeBreadcrumbTrail() -> [ScopeBreadcrumbItem] {
+        guard libHandle != nil else { return [] }
+        let allRoot = ScopeBreadcrumbItem(
+            id: "root.all",
+            title: TroveL10n.t("scope.all", fallback: "全部素材"),
+            sfSymbol: "square.grid.2x2",
+            targetScope: .all,
+            isCurrent: false
+        )
+        switch scope {
+        case .folder(let fid):
+            let ancestors = ancestorFolderIds(for: fid)
+            var trail: [ScopeBreadcrumbItem] = [allRoot]
+            for aid in ancestors {
+                if let af = summary.folderById[aid] {
+                    trail.append(ScopeBreadcrumbItem(
+                        id: "folder.\(aid)",
+                        title: af.name,
+                        sfSymbol: af.isPhysicalFS ? "folder" : "folder.fill",
+                        targetScope: .folder(aid),
+                        isCurrent: false
+                    ))
+                }
+            }
+            let leaf = summary.folderById[fid]
+            trail.append(ScopeBreadcrumbItem(
+                id: "folder.\(fid)",
+                title: leaf?.name ?? TroveL10n.t("scope.folder_fallback", fallback: "文件夹"),
+                sfSymbol: (leaf?.isPhysicalFS == true) ? "folder" : "folder.fill",
+                targetScope: .folder(fid),
+                isCurrent: true
+            ))
+            return trail
+        case .person(let name):
+            return [
+                ScopeBreadcrumbItem(
+                    id: "root.people",
+                    title: TroveL10n.t("scope.people", fallback: "人物"),
+                    sfSymbol: "person.2",
+                    targetScope: .people,
+                    isCurrent: false
+                ),
+                ScopeBreadcrumbItem(
+                    id: "person.\(name)",
+                    title: name,
+                    sfSymbol: "person.crop.circle",
+                    targetScope: .person(name),
+                    isCurrent: true
+                ),
+            ]
+        case .tag(let name):
+            return [
+                allRoot,
+                ScopeBreadcrumbItem(
+                    id: "tag.\(name)",
+                    title: "#\(name)",
+                    sfSymbol: "tag",
+                    targetScope: .tag(name),
+                    isCurrent: true
+                ),
+            ]
+        case .smartFolder(let id):
+            return [
+                allRoot,
+                ScopeBreadcrumbItem(
+                    id: "smart.\(id)",
+                    title: scopeDisplayTitle(.smartFolder(id)),
+                    sfSymbol: "sparkles.rectangle.stack",
+                    targetScope: .smartFolder(id),
+                    isCurrent: true
+                ),
+            ]
+        default:
+            return []
+        }
+    }
+
+    var currentScopeTitle: String {
+        scopeDisplayTitle(scope)
+    }
+
+    var formattedMatchedTotal: String {
+        let base = TroveFormat.count(matchedTotal)
+        if isSemanticInputActive && searchDSL.isSemanticResultTruncated {
+            return "\(base)+"
+        }
+        return base
+    }
+
     var currentScopeSubtitle: String {
         guard libHandle != nil else {
             return TroveL10n.t("scope.subtitle.empty", fallback: "打开或拖入资源库开始浏览")
         }
         switch scope {
         case .people:
-            let visiblePeople = faceEngine.people.reduce(0) { acc, p in
-                acc + ((!(p.hidden ?? false) && p.n > 0) ? 1 : 0)
-            }
+            let catalog = visiblePeopleCatalog
             return TroveL10n.f(
                 "scope.subtitle.people_fmt",
                 fallback: "%@ 位人物 · %@ 张人脸",
-                TroveFormat.count(visiblePeople),
-                TroveFormat.count(faceEngine.totalFaces)
+                TroveFormat.count(catalog.count(.all)),
+                TroveFormat.count(catalog.faceCount)
             )
         case .person(let name):
-            if let person = faceEngine.person(matchingDisplayLabel: name) {
+            if let person = visiblePeopleCatalog.person(named: name) {
+                if isFaceGrid { return PeopleText.faces(person.n) }
                 return TroveL10n.f(
                     "scope.subtitle.person_stats",
                     fallback: "%@ 项 · %@ 张人脸 · %@",
-                    TroveFormat.count(matchedTotal),
+                    formattedMatchedTotal,
                     TroveFormat.count(person.n),
                     TroveFormat.bytesU64(matchedBytes)
                 )
@@ -1763,14 +1831,32 @@ final class AppState: ObservableObject {
             return TroveL10n.f(
                 "scope.subtitle.stats",
                 fallback: "%@ 项 · %@",
-                TroveFormat.count(matchedTotal),
+                formattedMatchedTotal,
                 TroveFormat.bytesU64(matchedBytes)
+            )
+        case .moodboards:
+            let boardCount = extendedMeta.doc.moodboards.count
+            let activeBoard = activeMoodboardId.flatMap { bid in
+                extendedMeta.doc.moodboards.first(where: { $0.id == bid })
+            } ?? extendedMeta.doc.moodboards.first
+            if let activeBoard {
+                return TroveL10n.f(
+                    "scope.subtitle.moodboards_active",
+                    fallback: "%lld 个画板 · 当前 %lld 项元素",
+                    boardCount,
+                    activeBoard.items.count
+                )
+            }
+            return TroveL10n.f(
+                "scope.subtitle.moodboards_count",
+                fallback: "%lld 个画板",
+                boardCount
             )
         default:
             return TroveL10n.f(
                 "scope.subtitle.stats",
                 fallback: "%@ 项 · %@",
-                TroveFormat.count(matchedTotal),
+                formattedMatchedTotal,
                 TroveFormat.bytesU64(matchedBytes)
             )
         }
@@ -1835,7 +1921,7 @@ final class AppState: ObservableObject {
             displayOptions.layoutMode = .masonry
             saveDisplayOptionsIfAllowed()
         }
-        pendingScrollAnchor = wallView?.captureScrollAnchor()
+        pendingScrollAnchor = captureActiveScrollAnchor()
         if !isRestoringNavigationSnapshot {
             recordNavigationStateSnapshot(captureScrollAnchor: true)
         }
@@ -1848,381 +1934,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    func currentNavigationQuerySnapshot() -> NavigationQuerySnapshot {
-        NavigationQuerySnapshot(
-            searchText: searchText,
-            filters: filters,
-            activeLens: lensState.activeLens,
-            cloudFilterMode: cloudFilterMode
-        )
-    }
-
-    private func syncNavScrollAnchorsCount() {
-        if navHistory.isEmpty {
-            navHistory = [.all]
-            navCursor = 0
-        }
-        if navScrollAnchors.count < navHistory.count {
-            navScrollAnchors.append(contentsOf: repeatElement(nil, count: navHistory.count - navScrollAnchors.count))
-        } else if navScrollAnchors.count > navHistory.count {
-            navScrollAnchors.removeLast(navScrollAnchors.count - navHistory.count)
-        }
-        if navQuerySnapshots.count < navHistory.count {
-            let fill = currentNavigationQuerySnapshot()
-            navQuerySnapshots.append(contentsOf: repeatElement(fill, count: navHistory.count - navQuerySnapshots.count))
-        } else if navQuerySnapshots.count > navHistory.count {
-            navQuerySnapshots.removeLast(navQuerySnapshots.count - navHistory.count)
-        }
-        navCursor = max(0, min(navHistory.count - 1, navCursor))
-    }
-
-    /// Captures the live `(scope, searchText, filters, activeLens, cloudFilterMode)` into `⌘[` / `⌘]`
-    /// navigation history when any dimension has changed relative to the current cursor entry.
-    func recordNavigationStateSnapshot(captureScrollAnchor: Bool = true) {
-        guard !isRestoringNavigationSnapshot, libHandle != nil else { return }
-        syncNavScrollAnchorsCount()
-        let nextSnap = currentNavigationQuerySnapshot()
-        if navHistory[navCursor] == scope && navQuerySnapshots[navCursor] == nextSnap {
-            if captureScrollAnchor, !scope.isNonWallScope {
-                navScrollAnchors[navCursor] = wallView?.captureScrollAnchor()
-            }
-            return
-        }
-        if captureScrollAnchor, !scope.isNonWallScope {
-            navScrollAnchors[navCursor] = wallView?.captureScrollAnchor()
-        }
-        if navCursor < navHistory.count - 1 {
-            navHistory.removeSubrange((navCursor + 1)..<navHistory.count)
-            navScrollAnchors.removeSubrange((navCursor + 1)..<navScrollAnchors.count)
-            navQuerySnapshots.removeSubrange((navCursor + 1)..<navQuerySnapshots.count)
-        }
-        navHistory.append(scope)
-        navScrollAnchors.append(nil)
-        navQuerySnapshots.append(nextSnap)
-        if navHistory.count > 40 {
-            navHistory.removeFirst()
-            navScrollAnchors.removeFirst()
-            navQuerySnapshots.removeFirst()
-        }
-        navCursor = navHistory.count - 1
-        updateNavFlags()
-    }
-
-    func scheduleNavigationStateSnapshotCommit(delayNs: UInt64 = 550_000_000) {
-        guard !isRestoringNavigationSnapshot, libHandle != nil else { return }
-        navSnapshotPushDebounceTask?.cancel()
-        navSnapshotPushDebounceTask = Task { @MainActor [weak self] in
-            if delayNs > 0 {
-                try? await Task.sleep(nanoseconds: delayNs)
-            }
-            guard !Task.isCancelled, let self else { return }
-            self.navSnapshotPushDebounceTask = nil
-            self.recordNavigationStateSnapshot(captureScrollAnchor: true)
-        }
-    }
-
-    func setScope(
-        _ next: SidebarScope,
-        pushHistory: Bool = true,
-        restoredScrollAnchor: (itemIdx: UInt32, offsetY: Float)? = nil
-    ) {
-        if case .folder(let fid) = next, isFolderHiddenInLockedVault(fid) {
-            showLockedVaultBlockedToast()
-            return
-        }
-        let previousScope = scope
-        if previousScope == next { return }
-
-        asyncQueryTask?.cancel()
-        asyncQueryTask = nil
-        searchDebounceTask?.cancel()
-        searchDebounceTask = nil
-        navSnapshotPushDebounceTask?.cancel()
-        navSnapshotPushDebounceTask = nil
-        semanticSearchTask?.cancel()
-        semanticSearchTask = nil
-        queryGeneration &+= 1
-
-        if case .person = next {
-            if isSemanticInputActive || activeWhitelistIds != nil || activeSimilarityBanner != nil {
-                isSemanticSearching = false
-                searchMode = .keyword
-                semanticNegativeQuery = ""
-                semanticReferenceItemIdx = nil
-                semanticScoreById.removeAll()
-                semanticStatusMessage = nil
-                semanticLatencyMs = 0
-                if searchText.trimmingCharacters(in: .whitespaces).hasPrefix("~") {
-                    searchText = ""
-                }
-                activeWhitelistIds = nil
-                activeSimilarityBanner = nil
-                restorePreSimilaritySortIfNeeded()
-            }
-        }
-
-        syncNavScrollAnchorsCount()
-        if pushHistory, navCursor >= 0, navCursor < navHistory.count {
-            if !previousScope.isNonWallScope {
-                navScrollAnchors[navCursor] = wallView?.captureScrollAnchor()
-            }
-            navQuerySnapshots[navCursor] = currentNavigationQuerySnapshot()
-        }
-        if next == .moodboards && previousScope != .moodboards {
-            capturePreservedLibrarySelection()
-        } else if next != .moodboards {
-            clearPreservedLibrarySelection()
-        }
-        scope = next
-        let prevResolved = lensState.resolvedLens
-        if !isRestoringNavigationSnapshot {
-            lensState.applyScopeChange(next, fallbackLayoutMode: layoutMode)
-        }
-        releaseLensCachesIfExited(from: prevResolved, to: lensState.resolvedLens)
-        if pushHistory {
-            if navCursor < navHistory.count - 1 {
-                navHistory.removeSubrange((navCursor + 1)..<navHistory.count)
-                navScrollAnchors.removeSubrange((navCursor + 1)..<navScrollAnchors.count)
-                navQuerySnapshots.removeSubrange((navCursor + 1)..<navQuerySnapshots.count)
-            }
-            navHistory.append(next)
-            navScrollAnchors.append(nil)
-            navQuerySnapshots.append(currentNavigationQuerySnapshot())
-            if navHistory.count > 40 {
-                navHistory.removeFirst()
-                navScrollAnchors.removeFirst()
-                navQuerySnapshots.removeFirst()
-            }
-            navCursor = navHistory.count - 1
-            updateNavFlags()
-        }
-        clearSelection()
-        if next.isNonWallScope {
-            // Freeze Metal wall rendering immediately before SwiftUI swaps in PeopleView / MoodboardCanvasView
-            // and skip running an unfiltered main-library query so the wall never flashes all assets.
-            wallView?.pauseForScopeExit()
-            wallView?.clearAnimatedRects()
-            pendingScrollAnchor = nil
-        } else {
-            wallView?.clearAnimatedRects()
-            wallView?.scrollToTop()
-            pendingScrollAnchor = restoredScrollAnchor
-            runQueryAndLayout()
-        }
-    }
-
-    /// Returns to `.people` without duplicating history when the immediately preceding
-    /// history entry is already `.people`.
-    func navigateToPeopleOverview() {
-        guard scope != .people else { return }
-        if navCursor > 0 && navCursor - 1 < navHistory.count && navHistory[navCursor - 1] == .people {
-            navBack()
-        } else {
-            setScope(.people)
-        }
-    }
-
-    func navBack() {
-        syncNavScrollAnchorsCount()
-        guard navCursor > 0 else { return }
-        if !scope.isNonWallScope && navCursor < navScrollAnchors.count {
-            navScrollAnchors[navCursor] = wallView?.captureScrollAnchor()
-        }
-        navQuerySnapshots[navCursor] = currentNavigationQuerySnapshot()
-        navCursor -= 1
-        updateNavFlags()
-        restoreNavigationHistoryEntry(at: navCursor)
-    }
-
-    func navForward() {
-        syncNavScrollAnchorsCount()
-        guard navCursor + 1 < navHistory.count else { return }
-        if !scope.isNonWallScope && navCursor >= 0 && navCursor < navScrollAnchors.count {
-            navScrollAnchors[navCursor] = wallView?.captureScrollAnchor()
-        }
-        navQuerySnapshots[navCursor] = currentNavigationQuerySnapshot()
-        navCursor += 1
-        updateNavFlags()
-        restoreNavigationHistoryEntry(at: navCursor)
-    }
-
-    private func restoreNavigationHistoryEntry(at index: Int) {
-        guard index >= 0, index < navHistory.count else { return }
-        syncNavScrollAnchorsCount()
-        navSnapshotPushDebounceTask?.cancel()
-        navSnapshotPushDebounceTask = nil
-        let targetScope = navHistory[index]
-        let targetSnap = navQuerySnapshots[index]
-        let savedAnchor = navScrollAnchors[index]
-
-        isRestoringNavigationSnapshot = true
-        defer { isRestoringNavigationSnapshot = false }
-
-        if filters != targetSnap.filters {
-            filters = targetSnap.filters
-        }
-        if cloudFilterMode != targetSnap.cloudFilterMode {
-            cloudFilterMode = targetSnap.cloudFilterMode
-        }
-        if searchText != targetSnap.searchText {
-            searchText = targetSnap.searchText
-        }
-        if !targetSnap.searchText.trimmingCharacters(in: .whitespaces).hasPrefix("~"),
-           searchMode == .semantic
-        {
-            searchMode = .keyword
-        }
-        let prevResolved = lensState.resolvedLens
-        if lensState.activeLens != targetSnap.activeLens {
-            lensState.setLens(targetSnap.activeLens, for: targetScope, fallbackLayoutMode: layoutMode, persist: false)
-        } else {
-            lensState.applyScopeChange(targetScope, fallbackLayoutMode: layoutMode)
-        }
-        releaseLensCachesIfExited(from: prevResolved, to: lensState.resolvedLens)
-
-        if scope != targetScope {
-            setScope(targetScope, pushHistory: false, restoredScrollAnchor: savedAnchor)
-        } else if !targetScope.isNonWallScope {
-            pendingScrollAnchor = savedAnchor
-            runQueryAndLayout()
-        }
-    }
-
-    func updateNavFlags() {
-        canGoBack = navCursor > 0
-        canGoForward = navCursor + 1 < navHistory.count
-    }
-
-    /// Keeps active `.person(...)` scope and navigation history in sync when a person is renamed or merged,
-    /// collapsing any adjacent duplicates created by merging two previously visited people.
-    func syncPersonScopeLabels(_ labelRemap: [String: String]) {
-        guard !labelRemap.isEmpty else { return }
-        syncNavScrollAnchorsCount()
-        for idx in navHistory.indices {
-            if case .person(let oldName) = navHistory[idx],
-               let nextName = labelRemap[oldName],
-               nextName != oldName
-            {
-                navHistory[idx] = .person(nextName)
-            }
-        }
-        var dedupHistory: [SidebarScope] = []
-        var dedupAnchors: [(itemIdx: UInt32, offsetY: Float)?] = []
-        var dedupSnaps: [NavigationQuerySnapshot] = []
-        dedupHistory.reserveCapacity(navHistory.count)
-        dedupAnchors.reserveCapacity(navScrollAnchors.count)
-        dedupSnaps.reserveCapacity(navQuerySnapshots.count)
-        var nextCursor = 0
-        for idx in navHistory.indices {
-            let sc = navHistory[idx]
-            let anc = navScrollAnchors[idx]
-            let snp = navQuerySnapshots[idx]
-            if let last = dedupHistory.last, last == sc, let lastSnap = dedupSnaps.last, lastSnap == snp {
-                if idx <= navCursor {
-                    dedupAnchors[dedupAnchors.count - 1] = anc ?? dedupAnchors[dedupAnchors.count - 1]
-                }
-                if idx == navCursor {
-                    nextCursor = dedupHistory.count - 1
-                }
-            } else {
-                dedupHistory.append(sc)
-                dedupAnchors.append(anc)
-                dedupSnaps.append(snp)
-                if idx == navCursor {
-                    nextCursor = dedupHistory.count - 1
-                }
-            }
-        }
-        if dedupHistory.isEmpty {
-            dedupHistory = [.all]
-            dedupAnchors = [nil]
-            dedupSnaps = [.empty]
-            nextCursor = 0
-        }
-        navHistory = dedupHistory
-        navScrollAnchors = dedupAnchors
-        navQuerySnapshots = dedupSnaps
-        navCursor = max(0, min(navHistory.count - 1, nextCursor))
-        updateNavFlags()
-
-        if case .person(let curName) = scope,
-           let nextName = labelRemap[curName],
-           nextName != curName
-        {
-            scope = .person(nextName)
-        }
-    }
-
-    /// Prunes removed `.person(...)` entries from navigation history and returns to the People overview
-    /// if the currently viewed person no longer exists (e.g. all faces ignored/split, reclustered, or cleared).
-    func fallbackFromRemovedPersonScope(validLabels: Set<String>) {
-        syncNavScrollAnchorsCount()
-        let currentRemoved: Bool = {
-            if case .person(let curName) = scope, !validLabels.contains(curName) {
-                return true
-            }
-            return false
-        }()
-
-        var prunedHistory: [SidebarScope] = []
-        var prunedAnchors: [(itemIdx: UInt32, offsetY: Float)?] = []
-        var prunedSnaps: [NavigationQuerySnapshot] = []
-        prunedHistory.reserveCapacity(navHistory.count)
-        prunedAnchors.reserveCapacity(navScrollAnchors.count)
-        prunedSnaps.reserveCapacity(navQuerySnapshots.count)
-        var nextCursor = 0
-
-        for idx in navHistory.indices {
-            let sc = navHistory[idx]
-            if case .person(let lbl) = sc, !validLabels.contains(lbl) {
-                continue
-            }
-            let anc = navScrollAnchors[idx]
-            let snp = navQuerySnapshots[idx]
-            if let last = prunedHistory.last, last == sc, let lastSnap = prunedSnaps.last, lastSnap == snp {
-                if idx <= navCursor {
-                    prunedAnchors[prunedAnchors.count - 1] = anc ?? prunedAnchors[prunedAnchors.count - 1]
-                    nextCursor = prunedHistory.count - 1
-                }
-            } else {
-                prunedHistory.append(sc)
-                prunedAnchors.append(anc)
-                prunedSnaps.append(snp)
-                if idx <= navCursor {
-                    nextCursor = prunedHistory.count - 1
-                }
-            }
-        }
-
-        if prunedHistory.isEmpty {
-            prunedHistory = [.all]
-            prunedAnchors = [nil]
-            prunedSnaps = [.empty]
-            nextCursor = 0
-        }
-
-        navHistory = prunedHistory
-        navScrollAnchors = prunedAnchors
-        navQuerySnapshots = prunedSnaps
-        navCursor = max(0, min(navHistory.count - 1, nextCursor))
-        updateNavFlags()
-
-        if currentRemoved {
-            let reuseExistingPeopleSlot = (navHistory[navCursor] == .people)
-            setScope(.people, pushHistory: !reuseExistingPeopleSlot)
-        }
-    }
-
     // MARK: - Practical Collector Closed-Loop Actions
-
-    var canMutateManagedStore: Bool {
-        isWritable
-            && !hasSyncConflict
-            && cloudConflictVersions.isEmpty
-            && !isHydratingLibraryIndex
-            && cloudSoftLeasePeer == nil
-            && !isInPlaceOfflineReadOnly
-    }
 
     var currentVaultLibraryKey: String? {
         if !extendedMeta.currentLibraryKey.isEmpty {
@@ -2268,36 +1980,36 @@ final class AppState: ObservableObject {
     }
 
     func handlePrivacyVaultStateChanged() {
+        cancelPendingSearch()
+        searchDSL.semanticExclusionCacheKey = ""
+        semanticExcludedIds.removeAll()
+        workbench.lastComparison = nil
+        visualRecipe.clear()
+        peopleWorkspace.invalidateVisibility()
+        if case .person(let name) = scope, visiblePeopleCatalog.person(named: name) == nil {
+            navigateToPeopleOverview()
+        }
         let hidden = privacyVault.hiddenFolderIds(folderTree: folderTree, libraryKey: currentVaultLibraryKey)
         if !hidden.isEmpty {
+            if let reference = semanticReferenceItemIdx, isItemHiddenInLockedVault(itemIdx: reference) {
+                semanticReferenceItemIdx = nil
+                activeWhitelistIds = nil
+                semanticScoreById.removeAll()
+                semanticEngine.lastMatchedTimestampById.removeAll()
+                restorePreSimilaritySortIfNeeded()
+            }
             if case .folder(let fid) = scope, hidden.contains(fid) {
                 scope = .all
-                syncNavScrollAnchorsCount()
-                var keptHistory: [SidebarScope] = []
-                var keptAnchors: [(itemIdx: UInt32, offsetY: Float)?] = []
-                var keptSnaps: [NavigationQuerySnapshot] = []
-                for idx in navHistory.indices {
-                    let sc = navHistory[idx]
-                    if case .folder(let id) = sc, hidden.contains(id) {
-                        continue
-                    }
-                    keptHistory.append(sc)
-                    keptAnchors.append(navScrollAnchors[idx])
-                    keptSnaps.append(navQuerySnapshots[idx])
-                }
-                if keptHistory.isEmpty {
-                    navHistory = [.all]
-                    navScrollAnchors = [nil]
-                    navQuerySnapshots = [.empty]
-                } else {
-                    navHistory = keptHistory
-                    navScrollAnchors = keptAnchors
-                    navQuerySnapshots = keptSnaps
-                }
-                navCursor = max(0, min(navHistory.count - 1, navCursor))
-                updateNavFlags()
                 clearSelection()
+                navigation.capture(currentNavigationEntry())
             }
+            navigation.reconcile { query in
+                if case .folder(let id) = query.scope { return !hidden.contains(id) }
+                if case .person(let name) = query.scope, visiblePeopleCatalog.person(named: name) == nil { return false }
+                if let id = query.referenceID { return !isItemHiddenInLockedVault(itemId: id) }
+                return true
+            }
+            updateNavFlags()
 
             // Always strip any locked vault items from active selection regardless of current scope
             // (.all, .tag, search, .person, .folder, etc.) so Inspector / batch actions never leak them.
@@ -2385,7 +2097,9 @@ final class AppState: ObservableObject {
                 }
             }
         }
+        // Apply the new visibility synchronously before waiting for semantic work.
         runQueryAndLayout()
+        if !scope.isNonWallScope { refreshActiveSemanticSearch() }
         loadPrimaryInspector(immediate: true)
         if scope == .people {
             objectWillChange.send()
@@ -2425,7 +2139,7 @@ final class AppState: ObservableObject {
             inVault: inVault,
             lib: libHandle,
             libraryKey: currentVaultLibraryKey,
-            isReadOnly: !canMutateManagedStore
+            isReadOnly: !isWritable
         )
         guard ok else {
             showToast(readOnlyReasonMessage, severity: .warning)

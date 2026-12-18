@@ -4,9 +4,9 @@
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::mem::MaybeUninit;
 use trove_types::{
-    ext_code_lower, media_kind_code_lower, trait_bits, AssetDomain, AssetRepresentation,
-    CompoundKind,
+    trait_bits, AssetDomain, AssetRepresentation, CompoundKind,
 };
 
 use crate::library::Library;
@@ -142,30 +142,10 @@ fn sanitize_f32(v: f32, default: f32, min: f32, max: f32) -> f32 {
 }
 
 #[inline(always)]
-fn item_media_kind_and_flags(
-    ext_lower: &str,
-    has_ext: bool,
-    has_original: bool,
-    eff_traits: u64,
-) -> (u8, u8) {
-    let missing_bit = u8::from(has_ext && !has_original);
-    let anim_bit = if (eff_traits & trait_bits::ANIMATED) != 0 { 1u8 << 1 } else { 0 };
-    let alpha_trait_bit = if (eff_traits & trait_bits::HAS_ALPHA) != 0 { 1u8 << 2 } else { 0 };
-    match ext_lower.as_bytes() {
-        b"jpg" | b"jpeg" | b"bmp" => (0, missing_bit | anim_bit | alpha_trait_bit),
-        b"png" | b"heic" | b"heif" | b"avif" | b"ico" | b"tif" | b"tiff" | b"tga" | b"webp"
-        | b"gif" => (0, missing_bit | anim_bit | (1 << 2)),
-        b"mp4" | b"mov" | b"webm" | b"mkv" => (1, missing_bit | alpha_trait_bit),
-        _ => {
-            let mk = media_kind_code_lower(ext_lower);
-            let alpha_ext = if matches!(ext_lower, "svg" | "psd") { 1 << 2 } else { 0 };
-            let mut f = missing_bit | alpha_ext | alpha_trait_bit;
-            if mk == 0 {
-                f |= anim_bit;
-            }
-            (mk, f)
-        }
-    }
+fn card_flags(missing: bool, media_kind: u8, has_alpha: bool, traits: u64) -> u8 {
+    u8::from(missing)
+        | (u8::from(media_kind == 0 && traits & trait_bits::ANIMATED != 0) << 1)
+        | (u8::from(has_alpha || traits & trait_bits::HAS_ALPHA != 0) << 2)
 }
 
 #[inline(never)]
@@ -269,9 +249,10 @@ fn make_card_rect(
 ) -> TroveCardRect {
     let [r, gr, b] = rec.first_palette_color.unwrap_or([48, 52, 60]);
     let has_orig = rec.original.is_some();
-    let eff_traits = rec.effective_traits();
-    let (media_kind, flags) =
-        item_media_kind_and_flags(&rec.ext_lower, !rec.ext.is_empty(), has_orig, eff_traits);
+    let format = rec.ext_lower.card_format();
+    let (domain_repr, grammar_compound, eff_traits, missing) = rec.card_traits(format);
+    let media_kind = format.media_kind;
+    let flags = card_flags(missing, media_kind, format.has_alpha, eff_traits);
     TroveCardRect {
         item_idx: idx as u32,
         x,
@@ -292,9 +273,9 @@ fn make_card_rect(
         height_px: rec_px(rec.height),
         stack_count,
         triage_flag,
-        domain_repr: rec.effective_domain_repr(),
+        domain_repr,
         thumb_max_dim: rec.thumb_max_dim,
-        grammar_compound: rec.effective_grammar_compound(),
+        grammar_compound,
         traits_lo8: (eff_traits & 0xFF) as u8,
     }
 }
@@ -314,10 +295,11 @@ fn make_card_rect_v4(
 ) -> TroveCardRectV4 {
     let [r, gr, b] = rec.first_palette_color.unwrap_or([48, 52, 60]);
     let has_orig = rec.original.is_some();
-    let eff_traits = rec.effective_traits();
-    let (media_kind, flags) =
-        item_media_kind_and_flags(&rec.ext_lower, !rec.ext.is_empty(), has_orig, eff_traits);
-    let ext_code = ext_code_lower(&rec.ext_lower);
+    let format = rec.ext_lower.card_format();
+    let (domain_repr, grammar_compound, eff_traits, missing) = rec.card_traits(format);
+    let media_kind = format.media_kind;
+    let flags = card_flags(missing, media_kind, format.has_alpha, eff_traits);
+    let ext_code = format.code;
     let mut mflags = (eff_traits & 0xFFFF_FFFF) as u32;
     if (flags & (1 << 2)) != 0 {
         mflags |= MEDIA_FLAG_HAS_ALPHA;
@@ -353,8 +335,8 @@ fn make_card_rect_v4(
         focal_x: rec.focal_x,
         focal_y: rec.focal_y,
         rotation_q: rec.rotation_q,
-        domain_repr: rec.effective_domain_repr(),
-        grammar_compound: rec.effective_grammar_compound(),
+        domain_repr,
+        grammar_compound,
     }
 }
 
@@ -450,7 +432,7 @@ impl LayoutSink for V3Sink<'_> {
 
 /// Fast-path V4 sink when the caller's buffer fits the entire slice (eliminates Option branches).
 struct V4SliceSink<'a> {
-    slice: &'a mut [TroveCardRectV4],
+    slice: &'a mut [MaybeUninit<TroveCardRectV4>],
     pos: usize,
 }
 
@@ -472,7 +454,7 @@ impl LayoutSink for V4SliceSink<'_> {
         tf: u8,
     ) {
         if let Some(slot) = self.slice.get_mut(self.pos) {
-            *slot = make_card_rect_v4(rec, idx, x, y, w, h, aspect, sc, tf);
+            slot.write(make_card_rect_v4(rec, idx, x, y, w, h, aspect, sc, tf));
         }
         self.pos += 1;
     }
@@ -480,7 +462,7 @@ impl LayoutSink for V4SliceSink<'_> {
 
 /// General V4 sink supporting count-only (`None`) or truncated output slices.
 struct V4OptSink<'a> {
-    out: Option<&'a mut [TroveCardRectV4]>,
+    out: Option<&'a mut [MaybeUninit<TroveCardRectV4>]>,
     cursor: &'a mut usize,
 }
 
@@ -503,7 +485,7 @@ impl LayoutSink for V4OptSink<'_> {
     ) {
         if let Some(ref mut buf) = self.out {
             if *self.cursor < buf.len() {
-                buf[*self.cursor] = make_card_rect_v4(rec, idx, x, y, w, h, aspect, sc, tf);
+                buf[*self.cursor].write(make_card_rect_v4(rec, idx, x, y, w, h, aspect, sc, tf));
             }
         }
         *self.cursor += 1;
@@ -587,20 +569,30 @@ fn layout_section_generic<S: LayoutSink>(
     cap_h: f32,
     px: f32,
     start_y: S::Y,
-    mode: u8,
+    params: &TroveLayoutParamsV3,
     stack_counts: &HashMap<String, u16>,
     collapsed_counts: Option<&HashMap<usize, u16>>,
     triage_map: &HashMap<String, u8>,
     sink: &mut S,
 ) -> (S::Y, u32) {
+    let mode = params.mode;
     let avail = (vw - px * 2.0).max(64.0);
+    // A panel slide can fit the current columns into a changing viewport. Keep the
+    // nominal card width for masonry scores so mixed aspect ratios stay in their lanes.
+    let columns = |nominal_w: f32| {
+        let fitting = |width: f32| ((avail + gx) / (width + gx)).floor().max(1.0) as u32;
+        match (mode, params._pad[1]) {
+            (0 | 1, n) if n > 0 => u32::from(n).min(fitting(16.0)),
+            _ => fitting(nominal_w),
+        }
+    };
     if indices.is_empty() {
         let nominal_w = match mode {
             5 => (cw * 1.45).max(260.0),
             7 => (cw * 2.4).clamp(380.0, 760.0),
             _ => cw,
         };
-        let cols = ((avail + gx) / (nominal_w + gx)).floor().max(1.0) as u32;
+        let cols = columns(nominal_w);
         return (start_y, cols);
     }
 
@@ -611,7 +603,7 @@ fn layout_section_generic<S: LayoutSink>(
 
     match mode {
         1 => {
-            let cols = ((avail + gx) / (cw + gx)).floor().max(1.0) as u32;
+            let cols = columns(cw);
             let col_w = ((avail - gx * (cols as f32 - 1.0)) / cols as f32).max(16.0);
             let cell_h = col_w;
             let step_x = col_w + gx;
@@ -743,7 +735,7 @@ fn layout_section_generic<S: LayoutSink>(
             (end_y, cols)
         }
         _ => {
-            let cols = ((avail + gx) / (cw + gx)).floor().max(1.0) as u32;
+            let cols = columns(cw);
             let col_w = ((avail - gx * (cols as f32 - 1.0)) / cols as f32).max(16.0);
             let min_h = (col_w * 0.45).max(14.0);
             let max_h = col_w * 2.8;
@@ -1046,7 +1038,7 @@ fn compute_layout_v3_from_prepared(
                 cap_h,
                 px,
                 pt,
-                mode,
+                p,
                 stack_counts,
                 collapsed_counts,
                 triage_map,
@@ -1092,7 +1084,7 @@ fn compute_layout_v3_from_prepared(
                         cap_h,
                         px,
                         cur_y,
-                        mode,
+                        p,
                         stack_counts,
                         collapsed_counts,
                         triage_map,
@@ -1194,7 +1186,8 @@ pub fn compute_layout_v3_rungs(
 
 /// Compute high-precision 64-bit `f64` Y-coordinate layout directly into a caller-owned
 /// `TroveCardRectV4` slice, returning both the summary and exact 64-bit grouped section headers
-/// (empty for flat layouts). Compiled in `trove-core` (`opt-level = "s"`).
+/// (empty for flat layouts). Only the first written_count slots are initialized.
+/// Compiled in `trove-core` (`opt-level = "s"`).
 /// Marked `#[inline(never)]` so Fat LTO never inlines hot layout loops into `opt-level = "z"` FFI glue.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -1207,7 +1200,7 @@ pub fn compute_layout_v4_with_sections(
     stack_counts: &HashMap<String, u16>,
     triage_map: &HashMap<String, u8>,
     p: &TroveLayoutParamsV3,
-    mut out_slice: Option<&mut [TroveCardRectV4]>,
+    mut out_slice: Option<&mut [MaybeUninit<TroveCardRectV4>]>,
 ) -> (TroveLayoutSummaryV4, Vec<ComputedSectionHeaderV4>) {
     let group_key = group_by_code_str(p.group_by_code);
     let prepared = prepare_grouping(
@@ -1224,7 +1217,6 @@ pub fn compute_layout_v4_with_sections(
     let pt = f64::from(pt_f);
     let pb = f64::from(pb_f);
     let sh = f64::from(sh_f);
-    let mode = p.mode;
     let collapsed_counts = prepared.collapsed_counts.as_ref();
 
     let rects_cap = out_slice.as_ref().map(|s| s.len()).unwrap_or(0);
@@ -1240,7 +1232,7 @@ pub fn compute_layout_v4_with_sections(
                         pos: 0,
                     };
                     let res = layout_section_generic(
-                        l, active_indices, vw, cw, gx, gy, cap_h, px, pt, mode, stack_counts,
+                        l, active_indices, vw, cw, gx, gy, cap_h, px, pt, p, stack_counts,
                         collapsed_counts, triage_map, &mut sink,
                     );
                     cursor = sink.pos;
@@ -1248,14 +1240,14 @@ pub fn compute_layout_v4_with_sections(
                 } else {
                     let mut sink = V4OptSink { out: Some(buf), cursor: &mut cursor };
                     layout_section_generic(
-                        l, active_indices, vw, cw, gx, gy, cap_h, px, pt, mode, stack_counts,
+                        l, active_indices, vw, cw, gx, gy, cap_h, px, pt, p, stack_counts,
                         collapsed_counts, triage_map, &mut sink,
                     )
                 }
             } else {
                 let mut sink = V4OptSink { out: None, cursor: &mut cursor };
                 layout_section_generic(
-                    l, active_indices, vw, cw, gx, gy, cap_h, px, pt, mode, stack_counts,
+                    l, active_indices, vw, cw, gx, gy, cap_h, px, pt, p, stack_counts,
                     collapsed_counts, triage_map, &mut sink,
                 )
             };
@@ -1289,7 +1281,7 @@ pub fn compute_layout_v4_with_sections(
                         cursor: &mut cursor,
                     };
                     let (end_y, c) = layout_section_generic(
-                        l, sec_indices, vw, cw, gx, gy, cap_h, px, cur_y, mode, stack_counts,
+                        l, sec_indices, vw, cw, gx, gy, cap_h, px, cur_y, p, stack_counts,
                         collapsed_counts, triage_map, &mut sink,
                     );
                     max_cols = max_cols.max(c);
@@ -1336,7 +1328,11 @@ pub fn compute_layout_v4(
         stack_counts,
         triage_map,
         p,
-        out_slice,
+        out_slice.map(|rects| {
+            // SAFETY: MaybeUninit has the same layout, and both sinks only write
+            // complete Copy values. The untouched tail remains initialized.
+            unsafe { std::slice::from_raw_parts_mut(rects.as_mut_ptr().cast(), rects.len()) }
+        }),
     )
     .0
 }
@@ -1349,6 +1345,72 @@ mod tests {
     fn card_rect_abi_sizes_are_frozen() {
         assert_eq!(std::mem::size_of::<TroveCardRect>(), 52);
         assert_eq!(std::mem::size_of::<TroveCardRectV4>(), 72);
+    }
+
+    #[test]
+    fn panel_resize_keeps_mixed_aspect_cards_in_their_columns() {
+        use crate::test_support::{make_asset_row, make_upsert, unique_temp_path};
+        use trove_store::Store;
+
+        let path = unique_temp_path("trove_fit_columns", ".trovelib");
+        let mut store = Store::create_managed(&path, "Columns").unwrap();
+        let rows: Vec<_> = (0..72)
+            .map(|i| {
+                let mut row = make_asset_row(&format!("IMG{i:05}"), "image", "jpg");
+                row.width = Some([480.0, 1920.0, 1080.0, 1500.0, 860.0][i % 5]);
+                row.height = Some(1080.0);
+                make_upsert(row)
+            })
+            .collect();
+        store.upsert_assets_batch(&rows, "create photos").unwrap();
+        drop(store);
+        let library = Library::open(&path, None).unwrap();
+        let indices: Vec<_> = (0..rows.len()).collect();
+        let layout = |mode, viewport_w, columns| {
+            compute_layout_v3(
+                &library,
+                &indices,
+                indices.len() - 1,
+                &HashSet::new(),
+                &HashSet::new(),
+                &HashMap::new(),
+                &HashMap::new(),
+                &TroveLayoutParamsV3 {
+                    viewport_w,
+                    card_w: 240.0,
+                    gap_x: 12.0,
+                    gap_y: 12.0,
+                    caption_h: 28.0,
+                    pad_x: 16.0,
+                    pad_top: 16.0,
+                    pad_bottom: 16.0,
+                    section_header_h: 32.0,
+                    mode,
+                    group_by_code: 0,
+                    _pad: [0, columns],
+                },
+            )
+        };
+        for mode in [0, 1] {
+            let initial = layout(mode, 1144.0, 0);
+            assert_eq!(initial.cols, 4);
+            assert_eq!(initial.rects.len(), rows.len());
+            let column = |r: &TroveCardRect| ((r.x - 16.0) / (r.w + 12.0)).round() as u32;
+            for width in [874.0, 960.0, 1144.0, 1240.0, 1380.0] {
+                let resized = layout(mode, width, 4);
+                assert_eq!(resized.cols, 4);
+                assert_eq!(resized.rects[0].w, (width - 68.0) / 4.0);
+                assert!(initial
+                    .rects
+                    .iter()
+                    .map(column)
+                    .eq(resized.rects.iter().map(column)));
+            }
+            assert_eq!(layout(mode, 874.0, 0).cols, 3);
+            assert_eq!(layout(mode, 1380.0, 0).cols, 5);
+        }
+        drop(library);
+        std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
@@ -1369,5 +1431,298 @@ mod tests {
         rec.width = Some(800.0);
         rec.height = Some(400.0);
         assert_eq!(item_aspect(&rec, 1.0, 1.0, 0.25, 4.0), 2.0);
+    }
+
+    #[test]
+    fn virtual_inline_assets_never_set_missing_bit_in_v3_v4_layout_brief_or_counts() {
+        use crate::query::{query_ex, QueryParams};
+        use crate::test_support::{make_asset_row, make_upsert, unique_temp_path};
+        use std::fs;
+        use trove_store::{Store, VirtualAssetCreate};
+
+        let p = unique_temp_path("trove_core_virtual_missing_guard", ".trovelib");
+        let _ = fs::remove_dir_all(&p);
+
+        let mut store = Store::create_managed(&p, "VirtualGuardLib").unwrap();
+        let (md_id, _) = store
+            .create_virtual_asset(
+                VirtualAssetCreate {
+                    payload_kind: "markdown_note".into(),
+                    name: "Design Note".into(),
+                    ext: Some("md".into()),
+                    body_text: "# Hello\nInline note".into(),
+                    ..Default::default()
+                },
+                "create md virtual",
+            )
+            .unwrap();
+        let (prompt_id, _) = store
+            .create_virtual_asset(
+                VirtualAssetCreate {
+                    payload_kind: "prompt_template".into(),
+                    name: "Studio Prompt".into(),
+                    ext: Some("md".into()),
+                    body_text: "cinematic studio key light".into(),
+                    ..Default::default()
+                },
+                "create prompt virtual",
+            )
+            .unwrap();
+        let (swatch_id, _) = store
+            .create_virtual_asset(
+                VirtualAssetCreate {
+                    payload_kind: "palette".into(),
+                    name: "Sunset Swatch".into(),
+                    ext: Some("json".into()),
+                    body_json: Some(r##"{"colors":["#FF5533","#224488"]}"##.into()),
+                    ..Default::default()
+                },
+                "create swatch virtual",
+            )
+            .unwrap();
+        let (curve_id, _) = store
+            .create_virtual_asset(
+                VirtualAssetCreate {
+                    payload_kind: "easing_curve".into(),
+                    name: "Spring Ease".into(),
+                    ext: Some("json".into()),
+                    body_json: Some(r#"{"points":[0.2,0.8,0.2,1.0]}"#.into()),
+                    ..Default::default()
+                },
+                "create curve virtual",
+            )
+            .unwrap();
+        drop(store);
+
+        let lib = Library::open(&p, None).unwrap();
+        assert_eq!(lib.records.len(), 4);
+
+        // (1) & (3) Every inline virtual asset: is_missing == false, brief_json has missing=false + representation="virtual".
+        for vid in [&md_id, &prompt_id, &swatch_id, &curve_id] {
+            let idx = lib.id_to_idx[vid];
+            let rec = &lib.records[idx];
+            assert!(rec.original.is_none(), "virtual asset {vid} has no disk original");
+            assert!(rec.is_virtual(), "virtual asset {vid} must be virtual");
+            assert!(!rec.is_missing(), "virtual asset {vid} must NOT be missing");
+            let bv: serde_json::Value =
+                serde_json::from_str(rec.brief_json()).expect("valid brief_json");
+            assert_eq!(bv["missing"], serde_json::json!(false));
+            assert_eq!(bv["representation"], serde_json::json!("virtual"));
+            assert!(bv["domain"].as_str().is_some_and(|s| !s.is_empty()));
+            assert_ne!(
+                bv["traitsBits"].as_u64().unwrap_or(0) & trait_bits::IS_VIRTUAL,
+                0
+            );
+        }
+
+        // (4) mcp_item_counts + library missing tracking report 0 missing.
+        assert_eq!(lib.mcp_item_counts(), (4, 4, 0));
+        assert_eq!(lib.missing_alive_count, 0);
+        assert!(lib.missing_ids.is_empty());
+
+        // is:missing query matches 0 items.
+        let (q_rows, q_total, _) = query_ex(
+            &lib,
+            &QueryParams {
+                q: Some("is:missing"),
+                ..Default::default()
+            },
+        );
+        assert_eq!(q_total, 0);
+        assert!(q_rows.is_empty());
+
+        // (2) V4 & V3 layouts must clear flags bit 0 (missing_bit) on all virtual assets across modes.
+        let all_indices: Vec<usize> = (0..lib.records.len()).collect();
+        let empty_set: HashSet<String> = HashSet::new();
+        let empty_stacks: HashMap<String, u16> = HashMap::new();
+        let empty_triage: HashMap<String, u8> = HashMap::new();
+        for mode in [0u8, 1, 2, 3] {
+            let params = TroveLayoutParamsV3 {
+                viewport_w: 1200.0,
+                card_w: 220.0,
+                gap_x: 12.0,
+                gap_y: 12.0,
+                caption_h: 28.0,
+                pad_x: 16.0,
+                pad_top: 16.0,
+                pad_bottom: 16.0,
+                section_header_h: 32.0,
+                mode,
+                group_by_code: 0,
+                _pad: [0, 0],
+            };
+            let mut v4_buf = vec![
+                TroveCardRectV4 {
+                    item_uid: 0,
+                    y: 0.0,
+                    item_idx: 0,
+                    x: 0.0,
+                    w: 0.0,
+                    h: 0.0,
+                    aspect: 1.0,
+                    duration: 0.0,
+                    width_px: 0,
+                    height_px: 0,
+                    media_flags: 0,
+                    ext_code: 0,
+                    stack_count: 0,
+                    thumb_max_dim: 0,
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    has_thumb: 0,
+                    star: 0,
+                    is_deleted: 0,
+                    media_kind: 0,
+                    flags: 0,
+                    triage_flag: 0,
+                    focal_x: 128,
+                    focal_y: 128,
+                    rotation_q: 0,
+                    domain_repr: 0,
+                    grammar_compound: 0,
+                };
+                lib.records.len()
+            ];
+            let summary = compute_layout_v4(
+                &lib,
+                &all_indices,
+                all_indices.len() - 1,
+                &empty_set,
+                &empty_set,
+                &empty_stacks,
+                &empty_triage,
+                &params,
+                Some(&mut v4_buf),
+            );
+            assert_eq!(summary.written_count as usize, 4);
+            for rect in &v4_buf {
+                assert_eq!(
+                    rect.flags & 1,
+                    0,
+                    "V4 mode={mode} item_idx={} must NOT set missing flag bit",
+                    rect.item_idx
+                );
+            }
+
+            let v3 = compute_layout_v3(
+                &lib,
+                &all_indices,
+                all_indices.len() - 1,
+                &empty_set,
+                &empty_set,
+                &empty_stacks,
+                &empty_triage,
+                &params,
+            );
+            assert_eq!(v3.rects.len(), 4);
+            for rect in v3.rects.iter() {
+                assert_eq!(
+                    rect.flags & 1,
+                    0,
+                    "V3 mode={mode} item_idx={} must NOT set missing flag bit",
+                    rect.item_idx
+                );
+            }
+        }
+
+        // Control: insert a genuinely missing file-backed atomic asset and verify it IS flagged.
+        drop(lib);
+        {
+            let mut store = Store::open_managed(&p).unwrap();
+            let mut missing_row = make_asset_row("REALMISS1", "lost_photo", "png");
+            missing_row.is_missing = true;
+            store
+                .upsert_assets_batch(&[make_upsert(missing_row)], "insert missing atomic")
+                .unwrap();
+        }
+        let lib2 = Library::open(&p, None).unwrap();
+        assert_eq!(lib2.mcp_item_counts(), (5, 5, 1));
+        assert_eq!(lib2.missing_alive_count, 1);
+        assert!(lib2.missing_ids.contains("REALMISS1"));
+
+        let miss_idx = lib2.id_to_idx["REALMISS1"];
+        assert!(lib2.records[miss_idx].is_missing());
+        let miss_brief: serde_json::Value =
+            serde_json::from_str(lib2.records[miss_idx].brief_json()).unwrap();
+        assert_eq!(miss_brief["missing"], serde_json::json!(true));
+        assert_eq!(miss_brief["representation"], serde_json::json!("atomic"));
+
+        let all2: Vec<usize> = (0..lib2.records.len()).collect();
+        let params = TroveLayoutParamsV3 {
+            viewport_w: 1200.0,
+            card_w: 220.0,
+            gap_x: 12.0,
+            gap_y: 12.0,
+            caption_h: 28.0,
+            pad_x: 16.0,
+            pad_top: 16.0,
+            pad_bottom: 16.0,
+            section_header_h: 32.0,
+            mode: 0,
+            group_by_code: 0,
+            _pad: [0, 0],
+        };
+        let mut v4_buf2 = vec![
+            TroveCardRectV4 {
+                item_uid: 0,
+                y: 0.0,
+                item_idx: 0,
+                x: 0.0,
+                w: 0.0,
+                h: 0.0,
+                aspect: 1.0,
+                duration: 0.0,
+                width_px: 0,
+                height_px: 0,
+                media_flags: 0,
+                ext_code: 0,
+                stack_count: 0,
+                thumb_max_dim: 0,
+                r: 0,
+                g: 0,
+                b: 0,
+                has_thumb: 0,
+                star: 0,
+                is_deleted: 0,
+                media_kind: 0,
+                flags: 0,
+                triage_flag: 0,
+                focal_x: 128,
+                focal_y: 128,
+                rotation_q: 0,
+                domain_repr: 0,
+                grammar_compound: 0,
+            };
+            lib2.records.len()
+        ];
+        compute_layout_v4(
+            &lib2,
+            &all2,
+            all2.len() - 1,
+            &empty_set,
+            &empty_set,
+            &empty_stacks,
+            &empty_triage,
+            &params,
+            Some(&mut v4_buf2),
+        );
+        for rect in &v4_buf2 {
+            let expected_missing = u8::from(rect.item_idx as usize == miss_idx);
+            assert_eq!(rect.flags & 1, expected_missing);
+        }
+
+        let (q_rows2, q_total2, _) = query_ex(
+            &lib2,
+            &QueryParams {
+                q: Some("is:missing"),
+                ..Default::default()
+            },
+        );
+        assert_eq!(q_total2, 1);
+        assert_eq!(q_rows2.len(), 1);
+        assert_eq!(q_rows2[0].id, "REALMISS1");
+
+        let _ = fs::remove_dir_all(&p);
     }
 }

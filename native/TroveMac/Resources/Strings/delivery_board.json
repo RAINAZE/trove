@@ -1,0 +1,750 @@
+{
+  "delivery.busy": {
+    "en": "Another export is in progress.",
+    "zh-Hans": "另一个导出任务正在进行。"
+  },
+  "delivery.check": {
+    "en": "Export preflight",
+    "zh-Hans": "导出预检"
+  },
+  "delivery.blocked": {
+    "en": "No files have been written. Review the issues below.",
+    "zh-Hans": "在处理下列问题前，尚未写入任何文件。"
+  },
+  "delivery.summary": {
+    "en": "Requested %d · Ready %d · Needs attention %d",
+    "zh-Hans": "本次请求 %d 项，可导出 %d 项，需处理 %d 项"
+  },
+  "delivery.partial": {
+    "en": "Export %d available items only",
+    "zh-Hans": "仅导出可用的 %d 项"
+  },
+  "delivery.confirm": {
+    "en": "Confirm export of %d items",
+    "zh-Hans": "确认导出 %d 项"
+  },
+  "delivery.removed": {
+    "en": "Remove from this export",
+    "zh-Hans": "从本次导出移除"
+  },
+  "delivery.restore": {
+    "en": "Restore",
+    "zh-Hans": "恢复"
+  },
+  "delivery.back": {
+    "en": "Back to settings",
+    "zh-Hans": "返回调整"
+  },
+  "delivery.recheck": {
+    "en": "Recheck",
+    "zh-Hans": "重新检查"
+  },
+  "delivery.download": {
+    "en": "Download and recheck",
+    "zh-Hans": "下载并重新检查"
+  },
+  "delivery.invalid": {
+    "en": "Asset ID is invalid or no longer in this library",
+    "zh-Hans": "素材标识无效或已不在库中"
+  },
+  "delivery.locked": {
+    "en": "Unlock the private vault to access this item",
+    "zh-Hans": "素材受隐私保险库保护，请先解锁"
+  },
+  "delivery.private": {
+    "en": "Private item",
+    "zh-Hans": "私密素材"
+  },
+  "delivery.missing": {
+    "en": "Original missing or unreadable. Relink the asset.",
+    "zh-Hans": "原文件缺失或不可读取，请重新关联"
+  },
+  "delivery.cloud": {
+    "en": "Original is cloud-only or could not be downloaded",
+    "zh-Hans": "原文件仅在云端或下载失败"
+  },
+  "delivery.unsupported": {
+    "en": "Change the output format or processing options for this item",
+    "zh-Hans": "当前格式或处理方式不支持此项，请调整导出设置"
+  },
+  "delivery.privacy": {
+    "en": "The current settings cannot remove private metadata from this item",
+    "zh-Hans": "当前设置无法移除此项的隐私信息"
+  },
+  "delivery.member": {
+    "en": "A member of this compound asset is missing or unreadable",
+    "zh-Hans": "复合素材的成员缺失或不可读取"
+  },
+  "delivery.companionPrivacy": {
+    "en": "Companion files cannot be scrubbed. Export blocked.",
+    "zh-Hans": "伴随文件不能自动移除元数据，已阻止导出"
+  },
+  "delivery.target": {
+    "en": "Destination unavailable or read-only. Choose another folder.",
+    "zh-Hans": "目标目录不可写或不可用，请另选目录"
+  },
+  "delivery.collision": {
+    "en": "Name conflict. A unique filename will be used.",
+    "zh-Hans": "有同名文件，将生成唯一文件名"
+  },
+  "delivery.overwrite": {
+    "en": "A file with this name will be replaced as requested",
+    "zh-Hans": "有同名文件，将按设置替换该文件"
+  },
+  "delivery.duplicate": {
+    "en": "Multiple items target the same file. Change the template or disable overwrite.",
+    "zh-Hans": "多个素材将写入同一文件，请调整模板或关闭覆盖"
+  },
+  "delivery.invalidImage": {
+    "en": "Image could not be decoded. Repair the file and try again.",
+    "zh-Hans": "图像无法解码，请修复文件后重试"
+  },
+  "delivery.incomplete": {
+    "en": "Some required files were not produced",
+    "zh-Hans": "未生成所需的全部文件"
+  },
+  "delivery.noOutput": {
+    "en": "No output. Check the source and destination.",
+    "zh-Hans": "未生成文件，请检查来源和目标"
+  },
+  "delivery.skipped": {
+    "en": "Removed from this export",
+    "zh-Hans": "已从本次导出移除"
+  },
+  "delivery.cancelled": {
+    "en": "Export cancelled",
+    "zh-Hans": "导出已取消"
+  },
+  "delivery.partialResult": {
+    "en": "Partial export",
+    "zh-Hans": "部分导出"
+  },
+  "delivery.result": {
+    "en": "Delivered %d items · Files %d · Needs attention %d",
+    "zh-Hans": "成功 %d 项，生成 %d 个文件，需处理 %d 项"
+  },
+  "delivery.selected": {
+    "en": "The order of these %d items is fixed. Selection changes will not affect this export.",
+    "zh-Hans": "已固定 %d 项及其顺序，导出期间更改选区不会影响本次任务。"
+  },
+  "delivery.retry": {
+    "en": "Retry unfinished items",
+    "zh-Hans": "重试未完成项"
+  },
+  "delivery.preview": {
+    "en": "Check and export (%d)",
+    "zh-Hans": "预检并导出 (%d)"
+  },
+  "delivery.pdf": {
+    "en": "Contact sheet PDF",
+    "zh-Hans": "联系表 PDF"
+  },
+  "delivery.downloadHint": {
+    "en": "%d cloud-only items can be downloaded at preflight.",
+    "zh-Hans": "%d 项仅在云端，可在预检中下载。"
+  },
+  "delivery.files": {
+    "en": "%d files",
+    "zh-Hans": "%d 个文件"
+  },
+  "delivery.unavailable": {
+    "en": "No available items",
+    "zh-Hans": "未找到可导出的素材"
+  },
+  "delivery.failed": {
+    "en": "Export failed",
+    "zh-Hans": "导出失败"
+  },
+  "delivery.active": {
+    "en": "Checking sources…",
+    "zh-Hans": "提取并检查来源…"
+  },
+  "delivery.done": {
+    "en": "Completed %d · Unfinished %d",
+    "zh-Hans": "已完成 %d 项，未完成 %d 项"
+  },
+  "delivery.receipt": {
+    "en": "View item results",
+    "zh-Hans": "查看逐项结果"
+  },
+  "delivery.privacyCopy": {
+    "en": "Original metadata retained with explicit consent",
+    "zh-Hans": "按明确授权保留原始元数据"
+  },
+  "delivery.fileTitle": {
+    "en": "Export files · %@",
+    "zh-Hans": "文件导出 · %@"
+  },
+  "delivery.inspect": {
+    "en": "Preflight results",
+    "zh-Hans": "检查结果"
+  },
+  "delivery.retryInvalid": {
+    "en": "Original export settings are unavailable. Reselect the items.",
+    "zh-Hans": "原始导出设置不可用，请重新选择素材。"
+  },
+  "delivery.unsafe": {
+    "en": "Export stopped because the destination is unsafe",
+    "zh-Hans": "输出位置不安全，已停止导出"
+  },
+  "delivery.webp": {
+    "en": "The system encoder cannot write WebP. Disable overwrite and use full metadata removal, or choose PNG.",
+    "zh-Hans": "系统编码器不支持 WebP，请关闭覆盖并使用完整脱敏或选择 PNG"
+  },
+  "delivery.removeFailed": {
+    "en": "Remove unavailable items",
+    "zh-Hans": "移除不可用项"
+  },
+  "delivery.noWrite": {
+    "en": "Rechecking does not write files.",
+    "zh-Hans": "重新检查不会写入文件。"
+  },
+  "delivery.warnings": {
+    "en": "Review the name conflicts or privacy warnings before proceeding.",
+    "zh-Hans": "有同名或隐私提示，请核对后确认。"
+  },
+  "delivery.retryTitle": {
+    "en": "Retry export",
+    "zh-Hans": "重试导出"
+  },
+  "delivery.confirmRemove": {
+    "en": "Remove issues and export %d items",
+    "zh-Hans": "移除并导出 %d 项"
+  },
+  "delivery.keep": {
+    "en": "Keep unavailable items for retry",
+    "zh-Hans": "保留待重试项"
+  },
+  "delivery.sequence": {
+    "en": "Sequence numbers stay fixed. Removed items are marked skipped and will not be retried.",
+    "zh-Hans": "保留原始序号。移除的项目会标为跳过，不会重试。"
+  },
+  "delivery.board.check": {
+    "en": "Check image links",
+    "zh-Hans": "检查图片引用"
+  },
+  "delivery.board.noIssues": {
+    "en": "All linked images are available",
+    "zh-Hans": "图片引用均可用"
+  },
+  "delivery.board.fail": {
+    "en": "Could not save the board. Check write access and the file state.",
+    "zh-Hans": "无法保存画板，请核对权限和文件状态"
+  },
+  "delivery.board.missing": {
+    "en": "%d linked images are unavailable. No file has been written.",
+    "zh-Hans": "%d 处图片引用不可用，未写入文件。"
+  },
+  "delivery.board.intro": {
+    "en": "Locate a card or choose a replacement from this library. Replacement keeps the position, notes and connectors.",
+    "zh-Hans": "定位卡片，或从当前资源库选择替换图片。替换会保留位置、注释和连线。"
+  },
+  "delivery.board.allow": {
+    "en": "Export with %d blank cards…",
+    "zh-Hans": "保留 %d 个空位并导出…"
+  },
+  "delivery.board.partial": {
+    "en": "Board exported with %d missing images left blank",
+    "zh-Hans": "已导出画板，保留了 %d 个缺图空位"
+  },
+  "delivery.board.done": {
+    "en": "Exported board as %@",
+    "zh-Hans": "已导出情绪板 %@"
+  },
+  "delivery.board.locate": {
+    "en": "Locate",
+    "zh-Hans": "定位"
+  },
+  "delivery.board.replace": {
+    "en": "Replace image",
+    "zh-Hans": "替换引用"
+  },
+  "delivery.board.change": {
+    "en": "Choose replacement image",
+    "zh-Hans": "选择替换图片"
+  },
+  "delivery.board.find": {
+    "en": "Search images in this library",
+    "zh-Hans": "搜索当前库中的图片"
+  },
+  "delivery.board.return": {
+    "en": "Back to board",
+    "zh-Hans": "返回画板"
+  },
+  "delivery.board.blocked": {
+    "en": "Unlock the private items on this board before exporting.",
+    "zh-Hans": "画板包含已锁定的私密素材，请先解锁再导出。"
+  },
+  "delivery.board.review": {
+    "en": "Review missing images",
+    "zh-Hans": "处理缺失图片"
+  },
+  "delivery.board.id": {
+    "en": "Card %@",
+    "zh-Hans": "卡片 %@"
+  },
+  "delivery.board.repairs": {
+    "en": "Image link replaced",
+    "zh-Hans": "已替换图片引用"
+  },
+  "delivery.board.note": {
+    "en": "Blank placeholders and text cards are excluded.",
+    "zh-Hans": "空白占位卡和文字卡不计入缺失图片。"
+  },
+  "delivery.board.changed": {
+    "en": "The board changed. Check image links again.",
+    "zh-Hans": "画板内容已更改，请重新检查。"
+  },
+  "delivery.board.locked": {
+    "en": "Unlock the card before replacing its image.",
+    "zh-Hans": "先解锁卡片，再替换图片。"
+  },
+  "delivery.board.layout": {
+    "en": "Precise layout",
+    "zh-Hans": "精确布局"
+  },
+  "delivery.board.fields": {
+    "en": "Position and size",
+    "zh-Hans": "位置与尺寸"
+  },
+  "delivery.board.instructions": {
+    "en": "Arrow keys move 1 pt. Hold ⇧ to move 10 pt.",
+    "zh-Hans": "方向键微调 1 点，按住 ⇧ 移动 10 点。"
+  },
+  "delivery.board.align": {
+    "en": "Align and distribute",
+    "zh-Hans": "对齐与分布"
+  },
+  "delivery.board.x": {
+    "en": "X position",
+    "zh-Hans": "横坐标"
+  },
+  "delivery.board.y": {
+    "en": "Y position",
+    "zh-Hans": "纵坐标"
+  },
+  "delivery.board.w": {
+    "en": "Width",
+    "zh-Hans": "宽度"
+  },
+  "delivery.board.h": {
+    "en": "Height",
+    "zh-Hans": "高度"
+  },
+  "delivery.board.rotation": {
+    "en": "Rotation",
+    "zh-Hans": "旋转角度"
+  },
+  "delivery.board.position": {
+    "en": "Lock position",
+    "zh-Hans": "锁定位置"
+  },
+  "delivery.board.unlockPos": {
+    "en": "Unlock position",
+    "zh-Hans": "解锁位置"
+  },
+  "delivery.board.lock": {
+    "en": "Lock all edits",
+    "zh-Hans": "完全锁定"
+  },
+  "delivery.board.unlock": {
+    "en": "Unlock edits",
+    "zh-Hans": "解除完全锁定"
+  },
+  "delivery.board.ratio": {
+    "en": "Lock aspect ratio",
+    "zh-Hans": "锁定比例"
+  },
+  "delivery.board.right": {
+    "en": "Align right",
+    "zh-Hans": "右对齐"
+  },
+  "delivery.board.centerX": {
+    "en": "Center horizontally",
+    "zh-Hans": "水平居中"
+  },
+  "delivery.board.centerY": {
+    "en": "Center vertically",
+    "zh-Hans": "垂直居中"
+  },
+  "delivery.board.bottom": {
+    "en": "Align bottom",
+    "zh-Hans": "底对齐"
+  },
+  "delivery.board.vertical": {
+    "en": "Distribute vertically",
+    "zh-Hans": "垂直均匀分布"
+  },
+  "delivery.board.equalW": {
+    "en": "Match widths",
+    "zh-Hans": "等宽"
+  },
+  "delivery.board.equalH": {
+    "en": "Match heights",
+    "zh-Hans": "等高"
+  },
+  "delivery.board.equalSize": {
+    "en": "Match size",
+    "zh-Hans": "统一尺寸"
+  },
+  "delivery.board.sizeHint": {
+    "en": "Match the widest or tallest card, respecting each aspect lock.",
+    "zh-Hans": "以最宽或最高的卡片为准，按各卡片的比例锁定设置调整。"
+  },
+  "delivery.board.selection": {
+    "en": "Create list from selection",
+    "zh-Hans": "选区转为清单"
+  },
+  "delivery.board.name": {
+    "en": "List name",
+    "zh-Hans": "清单名称"
+  },
+  "delivery.board.newList": {
+    "en": "Create list",
+    "zh-Hans": "创建清单"
+  },
+  "delivery.board.created": {
+    "en": "Created “%@” with %d items",
+    "zh-Hans": "已创建「%@」，含 %d 项"
+  },
+  "delivery.board.nothing": {
+    "en": "Select at least one card with an available asset.",
+    "zh-Hans": "请选中至少一张有效的素材卡片。"
+  },
+  "delivery.board.numeric": {
+    "en": "Enter a valid number. Minimum size is 80 × 60.",
+    "zh-Hans": "请输入有效数字，最小尺寸为 80 × 60。"
+  },
+  "delivery.board.count": {
+    "en": "%d cards selected",
+    "zh-Hans": "已选择 %d 张卡片"
+  },
+  "delivery.board.hint": {
+    "en": "Select one card to edit position and size.",
+    "zh-Hans": "选中单张卡片即可编辑坐标与尺寸。"
+  },
+  "delivery.board.resize": {
+    "en": "Resize card",
+    "zh-Hans": "调整卡片尺寸"
+  },
+  "delivery.board.view": {
+    "en": "Selection and layout",
+    "zh-Hans": "选择与布局"
+  },
+  "delivery.board.lockHelp": {
+    "en": "Lock position to keep resizing available. Unlock all edits before editing or removing a fully locked card.",
+    "zh-Hans": "锁定位置后可调整尺寸。完全锁定后须先解锁才能编辑或移除。"
+  },
+  "delivery.maint.samples": {
+    "en": "Review %d example differences",
+    "zh-Hans": "查看 %d 条差异样例"
+  },
+  "delivery.maint.compare": {
+    "en": "Expected result for these two versions under the current strategy. Other copies may change the final result.",
+    "zh-Hans": "当前策略对这两个版本的预计结果。处理多个副本时，后续版本仍可能改变结果。"
+  },
+  "delivery.maint.local": {
+    "en": "Local",
+    "zh-Hans": "本机"
+  },
+  "delivery.maint.remote": {
+    "en": "Copy",
+    "zh-Hans": "副本"
+  },
+  "delivery.maint.keep": {
+    "en": "Expected",
+    "zh-Hans": "预计保留"
+  },
+  "delivery.maint.tie": {
+    "en": "Same modification time but different content. Review manually.",
+    "zh-Hans": "修改时间相同，内容不同，请核对。"
+  },
+  "delivery.maint.gone": {
+    "en": "Absent from this version",
+    "zh-Hans": "此版本中没有该素材"
+  },
+  "delivery.maint.deleted": {
+    "en": "In Trash",
+    "zh-Hans": "已移入废纸篓"
+  },
+  "delivery.maint.left": {
+    "en": "Unresolved conflicts",
+    "zh-Hans": "未解决的冲突"
+  },
+  "delivery.maint.tags": {
+    "en": "Tags %@",
+    "zh-Hans": "标签 %@"
+  },
+  "delivery.maint.note": {
+    "en": "Note %@",
+    "zh-Hans": "注释 %@"
+  },
+  "delivery.maint.empty": {
+    "en": "Empty",
+    "zh-Hans": "空"
+  },
+  "delivery.maint.select": {
+    "en": "Choose file",
+    "zh-Hans": "选择文件"
+  },
+  "delivery.maint.inspect": {
+    "en": "Asset differences",
+    "zh-Hans": "素材差异"
+  },
+  "delivery.maint.triage": {
+    "en": "Triage %d",
+    "zh-Hans": "审片 %d"
+  },
+  "delivery.maint.private": {
+    "en": "Restricted records are hidden.",
+    "zh-Hans": "已隐藏无权查看的记录。"
+  },
+  "delivery.maint.refFailed": {
+    "en": "Could not save the link. Your draft has been kept.",
+    "zh-Hans": "未能保存反链，草稿已保留。"
+  },
+  "delivery.maint.refDeleteFail": {
+    "en": "Could not remove the link. Try again.",
+    "zh-Hans": "未能移除反链，请重试。"
+  },
+  "delivery.maint.retry": {
+    "en": "Retry save",
+    "zh-Hans": "重试保存"
+  },
+  "delivery.maint.noRating": {
+    "en": "Not rated",
+    "zh-Hans": "暂无评级"
+  },
+  "delivery.maint.low": {
+    "en": "Lower risk",
+    "zh-Hans": "较低风险"
+  },
+  "delivery.maint.unknown": {
+    "en": "This extension is not covered by the format table. Long-term compatibility is unknown.",
+    "zh-Hans": "格式表尚未收录此扩展名，无法评定长期兼容性。"
+  },
+  "delivery.maint.basis": {
+    "en": "Estimated from compatibility and software support for %@ files.",
+    "zh-Hans": "根据 %@ 格式的兼容性与软件支持情况估算。"
+  },
+  "delivery.maint.scrub": {
+    "en": "File last checked %@",
+    "zh-Hans": "本文件上次巡检 %@"
+  },
+  "delivery.maint.notChecked": {
+    "en": "No check has been recorded for this file.",
+    "zh-Hans": "本文件还没有巡检记录。"
+  },
+  "delivery.maint.archive": {
+    "en": "Link archival copy…",
+    "zh-Hans": "关联归档副本…"
+  },
+  "delivery.maint.archiveRole": {
+    "en": "Archive record",
+    "zh-Hans": "归档记录"
+  },
+  "delivery.maint.archiveHelp": {
+    "en": "Keep the original and link an existing viewing copy to the current file check record.",
+    "zh-Hans": "保留原件，关联一个已有的浏览副本，并记录当前文件的巡检状态。"
+  },
+  "delivery.maint.archiveTarget": {
+    "en": "Choose a viewing copy",
+    "zh-Hans": "选取浏览副本"
+  },
+  "delivery.maint.archiveSaved": {
+    "en": "Viewing copy linked to the original",
+    "zh-Hans": "原件与浏览副本已关联"
+  },
+  "delivery.maint.chooseAgain": {
+    "en": "Choose another copy",
+    "zh-Hans": "选择其他副本"
+  },
+  "delivery.maint.linkCopy": {
+    "en": "Link copy",
+    "zh-Hans": "建立关联"
+  },
+  "delivery.maint.ignored": {
+    "en": "Ignored groups (%d)",
+    "zh-Hans": "已忽略的组 (%d)"
+  },
+  "delivery.maint.search": {
+    "en": "Search by asset name or ID",
+    "zh-Hans": "搜索素材名称或标识"
+  },
+  "delivery.maint.undo": {
+    "en": "Undo ignore",
+    "zh-Hans": "撤销忽略"
+  },
+  "delivery.maint.restore": {
+    "en": "Restore group",
+    "zh-Hans": "恢复此组"
+  },
+  "delivery.maint.restored": {
+    "en": "This group was restored. Other ignored groups are unchanged.",
+    "zh-Hans": "此组已恢复，其他忽略设置保持不变。"
+  },
+  "delivery.maint.restoreAll": {
+    "en": "Restore all ignored groups",
+    "zh-Hans": "恢复全部忽略组"
+  },
+  "delivery.maint.cannotSave": {
+    "en": "Could not save the ignored groups. Previous settings were kept.",
+    "zh-Hans": "无法保存忽略列表，原有设置已保留。"
+  },
+  "delivery.maint.group": {
+    "en": "%d assets",
+    "zh-Hans": "%d 个素材"
+  },
+  "delivery.maint.unknownItem": {
+    "en": "Unavailable asset",
+    "zh-Hans": "素材不可用"
+  },
+  "delivery.maint.relink": {
+    "en": "Find relink candidates…",
+    "zh-Hans": "查找重连候选…"
+  },
+  "delivery.maint.scan": {
+    "en": "Scan folder",
+    "zh-Hans": "扫描目录"
+  },
+  "delivery.maint.scanHelp": {
+    "en": "Find matches by name, format, size and original folder. No links will change before confirmation.",
+    "zh-Hans": "按名称、格式、大小和原目录查找候选。确认前不会更改任何文件关联。"
+  },
+  "delivery.maint.matches": {
+    "en": "Ready for review",
+    "zh-Hans": "待确认"
+  },
+  "delivery.maint.none": {
+    "en": "Not found",
+    "zh-Hans": "未找到"
+  },
+  "delivery.maint.ambiguous": {
+    "en": "Multiple matches",
+    "zh-Hans": "多个候选"
+  },
+  "delivery.maint.mismatch": {
+    "en": "Details differ",
+    "zh-Hans": "信息不符"
+  },
+  "delivery.maint.failed": {
+    "en": "Relink failed",
+    "zh-Hans": "重连失败"
+  },
+  "delivery.maint.results": {
+    "en": "Relink candidates",
+    "zh-Hans": "重连候选"
+  },
+  "delivery.maint.review": {
+    "en": "Compare the old location and candidates. Choose each ambiguous or differing match individually.",
+    "zh-Hans": "检查原位置和候选文件。信息不符或有多个候选时须逐项指定。"
+  },
+  "delivery.maint.path": {
+    "en": "Previous path",
+    "zh-Hans": "原位置"
+  },
+  "delivery.maint.selectFolder": {
+    "en": "Previous folder",
+    "zh-Hans": "原目录"
+  },
+  "delivery.maint.allFolders": {
+    "en": "All previous folders",
+    "zh-Hans": "全部原目录"
+  },
+  "delivery.maint.allStatus": {
+    "en": "All statuses",
+    "zh-Hans": "全部状态"
+  },
+  "delivery.maint.details": {
+    "en": "Evidence",
+    "zh-Hans": "依据"
+  },
+  "delivery.maint.sizeOK": {
+    "en": "Size matches",
+    "zh-Hans": "大小相符"
+  },
+  "delivery.maint.sizeUnknown": {
+    "en": "Original size unknown",
+    "zh-Hans": "原大小未知"
+  },
+  "delivery.maint.sizeDiff": {
+    "en": "Size differs",
+    "zh-Hans": "大小不同"
+  },
+  "delivery.maint.extDiff": {
+    "en": "Format differs",
+    "zh-Hans": "格式不同"
+  },
+  "delivery.maint.parentMatch": {
+    "en": "Parent folder matches",
+    "zh-Hans": "父目录相符"
+  },
+  "delivery.maint.sameName": {
+    "en": "Filename matches",
+    "zh-Hans": "文件名相符"
+  },
+  "delivery.maint.idPrefix": {
+    "en": "Asset ID matches",
+    "zh-Hans": "素材标识相符"
+  },
+  "delivery.maint.apply": {
+    "en": "Relink %d selected",
+    "zh-Hans": "重连已选 %d 项"
+  },
+  "delivery.maint.pending": {
+    "en": "Finding candidates…",
+    "zh-Hans": "扫描候选中…"
+  },
+  "delivery.maint.findAnother": {
+    "en": "Choose another file…",
+    "zh-Hans": "另选文件…"
+  },
+  "delivery.maint.changed": {
+    "en": "Candidate changed or is unreadable. Scan again.",
+    "zh-Hans": "候选文件已更改或不可读，请重新扫描。"
+  },
+  "delivery.maint.complete": {
+    "en": "Relinked %d · Unsuccessful %d",
+    "zh-Hans": "已重连 %d 项，未成功 %d 项"
+  },
+  "delivery.maint.onlyVisible": {
+    "en": "Select unambiguous matches in this group",
+    "zh-Hans": "仅选择当前分组中的明确匹配"
+  },
+  "delivery.maint.updated": {
+    "en": "Relinked",
+    "zh-Hans": "已重连"
+  },
+  "delivery.maint.noResults": {
+    "en": "No matching items",
+    "zh-Hans": "没有符合条件的项目"
+  },
+  "delivery.maint.lastStatus": {
+    "en": "Check status %@",
+    "zh-Hans": "核对状态 %@"
+  },
+  "delivery.maint.source": {
+    "en": "Check evidence",
+    "zh-Hans": "巡检依据"
+  },
+  "delivery.maint.approved": {
+    "en": "Confirm viewing copy link",
+    "zh-Hans": "确认关联浏览副本"
+  },
+  "delivery.maint.sourceMatch": {
+    "en": "Choose a viewing copy distinct from the original.",
+    "zh-Hans": "请选择与原件不同的浏览副本。"
+  },
+  "delivery.maint.refError": {
+    "en": "Try saving again.",
+    "zh-Hans": "保存后请重试。"
+  },
+  "delivery.maint.association": {
+    "en": "Viewing copy %@",
+    "zh-Hans": "浏览副本 %@"
+  },
+  "delivery.maint.archiveDraft": {
+    "en": "Review the link and save to confirm.",
+    "zh-Hans": "请核对关联记录，确认后保存。"
+  }
+}

@@ -1374,15 +1374,23 @@ struct CodeSandboxStageView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(findMatchLines.isEmpty ? .orange : .cyan)
                 Button { stepFindMatch(-1) } label: {
-                    Image(systemName: "chevron.up").font(.caption2)
+                    Image(systemName: "chevron.up")
+                        .font(.caption2)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(TroveL10n.t("code.find_prev", fallback: "上一处匹配"))
                 .accessibilityLabel(TroveL10n.t("code.find_prev", fallback: "上一处匹配"))
                 .disabled(findMatchLines.isEmpty)
                 Button { stepFindMatch(1) } label: {
-                    Image(systemName: "chevron.down").font(.caption2)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(TroveL10n.t("code.find_next", fallback: "下一处匹配"))
                 .accessibilityLabel(TroveL10n.t("code.find_next", fallback: "下一处匹配"))
                 .disabled(findMatchLines.isEmpty)
             }
@@ -1395,8 +1403,11 @@ struct CodeSandboxStageView: View {
                 Image(systemName: "xmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .frame(minWidth: 24, minHeight: 24)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .help(TroveL10n.t("common.close", fallback: "关闭"))
             .accessibilityLabel(TroveL10n.t("common.close", fallback: "关闭"))
         }
         .padding(.horizontal, 12)

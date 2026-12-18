@@ -55,13 +55,16 @@ private typealias UnscrubbablePrivacyPolicy = ExportPrivacyPolicy
 struct ExportSheet: View {
     @ObservedObject var appState: AppState
     @ObservedObject private var exportController: BackgroundExportController
+    @ObservedObject private var cloudHydration: ICloudHydrationManager
     let explicitItemIds: [String]?
     @Environment(\.dismiss) private var dismiss
 
     init(appState: AppState, explicitItemIds: [String]? = nil) {
         self.appState = appState
         self._exportController = ObservedObject(wrappedValue: appState.exportController)
+        self._cloudHydration = ObservedObject(wrappedValue: appState.cloudHydration)
         self.explicitItemIds = explicitItemIds
+        self._targetItemIds = ViewState(wrappedValue: OrderedAssetSet(explicitItemIds ?? appState.selectedItemIds()).ids)
     }
 
     @ViewState private var mode: ExportSheetMode = .files
@@ -110,7 +113,7 @@ struct ExportSheet: View {
     }
 
     private static let lastDirDefaultsKey = "trove.export.lastDestinationDir"
-    private static let customPresetsDefaultsKey = "trove.v08.exportCustomPresets"
+    private static let customPresetsDefaultsKey = "trove.export.customPresets"
 
     private static func loadDefaultDestination() -> URL? {
         if let saved = UserDefaults.standard.string(forKey: lastDirDefaultsKey), !saved.isEmpty {
@@ -142,22 +145,41 @@ struct ExportSheet: View {
         ExportPreset.builtInPresets + customPresets
     }
 
-    private var targetItemIds: [String] {
-        if let explicitItemIds { return explicitItemIds }
-        guard let lib = appState.libHandle else { return [] }
-        return appState.orderedSelectedIndices().compactMap { lib.itemId(itemIdx: $0) }
+    @ViewState private var targetItemIds: [String] = []
+
+    private struct SummaryKey: Hashable {
+        let handle: ObjectIdentifier?
+        let revision: UInt64
+        let hidden: Set<String>
     }
 
-    private var sourceBriefs: [ItemBrief] {
-        guard let lib = appState.libHandle else { return [] }
-        return targetItemIds.compactMap { iid -> ItemBrief? in
-            guard let idx = appState.itemIndex(forItemId: iid) else { return nil }
-            return lib.itemBrief(itemIdx: idx)
+    @ViewState private var snapshot: (key: SummaryKey, summary: ExportSourceSummary)?
+
+    private var summaryKey: SummaryKey {
+        SummaryKey(handle: appState.libHandle.map(ObjectIdentifier.init), revision: appState.libHandle?.rev ?? 0,
+                   hidden: appState.privacyVault.hiddenFolderIds(folderTree: appState.folderTree,
+                                                               libraryKey: appState.currentVaultLibraryKey))
+    }
+
+    private var summary: ExportSourceSummary {
+        guard let snapshot, snapshot.key == summaryKey else { return ExportSourceSummary() }
+        return snapshot.summary
+    }
+
+    private func loadSummary(_ key: SummaryKey) async {
+        guard let lib = appState.libHandle else { return }
+        let ids = targetItemIds
+        let worker = Task.detached(priority: .userInitiated) {
+            try lib.exportSummary(ids: ids, revision: key.revision, hidden: key.hidden)
         }
-    }
-
-    private var estimatedSourceBytes: Int64 {
-        sourceBriefs.reduce(Int64(0)) { $0 + max(0, $1.size ?? 0) }
+        do {
+            let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, key == summaryKey else { return }
+            snapshot = (key, result)
+        } catch {
+            guard !Task.isCancelled, key == summaryKey else { return }
+            errorMessage = error.localizedDescription
+        }
     }
 
     private var resizeEnabled: Bool {
@@ -180,56 +202,20 @@ struct ExportSheet: View {
         }
     }
 
-    /// Formats that ImageIO can safely decode & re-encode in their original format with metadata stripped.
-    private nonisolated static let scrubbableInOriginalExts: Set<String> = [
-        "jpg", "jpeg", "png", "webp", "heic", "heif", "tif", "tiff", "bmp",
-    ]
-
-    /// Image formats (including camera RAW, AVIF, JXL, GIF) that ImageIO can decode when transcoding
-    /// into a scrubbable target format (JPEG / PNG / HEIC / WebP), even though they cannot be
-    /// metadata-scrubbed in-place in `.original` mode.
-    private nonisolated static let transcodeConvertibleImageExts: Set<String> = scrubbableInOriginalExts.union([
-        "dng", "cr3", "cr2", "arw", "nef", "raf", "orf", "rw2", "srw", "pef", "iiq", "3fr", "raw",
-        "avif", "jxl", "gif",
-    ])
-
-    private nonisolated static func isScrubbable(ext: String, format: ExportFormatOption) -> Bool {
-        let e = ext.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !e.isEmpty else { return false }
-        if format == .original {
-            return scrubbableInOriginalExts.contains(e)
-        }
-        return transcodeConvertibleImageExts.contains(e)
-    }
-
-    private nonisolated static func isConvertibleBySwitchingFormat(ext: String) -> Bool {
-        let e = ext.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !e.isEmpty else { return false }
-        return !scrubbableInOriginalExts.contains(e) && transcodeConvertibleImageExts.contains(e)
-    }
-
     private var anyPrivacyScrubEnabled: Bool {
         stripEXIF || stripGPS || stripAIPrompt
     }
 
-    private var unscrubbableBriefs: [ItemBrief] {
-        guard anyPrivacyScrubEnabled else { return [] }
-        return sourceBriefs.filter { !Self.isScrubbable(ext: $0.ext, format: format) }
-    }
-
-    private var convertibleUnscrubbableBriefs: [ItemBrief] {
-        unscrubbableBriefs.filter { Self.isConvertibleBySwitchingFormat(ext: $0.ext) }
-    }
-
-    private var scrubbableBriefsCount: Int {
-        max(0, sourceBriefs.count - unscrubbableBriefs.count)
+    private var unscrubbableFormats: [String: Int] {
+        guard anyPrivacyScrubEnabled else { return [:] }
+        return summary.formats.filter { !BackgroundExportController.isScrubbable(ext: $0.key, format: format) }
     }
 
     private var unscrubbableExtSummary: String {
         var counts: [String: Int] = [:]
-        for b in unscrubbableBriefs {
-            let key = b.ext.isEmpty ? TroveL10n.t("export.unknown_fmt", fallback: "未知格式") : b.ext.uppercased()
-            counts[key, default: 0] += 1
+        for (ext, count) in unscrubbableFormats {
+            let key = ext.isEmpty ? TroveL10n.t("export.unknown_fmt", fallback: "未知格式") : ext.uppercased()
+            counts[key, default: 0] += count
         }
         return counts
             .sorted { a, b in
@@ -239,18 +225,6 @@ struct ExportSheet: View {
             .prefix(6)
             .map { "\($0.key) ×\($0.value)" }
             .joined(separator: TroveL10n.t("export.list_sep", fallback: "、"))
-    }
-
-    private var privacyExportBlocked: Bool {
-        guard anyPrivacyScrubEnabled && !unscrubbableBriefs.isEmpty else { return false }
-        switch unscrubbablePrivacyPolicy {
-        case .undecided:
-            return true
-        case .skipUnsupported:
-            return scrubbableBriefsCount == 0
-        case .allowUnstripped:
-            return false
-        }
     }
 
     private var isCustomSizeInvalid: Bool {
@@ -265,30 +239,35 @@ struct ExportSheet: View {
             && destinationURL != nil
             && !isExporting
             && !isCustomSizeInvalid
-            && !privacyExportBlocked
             && !appState.isInPlaceOfflineReadOnly
     }
 
     private var filenamePreviews: [String] {
-        sourceBriefs.prefix(3).enumerated().map { idx, brief in
-            let exif = appState.itemIndex(forItemId: brief.id).flatMap { appState.libHandle?.itemExif(itemIdx: $0) }
-            let stem = Self.renderFilenameStem(
-                template: filenameTemplate,
-                brief: brief,
-                exif: exif,
-                seqIndex: idx + 1
-            )
-            let ext = resolvedOutputExtension(forOriginalExt: brief.ext)
-            return ext.isEmpty ? stem : "\(stem).\(ext)"
-        }
+        guard let lib = appState.libHandle else { return [] }
+        let hidden = appState.privacyVault.hiddenFolderIds(
+            folderTree: appState.folderTree, libraryKey: appState.currentVaultLibraryKey
+        )
+        let entries = summary.samples.prefix(3).map(\.entry)
+        guard !entries.isEmpty else { return [] }
+        guard let plan = try? lib.exportPlan(entries: entries, revision: lib.rev, hidden: hidden, format: format,
+                                             template: filenameTemplate, preserveFolders: false) else { return [] }
+        return entries.flatMap { plan.rows[$0.id]?.filenames ?? [] }
     }
 
     var body: some View {
+        let key = summaryKey
         VStack(spacing: 0) {
             headerBar
             Divider()
 
-            if targetItemIds.isEmpty {
+            if mode == .customer {
+                CustomerDeliveryView(app: appState, ids: targetItemIds, params: fileParams) { params in
+                    mode = .files
+                    exportController.startFileExport(params: params, appState: appState)
+                }
+                .id(key)
+                .id(appState.privacyVault.stateRevision)
+            } else if targetItemIds.isEmpty {
                 TroveEmptyStateView(
                     TroveL10n.t("export.empty.title", fallback: "未选中可导出的素材"),
                     systemImage: "square.and.arrow.up",
@@ -333,16 +312,30 @@ struct ExportSheet: View {
                 }
             }
 
-            Divider()
-            footerBar
+            if mode != .customer {
+                Divider()
+                footerBar
+            }
         }
         .frame(width: 660, height: 670)
+        .task(id: key) { await loadSummary(key) }
+        .sheet(isPresented: Binding(
+            get: { exportController.pendingDelivery != nil },
+            set: { if !$0 { exportController.pendingDelivery = nil } }
+        )) {
+            DeliveryPreflightView(appState: appState, controller: exportController)
+        }
+        .onDisappear {
+            if exportController.checkingDelivery { exportController.cancelExport() }
+        }
         .onAppear {
             if contactTitle.isEmpty {
                 contactTitle = TroveL10n.f("export.cs.default_title", fallback: "%@ · 素材联系表", appState.libraryName)
             }
-            if exportController.isExporting {
+            if exportController.isExporting || exportController.checkingDelivery {
                 mode = exportController.activeMode
+            } else if targetItemIds.isEmpty {
+                mode = .customer
             }
         }
         .troveOnChange(of: format) { _, _ in
@@ -360,25 +353,6 @@ struct ExportSheet: View {
         .troveOnChange(of: targetItemIds) { _, _ in
             unscrubbablePrivacyPolicy = .undecided
         }
-        .sheet(isPresented: $showSavePresetPrompt) {
-            TextInputSheet(
-                title: TroveL10n.t("export.preset.save_title", fallback: "保存当前导出预设"),
-                placeholder: TroveL10n.t("export.preset.save_ph", fallback: "预设名称（如：社媒竖图去定位）"),
-                confirmTitle: TroveL10n.t("export.preset.save_btn", fallback: "保存预设"),
-                width: 340,
-                allowEmpty: false,
-                text: $newPresetName,
-                onCancel: { showSavePresetPrompt = false },
-                onConfirm: {
-                    let clean = newPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !clean.isEmpty else { return }
-                    let preset = currentAsPreset(id: "usr_\(UUID().uuidString.prefix(8))", name: clean)
-                    saveCustomPresets(customPresets + [preset])
-                    selectedPresetId = preset.id
-                    showSavePresetPrompt = false
-                }
-            )
-        }
     }
 
     // MARK: - Header
@@ -391,9 +365,7 @@ struct ExportSheet: View {
                     .foregroundStyle(Color.accentColor)
                     .symbolRenderingMode(.hierarchical)
 
-                Text(explicitItemIds != nil
-                    ? TroveL10n.t("export.title.shelf", fallback: "导出暂存架素材")
-                    : TroveL10n.t("export.title.center", fallback: "导出中心"))
+                Text(TroveL10n.t("export.title.center", fallback: "导出中心"))
                     .font(.headline)
 
                 Spacer()
@@ -421,8 +393,8 @@ struct ExportSheet: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .fixedSize()
-            .disabled(isExporting)
-            .accessibilityLabel(TroveL10n.t("export.mode.a11y", fallback: "切换文件转码导出与联系表 PDF 模式"))
+            .disabled(isExporting || exportController.checkingDelivery)
+            .accessibilityLabel(TroveL10n.t("export.mode.label", fallback: "导出模式"))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
@@ -431,7 +403,8 @@ struct ExportSheet: View {
     // MARK: - Summary Card
 
     private var summaryCard: some View {
-        let previewBriefs = Array(sourceBriefs.prefix(7))
+        let previewBriefs = summary.samples
+        let estimatedSourceBytes = summary.bytes
         return AISurfaceCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
@@ -444,14 +417,15 @@ struct ExportSheet: View {
                     Spacer()
                 }
 
-                if appState.isICloudLibrary {
+                Text(TroveL10n.f("delivery.selected", fallback: "已固定 %d 项及其顺序，导出期间更改选区不会影响本次任务。", targetItemIds.count)).font(.caption).foregroundStyle(.secondary)
+                if appState.supportsCloudHydration {
                     let cloudOnlyIds = targetItemIds.filter { appState.cloudResidency(forItemId: $0).isCloudOnly }
                     if !cloudOnlyIds.isEmpty {
                         HStack(spacing: 7) {
                             Image(systemName: "icloud.and.arrow.down")
                                 .font(.caption)
                                 .foregroundStyle(Color.accentColor)
-                            Text(TroveL10n.f("export.summary.icloud_hint", fallback: "包含 %d 个仅云端素材，开始导出前将自动从 iCloud 下载原文件。", cloudOnlyIds.count))
+                            Text(TroveL10n.f("delivery.downloadHint", fallback: "%d 项仅在云端，可在预检中下载。", cloudOnlyIds.count))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -464,13 +438,8 @@ struct ExportSheet: View {
 
                 if !previewBriefs.isEmpty {
                     HStack(spacing: 6) {
-                        ForEach(previewBriefs, id: \.id) { brief in
-                            let path: String? = {
-                                guard let idx = appState.itemIndex(forItemId: brief.id) else { return nil }
-                                return appState.libHandle?.thumbPath(itemIdx: idx)
-                                    ?? appState.libHandle?.originalPath(itemIdx: idx)
-                            }()
-                            AsyncItemThumbnailView(itemId: brief.id, path: path, maxPixel: 96)
+                        ForEach(previewBriefs, id: \.entry.id) { brief in
+                            AsyncItemThumbnailView(itemId: brief.entry.id, path: brief.thumbnail, maxPixel: 96)
                                 .frame(width: 40, height: 40)
                                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 .overlay(
@@ -483,7 +452,8 @@ struct ExportSheet: View {
                             Text("+\(targetItemIds.count - previewBriefs.count)")
                                 .font(.caption.monospacedDigit().weight(.medium))
                                 .foregroundStyle(.secondary)
-                                .frame(width: 40, height: 40)
+                                .padding(.horizontal, 4)
+                                .frame(minWidth: 40, minHeight: 40)
                                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
                         Spacer()
@@ -527,6 +497,16 @@ struct ExportSheet: View {
 
     // MARK: - Presets Card
 
+    private func commitInlineSavePreset() {
+        let clean = newPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        let preset = currentAsPreset(id: "usr_\(UUID().uuidString.prefix(8))", name: clean)
+        saveCustomPresets(customPresets + [preset])
+        selectedPresetId = preset.id
+        newPresetName = ""
+        showSavePresetPrompt = false
+    }
+
     private var presetsCard: some View {
         AISurfaceCard {
             VStack(alignment: .leading, spacing: 8) {
@@ -541,7 +521,37 @@ struct ExportSheet: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
-                    .disabled(isExporting)
+                    .disabled(isExporting || showSavePresetPrompt)
+                }
+
+                if showSavePresetPrompt {
+                    HStack(spacing: 8) {
+                        TextField(
+                            TroveL10n.t("export.preset.save_ph", fallback: "预设名称（如：社媒竖图去定位）"),
+                            text: $newPresetName
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.small)
+                        .onSubmit { commitInlineSavePreset() }
+                        .onExitCommand {
+                            showSavePresetPrompt = false
+                            newPresetName = ""
+                        }
+
+                        Button(TroveL10n.t("common.cancel", fallback: "取消")) {
+                            showSavePresetPrompt = false
+                            newPresetName = ""
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button(TroveL10n.t("export.preset.save_btn", fallback: "保存预设")) {
+                            commitInlineSavePreset()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(newPresetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                 }
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -561,21 +571,25 @@ struct ExportSheet: View {
 
                                 if isCustom {
                                     let deletePresetLabel = TroveL10n.t("export.preset.delete_help", fallback: "删除自定义预设")
-                                    Button {
+                                    Button(role: .destructive) {
                                         saveCustomPresets(customPresets.filter { $0.id != preset.id })
                                         if selectedPresetId == preset.id { selectedPresetId = "" }
                                     } label: {
                                         Image(systemName: "xmark")
                                             .font(.system(size: 8.5, weight: .bold))
                                             .foregroundStyle(.secondary)
+                                            .frame(minWidth: 24, minHeight: 24)
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(deletePresetLabel)
                                     .help(deletePresetLabel)
                                 }
                             }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4.5)
+                            .padding(.leading, 8)
+                            .padding(.trailing, isCustom ? 2 : 8)
+                            .padding(.vertical, isCustom ? 0 : 4)
+                            .frame(minHeight: 24)
                             .background(
                                 isActive ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.055),
                                 in: Capsule()
@@ -709,8 +723,11 @@ struct ExportSheet: View {
                 HStack(spacing: 5) {
                     ForEach(tokens, id: \.self) { tok in
                         Button(tok) {
-                            if filenameTemplate.isEmpty {
+                            let trimmed = filenameTemplate.trimmingCharacters(in: .whitespaces)
+                            if trimmed.isEmpty {
                                 filenameTemplate = tok
+                            } else if trimmed.hasSuffix("_") || trimmed.hasSuffix("-") || trimmed.hasSuffix("/") {
+                                filenameTemplate += tok
                             } else {
                                 filenameTemplate += "_\(tok)"
                             }
@@ -727,12 +744,13 @@ struct ExportSheet: View {
                     }
                 }
 
-                if !filenamePreviews.isEmpty {
+                let previews = filenamePreviews
+                if !previews.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(TroveL10n.t("export.tpl.preview", fallback: "命名预览："))
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
-                        ForEach(Array(filenamePreviews.enumerated()), id: \.offset) { _, preview in
+                        ForEach(Array(previews.enumerated()), id: \.offset) { _, preview in
                             Text("• \(preview)")
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
@@ -749,9 +767,11 @@ struct ExportSheet: View {
 
     private var privacyAndColorCard: some View {
         let anyPrivacy = anyPrivacyScrubEnabled
-        let unscrubbable = unscrubbableBriefs
-        let convertible = convertibleUnscrubbableBriefs
-        let scrubbableCount = scrubbableBriefsCount
+        let blocked = unscrubbableFormats
+        let unscrubbableCount = blocked.values.reduce(0, +)
+        let convertibleCount = blocked.filter { BackgroundExportController.isConvertibleBySwitchingFormat(ext: $0.key) }
+            .values.reduce(0, +)
+        let scrubbableCount = summary.count - unscrubbableCount
         return AISurfaceCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -784,10 +804,10 @@ struct ExportSheet: View {
                         .font(.caption)
                 }
 
-                if anyPrivacy && !unscrubbable.isEmpty {
+                if anyPrivacy && unscrubbableCount > 0 {
                     unscrubbablePrivacyWarningBanner(
-                        unscrubbableCount: unscrubbable.count,
-                        convertibleCount: convertible.count,
+                        unscrubbableCount: unscrubbableCount,
+                        convertibleCount: convertibleCount,
                         scrubbableCount: scrubbableCount
                     )
                 }
@@ -842,7 +862,7 @@ struct ExportSheet: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                     Button(TroveL10n.t("export.privacy.to_jpeg", fallback: "转为 JPEG")) { format = .jpeg }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bordered)
                         .controlSize(.mini)
                     Button(TroveL10n.t("export.privacy.to_png", fallback: "转为 PNG")) { format = .png }
                         .buttonStyle(.bordered)
@@ -897,14 +917,14 @@ struct ExportSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 AISectionHeader(TroveL10n.t("export.cs.title", fallback: "联系表 PDF 排版"))
 
-                HStack(spacing: 10) {
-                    Text(TroveL10n.t("export.cs.header", fallback: "页眉标题"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 64, alignment: .leading)
+                LabeledContent {
                     TextField(TroveL10n.t("export.cs.header_ph", fallback: "例如：人物样片初选"), text: $contactTitle)
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
+                } label: {
+                    Text(TroveL10n.t("export.cs.header", fallback: "页眉标题"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
 
                 HStack(spacing: 16) {
@@ -962,10 +982,11 @@ struct ExportSheet: View {
     private func contactSheetResultCard(_ url: URL) -> some View {
         AISurfaceCard {
             HStack(spacing: 10) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                let partial = exportController.lastDelivery?.entries.contains { $0.status != .success } ?? false
+                Image(systemName: partial ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(partial ? Color.orange : Color.green)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(TroveL10n.t("export.cs.done", fallback: "联系表 PDF 已生成"))
+                    Text(partial ? TroveL10n.t("delivery.partialResult", fallback: "部分导出") : TroveL10n.t("export.cs.done", fallback: "联系表 PDF 已生成"))
                         .font(.subheadline.weight(.semibold))
                     Text(url.path)
                         .font(.caption2.monospaced())
@@ -982,7 +1003,7 @@ struct ExportSheet: View {
                 Button(TroveL10n.t("common.reveal_finder", fallback: "在 Finder 中显示")) {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .controlSize(.small)
             }
         }
@@ -1027,13 +1048,13 @@ struct ExportSheet: View {
     // MARK: - Result Summary Card
 
     private func resultSummaryCard(_ res: ExportTransformResult) -> some View {
-        let allGood = res.failedCount == 0 && res.exportedCount > 0
+        let allGood = res.failedCount == 0 && res.skippedCount == 0 && res.exportedCount > 0
         return AISurfaceCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Image(systemName: allGood ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(allGood ? Color.green : Color.orange)
-                    Text(TroveL10n.t("export.res.title", fallback: "导出完成"))
+                    Text(allGood ? TroveL10n.t("export.res.title", fallback: "导出完成") : TroveL10n.t("delivery.partialResult", fallback: "部分导出"))
                         .font(.subheadline.weight(.semibold))
                     AIStatusBadge(TroveL10n.f("export.res.ok", fallback: "成功 %d 项", res.exportedCount), style: res.exportedCount > 0 ? .active : .neutral)
                     if res.failedCount > 0 {
@@ -1053,10 +1074,13 @@ struct ExportSheet: View {
                     } label: {
                         Label(TroveL10n.t("common.reveal_finder", fallback: "在 Finder 中显示"), systemImage: "folder")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
 
+                if !res.files.isEmpty {
+                    Text(TroveL10n.f("delivery.files", fallback: "%d 个文件", res.files.count)).font(.caption)
+                }
                 if !res.items.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(res.items.prefix(5)) { item in
@@ -1111,7 +1135,10 @@ struct ExportSheet: View {
 
     private var footerBar: some View {
         HStack(spacing: 10) {
-            if isExporting {
+            if exportController.checkingDelivery {
+                ProgressView().controlSize(.small)
+                Text(TroveL10n.t("delivery.active", fallback: "提取并检查来源…")).font(.caption)
+            } else if isExporting {
                 ProgressView(
                     value: exportTotalCount > 0 ? Double(exportDoneCount) / Double(exportTotalCount) : 0
                 )
@@ -1122,17 +1149,31 @@ struct ExportSheet: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+            } else if let receipt = exportController.lastDelivery {
+                Text(TroveL10n.f("delivery.done", fallback: "已完成 %d 项，未完成 %d 项", receipt.entries.filter { $0.status == .success }.count, receipt.entries.filter { $0.status != .success }.count))
+                    .font(.caption).lineLimit(1)
+                Button(TroveL10n.t("delivery.receipt", fallback: "查看逐项结果")) {
+                    dismiss()
+                    appState.workbench.panel = .tasks
+                }.controlSize(.small)
+                if receipt.needsAttention {
+                    Button(TroveL10n.t("delivery.retry", fallback: "重试未完成项")) { appState.retryDelivery(receipt) }.controlSize(.small)
+                }
             } else if mode == .files, let res = exportResult {
                 Text(TroveL10n.f("export.footer.saved_to", fallback: "已输出至 %@", URL(fileURLWithPath: res.outDir).lastPathComponent))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+            } else if mode == .files && !targetItemIds.isEmpty {
+                liveOutputSummaryView
             }
 
             Spacer()
 
-            if isExporting {
+            if exportController.checkingDelivery {
+                Button(TroveL10n.t("common.cancel", fallback: "取消")) { exportController.cancelExport() }
+            } else if isExporting {
                 Button(TroveL10n.t("export.footer.cancel", fallback: "取消导出"), role: .destructive) {
                     exportController.cancelExport()
                 }
@@ -1150,7 +1191,7 @@ struct ExportSheet: View {
                     .buttonStyle(.bordered)
                 }
 
-                Button(TroveL10n.f("export.footer.start", fallback: "开始导出 (%d)", targetItemIds.count)) {
+                Button(TroveL10n.f("delivery.preview", fallback: "预检并导出 (%d)", targetItemIds.count)) {
                     runProFileExport()
                 }
                 .buttonStyle(.borderedProminent)
@@ -1167,6 +1208,79 @@ struct ExportSheet: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+    }
+
+    // MARK: - Live Output Summary (I8)
+
+    @ViewBuilder
+    private var liveOutputSummaryView: some View {
+        let convertibleCount = summary.formats.filter { BackgroundExportController.transcodeConvertibleImageExts.contains($0.key) }
+            .values.reduce(0, +)
+        let passthroughCount = max(0, summary.count - convertibleCount)
+        let isTranscoding = (format != .original) || resizeEnabled || anyPrivacyScrubEnabled || (colorProfile != .preserve)
+        let formatBadge: String = {
+            if format == .original {
+                return resizeEnabled ? TroveL10n.t("export.live.orig_resized", fallback: "原格式缩图") : TroveL10n.t("export.fmt.original", fallback: "原图直出")
+            }
+            if let maxPx = resolvedMaxSize {
+                return "\(format.shortLabel) ≤\(maxPx)px"
+            }
+            return format.shortLabel
+        }()
+        let privacyParts: [String] = [
+            stripEXIF ? "EXIF" : nil,
+            stripGPS ? "GPS" : nil,
+            stripAIPrompt ? "AI" : nil,
+        ].compactMap { $0 }
+
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                if isTranscoding && passthroughCount > 0 {
+                    Image(systemName: "info.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                    Text(
+                        TroveL10n.f(
+                            "export.live.mixed_breakdown",
+                            fallback: "%1$lld 项转码 (%2$@) · %3$lld 项非图片原样拷贝",
+                            convertibleCount,
+                            formatBadge,
+                            passthroughCount
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                } else {
+                    Text(
+                        TroveL10n.f(
+                            "export.live.uniform_breakdown",
+                            fallback: "%1$lld 项 · %2$@ · %3$@",
+                            targetItemIds.count,
+                            formatBadge,
+                            colorProfile.label
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                }
+            }
+            if !privacyParts.isEmpty {
+                Text(
+                    TroveL10n.f(
+                        "export.live.privacy_scrub",
+                        fallback: "导出时清除：%@",
+                        privacyParts.joined(separator: " / ")
+                    )
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+        }
     }
 
     // MARK: - Helpers
@@ -1257,93 +1371,6 @@ struct ExportSheet: View {
         )
     }
 
-    private func resolvedOutputExtension(forOriginalExt origExt: String) -> String {
-        let low = origExt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        switch format {
-        case .original: return low
-        case .jpeg: return Self.transcodeConvertibleImageExts.contains(low) ? "jpg" : low
-        case .png: return Self.transcodeConvertibleImageExts.contains(low) ? "png" : low
-        case .webp: return Self.transcodeConvertibleImageExts.contains(low) ? "webp" : low
-        case .heic: return Self.transcodeConvertibleImageExts.contains(low) ? "heic" : low
-        }
-    }
-
-    private static func renderFilenameStem(
-        template: String,
-        brief: ItemBrief,
-        exif: ItemExifInfo?,
-        seqIndex: Int
-    ) -> String {
-        BackgroundExportController.renderFilenameStem(
-            template: template,
-            brief: brief,
-            exif: exif,
-            seqIndex: seqIndex
-        )
-    }
-
-    private nonisolated static func sanitizeFolderSegment(_ raw: String) -> String {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        for ch in ["<", ">", ":", "\"", "/", "\\", "|", "?", "*", "\0"] {
-            s = s.replacingOccurrences(of: ch, with: "_")
-        }
-        s = s.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
-        if s.isEmpty || s == "." || s == ".." {
-            return ""
-        }
-        return s
-    }
-
-    /// Builds a full nested folder relative path map (`folderId -> ["Parent", "Child"]`) matching
-    /// Rust `export::build_folder_rel_paths`, walking `folderTree` and falling back to `flatFolders`.
-    private static func buildFolderPathMap(
-        folderTree: [FolderTreeNode],
-        flatFolders: [FlatFolderItem]
-    ) -> [String: [String]] {
-        var map: [String: [String]] = [:]
-
-        func walk(_ nodes: [FolderTreeNode], prefix: [String]) {
-            for node in nodes {
-                let seg = sanitizeFolderSegment(node.name)
-                let segVal = seg.isEmpty ? sanitizeFolderSegment(node.id) : seg
-                let nextPrefix = segVal.isEmpty ? prefix : (prefix + [segVal])
-                if !nextPrefix.isEmpty {
-                    map[node.id] = nextPrefix
-                }
-                if !node.children.isEmpty {
-                    walk(node.children, prefix: nextPrefix)
-                }
-            }
-        }
-        walk(folderTree, prefix: [])
-
-        // Fallback for any folder not present in `folderTree` (reconstruct hierarchy from DFS depth or fsRelDir).
-        var depthStack: [(depth: Int, seg: String)] = []
-        for flat in flatFolders {
-            let seg = sanitizeFolderSegment(flat.name)
-            while let last = depthStack.last, last.depth >= flat.depth {
-                depthStack.removeLast()
-            }
-            if !seg.isEmpty {
-                depthStack.append((flat.depth, seg))
-            }
-            if map[flat.id] == nil {
-                if let rel = flat.fsRelDir, !rel.isEmpty {
-                    let parts = rel.split(separator: "/").map { sanitizeFolderSegment(String($0)) }.filter { !$0.isEmpty }
-                    if !parts.isEmpty {
-                        map[flat.id] = parts
-                        continue
-                    }
-                }
-                let stackPath = depthStack.map(\.seg)
-                if !stackPath.isEmpty {
-                    map[flat.id] = stackPath
-                }
-            }
-        }
-        return map
-    }
-
     private func chooseDestinationDirectory() {
         if let url = TroveFilePanel.chooseDirectory(
             message: TroveL10n.t("export.panel.dest_msg", fallback: "选择用于保存导出素材的目标文件夹"),
@@ -1360,8 +1387,13 @@ struct ExportSheet: View {
     // MARK: - Pro File Export 2.0 & Contact Sheet PDF Delegation (Detached via `exportController`)
 
     private func runProFileExport() {
-        guard let outDir = destinationURL else { return }
-        let params = BackgroundExportController.FileExportParams(
+        guard let params = fileParams else { return }
+        exportController.startFileExport(params: params, appState: appState)
+    }
+
+    private var fileParams: BackgroundExportController.FileExportParams? {
+        guard let outDir = destinationURL, !isCustomSizeInvalid else { return nil }
+        return BackgroundExportController.FileExportParams(
             outDir: outDir,
             targetItemIds: targetItemIds,
             explicitItemIds: explicitItemIds,
@@ -1379,11 +1411,10 @@ struct ExportSheet: View {
             overwriteExisting: overwriteExisting,
             applePhotosVersion: applePhotosVersion
         )
-        exportController.startFileExport(params: params, appState: appState)
     }
 
     private func runContactSheetPDFExport() {
-        guard let lib = appState.libHandle, !targetItemIds.isEmpty else { return }
+        guard appState.libHandle != nil, !targetItemIds.isEmpty else { return }
         let safeTitle = (contactTitle.isEmpty ? appState.libraryName : contactTitle)
             .replacingOccurrences(of: "/", with: "_")
         guard let pdfURL = TroveFilePanel.saveFile(
@@ -1398,52 +1429,12 @@ struct ExportSheet: View {
             return
         }
 
-        var entries: [BackgroundContactSheetEntry] = []
-        for iid in targetItemIds {
-            guard let idx = appState.itemIndex(forItemId: iid),
-                  let brief = lib.itemBrief(itemIdx: idx)
-            else { continue }
-            let rawThumb = lib.thumbPath(itemIdx: idx)
-            let rawOrig = lib.originalPath(itemIdx: idx)
-            let resolvedPath: String? = {
-                if let tp = rawThumb, !tp.isEmpty {
-                    if ApplePhotosURI.isApplePhotosPath(tp) || FileManager.default.fileExists(atPath: tp) {
-                        return tp
-                    }
-                }
-                if let op = rawOrig, !op.isEmpty {
-                    return op
-                }
-                return nil
-            }()
-            guard let path = resolvedPath else { continue }
-            let w = Int((brief.width ?? 0).rounded())
-            let h = Int((brief.height ?? 0).rounded())
-            let dims = (w > 0 && h > 0) ? "\(w)×\(h)" : ""
-            let exif = contactShowExif ? lib.itemExif(itemIdx: idx) : nil
-            let exifSummary = [exif?.camera, exif?.lens, exif?.iso.map { "ISO \(Int($0))" }].compactMap { $0 }.joined(separator: " · ")
-            entries.append(BackgroundContactSheetEntry(
-                id: iid,
-                name: brief.name,
-                path: path,
-                dimsText: dims,
-                star: brief.star ?? 0,
-                exifText: exifSummary
-            ))
-        }
-
-        exportController.startContactSheetPDFExport(
-            entries: entries,
-            pdfURL: pdfURL,
-            pageSize: contactPaper.pageSizePoints,
-            columns: contactColumns,
-            title: contactTitle.isEmpty ? appState.libraryName : contactTitle,
-            showFilename: contactShowFilename,
-            showRatingAndDims: contactShowRatingAndDims,
-            showExif: contactShowExif,
-            explicitItemIds: explicitItemIds,
-            appState: appState
+        let request = DeliveryRequest.PDF(
+            ids: targetItemIds, url: pdfURL, pageSize: contactPaper.pageSizePoints, columns: contactColumns,
+            title: contactTitle.isEmpty ? appState.libraryName : contactTitle, showFilename: contactShowFilename,
+            showRatingAndDims: contactShowRatingAndDims, showExif: contactShowExif
         )
+        exportController.prepareDelivery(.contactSheet(request), appState: appState)
     }
 
     private func revealExportResultInFinder(_ res: ExportTransformResult) {

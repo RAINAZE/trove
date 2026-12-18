@@ -208,7 +208,10 @@ fn parse_mcp_prompt_placeholder(raw: &str) -> Option<(&str, Option<&str>)> {
 }
 
 fn load_ocr_map(lib: &Library) -> HashMap<String, String> {
-    let mut ocr_map = lib.ocr_by_id.clone();
+    let mut ocr_map: HashMap<String, String> = lib
+        .iter_ocr()
+        .map(|(aid, txt)| (aid.to_string(), txt.to_string()))
+        .collect();
     if let Some(ref mtx) = lib.store {
         let store = mtx.lock().unwrap_or_else(|e| e.into_inner());
         let _ = store.stream_asset_ocr(|aid, txt| {
@@ -673,328 +676,43 @@ pub(crate) fn tool_text_search(
         });
     };
 
-    // Helper: append SQLite-pushable substring predicates for `terms` on `col`.
-    // ASCII terms use `instr(lower(col), ?)` (ASCII case-insensitive); case-invariant UTF-8 terms
-    // (e.g. CJK / digits / symbols) use exact `instr(col, ?)`; non-ASCII Latin terms with Unicode
-    // case fall through to exact Rust `.to_lowercase().contains(...)` post-filtering.
-    let push_term_sql = |sql: &mut String, params: &mut Vec<String>, col: &str| {
-        for t in &terms {
-            if t.is_ascii() {
-                sql.push_str(&format!(" AND instr(lower({col}), ?) > 0"));
-                params.push(t.clone());
-            } else if !t.chars().any(|c| c.is_alphabetic() && !c.is_ascii()) {
-                sql.push_str(&format!(" AND instr({col}, ?) > 0"));
-                params.push(t.clone());
+    // Materialize one source at a time. Release the catalog lock before applying
+    // the session's visibility rules, scoring snippets or reading in-memory overlays.
+    use trove_store::TextSource;
+    let source = source_filter.as_deref();
+    if let Some(mtx) = &lib.store {
+        let candidates = |source| {
+            mtx.lock().unwrap_or_else(|e| e.into_inner())
+                .text_candidates(source, &terms)
+                .map_err(|e| e.to_string())
+        };
+        if source.is_none_or(|s| s != "ocr" && s != "payload" && !s.starts_with("payload:")) {
+            for row in candidates(TextSource::Content(source))? {
+                maybe_push(&row.asset_id, row.kind, row.chunk, row.start, row.end, row.lang, &row.text);
             }
         }
-    };
-
-    // Helper: collect FTS5 candidate `asset_id`s when `fts_assets` is active and at least one
-    // query term is `>= 3` chars and case-unambiguous (avoids O(N) full-table SQLite scans while
-    // preserving `< 3`-char CJK fallback and exact Rust substring post-filtering).
-    let fts_eligible_terms: Vec<&str> = terms
-        .iter()
-        .map(String::as_str)
-        .filter(|t| {
-            t.chars().count() >= 3
-                && t.chars()
-                    .all(|c| c.is_ascii() || (!c.is_uppercase() && !c.is_lowercase()))
-        })
-        .collect();
-
-    let fts_body_candidates: Option<Vec<String>> = if !fts_eligible_terms.is_empty() {
-        lib.store.as_ref().and_then(|mtx| {
-            let store = mtx.lock().unwrap_or_else(|e| e.into_inner());
-            if !store.has_fts_index() {
-                return None;
-            }
-            let mut acc: Option<HashSet<String>> = None;
-            for &term in &fts_eligible_terms {
-                match store.fts_search_body_text_ids(term) {
-                    Ok(Some(ids)) => {
-                        let set: HashSet<String> = ids.into_iter().collect();
-                        acc = Some(match acc {
-                            None => set,
-                            Some(prev) => prev.intersection(&set).cloned().collect(),
-                        });
-                        if acc.as_ref().is_some_and(HashSet::is_empty) {
-                            break;
-                        }
-                    }
-                    _ => return None,
-                }
-            }
-            acc.map(|s| s.into_iter().collect())
-        })
-    } else {
-        None
-    };
-
-    const FTS_ID_CHUNK: usize = 400;
-
-    // 1. Chunked `asset_text_content` (FTS5 index-narrowed when >=3-char terms & FTS5 active,
-    //    otherwise SQL-pushed `source_kind` + `instr()` filtering)
-    let want_text_content = source_filter
-        .as_deref()
-        .is_none_or(|s| s != "ocr" && s != "payload" && !s.starts_with("payload:"));
-    if want_text_content {
-        if let Some(ref mtx) = lib.store {
-            let mut rows_buf: Vec<(
-                String,
-                String,
-                i64,
-                Option<f64>,
-                Option<f64>,
-                Option<String>,
-                String,
-            )> = Vec::new();
-            let run_tc_query = |store: &trove_store::Store,
-                                id_slice: Option<&[String]>,
-                                rows_buf: &mut Vec<(
-                                    String,
-                                    String,
-                                    i64,
-                                    Option<f64>,
-                                    Option<f64>,
-                                    Option<String>,
-                                    String,
-                                )>| {
-                let mut sql = String::from(
-                    "SELECT asset_id, source_kind, chunk_index, ts_start_sec, ts_end_sec, lang, text \
-                     FROM asset_text_content WHERE text != ''",
-                );
-                let mut sql_params: Vec<String> = Vec::new();
-                if let Some(ids) = id_slice {
-                    if ids.is_empty() {
-                        return;
-                    }
-                    sql.push_str(" AND asset_id IN (");
-                    for (i, id) in ids.iter().enumerate() {
-                        if i > 0 {
-                            sql.push(',');
-                        }
-                        sql.push('?');
-                        sql_params.push(id.clone());
-                    }
-                    sql.push(')');
-                }
-                if let Some(ref sf) = source_filter {
-                    if sf == "document" {
-                        sql.push_str(
-                            " AND lower(source_kind) IN ('document', 'doc_page', 'body', 'web_text')",
-                        );
-                    } else {
-                        sql.push_str(" AND lower(source_kind) = ?");
-                        sql_params.push(sf.clone());
-                    }
-                }
-                push_term_sql(&mut sql, &mut sql_params, "text");
-
-                if let Ok(mut stmt) = store.conn().prepare(&sql) {
-                    if let Ok(mut rows) =
-                        stmt.query(rusqlite::params_from_iter(sql_params.iter().map(String::as_str)))
-                    {
-                        while let Ok(Some(r)) = rows.next() {
-                            if let (Ok(aid), Ok(sk), Ok(ci), Ok(txt)) = (
-                                r.get::<_, String>(0),
-                                r.get::<_, String>(1),
-                                r.get::<_, i64>(2),
-                                r.get::<_, String>(6),
-                            ) {
-                                rows_buf.push((
-                                    aid,
-                                    sk,
-                                    ci,
-                                    r.get(3).ok().flatten(),
-                                    r.get(4).ok().flatten(),
-                                    r.get(5).ok().flatten(),
-                                    txt,
-                                ));
-                            }
-                        }
-                    }
-                }
-            };
-            {
-                let store = mtx.lock().unwrap_or_else(|e| e.into_inner());
-                match fts_body_candidates.as_deref() {
-                    Some(cands) => {
-                        for chunk in cands.chunks(FTS_ID_CHUNK) {
-                            run_tc_query(&store, Some(chunk), &mut rows_buf);
-                        }
-                    }
-                    None => run_tc_query(&store, None, &mut rows_buf),
-                }
-            }
-            for (aid, sk, ci, ts0, ts1, lang, txt) in rows_buf {
-                maybe_push(&aid, sk, ci, ts0, ts1, lang, &txt);
+        if source.is_none_or(|s| s == "payload" || s.starts_with("payload:")) {
+            let kind = source.and_then(|s| s.strip_prefix("payload:")).map(str::trim)
+                .filter(|s| !s.is_empty());
+            for row in candidates(TextSource::Payload(kind))? {
+                maybe_push(&row.asset_id, format!("payload:{}", row.kind), 0, None, None, None, &row.text);
             }
         }
-    }
-
-    // 2. Virtual asset payloads (`asset_payloads.body_text`, FTS5-narrowed when available)
-    let payload_kind_filter: Option<Option<&str>> = match source_filter.as_deref() {
-        None => Some(None),
-        Some("payload") => Some(None),
-        Some(s) if s.starts_with("payload:") => {
-            let sub = s.trim_start_matches("payload:").trim();
-            if sub.is_empty() {
-                Some(None)
-            } else {
-                Some(Some(sub))
+        if source.is_none_or(|s| s == "ocr") {
+            let mut seen = HashSet::new();
+            for row in candidates(TextSource::Ocr)? {
+                maybe_push(&row.asset_id, row.kind, 0, None, None, None, &row.text);
+                seen.insert(row.asset_id);
+            }
+            for (id, text) in lib.iter_ocr() {
+                if !seen.contains(id) {
+                    maybe_push(id, "ocr".into(), 0, None, None, None, text);
+                }
             }
         }
-        _ => None,
-    };
-    if let Some(pk_want) = payload_kind_filter {
-        if let Some(ref mtx) = lib.store {
-            let mut pay_buf: Vec<(String, String, String)> = Vec::new();
-            let run_pay_query = |store: &trove_store::Store,
-                                 id_slice: Option<&[String]>,
-                                 pay_buf: &mut Vec<(String, String, String)>| {
-                let mut sql = String::from(
-                    "SELECT asset_id, payload_kind, body_text FROM asset_payloads WHERE body_text != ''",
-                );
-                let mut sql_params: Vec<String> = Vec::new();
-                if let Some(ids) = id_slice {
-                    if ids.is_empty() {
-                        return;
-                    }
-                    sql.push_str(" AND asset_id IN (");
-                    for (i, id) in ids.iter().enumerate() {
-                        if i > 0 {
-                            sql.push(',');
-                        }
-                        sql.push('?');
-                        sql_params.push(id.clone());
-                    }
-                    sql.push(')');
-                }
-                if let Some(pk) = pk_want {
-                    sql.push_str(" AND lower(payload_kind) = ?");
-                    sql_params.push(pk.to_string());
-                }
-                push_term_sql(&mut sql, &mut sql_params, "body_text");
-
-                if let Ok(mut stmt) = store.conn().prepare(&sql) {
-                    if let Ok(mut rows) =
-                        stmt.query(rusqlite::params_from_iter(sql_params.iter().map(String::as_str)))
-                    {
-                        while let Ok(Some(r)) = rows.next() {
-                            if let (Ok(aid), Ok(pk), Ok(bt)) = (
-                                r.get::<_, String>(0),
-                                r.get::<_, String>(1),
-                                r.get::<_, String>(2),
-                            ) {
-                                pay_buf.push((aid, pk, bt));
-                            }
-                        }
-                    }
-                }
-            };
-            {
-                let store = mtx.lock().unwrap_or_else(|e| e.into_inner());
-                match fts_body_candidates.as_deref() {
-                    Some(cands) => {
-                        for chunk in cands.chunks(FTS_ID_CHUNK) {
-                            run_pay_query(&store, Some(chunk), &mut pay_buf);
-                        }
-                    }
-                    None => run_pay_query(&store, None, &mut pay_buf),
-                }
-            }
-            for (aid, pk, txt) in pay_buf {
-                maybe_push(&aid, format!("payload:{pk}"), 0, None, None, None, &txt);
-            }
-        }
-    }
-
-    // 3. OCR (`asset_ocr` / `lib.ocr_by_id`) — use FTS5 `ocr_text` column narrowing when
-    //    FTS5 is active & >=3-char terms exist, while always honoring in-memory `lib.ocr_by_id`
-    //    overlays and `< 3`-char fallback.
-    if source_filter.as_deref().is_none_or(|s| s == "ocr") {
-        if let Some(ref mtx) = lib.store {
-            let mut ocr_rows: Vec<(String, String)> = Vec::new();
-            let mut seen_ocr_ids: HashSet<String> = HashSet::new();
-            {
-                let store = mtx.lock().unwrap_or_else(|e| e.into_inner());
-                let fts_ocr_cands: Option<Vec<String>> = if !fts_eligible_terms.is_empty()
-                    && store.has_fts_index()
-                {
-                    let match_expr = fts_eligible_terms
-                        .iter()
-                        .map(|t| format!("ocr_text : \"{}\"", t.replace('"', "\"\"")))
-                        .collect::<Vec<_>>()
-                        .join(" AND ");
-                    store
-                        .conn()
-                        .prepare_cached("SELECT asset_id FROM fts_assets WHERE fts_assets MATCH ?1")
-                        .and_then(|mut stmt| {
-                            let res = stmt
-                                .query_map(rusqlite::params![match_expr], |r| r.get::<_, String>(0))?
-                                .collect::<Result<Vec<_>, _>>();
-                            res
-                        })
-                        .ok()
-                } else {
-                    None
-                };
-
-                let run_ocr_query = |id_slice: Option<&[String]>, out: &mut Vec<(String, String)>| {
-                    let mut sql =
-                        String::from("SELECT asset_id, text FROM asset_ocr WHERE text != ''");
-                    let mut sql_params: Vec<String> = Vec::new();
-                    if let Some(ids) = id_slice {
-                        if ids.is_empty() {
-                            return;
-                        }
-                        sql.push_str(" AND asset_id IN (");
-                        for (i, id) in ids.iter().enumerate() {
-                            if i > 0 {
-                                sql.push(',');
-                            }
-                            sql.push('?');
-                            sql_params.push(id.clone());
-                        }
-                        sql.push(')');
-                    }
-                    push_term_sql(&mut sql, &mut sql_params, "text");
-                    if let Ok(mut stmt) = store.conn().prepare(&sql) {
-                        if let Ok(mut rows) = stmt
-                            .query(rusqlite::params_from_iter(sql_params.iter().map(String::as_str)))
-                        {
-                            while let Ok(Some(r)) = rows.next() {
-                                if let (Ok(aid), Ok(txt)) =
-                                    (r.get::<_, String>(0), r.get::<_, String>(1))
-                                {
-                                    out.push((aid, txt));
-                                }
-                            }
-                        }
-                    }
-                };
-                match fts_ocr_cands.as_deref() {
-                    Some(cands) => {
-                        for chunk in cands.chunks(FTS_ID_CHUNK) {
-                            run_ocr_query(Some(chunk), &mut ocr_rows);
-                        }
-                    }
-                    None => run_ocr_query(None, &mut ocr_rows),
-                }
-            }
-            for (aid, txt) in ocr_rows {
-                seen_ocr_ids.insert(aid.clone());
-                maybe_push(&aid, "ocr".into(), 0, None, None, None, &txt);
-            }
-            for (aid, txt) in &lib.ocr_by_id {
-                if !seen_ocr_ids.contains(aid) {
-                    maybe_push(aid, "ocr".into(), 0, None, None, None, txt);
-                }
-            }
-        } else {
-            for (aid, txt) in load_ocr_map(lib) {
-                maybe_push(&aid, "ocr".into(), 0, None, None, None, &txt);
-            }
+    } else if source.is_none_or(|s| s == "ocr") {
+        for (id, text) in load_ocr_map(lib) {
+            maybe_push(&id, "ocr".into(), 0, None, None, None, &text);
         }
     }
 
@@ -1919,6 +1637,7 @@ pub(crate) fn tool_item_get(
         DEFAULT_THUMB_MAX_PX as u64,
     ) as u32;
 
+    let state_dir = sess.effective_state_dir();
     let lib = sess.lib_mut()?;
     let (_, rec) = check_visible_item(lib, iid)?;
     let mut brief = rec.brief_value();
@@ -2043,6 +1762,7 @@ pub(crate) fn tool_item_get(
                 }
             }
         }
+        crate::mcp3::enrich_item_get_v10(lib, &state_dir, rec, obj);
     }
     if include_thumb {
         match load_item_thumbnail_base64(rec, thumb_max_px) {
@@ -2594,7 +2314,11 @@ pub(crate) fn tool_switch_library(
     let use_inplace = probed_inplace || (want_inplace && !is_valid_library_dir(&resolved));
     sess.switch_library(resolved.clone(), use_inplace)?;
 
-    let summary = build_library_summary_value(sess.lib_mut()?);
+    let mut summary = build_library_summary_value(sess.lib_mut()?);
+    let rev = sess.local_rev;
+    if let Some(obj) = summary.as_object_mut() {
+        obj.insert("rev".into(), json!(rev));
+    }
     let matches_running_gui = read_discovery(&state_dir)
         .and_then(|d| d.library_path)
         .filter(|s| !s.trim().is_empty())
@@ -2605,6 +2329,7 @@ pub(crate) fn tool_switch_library(
         "previousPath": previous_path,
         "path": sess.path.to_string_lossy(),
         "mode": sess.library_mode_label(),
+        "rev": rev,
         "name": summary.get("name").cloned().unwrap_or(Value::Null),
         "libraryKind": summary.get("libraryKind").cloned().unwrap_or(Value::Null),
         "libraryId": summary.get("libraryId").cloned().unwrap_or(Value::Null),
@@ -2627,12 +2352,16 @@ pub(crate) fn tool_item_contact_sheet(
             unique_ids.push(id);
         }
     }
-    if unique_ids.is_empty() || unique_ids.len() > MAX_CONTACT_SHEET_ITEMS {
-        return Err(format!(
-            "item_contact_sheet 需要 1..={MAX_CONTACT_SHEET_ITEMS} 个不重复条目 ID（收到 {}）",
-            unique_ids.len()
-        ));
-    }
+
+    let sel_mode_raw = arg_opt_str(args, &["selection_mode", "selectionMode"])
+        .unwrap_or("ordered")
+        .to_ascii_lowercase();
+    let use_dpp_hull = matches!(
+        sel_mode_raw.as_str(),
+        "dpp_convex_hull" | "convex_hull" | "dpp" | "hull"
+    );
+    let max_tiles = arg_u64(args, &["max_tiles", "maxTiles"], MAX_CONTACT_SHEET_ITEMS as u64)
+        .clamp(1, MAX_CONTACT_SHEET_ITEMS as u64) as usize;
 
     let cols_opt = args
         .get("columns")
@@ -2652,13 +2381,79 @@ pub(crate) fn tool_item_contact_sheet(
         }
     };
 
+    let state_dir = sess.effective_state_dir();
     let lib = sess.lib_mut()?;
-    let mut recs: Vec<&ItemRecord> = Vec::with_capacity(unique_ids.len());
-    for iid in &unique_ids {
-        // Strict NO_MCP zero-oracle barrier: identical error for missing & hidden items.
-        let (_, rec) = check_visible_item(lib, iid)?;
-        recs.push(rec);
+
+    let candidate_recs: Vec<&ItemRecord> = if !unique_ids.is_empty() {
+        let cap = if use_dpp_hull { 200 } else { MAX_CONTACT_SHEET_ITEMS };
+        if unique_ids.len() > cap {
+            return Err(format!(
+                "item_contact_sheet 需要 1..={cap} 个不重复条目 ID（收到 {}；超 16 项请传 selection_mode=\"dpp_convex_hull\"）",
+                unique_ids.len()
+            ));
+        }
+        let mut out = Vec::with_capacity(unique_ids.len());
+        for iid in &unique_ids {
+            // Strict NO_MCP zero-oracle barrier: identical error for missing & hidden items.
+            let (_, rec) = check_visible_item(lib, iid)?;
+            out.push(rec);
+        }
+        out
+    } else if use_dpp_hull
+        || arg_opt_str(args, &["folder", "tag", "q", "query"]).is_some()
+    {
+        let folder_raw = arg_opt_str(args, &["folder"]);
+        let folder_id = if let Some(fr) = folder_raw {
+            if lib.folder_nodes.contains_key(fr) {
+                if !lib.is_folder_mcp_visible(fr) {
+                    return Err("目标文件夹不可见或无匹配素材".into());
+                }
+                Some(fr.to_string())
+            } else {
+                let low = fr.to_lowercase();
+                lib.mcp_visible_flat_folders()
+                    .into_iter()
+                    .find(|f| f.name.to_lowercase() == low)
+                    .map(|f| f.id)
+            }
+        } else {
+            None
+        };
+        let (rows, _) = lib.query(&QueryParams {
+            folder: folder_id.as_deref(),
+            tag: arg_opt_str(args, &["tag"]),
+            q: arg_opt_str(args, &["q", "query"]),
+            limit: Some(200),
+            include_deleted: false,
+            mcp_context: true,
+            ..Default::default()
+        });
+        rows.into_iter()
+            .filter(|r| !lib.is_rec_mcp_hidden(r) && !r.is_deleted)
+            .collect()
+    } else {
+        return Err(format!(
+            "item_contact_sheet 需要 1..={MAX_CONTACT_SHEET_ITEMS} 个不重复条目 ID（收到 0）"
+        ));
+    };
+
+    if candidate_recs.is_empty() {
+        return Err("item_contact_sheet 没有可拼板的可见条目".into());
     }
+
+    let candidate_count = candidate_recs.len();
+    let (recs, effective_sel_mode): (Vec<&ItemRecord>, &str) =
+        if use_dpp_hull || candidate_recs.len() > max_tiles {
+            let (idxs, mode_label) = crate::mcp3::select_dpp_convex_hull_indices(
+                lib,
+                &state_dir,
+                &candidate_recs,
+                max_tiles,
+            );
+            (idxs.into_iter().map(|i| candidate_recs[i]).collect(), mode_label)
+        } else {
+            (candidate_recs, "ordered")
+        };
 
     let sheet = render_contact_sheet(&recs, cols_opt, cell_size, prefer_png)?;
     let mapping: Vec<Value> = sheet
@@ -2683,6 +2478,8 @@ pub(crate) fn tool_item_contact_sheet(
 
     let payload = json!({
         "count": mapping.len(),
+        "candidateCount": candidate_count,
+        "selectionMode": effective_sel_mode,
         "columns": sheet.columns,
         "rows": sheet.rows,
         "cellSize": sheet.cell_size,

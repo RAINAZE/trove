@@ -1,0 +1,406 @@
+{
+  "workbench.resumeIdle": {
+    "en": "Restore interrupted background analysis",
+    "zh-Hans": "恢复中断的后台分析"
+  },
+  "workbench.resumeIdleHint": {
+    "en": "Turn on automatic indexing to resume with the current settings. One-time analysis requests are not repeated.",
+    "zh-Hans": "开启自动增量后，按当前设置继续。不会重复之前单独指定的额外分析。"
+  },
+  "workbench.pinBatch": {
+    "en": "Pin Batch",
+    "zh-Hans": "固定本批"
+  },
+  "workbench.unpinBatch": {
+    "en": "Unpin Batch",
+    "zh-Hans": "结束固定"
+  },
+  "workbench.pinBatchHelp": {
+    "en": "Keep current results visible after rating, flagging or filing. Leaving Inbox ends the batch.",
+    "zh-Hans": "评分、标记或归档后，当前结果仍留在本批中。离开收件箱后自动结束固定。"
+  },
+  "workbench.unpinBatchHelp": {
+    "en": "Return to the live Inbox. Processed items will leave this view.",
+    "zh-Hans": "恢复实时收件箱，已处理的素材将从此视图移出。"
+  },
+  "workbench.browse": {
+    "en": "Browse",
+    "zh-Hans": "浏览"
+  },
+  "workbench.organize": {
+    "en": "Organize",
+    "zh-Hans": "整理"
+  },
+  "workbench.review": {
+    "en": "Review",
+    "zh-Hans": "审片"
+  },
+  "workbench.deliver": {
+    "en": "Deliver",
+    "zh-Hans": "交付"
+  },
+  "workbench.workspace": {
+    "en": "Workspace",
+    "zh-Hans": "工作区"
+  },
+  "workbench.panels": {
+    "en": "Lists, tasks & searches",
+    "zh-Hans": "名单、任务与查询"
+  },
+  "workbench.lists": {
+    "en": "Lists",
+    "zh-Hans": "名单"
+  },
+  "workbench.tasks": {
+    "en": "Task history",
+    "zh-Hans": "任务记录"
+  },
+  "workbench.save": {
+    "en": "Save search",
+    "zh-Hans": "保存查询"
+  },
+  "workbench.savedQueries": {
+    "en": "Searches",
+    "zh-Hans": "本机查询"
+  },
+  "workbench.localError": {
+    "en": "Unable to read or save local workspace data.",
+    "zh-Hans": "无法读取或保存本机工作区数据。"
+  },
+  "workbench.invalid": {
+    "en": "The search, library, or target is no longer available. Check its location and access.",
+    "zh-Hans": "查询、素材库或目标已不可用，请检查位置和访问权限。"
+  },
+  "workbench.scope": {
+    "en": "Current scope",
+    "zh-Hans": "当前范围"
+  },
+  "workbench.text": {
+    "en": "Search text",
+    "zh-Hans": "搜索文字"
+  },
+  "workbench.semantic": {
+    "en": "Semantic search, similarity or exclusion",
+    "zh-Hans": "语义检索、相似结果或排除条件"
+  },
+  "workbench.cloud": {
+    "en": "Cloud status",
+    "zh-Hans": "云端状态"
+  },
+  "workbench.export": {
+    "en": "Export selection",
+    "zh-Hans": "导出所选"
+  },
+  "workbench.comfort": {
+    "en": "Larger workspace controls",
+    "zh-Hans": "加大工作区控件"
+  },
+  "workbench.trails": {
+    "en": "Visual trails",
+    "zh-Hans": "视觉路径"
+  },
+  "workbench.inspector": {
+    "en": "Show inspector",
+    "zh-Hans": "显示检查器"
+  },
+  "workbench.tags": {
+    "en": "Tag relationships",
+    "zh-Hans": "标签关系"
+  },
+  "workbench.rename": {
+    "en": "Batch rename",
+    "zh-Hans": "批量重命名"
+  },
+  "workbench.rules": {
+    "en": "Rules & pending changes",
+    "zh-Hans": "规则和待审更改"
+  },
+  "workbench.proposals": {
+    "en": "AI proposals",
+    "zh-Hans": "AI 提案"
+  },
+  "workbench.duplicates": {
+    "en": "Find duplicates",
+    "zh-Hans": "查找重复项"
+  },
+  "workbench.repair": {
+    "en": "Library maintenance",
+    "zh-Hans": "素材库维护"
+  },
+  "workbench.exportShelf": {
+    "en": "Export shelf",
+    "zh-Hans": "导出暂存架"
+  },
+  "workbench.browseActions": {
+    "en": "Search & save",
+    "zh-Hans": "查询与保存"
+  },
+  "workbench.organizeActions": {
+    "en": "Organize assets",
+    "zh-Hans": "整理素材"
+  },
+  "workbench.deliverActions": {
+    "en": "Export from…",
+    "zh-Hans": "选择交付来源"
+  },
+  "workbench.saveHelp": {
+    "en": "Compare a smart folder with the full search or keep an ordered list.",
+    "zh-Hans": "核对智能文件夹、完整查询和固定名单的差异。"
+  },
+  "workbench.name": {
+    "en": "Name",
+    "zh-Hans": "名称"
+  },
+  "workbench.target": {
+    "en": "Save as",
+    "zh-Hans": "保存为"
+  },
+  "workbench.local": {
+    "en": "Local search",
+    "zh-Hans": "本机动态查询"
+  },
+  "workbench.localHelp": {
+    "en": "Repeat the full search in this library on this Mac. Results can change as your library changes.",
+    "zh-Hans": "在此 Mac 上按完整条件重新查询当前库。素材变化后，结果也可能变化。"
+  },
+  "workbench.fixed": {
+    "en": "Fixed list",
+    "zh-Hans": "固定名单"
+  },
+  "workbench.fixedHelp": {
+    "en": "Keep these items in their current order. Missing items retain their place. No files are copied.",
+    "zh-Hans": "按当前顺序记住这些素材。失效项保留原位置，原文件不会被复制。"
+  },
+  "workbench.smart": {
+    "en": "Smart folder",
+    "zh-Hans": "智能文件夹"
+  },
+  "workbench.smartHelp": {
+    "en": "Store supported rules in the library. Check how membership changes before saving.",
+    "zh-Hans": "把支持的条件保存到库内。保存前请核对成员变化。"
+  },
+  "workbench.results": {
+    "en": "Current results",
+    "zh-Hans": "当前结果"
+  },
+  "workbench.fixedOnly": {
+    "en": "This temporary result can only be preserved exactly as a fixed list.",
+    "zh-Hans": "临时结果只能通过固定名单准确保留。"
+  },
+  "workbench.after": {
+    "en": "Smart folder",
+    "zh-Hans": "智能文件夹结果"
+  },
+  "workbench.omit": {
+    "en": "Not included",
+    "zh-Hans": "不保留"
+  },
+  "workbench.accept": {
+    "en": "Save the reduced conditions and accept these differences",
+    "zh-Hans": "我已核对差异，同意仅保存支持的条件"
+  },
+  "workbench.noSmart": {
+    "en": "No compatible conditions. Choose a local search or a fixed list.",
+    "zh-Hans": "没有可直接保存的条件，请选用本机查询或固定名单。"
+  },
+  "workbench.changed": {
+    "en": "Results changed or could not be verified. Reopen to compare again.",
+    "zh-Hans": "结果已变化或无法核对，请重新打开后再比较。"
+  },
+  "workbench.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "workbench.confirm": {
+    "en": "Save",
+    "zh-Hans": "保存"
+  },
+  "workbench.saved": {
+    "en": "Saved on this Mac",
+    "zh-Hans": "已保存到此 Mac"
+  },
+  "workbench.unavailable": {
+    "en": "Unavailable or locked",
+    "zh-Hans": "已失效或已锁定"
+  },
+  "workbench.close": {
+    "en": "Done",
+    "zh-Hans": "完成"
+  },
+  "workbench.forgetPrompt": {
+    "en": "Remove this local record? Your assets and exported files will remain.",
+    "zh-Hans": "移除此条本机记录？素材和已导出文件都会保留。"
+  },
+  "workbench.forget": {
+    "en": "Remove record",
+    "zh-Hans": "移除记录"
+  },
+  "workbench.addSelection": {
+    "en": "Save selection",
+    "zh-Hans": "保存所选"
+  },
+  "workbench.addShelf": {
+    "en": "Save shelf",
+    "zh-Hans": "保存暂存架"
+  },
+  "workbench.atSave": {
+    "en": "Results when saved",
+    "zh-Hans": "保存时的结果"
+  },
+  "workbench.run": {
+    "en": "Run again",
+    "zh-Hans": "重新查询"
+  },
+  "workbench.freeze": {
+    "en": "Keep original list",
+    "zh-Hans": "固定原名单"
+  },
+  "workbench.total": {
+    "en": "Total",
+    "zh-Hans": "总计"
+  },
+  "workbench.attention": {
+    "en": "Needs attention",
+    "zh-Hans": "需处理"
+  },
+  "workbench.retry": {
+    "en": "Retry unresolved",
+    "zh-Hans": "重试未完成项"
+  },
+  "workbench.retryOne": {
+    "en": "Retry",
+    "zh-Hans": "重试"
+  },
+  "workbench.reveal": {
+    "en": "Show in Finder",
+    "zh-Hans": "在访达中显示"
+  },
+  "workbench.open": {
+    "en": "Open",
+    "zh-Hans": "打开"
+  },
+  "workbench.retention": {
+    "en": "Completed records are kept for 90 days. Unresolved records remain until you remove them.",
+    "zh-Hans": "已完成的记录保留 90 天。需处理的记录保留至手动移除。"
+  },
+  "workbench.listsEmpty": {
+    "en": "Save a selection, shelf or search result to start a list.",
+    "zh-Hans": "保存所选素材、暂存架或查询结果即可建立名单。"
+  },
+  "workbench.tasksEmpty": {
+    "en": "Import, rule and export results will appear here.",
+    "zh-Hans": "导入、规则和导出结果会显示在这里。"
+  },
+  "workbench.savedQueriesEmpty": {
+    "en": "Choose Local search when saving a search to find it here.",
+    "zh-Hans": "保存时选择“本机动态查询”即可在此重新打开。"
+  },
+  "workbench.pending": {
+    "en": "Pending",
+    "zh-Hans": "等待中"
+  },
+  "workbench.running": {
+    "en": "Running",
+    "zh-Hans": "进行中"
+  },
+  "workbench.success": {
+    "en": "Done",
+    "zh-Hans": "成功"
+  },
+  "workbench.duplicate": {
+    "en": "Duplicate",
+    "zh-Hans": "重复"
+  },
+  "workbench.skipped": {
+    "en": "Skipped",
+    "zh-Hans": "已跳过"
+  },
+  "workbench.needsReview": {
+    "en": "Check",
+    "zh-Hans": "待核对"
+  },
+  "workbench.missing": {
+    "en": "Missing",
+    "zh-Hans": "缺失"
+  },
+  "workbench.failed": {
+    "en": "Failed",
+    "zh-Hans": "失败"
+  },
+  "workbench.cancelled": {
+    "en": "Cancelled",
+    "zh-Hans": "已取消"
+  },
+  "workbench.interrupted": {
+    "en": "Interrupted",
+    "zh-Hans": "已中断"
+  },
+  "workbench.ingest": {
+    "en": "Import",
+    "zh-Hans": "导入素材"
+  },
+  "workbench.self": {
+    "en": "Inside or overlapping this library",
+    "zh-Hans": "与当前素材库路径重叠"
+  },
+  "workbench.external": {
+    "en": "Open this library separately.",
+    "zh-Hans": "请单独打开这个素材库。"
+  },
+  "workbench.emptyFolder": {
+    "en": "No files were found.",
+    "zh-Hans": "未发现可导入文件。"
+  },
+  "workbench.exportList": {
+    "en": "Export list",
+    "zh-Hans": "导出名单"
+  },
+  "workbench.appendSelection": {
+    "en": "Append selection",
+    "zh-Hans": "追加所选"
+  },
+  "workbench.moveUp": {
+    "en": "Move up",
+    "zh-Hans": "上移"
+  },
+  "workbench.moveDown": {
+    "en": "Move down",
+    "zh-Hans": "下移"
+  },
+  "workbench.removeAsset": {
+    "en": "Remove from this list",
+    "zh-Hans": "从此名单移除"
+  },
+  "workbench.inboxHelp": {
+    "en": "Inbox only includes unfiled, unrated and unflagged assets. Open locates the item in its library.",
+    "zh-Hans": "收件箱只显示未归类、未评分且未标记的素材。选择“打开”可在库中定位。"
+  },
+  "workbench.watch": {
+    "en": "Watched folder",
+    "zh-Hans": "监控目录导入"
+  },
+  "workbench.capture": {
+    "en": "Web capture",
+    "zh-Hans": "网页采集"
+  },
+  "workbench.more": {
+    "en": "Workspace options",
+    "zh-Hans": "工作区选项"
+  },
+  "workbench.noReceipt": {
+    "en": "Change not confirmed. Check the item before retrying.",
+    "zh-Hans": "更改未获确认，重试前请核对素材。"
+  },
+  "workbench.unchanged": {
+    "en": "Unchanged",
+    "zh-Hans": "未变化"
+  },
+  "workbench.renamePartial": {
+    "en": "Renamed items. Check the remaining entries in Task history.",
+    "zh-Hans": "部分重命名未完成，请在任务记录中核对。已完成"
+  },
+  "workbench.changes": {
+    "en": "Changes at last run",
+    "zh-Hans": "最近一次查询的变化"
+  }
+}

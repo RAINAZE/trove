@@ -9,12 +9,12 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use trove_conditions::EvalItem;
 use trove_types::{
     classify_ext_v3, pack_domain_repr, pack_grammar_compound, trait_bits, unpack_domain_repr,
     unpack_grammar_compound, value_to_rgb, AssetDomain, AssetRepresentation, AssetSubtype,
-    CardGrammar, CompoundKind,
+    AssetTraitsExt, CardGrammar, CompoundKind, ExtClassificationV3,
 };
 
 use crate::asset::image_dims_stdlib;
@@ -83,8 +83,40 @@ fn dyn_slot_coords(dyn_idx: u32) -> Option<(usize, usize)> {
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct InternedStr(u32);
 
+/// Facts shared by all cards of a format. The interned ID is already stored
+/// on each item, so the wall needs no additional per-record cache.
+#[derive(Clone, Copy)]
+pub(crate) struct CardFormat {
+    pub code: u16,
+    pub media_kind: u8,
+    pub has_alpha: bool,
+    raw: bool,
+    defaults: ExtClassificationV3,
+}
+
+impl CardFormat {
+    fn classify(ext: &str) -> Self {
+        Self {
+            code: trove_types::ext_code_lower(ext),
+            // TGA uses the image canvas even in libraries where it is unclassified.
+            media_kind: if ext == "tga" { 0 } else { trove_types::media_kind_code_lower(ext) },
+            has_alpha: matches!(ext, "png" | "heic" | "heif" | "avif" | "ico" | "tif" | "tiff" |
+                "tga" | "webp" | "gif" | "svg" | "psd"),
+            raw: trove_types::format_key_lower(ext) == "raw",
+            defaults: classify_ext_v3(ext),
+        }
+    }
+}
+
 impl InternedStr {
     pub const EMPTY: Self = Self(0);
+
+    #[inline]
+    pub(crate) fn card_format(self) -> CardFormat {
+        static FORMATS: LazyLock<[CardFormat; BUILTIN_INTERNED_EXTS.len()]> =
+            LazyLock::new(|| std::array::from_fn(|i| CardFormat::classify(BUILTIN_INTERNED_EXTS[i])));
+        FORMATS.get(self.0 as usize).copied().unwrap_or_else(|| CardFormat::classify(self.as_str()))
+    }
 
     #[inline]
     fn match_builtin(s: &str) -> Option<u32> {
@@ -671,6 +703,9 @@ pub struct DomainMetaSummary {
     pub video_bookmark_count: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_start_timecode: Option<String>,
+    /// Schema v4 `assets.traits_ext` 64-bit extension bitmask (0 heap bytes when unused).
+    #[serde(default)]
+    pub traits_ext: u64,
 }
 
 #[derive(Default)]
@@ -802,6 +837,7 @@ impl DomainMetaSummary {
             video_flags: hot.video_flags,
             video_bookmark_count: 0,
             video_start_timecode: hot.video_start_timecode,
+            traits_ext: 0,
         };
         if s.font_family.is_none()
             && s.font_subfamily.is_none()
@@ -827,6 +863,7 @@ impl DomainMetaSummary {
             && s.video_flags == 0
             && s.video_bookmark_count == 0
             && s.video_start_timecode.is_none()
+            && s.traits_ext == 0
         {
             None
         } else {
@@ -1322,6 +1359,9 @@ pub struct ItemRecord {
     pub(crate) brief_json_cache: OnceLock<Box<Box<str>>>,
 }
 
+// Compile-time redline: `ItemRecord` MUST stay strictly 424 bytes so 500k records remain <= 212 MiB.
+const _: () = assert!(std::mem::size_of::<ItemRecord>() == 424);
+
 impl ItemRecord {
     /// Zero-heap-allocation placeholder used to pre-allocate disjoint `&mut [ItemRecord]`
     /// slices for safe parallel cold-load filling without doubling peak RSS.
@@ -1395,6 +1435,7 @@ impl ItemRecord {
         self.bundle_policy = v3.bundle_policy;
         self.media_flags |= (v3.traits & 0xFFFF_FFFF) as u32;
         self.traits_hi |= (v3.traits >> 32) as u32;
+        self.brief_json_cache = OnceLock::new();
     }
 
     /// Resolve effective `(domain, representation, subtype, card_grammar, compound_kind)`.
@@ -1410,23 +1451,42 @@ impl ItemRecord {
         CardGrammar,
         CompoundKind,
     ) {
-        let (dom, repr) = unpack_domain_repr(self.domain_repr);
-        let (gram, ck) = unpack_grammar_compound(self.grammar_compound);
-        if dom != AssetDomain::Unknown {
-            return (dom, repr, AssetSubtype::from_u8(self.subtype), gram, ck);
+        let (cls, kind) = self.resolve_classification(|| classify_ext_v3(self.ext_lower.as_str()));
+        (cls.domain, cls.representation, cls.subtype, cls.card_grammar, kind)
+    }
+
+    #[inline]
+    fn resolve_classification(&self, defaults: impl FnOnce() -> ExtClassificationV3) -> (ExtClassificationV3, CompoundKind) {
+        let (domain, representation) = unpack_domain_repr(self.domain_repr);
+        let (card_grammar, kind) = unpack_grammar_compound(self.grammar_compound);
+        if domain != AssetDomain::Unknown {
+            return (ExtClassificationV3 {
+                domain, representation, card_grammar,
+                subtype: AssetSubtype::from_u8(self.subtype),
+                default_traits: 0,
+            }, kind);
         }
-        let cls = classify_ext_v3(self.ext_lower.as_str());
-        let eff_repr = if repr != AssetRepresentation::Atomic {
-            repr
-        } else {
-            cls.representation
-        };
-        let eff_gram = if gram != CardGrammar::VisualCanvas {
-            gram
-        } else {
-            cls.card_grammar
-        };
-        (cls.domain, eff_repr, cls.subtype, eff_gram, ck)
+        let mut cls = defaults();
+        if representation != AssetRepresentation::Atomic {
+            cls.representation = representation;
+        }
+        if card_grammar != CardGrammar::VisualCanvas {
+            cls.card_grammar = card_grammar;
+        }
+        (cls, kind)
+    }
+
+    /// Resolve schema overrides, format defaults and per-asset flags together.
+    #[inline]
+    pub(crate) fn card_traits(&self, format: CardFormat) -> (u8, u8, u64, bool) {
+        let (cls, kind) = self.resolve_classification(|| format.defaults);
+        let traits = self.traits_for(cls, self.media_flags_for(format.raw));
+        (
+            pack_domain_repr(cls.domain, cls.representation),
+            pack_grammar_compound(cls.card_grammar, kind),
+            traits,
+            self.has_no_file() && cls.representation != AssetRepresentation::Virtual,
+        )
     }
 
     #[inline]
@@ -1471,20 +1531,75 @@ impl ItemRecord {
         self.effective_representation() == AssetRepresentation::Virtual
     }
 
+    /// True iff this record represents a file-backed asset whose original file is missing.
+    /// Virtual/inline assets (`AssetRepresentation::Virtual`) never have an on-disk original file
+    /// and therefore MUST NEVER be flagged as missing.
+    #[inline]
+    pub fn is_missing(&self) -> bool {
+        self.has_no_file() && !self.is_virtual()
+    }
+
+    #[inline]
+    fn has_no_file(&self) -> bool {
+        self.original.is_none() && !self.ext.is_empty()
+    }
+
     /// Full effective 64-bit `AssetTraits` mask (low 32 bits match `effective_media_flags()`).
     #[inline]
     pub fn effective_traits(&self) -> u64 {
-        let mut t = (self.effective_media_flags() as u64) | ((self.traits_hi as u64) << 32);
-        if (self.domain_repr & 0x0F) == 0 {
-            t |= classify_ext_v3(self.ext_lower.as_str()).default_traits;
-        }
-        if self.compound_count > 1 || self.effective_representation() == AssetRepresentation::Compound {
+        let (cls, _) = self.resolve_classification(|| classify_ext_v3(self.ext_lower.as_str()));
+        self.traits_for(cls, self.effective_media_flags())
+    }
+
+    #[inline]
+    fn traits_for(&self, cls: ExtClassificationV3, flags: u32) -> u64 {
+        let mut t = u64::from(flags) | (u64::from(self.traits_hi) << 32) | cls.default_traits;
+        if self.compound_count > 1 || cls.representation == AssetRepresentation::Compound {
             t |= trait_bits::IS_COMPOUND;
         }
-        if self.effective_representation() == AssetRepresentation::Virtual {
+        if cls.representation == AssetRepresentation::Virtual {
             t |= trait_bits::IS_VIRTUAL;
         }
         t
+    }
+
+    /// Sparse Schema v4 extension traits (`AssetTraitsExt`, 64 extra bits, 0 bytes on `ItemRecord`).
+    #[inline]
+    pub fn effective_traits_ext(&self) -> AssetTraitsExt {
+        AssetTraitsExt::new(self.domain_meta.as_deref().map_or(0, |d| d.traits_ext))
+    }
+
+    #[inline]
+    pub fn has_trait_ext(&self, mask: u64) -> bool {
+        self.effective_traits_ext().contains(mask)
+    }
+
+    /// Set Schema v4 extension traits without allocating `DomainMetaSummary` when `ext` is empty.
+    #[inline]
+    pub fn set_traits_ext(&mut self, ext: AssetTraitsExt) {
+        if let Some(ref mut dm) = self.domain_meta {
+            dm.traits_ext = ext.bits();
+        } else if !ext.is_empty() {
+            let mut dm = DomainMetaSummary::default();
+            dm.traits_ext = ext.bits();
+            self.domain_meta = Some(Box::new(dm));
+        }
+    }
+
+    #[inline]
+    pub fn add_trait_ext(&mut self, mask: u64) {
+        if mask == 0 {
+            return;
+        }
+        let cur = self.effective_traits_ext();
+        self.set_traits_ext(cur.with(mask));
+    }
+
+    #[inline]
+    pub fn remove_trait_ext(&mut self, mask: u64) {
+        if let Some(ref mut dm) = self.domain_meta {
+            dm.traits_ext &= !mask;
+        }
     }
 
     #[inline]
@@ -1505,11 +1620,16 @@ impl ItemRecord {
 
     #[inline]
     pub fn effective_media_flags(&self) -> u32 {
+        self.media_flags_for(trove_types::format_key_lower(self.ext_lower.as_str()) == "raw")
+    }
+
+    #[inline]
+    fn media_flags_for(&self, raw: bool) -> u32 {
         let mut f = self.media_flags;
         if self.frame_count > 1 {
             f |= MEDIA_FLAG_ANIMATED;
         }
-        if trove_types::format_key_lower(self.ext_lower.as_str()) == "raw" {
+        if raw {
             f |= MEDIA_FLAG_RAW;
         }
         if let Some(ref ex) = self.exif {
@@ -1655,7 +1775,9 @@ impl ItemRecord {
         self.brief_json_cache
             .get_or_init(|| {
                 let pal = self.first_palette_color.map(|c| vec![c[0], c[1], c[2]]);
-                let missing = !self.ext.is_empty() && self.original.is_none();
+                let missing = self.is_missing();
+                let (dom, repr, _sub, _gram, ckind) = self.effective_taxonomy();
+                let traits_bits = self.effective_traits();
                 let path_s = self
                     .original
                     .as_ref()
@@ -1700,6 +1822,11 @@ impl ItemRecord {
                     missing,
                     path: path_s,
                     dir: dir_s,
+                    domain: dom.key(),
+                    representation: repr.key(),
+                    compound_kind: (ckind != CompoundKind::None).then(|| ckind.key()),
+                    member_count: self.compound_count,
+                    traits_bits,
                 };
                 let s = serde_json::to_string(&obj).unwrap_or_else(|_| "{}".into());
                 Box::new(s.into_boxed_str())
@@ -2123,6 +2250,16 @@ fn is_zero_u8(v: &u8) -> bool {
     *v == 0
 }
 
+#[inline]
+fn is_zero_u16(v: &u16) -> bool {
+    *v == 0
+}
+
+#[inline]
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
 #[derive(Serialize)]
 struct BriefPayload<'a> {
     id: &'a str,
@@ -2154,6 +2291,14 @@ struct BriefPayload<'a> {
     missing: bool,
     path: Option<String>,
     dir: Option<String>,
+    domain: &'static str,
+    representation: &'static str,
+    #[serde(rename = "compoundKind", skip_serializing_if = "Option::is_none")]
+    compound_kind: Option<&'static str>,
+    #[serde(rename = "memberCount", skip_serializing_if = "is_zero_u16")]
+    member_count: u16,
+    #[serde(rename = "traitsBits", skip_serializing_if = "is_zero_u64")]
+    traits_bits: u64,
 }
 
 impl EvalItem for ItemRecord {
@@ -2231,7 +2376,7 @@ impl EvalItem for ItemRecord {
     }
     fn item_triage(&self) -> u8 { self.triage }
     fn item_is_missing(&self) -> bool {
-        !self.is_virtual() && !self.ext.is_empty() && self.original.is_none()
+        self.is_missing()
     }
     fn item_ai_privacy_blocked(&self) -> bool { self.no_ai_index() }
     fn item_domain(&self) -> u8 { self.effective_domain() as u8 }
@@ -2310,7 +2455,13 @@ pub fn valid_id(s: &str) -> bool {
 }
 
 pub fn resolve_child(parent: &Path, name: &str, names: Option<&HashSet<String>>) -> Option<PathBuf> {
-    if name.is_empty() {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+    {
         return None;
     }
     if let Some(set) = names {
@@ -2538,9 +2689,147 @@ pub fn load_item_raw(lib: &Path, iid: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::ItemRecord;
+    use trove_types::{trait_ext_bits, AssetTraitsExt};
+
+    #[test]
+    fn wall_formats_match_individual_record_fields() {
+        use super::{InternedStr, BUILTIN_INTERNED_EXTS};
+        use trove_types::{pack_domain_repr, AssetDomain, AssetRepresentation, KNOWN_EXT_TABLE};
+
+        for ext in BUILTIN_INTERNED_EXTS.iter().chain(KNOWN_EXT_TABLE).copied().chain(["custom-asset"]) {
+            let mut rec = ItemRecord::placeholder();
+            rec.ext = InternedStr::intern(ext);
+            rec.ext_lower = rec.ext;
+            let format = rec.ext_lower.card_format();
+            assert_eq!(format.code, trove_types::ext_code_lower(ext));
+            let kind = if ext == "tga" { 0 } else { trove_types::media_kind_code_lower(ext) };
+            assert_eq!(format.media_kind, kind);
+            rec.frame_count = 2;
+            rec.traits_hi = 42;
+            for domain in [AssetDomain::Unknown, AssetDomain::Visual2d] {
+                for repr in [AssetRepresentation::Atomic, AssetRepresentation::Virtual, AssetRepresentation::Compound] {
+                    rec.domain_repr = pack_domain_repr(domain, repr);
+                    assert_eq!(
+                        rec.card_traits(format),
+                        (rec.effective_domain_repr(), rec.effective_grammar_compound(), rec.effective_traits(), rec.is_missing()),
+                        "card metadata for {ext}, {domain:?}, {repr:?}",
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn item_record_size_is_frozen_at_424_bytes() {
         assert_eq!(std::mem::size_of::<ItemRecord>(), 424);
+    }
+
+    #[test]
+    fn item_record_traits_ext_hooks_preserve_zero_alloc_when_empty() {
+        let mut rec = ItemRecord::placeholder();
+        assert_eq!(rec.effective_traits_ext(), AssetTraitsExt::EMPTY);
+        assert!(rec.domain_meta.is_none());
+
+        // Setting empty traits_ext must not allocate DomainMetaSummary.
+        rec.set_traits_ext(AssetTraitsExt::EMPTY);
+        assert!(rec.domain_meta.is_none());
+
+        rec.add_trait_ext(trait_ext_bits::C2PA_HARD_BINDING_OK | trait_ext_bits::HAS_SALIENCY_FOCAL);
+        assert!(rec.domain_meta.is_some());
+        assert!(rec.has_trait_ext(trait_ext_bits::C2PA_HARD_BINDING_OK));
+        assert!(rec.has_trait_ext(trait_ext_bits::HAS_SALIENCY_FOCAL));
+        assert!(!rec.has_trait_ext(trait_ext_bits::C2PA_TAMPERED));
+
+        rec.remove_trait_ext(trait_ext_bits::C2PA_HARD_BINDING_OK);
+        assert!(!rec.has_trait_ext(trait_ext_bits::C2PA_HARD_BINDING_OK));
+        assert!(rec.has_trait_ext(trait_ext_bits::HAS_SALIENCY_FOCAL));
+    }
+
+    #[test]
+    fn virtual_inline_asset_is_not_missing_and_brief_json_emits_taxonomy() {
+        use super::{InternedStr};
+        use trove_conditions::EvalItem;
+        use trove_types::{
+            pack_domain_repr, pack_grammar_compound, trait_bits, AssetDomain, AssetRepresentation,
+            CardGrammar, CompoundKind,
+        };
+
+        let inline_repr = AssetRepresentation::from_key("inline").expect("inline alias");
+        assert_eq!(inline_repr, AssetRepresentation::Virtual);
+
+        for (ext, dom, gram) in [
+            ("md", AssetDomain::TextCode, CardGrammar::TypoText),
+            ("json", AssetDomain::CreativeAi, CardGrammar::SwatchAtom),
+        ] {
+            let mut rec = ItemRecord::placeholder();
+            rec.id = format!("V_{ext}");
+            rec.name = format!("Virtual {ext}");
+            rec.ext = InternedStr::intern(ext);
+            rec.ext_lower = InternedStr::intern_lower(ext);
+            rec.original = None;
+            rec.domain_repr = pack_domain_repr(dom, inline_repr);
+            rec.grammar_compound = pack_grammar_compound(gram, CompoundKind::None);
+
+            assert!(rec.is_virtual());
+            assert!(!rec.is_missing(), "virtual .{ext} must not be missing");
+            assert!(!rec.item_is_missing());
+
+            let v: serde_json::Value =
+                serde_json::from_str(rec.brief_json()).expect("valid brief_json");
+            assert_eq!(v["missing"], serde_json::json!(false));
+            assert_eq!(v["representation"], serde_json::json!("virtual"));
+            assert_eq!(v["domain"], serde_json::json!(dom.key()));
+            assert!(v.get("compoundKind").is_none());
+            assert!(v.get("memberCount").is_none());
+            let traits = v["traitsBits"].as_u64().expect("traitsBits present for virtual");
+            assert_ne!(traits & trait_bits::IS_VIRTUAL, 0);
+        }
+
+        // Genuinely missing file-backed atomic asset -> missing == true, representation == "atomic".
+        let mut missing_rec = ItemRecord::placeholder();
+        missing_rec.id = "M_PNG".into();
+        missing_rec.name = "Missing Photo".into();
+        missing_rec.ext = InternedStr::intern("png");
+        missing_rec.ext_lower = InternedStr::intern_lower("png");
+        missing_rec.original = None;
+        missing_rec.domain_repr =
+            pack_domain_repr(AssetDomain::Visual2d, AssetRepresentation::Atomic);
+        assert!(!missing_rec.is_virtual());
+        assert!(missing_rec.is_missing());
+        assert!(missing_rec.item_is_missing());
+        let mv: serde_json::Value =
+            serde_json::from_str(missing_rec.brief_json()).expect("valid brief_json");
+        assert_eq!(mv["missing"], serde_json::json!(true));
+        assert_eq!(mv["representation"], serde_json::json!("atomic"));
+        assert_eq!(mv["domain"], serde_json::json!("visual_2d"));
+
+        // Extensionless atomic record is also not flagged missing.
+        let mut no_ext = ItemRecord::placeholder();
+        no_ext.id = "NO_EXT".into();
+        no_ext.original = None;
+        assert!(!no_ext.is_missing());
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(no_ext.brief_json()).unwrap()["missing"],
+            serde_json::json!(false)
+        );
+
+        // Compound audio stems record includes optional compoundKind + memberCount.
+        let mut comp = ItemRecord::placeholder();
+        comp.id = "C_WAV".into();
+        comp.ext = InternedStr::intern("wav");
+        comp.ext_lower = InternedStr::intern_lower("wav");
+        comp.original = Some(std::path::PathBuf::from("/tmp/stem.wav"));
+        comp.compound_count = 4;
+        comp.domain_repr =
+            pack_domain_repr(AssetDomain::AudioSound, AssetRepresentation::Compound);
+        comp.grammar_compound =
+            pack_grammar_compound(CardGrammar::AudioWaveform, CompoundKind::AudioStems);
+        assert!(!comp.is_missing());
+        let cv: serde_json::Value =
+            serde_json::from_str(comp.brief_json()).expect("valid brief_json");
+        assert_eq!(cv["missing"], serde_json::json!(false));
+        assert_eq!(cv["representation"], serde_json::json!("compound"));
+        assert_eq!(cv["compoundKind"], serde_json::json!("audio_stems"));
+        assert_eq!(cv["memberCount"], serde_json::json!(4));
     }
 }

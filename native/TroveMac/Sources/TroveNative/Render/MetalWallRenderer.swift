@@ -15,6 +15,7 @@ final class MetalWallRenderer {
         let overlayShapePipeline: MTLRenderPipelineState
         let overlayTextPipeline: MTLRenderPipelineState
         let marqueePipeline: MTLRenderPipelineState
+        let zoomCompositePipeline: MTLRenderPipelineState
     }
 
     let device: MTLDevice
@@ -88,6 +89,13 @@ final class MetalWallRenderer {
     private var overlayShapeCapacity: Int = 4096
     private var overlayTextBuffers: [MTLBuffer] = []
     private var overlayTextCapacity: Int = 4096
+    private var zoomCompositeTexture: MTLTexture?
+    private let reusableZoomOffscreenPass: MTLRenderPassDescriptor = {
+        let p = MTLRenderPassDescriptor()
+        p.colorAttachments[0].loadAction = .clear
+        p.colorAttachments[0].storeAction = .store
+        return p
+    }()
 
     private static let srgbLut: [Float] = (0..<256).map { i in
         let c = Float(i) / 255.0
@@ -104,8 +112,6 @@ final class MetalWallRenderer {
     private var scratchOverlayShapes: [OverlayShapeInstance] = []
     private var scratchOverlayTexts: [OverlayTextInstance] = []
     private var scratchEmittedOverrideItems: Set<UInt32> = []
-    private var dedupStamp: [UInt32] = []
-    private var stampGen: UInt32 = 0
 
     // Frame telemetry (populated only when `enableVisualAudit == true`)
     private(set) var lastFrameAudit = FrameVisualAudit()
@@ -158,6 +164,8 @@ final class MetalWallRenderer {
         "troveOverlayTextFragment",
         "troveMarqueeVertex",
         "troveMarqueeFragment",
+        "troveZoomCompositeVertex",
+        "troveZoomCompositeFragment",
     ]
 
     private static let bindlessRequiredShaderFunctions = [
@@ -244,7 +252,8 @@ final class MetalWallRenderer {
         guard let singlePSO = makePSO(vName: "troveCardVertexSingle", fName: "troveCardFragmentSingle", blending: true),
               let shapePSO = makePSO(vName: "troveOverlayShapeVertex", fName: "troveOverlayShapeFragment", blending: true),
               let textPSO = makePSO(vName: "troveOverlayTextVertex", fName: "troveOverlayTextFragment", blending: true),
-              let marqPSO = makePSO(vName: "troveMarqueeVertex", fName: "troveMarqueeFragment", blending: true)
+              let marqPSO = makePSO(vName: "troveMarqueeVertex", fName: "troveMarqueeFragment", blending: true),
+              let zoomCompPSO = makePSO(vName: "troveZoomCompositeVertex", fName: "troveZoomCompositeFragment", blending: true)
         else { return nil }
 
         return PipelineBundle(
@@ -256,7 +265,8 @@ final class MetalWallRenderer {
             singlePipeline: singlePSO,
             overlayShapePipeline: shapePSO,
             overlayTextPipeline: textPSO,
-            marqueePipeline: marqPSO
+            marqueePipeline: marqPSO,
+            zoomCompositePipeline: zoomCompPSO
         )
     }
 
@@ -285,12 +295,12 @@ final class MetalWallRenderer {
         ) else { return nil }
         self.sdrPipelines = sdr
 
-        func makeSampler(lodMax: Float, mip: MTLSamplerMipFilter = .linear) -> MTLSamplerState? {
+        func makeSampler(lodMax: Float, mip: MTLSamplerMipFilter = .linear, maxAnisotropy: Int = 1) -> MTLSamplerState? {
             let sDesc = MTLSamplerDescriptor()
             sDesc.minFilter = .linear
             sDesc.magFilter = .linear
             sDesc.mipFilter = mip
-            sDesc.maxAnisotropy = 1 // Zero cross-tile bleed on extruded atlas borders
+            sDesc.maxAnisotropy = max(1, maxAnisotropy)
             sDesc.sAddressMode = .clampToEdge
             sDesc.tAddressMode = .clampToEdge
             sDesc.lodMinClamp = 0.0
@@ -306,11 +316,13 @@ final class MetalWallRenderer {
         nearestDesc.sAddressMode = .clampToEdge
         nearestDesc.tAddressMode = .clampToEdge
 
-        guard let samp = makeSampler(lodMax: 16.0, mip: .linear),
-              let l0Samp = makeSampler(lodMax: 3.0, mip: .linear),
-              let l1Samp = makeSampler(lodMax: 2.0, mip: .linear),
+        // Standalone L2 textures have no atlas neighbors: 4x anisotropic + full mipmaps eliminates zoom-out moiré!
+        // L0/L1 array atlases strictly keep maxAnisotropy = 1 to guarantee zero cross-tile bleed on extruded borders.
+        guard let samp = makeSampler(lodMax: 16.0, mip: .linear, maxAnisotropy: 4),
+              let l0Samp = makeSampler(lodMax: 3.0, mip: .linear, maxAnisotropy: 1),
+              let l1Samp = makeSampler(lodMax: 2.0, mip: .linear, maxAnisotropy: 1),
               let nSamp = device.makeSamplerState(descriptor: nearestDesc),
-              let tSamp = makeSampler(lodMax: 0.0, mip: .notMipmapped)
+              let tSamp = makeSampler(lodMax: 0.0, mip: .notMipmapped, maxAnisotropy: 1)
         else { return nil }
 
         self.sampler = samp
@@ -637,7 +649,8 @@ final class MetalWallRenderer {
         textureForCard: (TroveCardRectV4, Int) -> CardTextureBinding?
     ) -> (anyFading: Bool, isMicro: Bool) {
         var anyFading = false
-        let revealDuration = 0.045
+        let initialRevealDuration = 0.075
+        let promoteCrossfadeDuration = 0.145
         let desiredBucket = TextureKey.bucket(forDisplayMaxSide: max(rw, rh), backingScale: backingScale)
 
         var uvRect = SIMD4<Float>(0, 0, 1, 1)
@@ -712,8 +725,8 @@ final class MetalWallRenderer {
                 let firstAt = binding.firstLoadedAt
                 if firstAt > 0.0 {
                     let elapsed = nowTime - firstAt
-                    if elapsed < revealDuration {
-                        cardRevealAlpha = Float(max(0.0, min(1.0, elapsed / revealDuration)))
+                    if elapsed < initialRevealDuration {
+                        cardRevealAlpha = MetalWallHostView.smoothstep01(Float(max(0.0, min(1.0, elapsed / initialRevealDuration))))
                         anyFading = true
                     }
                 } else {
@@ -726,8 +739,8 @@ final class MetalWallRenderer {
                 if hasBase && hasHi {
                     if binding.hiLoadedAt > 0.0 {
                         let elapsed = nowTime - binding.hiLoadedAt
-                        if elapsed < revealDuration {
-                            promoteT = Float(max(0.0, min(1.0, elapsed / revealDuration)))
+                        if elapsed < promoteCrossfadeDuration {
+                            promoteT = Float(max(0.0, min(1.0, elapsed / promoteCrossfadeDuration)))
                             anyFading = true
                         } else {
                             promoteT = 1.0
@@ -823,8 +836,10 @@ final class MetalWallRenderer {
         }
 
         let minSide = min(rw, rh)
-        let isMicro = minSide < 48.0 && !isHeroPass
-        let effectiveRadius = isMicro ? min(cornerRadius, minSide * 0.25) : cornerRadius
+        // Aligned at 42.0 pt with Pass 1 shadow zero-crossing (`smoothstep(42.0, 80.0, minSide)`) and smooth rim fade.
+        let isMicro = minSide < 42.0 && !isHeroPass
+        let radiusWeight = MetalWallHostView.smoothstep01((minSide - 20.0) / 44.0)
+        let effectiveRadius = min(cornerRadius * (0.35 + 0.65 * radiusWeight), minSide * 0.28)
 
         let inst = CardInstance(
             rect: SIMD4<Float>(rx, sy, rw, rh),
@@ -886,7 +901,9 @@ final class MetalWallRenderer {
         checkerboardMode: CheckerboardMode,
         showTriageBadge: Bool,
         rectOverrides: [UInt32: SIMD4<Float>]?,
+        screenRectOverrides: [UInt32: SIMD4<Float>]? = nil,
         cardAlphaOverrides: [UInt32: Float]? = nil,
+        focalTopItemIdx: UInt32? = nil,
         skimProgress: (itemIdx: UInt32, progress: Float)?,
         audit: inout FrameVisualAudit,
         textureForCard: (TroveCardRectV4, Int) -> CardTextureBinding?
@@ -894,39 +911,57 @@ final class MetalWallRenderer {
         let startMicro = scratchMicroInstances.count
         let startHero = scratchHeroInstances.count
         let safeScale64 = Double(max(0.20, scale))
-        let hasOverrides = (rectOverrides != nil)
-        let yMargin64: Double = hasOverrides ? 340.0 : 140.0
+        let hasContentOverrides = (rectOverrides != nil)
+        let hasScreenOverrides = (screenRectOverrides != nil)
+        let hasAnyOverrides = hasContentOverrides || hasScreenOverrides
+        let yMargin64: Double = hasAnyOverrides ? 340.0 : 140.0
         // True 64-bit camera-relative projection (`Float(rect.y - scrollY64)`) — zero Float32 16.77M cliff at 500k!
         let anchorContentY64 = overrideAnchorContentY64 ?? Double(anchorContent.y)
         let anchorScreenY64 = Double(anchorScreen.y)
         let scale64 = Double(scale)
         let minContentY64 = anchorContentY64 + (-yMargin64 - anchorScreenY64) / safeScale64
         let maxContentY64 = anchorContentY64 + (Double(vh) + yMargin64 - anchorScreenY64) / safeScale64
-        let scaledRadius = cornerRadius * min(1.35, max(0.65, scale))
         var anyFading = false
-        if hasOverrides {
+        if hasAnyOverrides {
             scratchEmittedOverrideItems.removeAll(keepingCapacity: true)
         }
 
-        layout.forEachVisibleRectV4(minY: minContentY64, maxY: maxContentY64, stamp: &dedupStamp, stampGen: &stampGen) { _, r in
+        // Defer focal anchor card to emit LAST in this layer so it remains visually prominent while morphing across columns.
+        var deferredFocal: (rect: TroveCardRectV4, rx: Float, sy: Float, rw: Float, rh: Float, alpha: Float)? = nil
+
+        layout.forEachVisibleRectV4(minY: minContentY64, maxY: maxContentY64) { _, r in
             if excludedItemIdx == r.item_idx { return }
-            if hasOverrides {
+            if hasAnyOverrides {
                 scratchEmittedOverrideItems.insert(r.item_idx)
             }
-            let overrideRect = rectOverrides?[r.item_idx]
-            let baseX = overrideRect?.x ?? r.x
-            let baseY64 = overrideRect.map { Double($0.y) } ?? r.y
-            let baseW = overrideRect?.z ?? r.w
-            let baseH = overrideRect?.w ?? r.h
-
-            let rx = extraOffsetX + anchorScreen.x + (baseX - anchorContent.x) * scale
-            let sy = Float(anchorScreenY64 + (baseY64 - anchorContentY64) * scale64)
-            let rw = baseW * scale
-            let rh = baseH * scale
-            if hasOverrides && (sy + rh < -140.0 || sy > vh + 140.0) {
+            let rx: Float
+            let sy: Float
+            let rw: Float
+            let rh: Float
+            if let sr = screenRectOverrides?[r.item_idx] {
+                rx = sr.x
+                sy = sr.y
+                rw = sr.z
+                rh = sr.w
+            } else {
+                let overrideRect = rectOverrides?[r.item_idx]
+                let baseX = overrideRect?.x ?? r.x
+                let baseY64 = overrideRect.map { Double($0.y) } ?? r.y
+                let baseW = overrideRect?.z ?? r.w
+                let baseH = overrideRect?.w ?? r.h
+                rx = extraOffsetX + anchorScreen.x + (baseX - anchorContent.x) * scale
+                sy = Float(anchorScreenY64 + (baseY64 - anchorContentY64) * scale64)
+                rw = baseW * scale
+                rh = baseH * scale
+            }
+            if hasAnyOverrides && (sy + rh < -140.0 || sy > vh + 140.0) {
                 return
             }
             let cAlpha = cardAlphaOverrides?[r.item_idx] ?? 1.0
+            if let focalIdx = focalTopItemIdx, r.item_idx == focalIdx {
+                deferredFocal = (r, rx, sy, rw, rh, cAlpha)
+                return
+            }
 
             let res = appendSingleInstance(
                 rect: r,
@@ -943,7 +978,7 @@ final class MetalWallRenderer {
                 hoverProgress: hoverProgress,
                 selectProgress: selectProgress,
                 nowTime: nowTime,
-                cornerRadius: scaledRadius,
+                cornerRadius: cornerRadius,
                 checkerboardMode: checkerboardMode,
                 showTriageBadge: showTriageBadge,
                 skimProgress: skimProgress,
@@ -955,7 +990,47 @@ final class MetalWallRenderer {
             if res.anyFading { anyFading = true }
         }
 
-        if let overrides = rectOverrides {
+        if let sOverrides = screenRectOverrides {
+            for (itemIdx, sr) in sOverrides where !scratchEmittedOverrideItems.contains(itemIdx) {
+                if excludedItemIdx == itemIdx { continue }
+                let rx = sr.x
+                let sy = sr.y
+                let rw = sr.z
+                let rh = sr.w
+                if sy + rh < -140.0 || sy > vh + 140.0 { continue }
+                guard let r = layout.rectV4(for: itemIdx) else { continue }
+                let cAlpha = cardAlphaOverrides?[itemIdx] ?? 1.0
+                if let focalIdx = focalTopItemIdx, itemIdx == focalIdx {
+                    deferredFocal = (r, rx, sy, rw, rh, cAlpha)
+                    continue
+                }
+                let res = appendSingleInstance(
+                    rect: r,
+                    screenX: rx,
+                    screenY: sy,
+                    width: rw,
+                    height: rh,
+                    mode: mode,
+                    gridFitMode: gridFitMode,
+                    backingScale: backingScale,
+                    selected: selected,
+                    primarySelectedIndex: primarySelectedIndex,
+                    hovered: hovered,
+                    hoverProgress: hoverProgress,
+                    selectProgress: selectProgress,
+                    nowTime: nowTime,
+                    cornerRadius: cornerRadius,
+                    checkerboardMode: checkerboardMode,
+                    showTriageBadge: showTriageBadge,
+                    skimProgress: skimProgress,
+                    cardAlpha: cAlpha,
+                    isHeroPass: false,
+                    audit: &audit,
+                    textureForCard: textureForCard
+                )
+                if res.anyFading { anyFading = true }
+            }
+        } else if let overrides = rectOverrides {
             for (itemIdx, ov) in overrides where !scratchEmittedOverrideItems.contains(itemIdx) {
                 if excludedItemIdx == itemIdx { continue }
                 let rx = extraOffsetX + anchorScreen.x + (ov.x - anchorContent.x) * scale
@@ -980,7 +1055,7 @@ final class MetalWallRenderer {
                     hoverProgress: hoverProgress,
                     selectProgress: selectProgress,
                     nowTime: nowTime,
-                    cornerRadius: scaledRadius,
+                    cornerRadius: cornerRadius,
                     checkerboardMode: checkerboardMode,
                     showTriageBadge: showTriageBadge,
                     skimProgress: skimProgress,
@@ -992,10 +1067,194 @@ final class MetalWallRenderer {
                 if res.anyFading { anyFading = true }
             }
         }
+
+        if let f = deferredFocal {
+            let res = appendSingleInstance(
+                rect: f.rect,
+                screenX: f.rx,
+                screenY: f.sy,
+                width: f.rw,
+                height: f.rh,
+                mode: mode,
+                gridFitMode: gridFitMode,
+                backingScale: backingScale,
+                selected: selected,
+                primarySelectedIndex: primarySelectedIndex,
+                hovered: hovered,
+                hoverProgress: hoverProgress,
+                selectProgress: selectProgress,
+                nowTime: nowTime,
+                cornerRadius: cornerRadius,
+                checkerboardMode: checkerboardMode,
+                showTriageBadge: showTriageBadge,
+                skimProgress: skimProgress,
+                cardAlpha: f.alpha,
+                isHeroPass: false,
+                audit: &audit,
+                textureForCard: textureForCard
+            )
+            if res.anyFading { anyFading = true }
+        }
         return (startMicro..<scratchMicroInstances.count, startHero..<scratchHeroInstances.count, anyFading)
     }
 
-    func uploadAndDrawSlices(
+    enum PreparedSliceKind {
+        case microOpaque
+        case microBlend
+        case hero
+    }
+
+    struct PreparedSliceDrawOp {
+        let kind: PreparedSliceKind
+        let range: Range<Int>
+        let alpha: Float
+    }
+
+    struct PreparedTwoLayerZoomDraw {
+        let bottomOps: [PreparedSliceDrawOp]
+        let topOps: [PreparedSliceDrawOp]
+        let instBuf: MTLBuffer?
+        let resBuf: MTLBuffer?
+        let anyFading: Bool
+    }
+
+    func ensureZoomCompositeTexture(width: Int, height: Int, pixelFormat: MTLPixelFormat) -> MTLTexture? {
+        guard width >= 1 && height >= 1 else { return nil }
+        if let cur = zoomCompositeTexture,
+           cur.width == width,
+           cur.height == height,
+           cur.pixelFormat == pixelFormat
+        {
+            return cur
+        }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: pixelFormat,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = .private
+        let created = device.makeTexture(descriptor: desc)
+        zoomCompositeTexture = created
+        return created
+    }
+
+    func releaseZoomCompositeTexture() {
+        zoomCompositeTexture = nil
+    }
+
+    func makeZoomOffscreenRenderPass(texture: MTLTexture, isDark: Bool) -> MTLRenderPassDescriptor {
+        reusableZoomOffscreenPass.colorAttachments[0].texture = texture
+        reusableZoomOffscreenPass.colorAttachments[0].clearColor = Self.linearClearColor(isDark: isDark)
+        return reusableZoomOffscreenPass
+    }
+
+    func clearZoomOffscreenRenderPassAttachment() {
+        reusableZoomOffscreenPass.colorAttachments[0].texture = nil
+    }
+
+    @inline(__always)
+    private static func isOpaqueMicro(_ instance: CardInstance) -> Bool {
+        instance.cornerRadius <= 1.0 && abs(instance.selectT) <= 0.01
+            && ((instance.packedFlags >> CardPackedFlags.alphaDeficitShift) & 255) == 0
+    }
+
+    private func prepareAndUploadSlices(
+        slices: [LayerSliceGroup],
+        bundle: PipelineBundle
+    ) -> (opsBySlice: [[PreparedSliceDrawOp]], instBuf: MTLBuffer?, resBuf: MTLBuffer?) {
+        scratchCombinedInstances.removeAll(keepingCapacity: true)
+        var opsBySlice: [[PreparedSliceDrawOp]] = []
+        opsBySlice.reserveCapacity(slices.count)
+
+        for slice in slices {
+            var ops: [PreparedSliceDrawOp] = []
+            if slice.alpha > 0.002 {
+                if !slice.microRange.isEmpty {
+                    let micro = scratchMicroInstances[slice.microRange]
+                    let start = scratchCombinedInstances.count
+                    if slice.alpha >= 0.998 && bundle.microOpaquePipeline != nil {
+                        for inst in micro where Self.isOpaqueMicro(inst) {
+                            scratchCombinedInstances.append(inst)
+                        }
+                    }
+                    let blendStart = scratchCombinedInstances.count
+                    let opaqueCount = blendStart - start
+                    if opaqueCount > 0 {
+                        ops.append(PreparedSliceDrawOp(kind: .microOpaque, range: start..<blendStart, alpha: slice.alpha))
+                    }
+                    if opaqueCount < micro.count {
+                        if opaqueCount == 0 {
+                            scratchCombinedInstances.append(contentsOf: micro)
+                        } else {
+                            for inst in micro where !Self.isOpaqueMicro(inst) {
+                                scratchCombinedInstances.append(inst)
+                            }
+                        }
+                        ops.append(PreparedSliceDrawOp(kind: .microBlend, range: blendStart..<scratchCombinedInstances.count, alpha: slice.alpha))
+                    }
+                }
+                if !slice.heroRange.isEmpty {
+                    let start = scratchCombinedInstances.count
+                    if slices.count == 1, slice.microRange.isEmpty, slice.heroRange == scratchHeroInstances.indices {
+                        // The whole layer is already in draw order, including for the CPU fallback.
+                        swap(&scratchHeroInstances, &scratchCombinedInstances)
+                    } else {
+                        scratchCombinedInstances.append(contentsOf: scratchHeroInstances[slice.heroRange])
+                    }
+                    ops.append(PreparedSliceDrawOp(kind: .hero, range: start..<scratchCombinedInstances.count, alpha: slice.alpha))
+                }
+            }
+            opsBySlice.append(ops)
+        }
+
+        let totalCount = scratchCombinedInstances.count
+        guard totalCount > 0 else {
+            return (opsBySlice, nil, nil)
+        }
+
+        let bufIdx = activeRingSlot
+        let neededInstBytes = scratchCombinedInstances.count * MemoryLayout<CardInstance>.stride
+        let neededResBytes = scratchResourceIDs.count * MemoryLayout<MTLResourceID>.stride
+        if bundle.instancedPipeline != nil, bundle.microTilePipeline != nil {
+            let neededSlots = max(totalCount, supportsBindless ? scratchResourceIDs.count : 0)
+            if neededSlots > ringCapacity {
+                var nextCap = ringCapacity
+                while nextCap < neededSlots { nextCap *= 2 }
+                allocateRingBuffers(capacity: nextCap)
+            }
+        }
+
+        var uploadedInst: MTLBuffer? = nil
+        var uploadedRes: MTLBuffer? = nil
+        if bundle.instancedPipeline != nil,
+           bundle.microTilePipeline != nil,
+           bufIdx < instanceBuffers.count,
+           instanceBuffers[bufIdx].length >= neededInstBytes
+        {
+            let ib = instanceBuffers[bufIdx]
+            _ = scratchCombinedInstances.withUnsafeBytes { raw in
+                memcpy(ib.contents(), raw.baseAddress!, raw.count)
+            }
+            uploadedInst = ib
+            if supportsBindless,
+               bufIdx < resourceIDBuffers.count,
+               resourceIDBuffers[bufIdx].length >= neededResBytes
+            {
+                let rb = resourceIDBuffers[bufIdx]
+                if !scratchResourceIDs.isEmpty {
+                    _ = scratchResourceIDs.withUnsafeBytes { raw in
+                        memcpy(rb.contents(), raw.baseAddress!, raw.count)
+                    }
+                }
+                uploadedRes = rb
+            }
+        }
+        return (opsBySlice, uploadedInst, uploadedRes)
+    }
+
+    func drawPreparedSliceOps(
         encoder: MTLRenderCommandEncoder,
         viewportSize: CGSize,
         backingScale: CGFloat,
@@ -1003,7 +1262,9 @@ final class MetalWallRenderer {
         accentLinear accentVec: SIMD4<Float>,
         l0ArrayTexture: MTLTexture?,
         l1ArrayTexture: MTLTexture?,
-        slices: [LayerSliceGroup],
+        drawOps: [PreparedSliceDrawOp],
+        instBuf: MTLBuffer?,
+        resBuf: MTLBuffer?,
         marqueeViewportRect: CGRect?,
         isMultiSelect: Bool = false
     ) {
@@ -1022,92 +1283,18 @@ final class MetalWallRenderer {
             Float(selFlags)
         )
 
-        enum SliceKind {
-            case microOpaque
-            case microBlend
-            case hero
-        }
-
-        scratchCombinedInstances.removeAll(keepingCapacity: true)
-        var drawOps: [(kind: SliceKind, range: Range<Int>, alpha: Float)] = []
-        drawOps.reserveCapacity(slices.count * 3)
-
-        for slice in slices where slice.alpha > 0.002 {
-            if !slice.microRange.isEmpty {
-                // Separate opaque zero-radius / dense macro tiles (Early-Z, no blend!) from rounded/selected/fading micro tiles
-                let sliceOpaque = slice.alpha >= 0.998
-                var opaqueCount = 0
-                if sliceOpaque && bundle.microOpaquePipeline != nil {
-                    let startOp = scratchCombinedInstances.count
-                    for idx in slice.microRange {
-                        let inst = scratchMicroInstances[idx]
-                        let hasAlphaDeficit = ((inst.packedFlags >> CardPackedFlags.alphaDeficitShift) & 255) != 0
-                        if inst.cornerRadius <= 1.0 && abs(inst.selectT) <= 0.01 && !hasAlphaDeficit {
-                            scratchCombinedInstances.append(inst)
-                            opaqueCount += 1
-                        }
-                    }
-                    if opaqueCount > 0 {
-                        drawOps.append((.microOpaque, startOp..<scratchCombinedInstances.count, slice.alpha))
-                    }
-                    let startBl = scratchCombinedInstances.count
-                    for idx in slice.microRange {
-                        let inst = scratchMicroInstances[idx]
-                        let hasAlphaDeficit = ((inst.packedFlags >> CardPackedFlags.alphaDeficitShift) & 255) != 0
-                        if !(inst.cornerRadius <= 1.0 && abs(inst.selectT) <= 0.01 && !hasAlphaDeficit) {
-                            scratchCombinedInstances.append(inst)
-                        }
-                    }
-                    if scratchCombinedInstances.count > startBl {
-                        drawOps.append((.microBlend, startBl..<scratchCombinedInstances.count, slice.alpha))
-                    }
-                } else {
-                    let start = scratchCombinedInstances.count
-                    scratchCombinedInstances.append(contentsOf: scratchMicroInstances[slice.microRange])
-                    drawOps.append((.microBlend, start..<scratchCombinedInstances.count, slice.alpha))
-                }
-            }
-            if !slice.heroRange.isEmpty {
-                let start = scratchCombinedInstances.count
-                scratchCombinedInstances.append(contentsOf: scratchHeroInstances[slice.heroRange])
-                drawOps.append((.hero, start..<scratchCombinedInstances.count, slice.alpha))
-            }
-        }
-
-        let totalCount = scratchCombinedInstances.count
         let l0Tex = l0ArrayTexture ?? fallbackArrayTexture
         let l1Tex = l1ArrayTexture ?? fallbackArrayTexture
+        let hasOps = drawOps.contains { !$0.range.isEmpty }
 
-        if totalCount > 0 {
-            let bufIdx = activeRingSlot
-            let neededInstBytes = scratchCombinedInstances.count * MemoryLayout<CardInstance>.stride
-            let neededResBytes = scratchResourceIDs.count * MemoryLayout<MTLResourceID>.stride
-            if bundle.instancedPipeline != nil, bundle.microTilePipeline != nil {
-                let neededSlots = max(totalCount, supportsBindless ? scratchResourceIDs.count : 0)
-                if neededSlots > ringCapacity {
-                    var nextCap = ringCapacity
-                    while nextCap < neededSlots { nextCap *= 2 }
-                    allocateRingBuffers(capacity: nextCap)
-                }
-            }
+        if hasOps {
             if let heroPSO = bundle.instancedPipeline,
                let microPSO = bundle.microTilePipeline,
                supportsBindless,
-               bufIdx < instanceBuffers.count,
-               bufIdx < resourceIDBuffers.count,
-               instanceBuffers[bufIdx].length >= neededInstBytes,
-               resourceIDBuffers[bufIdx].length >= neededResBytes
+               let instBuf,
+               let resBuf
             {
-                let instBuf = instanceBuffers[bufIdx]
-                let resBuf = resourceIDBuffers[bufIdx]
-
-                _ = scratchCombinedInstances.withUnsafeBytes { raw in
-                    memcpy(instBuf.contents(), raw.baseAddress!, raw.count)
-                }
-                if !scratchResourceIDs.isEmpty {
-                    _ = scratchResourceIDs.withUnsafeBytes { raw in
-                        memcpy(resBuf.contents(), raw.baseAddress!, raw.count)
-                    }
+                if !scratchTextures.isEmpty {
                     encoder.useResources(scratchTextures, usage: .read, stages: .fragment)
                 }
 
@@ -1163,18 +1350,9 @@ final class MetalWallRenderer {
                 }
             } else if let heroPSO = bundle.instancedPipeline,
                       let microPSO = bundle.microTilePipeline,
-                      bufIdx < instanceBuffers.count,
-                      instanceBuffers[bufIdx].length >= neededInstBytes
+                      let instBuf
             {
-                // Tier 1 non-bindless hybrid path (Intel UHD/Iris iGPUs & TROVE_GPU_SIMULATE_NON_APPLE=1):
-                // - Restores full Pass 1 analytic shadows via instanced draw
-                // - Batches all contiguous L0/L1/untextured cards into instanced AtlasInstanced draws
-                // - Falls back to per-card `singlePipeline` strictly for L2-textured cards (`kind == 3`)
-                let instBuf = instanceBuffers[bufIdx]
-                _ = scratchCombinedInstances.withUnsafeBytes { raw in
-                    memcpy(instBuf.contents(), raw.baseAddress!, raw.count)
-                }
-
+                // Tier 1 non-bindless hybrid path (Intel UHD/Iris iGPUs & TROVE_GPU_SIMULATE_NON_APPLE=1)
                 encoder.setFragmentTexture(l0Tex, index: 0)
                 encoder.setFragmentTexture(l1Tex, index: 1)
                 encoder.setFragmentSamplerState(sampler, index: 0)
@@ -1331,6 +1509,165 @@ final class MetalWallRenderer {
         }
     }
 
+    func uploadAndDrawSlices(
+        encoder: MTLRenderCommandEncoder,
+        viewportSize: CGSize,
+        backingScale: CGFloat,
+        isDark: Bool,
+        accentLinear accentVec: SIMD4<Float>,
+        l0ArrayTexture: MTLTexture?,
+        l1ArrayTexture: MTLTexture?,
+        slices: [LayerSliceGroup],
+        marqueeViewportRect: CGRect?,
+        isMultiSelect: Bool = false
+    ) {
+        let prepared = prepareAndUploadSlices(slices: slices, bundle: activeBundle)
+        var allOps: [PreparedSliceDrawOp]
+        if prepared.opsBySlice.count == 1 {
+            allOps = prepared.opsBySlice[0]
+        } else {
+            allOps = []
+            allOps.reserveCapacity(slices.count * 3)
+            for sliceOps in prepared.opsBySlice {
+                allOps.append(contentsOf: sliceOps)
+            }
+        }
+        drawPreparedSliceOps(
+            encoder: encoder,
+            viewportSize: viewportSize,
+            backingScale: backingScale,
+            isDark: isDark,
+            accentLinear: accentVec,
+            l0ArrayTexture: l0ArrayTexture,
+            l1ArrayTexture: l1ArrayTexture,
+            drawOps: allOps,
+            instBuf: prepared.instBuf,
+            resBuf: prepared.resBuf,
+            marqueeViewportRect: marqueeViewportRect,
+            isMultiSelect: isMultiSelect
+        )
+    }
+
+    /// Collects and uploads BOTH bottom (`Wall_old`) and top (`Wall_new`) zoom layers in ONE ring-buffer
+    /// upload so they can be rendered independently into separate render passes (offscreen + main) with
+    /// zero buffer hazard, then linearly blended via `encodeZoomCompositeBlendPass`.
+    func prepareZoomTwoLayerComposite(
+        viewportSize: CGSize,
+        backingScale: CGFloat,
+        layerA: ZoomLayerPassSpec,
+        layerB: ZoomLayerPassSpec,
+        mode: WallLayoutMode,
+        gridFitMode: GridFitMode,
+        selected: Set<UInt32>,
+        primarySelectedIndex: UInt32? = nil,
+        hovered: UInt32?,
+        hoverProgress: [UInt32: Float] = [:],
+        selectProgress: [UInt32: Float] = [:],
+        nowTime: CFTimeInterval,
+        cornerRadius: Float = 10.0,
+        checkerboardMode: CheckerboardMode = .auto,
+        showTriageBadge: Bool = true,
+        textureForLayerA: (TroveCardRectV4, Int) -> CardTextureBinding?,
+        textureForLayerB: (TroveCardRectV4, Int) -> CardTextureBinding?
+    ) -> PreparedTwoLayerZoomDraw {
+        let vh = Float(max(viewportSize.height, 1.0))
+        scratchHeroInstances.removeAll(keepingCapacity: true)
+        scratchMicroInstances.removeAll(keepingCapacity: true)
+        scratchTextures.removeAll(keepingCapacity: true)
+        scratchResourceIDs.removeAll(keepingCapacity: true)
+        scratchTextureMap.removeAll(keepingCapacity: true)
+
+        var audit = FrameVisualAudit()
+        let resA = appendLayerInstances(
+            layout: layerA.layout,
+            viewportHeight: vh,
+            scale: layerA.scale,
+            anchorScreen: layerA.anchorScreen,
+            anchorContent: layerA.anchorContent,
+            anchorContentY64: layerA.anchorContentY64,
+            extraOffsetX: layerA.extraOffsetX,
+            excludedItemIdx: layerA.excludedItemIdx,
+            mode: mode,
+            gridFitMode: gridFitMode,
+            backingScale: backingScale,
+            selected: selected,
+            primarySelectedIndex: primarySelectedIndex,
+            hovered: hovered,
+            hoverProgress: hoverProgress,
+            selectProgress: selectProgress,
+            nowTime: nowTime,
+            cornerRadius: cornerRadius,
+            checkerboardMode: checkerboardMode,
+            showTriageBadge: showTriageBadge,
+            rectOverrides: nil,
+            screenRectOverrides: layerA.screenRectOverrides,
+            cardAlphaOverrides: layerA.cardAlphaOverrides,
+            focalTopItemIdx: layerA.focalTopItemIdx,
+            skimProgress: nil,
+            audit: &audit,
+            textureForCard: textureForLayerA
+        )
+        let resB = appendLayerInstances(
+            layout: layerB.layout,
+            viewportHeight: vh,
+            scale: layerB.scale,
+            anchorScreen: layerB.anchorScreen,
+            anchorContent: layerB.anchorContent,
+            anchorContentY64: layerB.anchorContentY64,
+            extraOffsetX: layerB.extraOffsetX,
+            excludedItemIdx: layerB.excludedItemIdx,
+            mode: mode,
+            gridFitMode: gridFitMode,
+            backingScale: backingScale,
+            selected: selected,
+            primarySelectedIndex: primarySelectedIndex,
+            hovered: hovered,
+            hoverProgress: hoverProgress,
+            selectProgress: selectProgress,
+            nowTime: nowTime,
+            cornerRadius: cornerRadius,
+            checkerboardMode: checkerboardMode,
+            showTriageBadge: showTriageBadge,
+            rectOverrides: nil,
+            screenRectOverrides: layerB.screenRectOverrides,
+            cardAlphaOverrides: layerB.cardAlphaOverrides,
+            focalTopItemIdx: layerB.focalTopItemIdx,
+            skimProgress: nil,
+            audit: &audit,
+            textureForCard: textureForLayerB
+        )
+        if enableVisualAudit { lastFrameAudit = audit }
+
+        let slices = [
+            LayerSliceGroup(microRange: resA.microRange, heroRange: resA.heroRange, alpha: 1.0),
+            LayerSliceGroup(microRange: resB.microRange, heroRange: resB.heroRange, alpha: 1.0),
+        ]
+        let uploaded = prepareAndUploadSlices(slices: slices, bundle: activeBundle)
+        return PreparedTwoLayerZoomDraw(
+            bottomOps: uploaded.opsBySlice.first ?? [],
+            topOps: uploaded.opsBySlice.count > 1 ? uploaded.opsBySlice[1] : [],
+            instBuf: uploaded.instBuf,
+            resBuf: uploaded.resBuf,
+            anyFading: resA.anyFading || resB.anyFading
+        )
+    }
+
+    /// Blends an offscreen opaque `Wall_new` texture onto the main drawable (`Wall_old`) with exact
+    /// linear interpolation `(1 - alpha) * Wall_old + alpha * Wall_new` (0% shadow bleed, 0% gutter residue).
+    func encodeZoomCompositeBlendPass(
+        encoder: MTLRenderCommandEncoder,
+        sourceTexture: MTLTexture,
+        blendAlpha: Float
+    ) {
+        var alpha = max(0.0, min(1.0, blendAlpha))
+        guard alpha > 0.001 else { return }
+        encoder.setRenderPipelineState(activeBundle.zoomCompositePipeline)
+        encoder.setFragmentTexture(sourceTexture, index: 0)
+        encoder.setFragmentSamplerState(nearestSampler, index: 0)
+        encoder.setFragmentBytes(&alpha, length: MemoryLayout<Float>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+    }
+
     // MARK: - Main & Zoom Encode APIs
 
     @discardableResult
@@ -1439,6 +1776,7 @@ final class MetalWallRenderer {
                 scale: layerA.scale,
                 anchorScreen: layerA.anchorScreen,
                 anchorContent: layerA.anchorContent,
+                anchorContentY64: layerA.anchorContentY64,
                 extraOffsetX: layerA.extraOffsetX,
                 excludedItemIdx: layerA.excludedItemIdx,
                 mode: mode,
@@ -1454,6 +1792,9 @@ final class MetalWallRenderer {
                 checkerboardMode: checkerboardMode,
                 showTriageBadge: showTriageBadge,
                 rectOverrides: nil,
+                screenRectOverrides: layerA.screenRectOverrides,
+                cardAlphaOverrides: layerA.cardAlphaOverrides,
+                focalTopItemIdx: layerA.focalTopItemIdx,
                 skimProgress: skimProgress,
                 audit: &audit,
                 textureForCard: textureForLayerA
@@ -1469,6 +1810,7 @@ final class MetalWallRenderer {
                 scale: layerB.scale,
                 anchorScreen: layerB.anchorScreen,
                 anchorContent: layerB.anchorContent,
+                anchorContentY64: layerB.anchorContentY64,
                 extraOffsetX: layerB.extraOffsetX,
                 excludedItemIdx: layerB.excludedItemIdx,
                 mode: mode,
@@ -1484,6 +1826,9 @@ final class MetalWallRenderer {
                 checkerboardMode: checkerboardMode,
                 showTriageBadge: showTriageBadge,
                 rectOverrides: nil,
+                screenRectOverrides: layerB.screenRectOverrides,
+                cardAlphaOverrides: layerB.cardAlphaOverrides,
+                focalTopItemIdx: layerB.focalTopItemIdx,
                 skimProgress: skimProgress,
                 audit: &audit,
                 textureForCard: textureForLayerB
@@ -1496,8 +1841,6 @@ final class MetalWallRenderer {
             let startF = scratchHeroInstances.count
             let startM = scratchMicroInstances.count
             let sr = focalCard.screenRect
-            let scaleF = sr.z / max(1.0, focalCard.rect.w)
-            let radiusF = cornerRadius * min(1.35, max(0.65, scaleF))
             let focalRectV4 = layerB?.layout.rectV4(for: focalCard.rect.item_idx)
                 ?? layerA.layout.rectV4(for: focalCard.rect.item_idx)
                 ?? TroveCardRectV4.fromLegacy(focalCard.rect)
@@ -1516,7 +1859,7 @@ final class MetalWallRenderer {
                 hoverProgress: hoverProgress,
                 selectProgress: selectProgress,
                 nowTime: nowTime,
-                cornerRadius: radiusF,
+                cornerRadius: cornerRadius,
                 checkerboardMode: checkerboardMode,
                 showTriageBadge: showTriageBadge,
                 skimProgress: skimProgress,
@@ -1647,6 +1990,38 @@ final class MetalWallRenderer {
         scratchOverlayTexts.append(text)
     }
 
+    var currentOverlayCounts: (shapes: Int, texts: Int) {
+        (scratchOverlayShapes.count, scratchOverlayTexts.count)
+    }
+
+    #if TROVE_VERIFY
+    var overlayShapeCountForAudit: Int {
+        scratchOverlayShapes.count + scratchOverlayTexts.count
+    }
+    #endif
+
+    func uploadOverlayChromeBuffers(ringSlot: Int) {
+        guard !scratchOverlayShapes.isEmpty || !scratchOverlayTexts.isEmpty else { return }
+        let slot = ((ringSlot % maxFramesInFlight) + maxFramesInFlight) % maxFramesInFlight
+        if scratchOverlayShapes.count > overlayShapeCapacity || scratchOverlayTexts.count > overlayTextCapacity {
+            let nextS = max(overlayShapeCapacity, max(4096, scratchOverlayShapes.count * 2))
+            let nextT = max(overlayTextCapacity, max(4096, scratchOverlayTexts.count * 2))
+            allocateOverlayRingBuffers(shapeCap: nextS, textCap: nextT)
+        }
+        if !scratchOverlayShapes.isEmpty, slot < overlayShapeBuffers.count {
+            let sBuf = overlayShapeBuffers[slot]
+            _ = scratchOverlayShapes.withUnsafeBytes { raw in
+                memcpy(sBuf.contents(), raw.baseAddress!, raw.count)
+            }
+        }
+        if !scratchOverlayTexts.isEmpty, slot < overlayTextBuffers.count {
+            let tBuf = overlayTextBuffers[slot]
+            _ = scratchOverlayTexts.withUnsafeBytes { raw in
+                memcpy(tBuf.contents(), raw.baseAddress!, raw.count)
+            }
+        }
+    }
+
     func encodeOverlayChromePass(
         encoder: MTLRenderCommandEncoder,
         viewportSize: CGSize,
@@ -1655,10 +2030,19 @@ final class MetalWallRenderer {
         accentLinear: SIMD4<Float>,
         textAtlas: WallGpuTextAtlas?,
         ringSlot: Int,
-        overlayAlpha: Float = 1.0
+        overlayAlpha: Float = 1.0,
+        shapeRange: Range<Int>? = nil,
+        textRange: Range<Int>? = nil,
+        alreadyUploaded: Bool = false
     ) {
         let clampedAlpha = max(0.0, min(1.0, overlayAlpha))
-        guard clampedAlpha > 0.002, (!scratchOverlayShapes.isEmpty || !scratchOverlayTexts.isEmpty) else { return }
+        let sRange = shapeRange ?? (0..<scratchOverlayShapes.count)
+        let tRange = textRange ?? (0..<scratchOverlayTexts.count)
+        guard clampedAlpha > 0.002, (!sRange.isEmpty || !tRange.isEmpty) else { return }
+
+        if !alreadyUploaded {
+            uploadOverlayChromeBuffers(ringSlot: ringSlot)
+        }
 
         let bundle = activeBundle
         let vw = Float(max(viewportSize.width, 1.0))
@@ -1672,36 +2056,26 @@ final class MetalWallRenderer {
         )
 
         let slot = ((ringSlot % maxFramesInFlight) + maxFramesInFlight) % maxFramesInFlight
-        if scratchOverlayShapes.count > overlayShapeCapacity || scratchOverlayTexts.count > overlayTextCapacity {
-            let nextS = max(overlayShapeCapacity, max(4096, scratchOverlayShapes.count * 2))
-            let nextT = max(overlayTextCapacity, max(4096, scratchOverlayTexts.count * 2))
-            allocateOverlayRingBuffers(shapeCap: nextS, textCap: nextT)
-        }
-
-        if !scratchOverlayShapes.isEmpty, slot < overlayShapeBuffers.count {
+        if !sRange.isEmpty, slot < overlayShapeBuffers.count {
             let sBuf = overlayShapeBuffers[slot]
-            _ = scratchOverlayShapes.withUnsafeBytes { raw in
-                memcpy(sBuf.contents(), raw.baseAddress!, raw.count)
-            }
+            let sOffset = sRange.lowerBound * MemoryLayout<OverlayShapeInstance>.stride
             encoder.setRenderPipelineState(bundle.overlayShapePipeline)
-            encoder.setVertexBuffer(sBuf, offset: 0, index: 0)
+            encoder.setVertexBuffer(sBuf, offset: sOffset, index: 0)
             encoder.setVertexBytes(&frameUniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: scratchOverlayShapes.count)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: sRange.count)
         }
 
-        if !scratchOverlayTexts.isEmpty, let tex = textAtlas?.texture, slot < overlayTextBuffers.count {
+        if !tRange.isEmpty, let tex = textAtlas?.texture, slot < overlayTextBuffers.count {
             let tBuf = overlayTextBuffers[slot]
-            _ = scratchOverlayTexts.withUnsafeBytes { raw in
-                memcpy(tBuf.contents(), raw.baseAddress!, raw.count)
-            }
+            let tOffset = tRange.lowerBound * MemoryLayout<OverlayTextInstance>.stride
             let colorTex = textAtlas?.colorTexture ?? fallbackTexture
             encoder.setRenderPipelineState(bundle.overlayTextPipeline)
-            encoder.setVertexBuffer(tBuf, offset: 0, index: 0)
+            encoder.setVertexBuffer(tBuf, offset: tOffset, index: 0)
             encoder.setVertexBytes(&frameUniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
             encoder.setFragmentTexture(tex, index: 0)
             encoder.setFragmentTexture(colorTex, index: 1)
             encoder.setFragmentSamplerState(textSampler, index: 0)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: scratchOverlayTexts.count)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: tRange.count)
         }
     }
 }

@@ -2210,7 +2210,8 @@ pub fn import_stable_watch_batch(
     if meta_changed {
         let mut w = lib.write().unwrap_or_else(|e| e.into_inner());
         if is_managed {
-            w.sync_from_store_delta(&[], true, None);
+            w.sync_from_store_delta(&[], true, None)
+                .map_err(|e| format!("文件夹已提交，内存刷新失败。{e}"))?;
         } else {
             w.load_meta();
         }

@@ -1,28 +1,28 @@
-# Trove 采集 v4（Chromium MV3 浏览器扩展）
+# Trove 采集 v5（Chromium MV3 浏览器扩展）
 
-将网页上的图片、**MSE `<video>` 当前帧高清截帧与时间戳书签**、Canvas/SVG、区域/可见区与**滚屏全页长截图**、**Reader Clean Markdown 纯净摘录**、**高保真防 404 离线网页归档**（内联关键 CSS `background-image` 与安全 `@font-face`）、**页面色板**、**选中文本/代码/Prompt 摘录**与书签直接收入本机 Trove 资源库。内置 **21 个高频创作站点声明式高画质适配**、Canvas 创作应用自动豁免、单站点禁用开关、注释透传、库标签自动补全、预查重角标与离线重试队列。基于 Chromium Manifest V3，全原生 ES/CSS、零构建器、零第三方依赖，并随 `TroveNative.app` 内置打包为 `TroveExtension.zip`。
+将网页上的图片、**MSE `<video>` 当前帧高清截帧与时间戳书签**、Canvas/SVG、区域/可见区与**滚屏全页长截图**、**Reader Clean Markdown 纯净摘录**、**高保真防 404 离线网页归档**（内联关键 CSS `background-image` 与安全 `@font-face`）、**页面色板**、**选中文本/代码/Prompt 摘录**与书签直接收入本机 Trove 资源库。内置 **21 个高频创作站点声明式高画质适配**、Canvas 创作应用自动豁免、单站点禁用开关、注释透传、库标签自动补全、预查重角标与离线重试队列。基于 Chromium Manifest V3，全原生 ES/CSS、零构建器、零第三方依赖，并随 `Trove.app` 内置打包为 `TroveExtension.zip`。
 
 ---
 
 ## 前置要求
 
-1. **推荐（零 Python）**：直接打开 **`TroveNative.app`**——内置 Rust 本地回环采集服务默认监听 `http://127.0.0.1:8770`（冲突自动顺延 `8771..=8779`，多窗口单端口协调），采集入库后画布即时增量刷新。
-2. **兼容模式**：完整兼容独立 **`trove-server`**（Rust）及 Legacy Python HTTP 服务；扩展探活时自动扫描 **`8770..=8779`** 全量端口并优先连接 `Trove Native`，弹窗自动显示引擎徽标、版本号及能力降级提示。
+1. **推荐（零 Python）**：直接打开 **`Trove.app`**——内置 Rust 本地采集服务默认监听 `http://127.0.0.1:8770`（冲突自动顺延 `8771..=8779`，多窗口单端口协调），采集入库后画布即时增量刷新。
+2. **兼容模式**：完整兼容独立 **`trove-server`**（Rust）及 Legacy Python HTTP 服务；扩展探活时自动扫描 **`8770..=8779`** 全量端口并优先连接 `Trove`，弹窗自动显示引擎徽标、版本号及能力降级提示。
 
 ---
 
 ## 在 macOS 浏览器中安装
 
 ### 方式 A：应用内一键解压安装（推荐）
-1. 在 `TroveNative.app` 打开 **设置 → 浏览器采集**，点击一键准备/在 Finder 显示内置扩展（应用自动将包内 `Contents/Resources/TroveExtension.zip` 解压至 `STATE_DIR/extension/`，默认 `~/Library/Application Support/Trove/extension/`）。
+1. 在 `Trove.app` 打开 **设置 → 采集与监控**，点按「配对说明…」→「打开浏览器扩展目录」（应用自动将包内 `Contents/Resources/TroveExtension.zip` 解压至 `STATE_DIR/extension/`，默认 `~/Library/Application Support/Trove/extension/`）。
 2. 在 Chrome（`chrome://extensions`）、Arc（`arc://extensions`）、Edge（`edge://extensions`）或 Brave 中开启右上角 **开发者模式**。
-3. 点击 **加载已解压的扩展程序**，选择已解压的 `extension/` 目录即可。
+3. 点按 **加载已解压的扩展程序**，选择已解压的 `extension/` 目录即可。
 
 ### 方式 B：从源码仓库直接加载（开发调试）
 1. 打开 `chrome://extensions` 并开启 **开发者模式**。
-2. 点击 **加载已解压的扩展程序**，选择本仓库的 `extension/` 目录。
+2. 点按 **加载已解压的扩展程序**，选择本仓库的 `extension/` 目录。
 
-> 修改扩展代码后，在扩展管理页点击 **刷新（↻）** 即可生效；运行 `./tools/gate.sh fast` 会以单进程 Node 校验全部 33 个 `.js` 语法并校验双语 `_locales/{en,zh_CN}/messages.json` 1:1 键对齐。
+> 修改扩展代码后，在扩展管理页点按 **刷新（↻）** 即可生效；可按需使用系统 `node --check extension/*.js extension/sites/*.js` 快速做语法检查。
 
 ---
 
@@ -30,7 +30,7 @@
 
 扩展共 33 个原生 `.js` 文件（零构建、零第三方框架），采用共享底座：
 
-- **共享底座与后台**：`shared.js`（内容脚本与 `popup.html` 共用主机禁用名单、Canvas 应用豁免正则、标签解析与自动补全）、`util.js`（声明式站点适配器工厂 **`T.defineSiteAdapter(spec)`**、MSE `<video>` 截帧与时间戳深链引擎及通用矩形框选遮罩 **`T.startRectOverlay(opts)`**）、`background.js`（Service Worker，统一 **`dispatchWithOfflineFallback`** 调度 URL/上传/虚拟资产三路采集、节流 `captureVisibleTab`、安全字体拉取与 **`BoundedStorageQueue`** 离线重试队列）；
+- **共享底座与后台**：`shared.js`（内容脚本与 `popup.html` 共用主机禁用名单、Canvas 应用豁免正则、标签解析与自动补全）、`util.js`（声明式站点适配器工厂 **`T.defineSiteAdapter(spec)`**、MSE `<video>` 截帧与时间戳深链引擎及通用矩形框选遮罩 **`T.startRectOverlay(opts)`**）、`background.js`（Service Worker，统一 **`dispatchWithOfflineFallback`** 调度 URL/上传/虚拟资产三路采集、节流 `captureVisibleTab`、安全字体拉取）、`offline-queue.js`（串行化离线队列写入，按素材库重试并保留失败记录）。
 - **10 个核心内容脚本**：`shared.js`、`util.js`、`drag.js`、`batch.js`、`select.js`、`capture.js`、`archive.js`、`reader.js`、`palette.js`、`content.js`；
 - **21 个薄声明式站点适配器（`sites/*.js`）**：全部基于 `T.defineSiteAdapter` 实现按站精准注入与热重连。
 
@@ -47,7 +47,7 @@
 | **选中文本 / 代码 / Prompt 摘录** | 网页选中文本后右键采集——经 `POST /api/collect/asset` 存为轻量虚拟资产，自动识别代码语言与 `{{var}}` 模板变量并接入 FTS5 全文检索 |
 | **收藏当前页书签** | 快捷键 **`Alt+Shift+D`** / 右键「收藏当前页书签」 / 弹窗按钮（经 `POST /api/collect/asset` 保存预览图、网址、摘要与注释） |
 | **整页 / 矩形框选批量采集（`batch.js` + `select.js`）** | 快捷键 **`Alt+Shift+B`** 或右键「框选批量下载…」→ 缩略图网格勾选 + 预查重（`POST /api/collect/check`）金色角标 + 一键取消已入库 |
-| **离线重试队列（`BoundedStorageQueue`）** | 本机 Trove 未启动时自动缓存至 `chrome.storage.local`，徽标显示待同步数，恢复连接后自动补发（可在弹窗手动补发或清空） |
+| **离线重试队列（`BoundedStorageQueue`）** | 离线采集保存在 `chrome.storage.local`。弹窗区分待同步和失败项，可逐条检查、修改标签和目标文件夹、重试或移除。恢复连接后只向原素材库自动补发。若素材已保存但刷新失败，队列会显示提醒并停止重试该项。队列容量不足时会明确提示，保留已排队内容。 |
 
 ---
 

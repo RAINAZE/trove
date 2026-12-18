@@ -613,7 +613,7 @@ struct VideoMarkersDrawerView: View {
                     let bm = controller.addRangeBookmark()
                     beginEdit(bm)
                 } label: {
-                    Label(TroveL10n.t("video.markers.add_range", fallback: "区间标记 (⇧M)"), systemImage: "bracket.square")
+                    Label(TroveL10n.t("video.markers.add_range", fallback: "区间标记 (⇧M)"), systemImage: "timeline.selection")
                         .font(.caption2.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
@@ -708,7 +708,14 @@ struct VideoMarkersDrawerView: View {
                     .frame(width: 8, height: 8)
 
                 Button {
-                    controller.seek(toSeconds: bm.timestampSeconds)
+                    if let end = bm.endTimestampSeconds, end > bm.timestampSeconds {
+                        if !controller.selectClip(bm.timestampSeconds...end) {
+                            onToast(ClipText.t("invalid"), .warning)
+                        }
+                    } else {
+                        controller.clearABLoop()
+                        controller.seek(toSeconds: bm.timestampSeconds)
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Text(startTC)
@@ -730,25 +737,18 @@ struct VideoMarkersDrawerView: View {
                         if !readOnlyReason.isEmpty { onToast(readOnlyReason, .warning) }
                         return
                     }
-                    if isEditing {
-                        commitEdit(original: bm)
-                    } else {
-                        beginEdit(bm)
-                    }
+                    if isEditing { commitEdit(original: bm) } else { beginEdit(bm) }
                 } label: {
                     Image(systemName: isEditing ? "checkmark" : "pencil")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(isEditing ? Color.green : Color.secondary)
+                        .frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(isWritable ? (isEditing ? TroveL10n.t("common.save", fallback: "保存") : TroveL10n.t("common.edit", fallback: "编辑")) : readOnlyReason)
+                .accessibilityLabel(isEditing ? TroveL10n.t("common.save", fallback: "保存") : TroveL10n.t("common.edit", fallback: "编辑"))
                 .disabled(!isWritable)
                 .opacity(isWritable ? 1.0 : 0.45)
-                .accessibilityLabel(isEditing
-                    ? TroveL10n.t("common.save", fallback: "保存")
-                    : TroveL10n.t("common.edit", fallback: "编辑"))
-                .help(isWritable
-                    ? (isEditing ? TroveL10n.t("common.save", fallback: "保存") : TroveL10n.t("common.edit", fallback: "编辑"))
-                    : readOnlyReason)
 
                 Button {
                     guard isWritable else {
@@ -761,12 +761,13 @@ struct VideoMarkersDrawerView: View {
                     Image(systemName: "trash")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 24, minHeight: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(isWritable ? TroveL10n.t("common.delete", fallback: "删除") : readOnlyReason)
+                .accessibilityLabel(TroveL10n.t("common.delete", fallback: "删除"))
                 .disabled(!isWritable)
                 .opacity(isWritable ? 1.0 : 0.45)
-                .accessibilityLabel(TroveL10n.t("common.delete", fallback: "删除"))
-                .help(isWritable ? TroveL10n.t("common.delete", fallback: "删除") : readOnlyReason)
             }
 
             if isEditing {
@@ -803,7 +804,14 @@ struct VideoMarkersDrawerView: View {
                 }
             } else {
                 Button {
-                    controller.seek(toSeconds: bm.timestampSeconds)
+                    if let end = bm.endTimestampSeconds, end > bm.timestampSeconds {
+                        if !controller.selectClip(bm.timestampSeconds...end) {
+                            onToast(ClipText.t("invalid"), .warning)
+                        }
+                    } else {
+                        controller.clearABLoop()
+                        controller.seek(toSeconds: bm.timestampSeconds)
+                    }
                 } label: {
                     Text(bm.label.isEmpty ? TroveL10n.t("video.markers.untitled", fallback: "未命名标记") : bm.label)
                         .font(.caption.weight(.medium))
@@ -1002,6 +1010,8 @@ enum SubtitleFileParser {
 
 struct VideoTranscriptDrawerView: View {
     let itemId: String
+    let canMark: Bool
+    let readOnlyReason: String
     let primaryURL: URL
     let aiPrivacy: Int
     let folderAllowed: Bool
@@ -1150,7 +1160,7 @@ struct VideoTranscriptDrawerView: View {
                             let isCurrent = controller.currentTimeSeconds >= seg.startSec
                                 && controller.currentTimeSeconds <= max(seg.endSec, seg.startSec + 1.5)
                             Button {
-                                controller.seek(toSeconds: seg.startSec)
+                                selectSegment(seg, save: false)
                             } label: {
                                 HStack(alignment: .top, spacing: 7) {
                                     Text(TroveFormat.duration(seg.startSec))
@@ -1171,6 +1181,13 @@ struct VideoTranscriptDrawerView: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .help(ClipText.t("selectTranscript"))
+                            .contextMenu {
+                                Button(ClipText.t("selectTranscript")) { selectSegment(seg, save: false) }
+                                Button(ClipText.t("markTranscript")) { selectSegment(seg, save: true) }
+                                    .disabled(!canMark)
+                                    .help(canMark ? ClipText.t("markTranscript") : readOnlyReason)
+                            }
                         }
                     }
                 }
@@ -1183,7 +1200,7 @@ struct VideoTranscriptDrawerView: View {
                     Text(
                         TroveL10n.t(
                             "video.transcript.empty",
-                            fallback: "未发现同行 .srt / .vtt 字幕文件，可点击上方按钮进行端侧离线语音转写"
+                            fallback: "未发现同行 .srt / .vtt 字幕文件，可点按上方按钮进行端侧离线语音转写"
                         )
                     )
                     .font(.caption2)
@@ -1213,6 +1230,15 @@ struct VideoTranscriptDrawerView: View {
             loadTask?.cancel()
             loadTask = nil
         }
+    }
+
+    private func selectSegment(_ segment: TranscriptSegment, save: Bool) {
+        let timeline = ClipTimeline(duration: controller.durationSeconds)
+        guard let range = timeline.transcriptRange(segment), controller.selectClip(range) else {
+            onToast(ClipText.t("invalid"), .warning)
+            return
+        }
+        if save && canMark { controller.addRangeBookmark(label: segment.text) }
     }
 
     private func applyTranscriptionOutcome(_ outcome: MediaTranscriptionManager.CompletedOutcome) {
@@ -1295,6 +1321,8 @@ struct VideoTranscriptDrawerView: View {
 // MARK: - 5. 100% Native Outbound Actions Menu (Copy/Export/Import Frame, Trim Subclip, GIF, Contact Sheet, Markers)
 
 struct VideoOutboundActionsMenu: View {
+    let owner: AppState?
+    let itemID: String
     let primaryURL: URL
     let assetTitle: String
     @ObservedObject var controller: LightboxVideoController
@@ -1312,6 +1340,13 @@ struct VideoOutboundActionsMenu: View {
     var onDistillHighlight: ((URL, Bool) async -> Bool)? = nil
 
     @ViewState private var isExporting: Bool = false
+
+    private var markedRanges: [ClosedRange<Double>] {
+        controller.bookmarks.compactMap { mark in
+            guard let end = mark.endTimestampSeconds, end > mark.timestampSeconds + 0.05 else { return nil }
+            return mark.timestampSeconds...end
+        }
+    }
 
     private var hasValidRange: Bool {
         if let a = controller.loopInSeconds, let b = controller.loopOutSeconds, b > a + 0.05 {
@@ -1361,6 +1396,13 @@ struct VideoOutboundActionsMenu: View {
                     }
                 }
                 .disabled(!hasValidRange)
+
+                Menu(TroveL10n.f("clip.markedRanges", fallback: "分别导出 %lld 个区间标记…", markedRanges.count)) {
+                    ForEach(VideoSubclipPreset.allCases) { preset in
+                        Button(preset.displayLabel) { exportMarkedRanges(preset: preset) }
+                    }
+                }
+                .disabled(markedRanges.isEmpty)
 
                 Menu {
                     Button {
@@ -1564,6 +1606,14 @@ struct VideoOutboundActionsMenu: View {
                 }
             }
         }
+    }
+
+    private func exportMarkedRanges(preset: VideoSubclipPreset) {
+        let ranges = markedRanges
+        guard !ranges.isEmpty,
+              let folder = TroveFilePanel.chooseDirectory(title: ClipText.t("chooseFolder")) else { return }
+        let state = owner ?? WorkspaceWindowManager.shared.activeAppState
+        state.exportMarkedClips(itemID: itemID, source: primaryURL, ranges: ranges, preset: preset, folder: folder)
     }
 
     private func exportSubclip(preset: VideoSubclipPreset) {

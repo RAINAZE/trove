@@ -794,7 +794,7 @@ private struct MetalPBRUniforms {
     var extraParams: SIMD4<Float> // x=flipNormalY, y=hasEmissive, z=roughChan(0=R,1=G), w=metalChan(0=R,2=B)
 }
 
-private final class Spatial3DMetalPipelineCache: @unchecked Sendable {
+final class Spatial3DMetalPipelineCache: @unchecked Sendable {
     static let shared = Spatial3DMetalPipelineCache()
 
     struct FormatKey: Hashable {
@@ -873,7 +873,15 @@ private final class Spatial3DMetalPipelineCache: @unchecked Sendable {
 
         let lib: MTLLibrary?
         if needLib {
-            let compiled = try? device.makeLibrary(source: kMetalPBRShaderSource, options: nil)
+            let compiled: MTLLibrary?
+            do {
+                compiled = try device.makeLibrary(source: kMetalPBRShaderSource, options: nil)
+            } catch {
+                let msg = "[Spatial3DMetalRenderers] PBR Metal shader compile failed: \(error.localizedDescription)"
+                fputs("\(msg)\n", stderr)
+                TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+                compiled = nil
+            }
             lock.lock()
             if !b.pbrLibraryCompiled {
                 b.pbrLibrary = compiled
@@ -938,7 +946,15 @@ private final class Spatial3DMetalPipelineCache: @unchecked Sendable {
 
         let lib: MTLLibrary?
         if needLib {
-            let compiled = try? device.makeLibrary(source: kMetalHDRI360ShaderSource, options: nil)
+            let compiled: MTLLibrary?
+            do {
+                compiled = try device.makeLibrary(source: kMetalHDRI360ShaderSource, options: nil)
+            } catch {
+                let msg = "[Spatial3DMetalRenderers] HDRI360 Metal shader compile failed: \(error.localizedDescription)"
+                fputs("\(msg)\n", stderr)
+                TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+                compiled = nil
+            }
             lock.lock()
             if !b.hdriLibraryCompiled {
                 b.hdriLibrary = compiled
@@ -991,7 +1007,15 @@ private final class Spatial3DMetalPipelineCache: @unchecked Sendable {
 
         let lib: MTLLibrary?
         if needLib {
-            let compiled = try? device.makeLibrary(source: kMetalGaussianSplatShaderSource, options: nil)
+            let compiled: MTLLibrary?
+            do {
+                compiled = try device.makeLibrary(source: kMetalGaussianSplatShaderSource, options: nil)
+            } catch {
+                let msg = "[Spatial3DMetalRenderers] GaussianSplat Metal shader compile failed: \(error.localizedDescription)"
+                fputs("\(msg)\n", stderr)
+                TroveDiagnostics.shared.log(msg, level: .error, category: .ui)
+                compiled = nil
+            }
             lock.lock()
             if !b.splatLibraryCompiled {
                 b.splatLibrary = compiled

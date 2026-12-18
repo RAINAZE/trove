@@ -367,7 +367,6 @@ struct AmbientAudioDockView: View {
                     .frame(width: 16, height: 16)
             }
             .buttonStyle(.plain)
-            .troveNoFocusRing()
             .help(TroveL10n.t("audio.dock.dismiss_error", fallback: "关闭错误提示"))
             .accessibilityLabel(TroveL10n.t("audio.dock.dismiss_error", fallback: "关闭错误提示"))
         }
@@ -401,7 +400,6 @@ struct AmbientAudioDockView: View {
                     .background(Color.accentColor, in: Circle())
             }
             .buttonStyle(.plain)
-            .troveNoFocusRing()
             .help(coarse.isPlaying ? TroveL10n.t("audio.dock.pause", fallback: "暂停") : TroveL10n.t("audio.dock.play", fallback: "播放"))
             .accessibilityLabel(coarse.isPlaying ? TroveL10n.t("audio.dock.pause", fallback: "暂停") : TroveL10n.t("audio.dock.play", fallback: "播放"))
 
@@ -419,7 +417,6 @@ struct AmbientAudioDockView: View {
                         .truncationMode(.tail)
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .help(TroveL10n.t("audio.dock.open_stage", fallback: "打开完整声音舞台"))
 
                 AmbientDockTimecodeLeafView(duration: dur, inOutRange: inOut)
@@ -455,7 +452,6 @@ struct AmbientAudioDockView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .help(TroveL10n.t("audio.dock.set_in", fallback: "设置入点 (I)"))
 
                 Button {
@@ -476,7 +472,6 @@ struct AmbientAudioDockView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .help(TroveL10n.t("audio.dock.set_out", fallback: "设置出点 (O)"))
 
                 if let (inS, outS) = inOut {
@@ -498,10 +493,10 @@ struct AmbientAudioDockView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 8.5, weight: .bold))
                             .foregroundStyle(.secondary)
-                            .frame(width: 18, height: 18)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .troveNoFocusRing()
                     .help(TroveL10n.t("audio.dock.clear_io", fallback: "清除 I..O 选区"))
                     .accessibilityLabel(TroveL10n.t("audio.dock.clear_io", fallback: "清除 I..O 选区"))
                 }
@@ -550,7 +545,6 @@ struct AmbientAudioDockView: View {
                     )
             }
             .buttonStyle(.plain)
-            .troveNoFocusRing()
             .help(TroveL10n.t("audio.dock.loop", fallback: "无缝循环 (L)"))
             .accessibilityLabel(TroveL10n.t("audio.dock.loop", fallback: "无缝循环 (L)"))
 
@@ -568,7 +562,6 @@ struct AmbientAudioDockView: View {
                     )
             }
             .buttonStyle(.plain)
-            .troveNoFocusRing()
             .popover(isPresented: $showVolumePopover, arrowEdge: .top) {
                 AmbientDockVolumePopoverView()
             }
@@ -592,7 +585,6 @@ struct AmbientAudioDockView: View {
                     .background(Color.pink.opacity(0.15), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .popover(isPresented: $showStemsPopover, arrowEdge: .top) {
                     AmbientDockStemsPopoverView()
                 }
@@ -600,7 +592,7 @@ struct AmbientAudioDockView: View {
             }
 
             // 9. Close Dock & Stop Playback
-            TroveGlassIconButton(systemImage: "xmark", size: 22, iconSize: 10, isCircular: true) {
+            TroveGlassIconButton(systemImage: "xmark", size: 24, iconSize: 10, isCircular: true) {
                 audioEngine.stop()
             }
             .help(TroveL10n.t("audio.dock.close", fallback: "停止试听并关闭试听台"))
@@ -799,7 +791,8 @@ private struct AmbientDockVolumePopoverView: View {
                 Image(systemName: AmbientAudioDockView.volumeSymbolName(isMuted: isMuted, volume: volume))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(isMuted ? .orange : .primary)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(isMuted ? TroveL10n.t("audio.dock.unmute", fallback: "取消静音") : TroveL10n.t("audio.dock.mute", fallback: "静音"))

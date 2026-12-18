@@ -273,6 +273,16 @@ struct FontFamilyStageView: View {
                 loadLibraryFontsIfNeeded()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .troveLightboxEscapePressed)) { note in
+            guard let box = note.object as? LightboxEscapeConsumeBox, !box.consumed else { return }
+            if !glyphSearch.isEmpty {
+                glyphSearch = ""
+                box.consumed = true
+            } else if glyphCategory != .all {
+                glyphCategory = .all
+                box.consumed = true
+            }
+        }
         .onDisappear {
             loadTask?.cancel()
             glyphTask?.cancel()
@@ -674,7 +684,7 @@ struct FontFamilyStageView: View {
                     Text(
                         TroveL10n.f(
                             "font.stage.glyph_count_shown",
-                            fallback: "显示 %d / %d 个码点 · 点击复制",
+                            fallback: "显示 %d / %d 个码点 · 点按复制",
                             filteredGlyphScalars.count,
                             glyphScalars.count
                         )
@@ -801,7 +811,7 @@ struct FontFamilyStageView: View {
         Task.detached(priority: .utility) {
             var out: [LibraryFontCandidate] = []
             var seen = Set<String>()
-            for ext in ["ttf", "otf", "ttc", "otc"] {
+            for ext in ["ttf", "otf", "ttc", "otc", "woff2", "woff"] {
                 guard let q = lib.runQueryV2(q: filter.queryArg, ext: ext, sort: "mtime_desc") else { continue }
                 let cap = min(q.total, 40)
                 for pos in 0..<cap {
@@ -907,7 +917,7 @@ struct FontFamilyStageView: View {
                                 Text(entry.face.styleName)
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(entry.id == current.id ? Color.accentColor : subFgColor)
-                                    .frame(width: 96, alignment: .leading)
+                                    .frame(minWidth: 96, alignment: .leading)
                                 Text(preview)
                                     .font(Font(rowFont))
                                     .foregroundStyle(fgColor)
@@ -1000,7 +1010,7 @@ struct FontFamilyStageView: View {
                     Text(String(format: "%.2f×", paragraphLineHeight))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(subFgColor)
-                        .frame(width: 38, alignment: .trailing)
+                        .frame(minWidth: 38, alignment: .trailing)
                 }
 
                 Spacer()
@@ -1164,7 +1174,7 @@ struct FontFamilyStageView: View {
             case "woff2":
                 return TroveL10n.t(
                     "font.stage.fallback.woff2_note",
-                    fallback: "WOFF2 压缩 Web 字体暂不支持 CoreText 进程内直接拆解字形与可变轴，已提供 QuickLook 预览与 @font-face CSS 导出。"
+                    fallback: "无法从该 WOFF2 文件内存还原有效 SFNT 字形表，已回退 QuickLook 预览与 @font-face CSS 导出。"
                 )
             case "eot":
                 return TroveL10n.t(
@@ -1278,7 +1288,7 @@ struct FontFamilyStageView: View {
             Text(label)
                 .font(.caption2.monospaced())
                 .foregroundStyle(.secondary)
-                .frame(width: 52, alignment: .leading)
+                .frame(minWidth: 52, alignment: .leading)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
                     ForEach(items) { item in
@@ -1520,7 +1530,7 @@ struct FontFamilyStageView: View {
             var built: [FontFamilyMatrixEntry] = []
             for pair in urlsToInspect.prefix(32) {
                 if Task.isCancelled { return }
-                guard let col = LightboxFontInspector.inspect(url: pair.url, maxFaces: 16) else { continue }
+                guard let col = LightboxFontInspector.inspectIncludingWOFF2(url: pair.url, maxFaces: 16) else { continue }
                 for face in col.faces {
                     let styleLow = face.styleName.lowercased()
                     let isItalic = styleLow.contains("italic") || styleLow.contains("oblique") || styleLow.contains("slant")

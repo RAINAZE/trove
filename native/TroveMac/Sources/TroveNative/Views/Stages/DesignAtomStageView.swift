@@ -217,11 +217,11 @@ struct DesignAtomStageView: View {
                         HStack(spacing: 8) {
                             switch grad.kind {
                             case .linear(let deg):
-                                metaPill("Linear · \(Int(deg.rounded()))°", tint: .purple)
+                                metaPill("Linear · \(Int(deg.rounded()))°", tint: .secondary)
                             case .radial:
-                                metaPill("Radial", tint: .purple)
+                                metaPill("Radial", tint: .secondary)
                             }
-                            metaPill(TroveL10n.f("stage.atom.gradient.stops", fallback: "%d 色标", grad.stops.count), tint: .cyan)
+                            metaPill(TroveL10n.f("stage.atom.gradient.stops", fallback: "%d 色标", grad.stops.count), tint: .secondary)
                             Spacer()
                             Button(TroveL10n.t("stage.atom.gradient.copy_css", fallback: "复制 CSS 渐变")) {
                                 onCopyText("background: \(grad.cssString);")
@@ -229,9 +229,9 @@ struct DesignAtomStageView: View {
                             .buttonStyle(.plain)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 9)
+                            .padding(.horizontal, 10)
                             .padding(.vertical, 4)
-                            .background(Color.purple.opacity(0.85), in: Capsule())
+                            .background(TroveGlassTokens.accentPillFill, in: Capsule())
                         }
 
                         let gStops = grad.stops.map {
@@ -287,7 +287,7 @@ struct DesignAtomStageView: View {
 
                         Spacer()
 
-                        metaPill(TroveL10n.f("stage.atom.palette.count", fallback: "%d 色", items.count), tint: .orange)
+                        metaPill(TroveL10n.f("stage.atom.palette.count", fallback: "%d 色", items.count), tint: .secondary)
 
                         Button(TroveL10n.t("stage.atom.palette.copy_css", fallback: "复制 CSS 变量")) {
                             let css = items.enumerated().map { idx, sw in
@@ -397,7 +397,7 @@ struct DesignAtomStageView: View {
                                             Text(sw.hex)
                                                 .font(.system(.caption2, design: .monospaced).weight(.semibold))
                                                 .foregroundStyle(.primary)
-                                                .frame(width: 64, alignment: .leading)
+                                                .frame(minWidth: 64, alignment: .leading)
 
                                             wcagBadge(label: TroveL10n.t("stage.atom.wcag.vs_white", fallback: "vs 白"), ratio: rWhite)
                                             wcagBadge(label: TroveL10n.t("stage.atom.wcag.vs_black", fallback: "vs 黑"), ratio: rBlack)
@@ -435,7 +435,7 @@ struct DesignAtomStageView: View {
                                     onCopyText(tok.value)
                                 } label: {
                                     HStack(spacing: 10) {
-                                        metaPill(tok.category.rawValue, tint: scaleTokenTint(tok.category))
+                                        metaPill(tok.category.rawValue, tint: .secondary)
                                         Text(tok.name)
                                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                                             .foregroundStyle(.primary)
@@ -769,13 +769,13 @@ struct DesignAtomStageView: View {
             Text(label)
                 .font(.caption2.monospaced())
                 .foregroundStyle(.secondary)
-                .frame(width: 58, alignment: .leading)
+                .frame(minWidth: 58, alignment: .leading)
             Slider(value: value, in: range)
                 .controlSize(.mini)
             Text(String(format: fmt, value.wrappedValue))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.primary)
-                .frame(width: 42, alignment: .trailing)
+                .frame(minWidth: 42, alignment: .trailing)
         }
     }
 
@@ -784,13 +784,13 @@ struct DesignAtomStageView: View {
     private var brushPackBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                metaPill(brushFormatDetail.isEmpty ? context.ext.uppercased() : brushFormatDetail, tint: .orange)
+                metaPill(brushFormatDetail.isEmpty ? context.ext.uppercased() : brushFormatDetail, tint: .secondary)
                 metaPill(
                     TroveL10n.f("stage.atom.brush.count", fallback: "%d 笔刷", max(brushTotalCount, max(brushPreviews.count, context.members.count))),
-                    tint: .cyan
+                    tint: .secondary
                 )
                 if let title = brushPackTitle, !title.isEmpty {
-                    metaPill(title, tint: .mint)
+                    metaPill(title, tint: .secondary)
                 }
                 Spacer()
             }
@@ -875,14 +875,14 @@ struct DesignAtomStageView: View {
                 .background(subCardFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else {
                 FlowLayout(spacing: 6, lineSpacing: 6) {
-                    metaPill(arch, tint: .orange)
+                    metaPill(arch, tint: .secondary)
                     if let info = aiModelInfo {
-                        metaPill(info.precisionSummary, tint: .cyan)
+                        metaPill(info.precisionSummary, tint: .secondary)
                         if let tc = info.tensorCount {
-                            metaPill("\(tc) Tensors", tint: .mint)
+                            metaPill("\(tc) Tensors", tint: .secondary)
                         }
                         if let bytes = info.fileSizeBytes, bytes > 0 {
-                            metaPill(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), tint: .purple)
+                            metaPill(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), tint: .secondary)
                         }
                     }
                     metaPill(aiModelInfo?.formatBadge ?? context.ext.uppercased(), tint: .secondary)
@@ -995,10 +995,10 @@ struct DesignAtomStageView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let wf = comfyInfo {
                 FlowLayout(spacing: 6, lineSpacing: 6) {
-                    metaPill(TroveL10n.f("stage.atom.comfy.nodes", fallback: "%d 节点", wf.nodeCount), tint: .cyan)
-                    metaPill(TroveL10n.f("stage.atom.comfy.links", fallback: "%d 连线", wf.linkCount), tint: .mint)
+                    metaPill(TroveL10n.f("stage.atom.comfy.nodes", fallback: "%d 节点", wf.nodeCount), tint: .secondary)
+                    metaPill(TroveL10n.f("stage.atom.comfy.links", fallback: "%d 连线", wf.linkCount), tint: .secondary)
                     if let samp = wf.samplerSummary {
-                        metaPill(samp, tint: .orange)
+                        metaPill(samp, tint: .secondary)
                     }
                 }
 

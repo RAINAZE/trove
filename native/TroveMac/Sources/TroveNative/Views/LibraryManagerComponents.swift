@@ -311,12 +311,13 @@ enum LibraryManagerFormatting {
         guard timestamp > 0 else { return nil }
         let date = Date(timeIntervalSince1970: timestamp)
         let localeId = TroveL10n.activeLanguageCode
-        return formatterLock.withLock {
+        let formatted = formatterLock.withLock {
             if relativeFormatter.locale?.identifier != localeId {
                 relativeFormatter.locale = Locale(identifier: localeId)
             }
             return relativeFormatter.localizedString(for: date, relativeTo: now)
         }
+        return localeId.hasPrefix("zh") ? TroveFormat.spaceCJKRelativeTime(formatted) : formatted
     }
 }
 

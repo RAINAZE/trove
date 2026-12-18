@@ -84,7 +84,12 @@ final class ICloudLibraryFilePresenter: NSObject, NSFilePresenter, @unchecked Se
 
     func presentedSubitemDidChange(at url: URL) {
         let name = url.lastPathComponent.lowercased()
-        if name.contains("catalog.sqlite") || name.contains("manifest.json") || name.contains("sync-conflict") || name.contains("conflicted copy") {
+        if name.contains("catalog.sqlite")
+            || name.contains("manifest.json")
+            || name.contains("sync-conflict")
+            || name.contains("conflicted copy")
+            || name.contains("sqlite-conflict")
+        {
             scheduleDebouncedChange()
         }
     }

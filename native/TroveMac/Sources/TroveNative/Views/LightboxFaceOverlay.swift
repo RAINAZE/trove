@@ -12,16 +12,10 @@ extension Notification.Name {
     static let troveLightboxSeekVideo = Notification.Name("trove.lightboxSeekVideo")
 }
 
-/// Canonical 5-color studio marker palette aligned with DaVinci Resolve / Frame.io / FCPXML.
-enum VideoBookmarkColor: String, CaseIterable, Identifiable, Codable, Sendable {
-    case blue = "blue"
-    case green = "green"
-    case orange = "orange"
-    case red = "red"
-    case purple = "purple"
+// `VideoBookmarkColor` & `LightboxVideoBookmark` live in `Core/WorkspaceModels.swift`
+// so `Core/TrovePaths.swift` compiles without SwiftUI/AVFoundation dependencies.
 
-    var id: String { rawValue }
-
+extension VideoBookmarkColor {
     var swiftUIColor: Color {
         switch self {
         case .blue: return .blue
@@ -31,85 +25,9 @@ enum VideoBookmarkColor: String, CaseIterable, Identifiable, Codable, Sendable {
         case .purple: return .purple
         }
     }
-
-    var displayName: String {
-        switch self {
-        case .blue: return TroveL10n.t("video.marker.color.blue", fallback: "蓝色 · 镜头")
-        case .green: return TroveL10n.t("video.marker.color.green", fallback: "绿色 · 精选")
-        case .orange: return TroveL10n.t("video.marker.color.orange", fallback: "橙色 · 剪辑点")
-        case .red: return TroveL10n.t("video.marker.color.red", fallback: "红色 · 待修")
-        case .purple: return TroveL10n.t("video.marker.color.purple", fallback: "紫色 · 视效/参考")
-        }
-    }
-
-    static func resolve(_ raw: String) -> VideoBookmarkColor {
-        VideoBookmarkColor(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) ?? .blue
-    }
 }
 
-/// Timestamped review marker / range bookmark attached to a video asset.
-/// Backward-compatible with legacy `{id, timestampSeconds, label}` JSON entries.
-struct LightboxVideoBookmark: Identifiable, Codable, Equatable, Hashable, Sendable {
-    let id: String
-    let timestampSeconds: Double
-    var endTimestampSeconds: Double?
-    var label: String
-    var note: String
-    var color: String
-
-    enum CodingKeys: String, CodingKey {
-        case id, timestampSeconds, endTimestampSeconds, label, note, color
-    }
-
-    init(
-        id: String = UUID().uuidString,
-        timestampSeconds: Double,
-        endTimestampSeconds: Double? = nil,
-        label: String = "",
-        note: String = "",
-        color: String = "blue"
-    ) {
-        self.id = id
-        self.timestampSeconds = max(0.0, timestampSeconds)
-        if let end = endTimestampSeconds, end > self.timestampSeconds + 0.02 {
-            self.endTimestampSeconds = end
-        } else {
-            self.endTimestampSeconds = nil
-        }
-        self.label = label
-        self.note = note
-        self.color = VideoBookmarkColor.resolve(color).rawValue
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? UUID().uuidString
-        let rawStart = (try? c.decodeIfPresent(Double.self, forKey: .timestampSeconds)) ?? 0.0
-        timestampSeconds = max(0.0, rawStart.isFinite ? rawStart : 0.0)
-        if let rawEnd = try? c.decodeIfPresent(Double.self, forKey: .endTimestampSeconds),
-           rawEnd.isFinite, rawEnd > timestampSeconds + 0.02
-        {
-            endTimestampSeconds = rawEnd
-        } else {
-            endTimestampSeconds = nil
-        }
-        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
-        note = (try? c.decodeIfPresent(String.self, forKey: .note)) ?? ""
-        let rawColor = (try? c.decodeIfPresent(String.self, forKey: .color)) ?? "blue"
-        color = VideoBookmarkColor.resolve(rawColor).rawValue
-    }
-
-    var studioColor: VideoBookmarkColor {
-        VideoBookmarkColor.resolve(color)
-    }
-
-    var isRange: Bool {
-        if let end = endTimestampSeconds, end > timestampSeconds + 0.02 {
-            return true
-        }
-        return false
-    }
-
+extension LightboxVideoBookmark {
     var asExportItem: VideoMarkerExportItem {
         VideoMarkerExportItem(
             id: id,
@@ -240,6 +158,7 @@ final class LightboxVideoController: ObservableObject {
     }
 
     func load(url: URL, itemId: String? = nil, initialSeekSeconds: Double? = nil) {
+        MatroskaWebMDecoder.registerSupplementalDecoders()
         let resolvedId = (itemId?.isEmpty == false) ? itemId! : url.path
         if currentURL == url, player != nil {
             if currentItemId != resolvedId {
@@ -920,7 +839,7 @@ final class LightboxVideoController: ObservableObject {
         return bm
     }
 
-    /// Creates a range shot marker from active `I..O` bounds (or `[current, min(dur, current + 3s)]`).
+    /// Prefer I..O, otherwise mark up to three seconds forward or back from EOF.
     @discardableResult
     func addRangeBookmark(
         label: String = "",
@@ -933,9 +852,13 @@ final class LightboxVideoController: ObservableObject {
             startSec = a
             endSec = b
         } else {
-            startSec = max(0.0, currentTimeSeconds)
-            let fallbackSpan = min(3.0, max(0.5, durationSeconds - startSec))
-            endSec = durationSeconds > 0 ? min(durationSeconds, startSec + fallbackSpan) : (startSec + 3.0)
+            if durationSeconds > 0, currentTimeSeconds >= durationSeconds {
+                endSec = durationSeconds
+                startSec = max(0, endSec - 3)
+            } else {
+                startSec = max(0, currentTimeSeconds)
+                endSec = durationSeconds > 0 ? min(durationSeconds, startSec + 3) : startSec + 3
+            }
         }
         let resolvedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? TroveL10n.f("video.marker.default_range_title", fallback: "区间标记 #%d", bookmarks.count + 1)
@@ -1145,6 +1068,8 @@ struct LightboxAVPlayerHostView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> LightboxInteractiveAVPlayerView {
         let view = LightboxInteractiveAVPlayerView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
         view.controlsStyle = controlsStyle
         view.showsFullScreenToggleButton = (controlsStyle != .none)
         view.player = controller.player
@@ -1265,7 +1190,7 @@ struct LightboxFaceToggleButton: View {
 }
 
 struct LightboxFaceOverlayLayer: View {
-    @ObservedObject var appState: AppState
+    let appState: AppState
     @ObservedObject var faceEngine: FaceRecognitionEngine
     let itemId: String
     let rotationDegrees: Double
@@ -1338,7 +1263,7 @@ private struct LightboxFaceCollisionState: Equatable {
 }
 
 private struct LightboxFaceEditPopover: View {
-    @ObservedObject var appState: AppState
+    let appState: AppState
     @ObservedObject var faceEngine: FaceRecognitionEngine
     let face: FaceOverlayInfo
     @Binding var faceNameDraft: String
@@ -1348,7 +1273,7 @@ private struct LightboxFaceEditPopover: View {
     @ViewState private var collision: LightboxFaceCollisionState? = nil
 
     private var currentPerson: FacePersonRecord? {
-        faceEngine.people.first(where: { $0.id == face.personId })
+        appState.visiblePeopleCatalog.byID[face.personId]
     }
 
     private var currentFaceCount: Int {
@@ -1365,7 +1290,7 @@ private struct LightboxFaceEditPopover: View {
 
     private var filteredSuggestions: [FacePersonRecord] {
         let q = trimmedDraft.lowercased()
-        let candidates = faceEngine.people.filter { $0.id != face.personId }
+        let candidates = appState.visiblePeopleCatalog.people.filter { $0.id != face.personId }
         if q.isEmpty {
             let named = candidates.filter(\.isNamed)
             return named.isEmpty ? candidates : named
@@ -1487,7 +1412,7 @@ private struct LightboxFaceEditPopover: View {
                         ForEach(suggestions.prefix(12)) { cand in
                             FaceSuggestionRow(
                                 person: cand,
-                                coverPath: faceEngine.coverImagePath(for: cand.id),
+                                coverPath: appState.peopleCover(cand.id),
                                 onSelect: {
                                     handleSuggestionSelection(cand)
                                 }
@@ -1530,7 +1455,7 @@ private struct LightboxFaceEditPopover: View {
         }
         .padding(14)
         .frame(width: 300)
-        .animation(.easeOut(duration: 0.16), value: collision != nil)
+        .troveMotion(.easeOut(duration: 0.16), value: collision != nil)
         .onAppear {
             // Naming an unnamed multi-face cluster defaults to renaming the whole person;
             // editing an already-named multi-face person defaults to assigning only this face.
@@ -1551,8 +1476,8 @@ private struct LightboxFaceEditPopover: View {
 
     @ViewBuilder
     private func collisionInlineCard(_ col: LightboxFaceCollisionState) -> some View {
-        let existingRecord = faceEngine.people.first(where: { $0.id == col.existingPid })
-        let coverPath = faceEngine.coverImagePath(for: col.existingPid)
+        let existingRecord = appState.visiblePeopleCatalog.byID[col.existingPid]
+        let coverPath = appState.peopleCover(col.existingPid)
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -1566,7 +1491,7 @@ private struct LightboxFaceEditPopover: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(TroveL10n.f("people.scope.faces_count", fallback: "%d 张人脸", col.existingFaceCount))
+                    Text(PeopleText.faces(col.existingFaceCount))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -1643,7 +1568,11 @@ private struct LightboxFaceEditPopover: View {
                 showCollisionToast: false
             )
             switch outcome {
-            case .nameCollision(let existingPid, let existingName, let existingFaceCount):
+            case .nameCollision(let existingPid, let existingName, _):
+                guard let existingFaceCount = appState.visiblePeopleCatalog.byID[existingPid]?.n else {
+                    appState.showLockedVaultBlockedToast()
+                    return
+                }
                 collision = LightboxFaceCollisionState(
                     existingPid: existingPid,
                     existingName: existingName,
@@ -1735,7 +1664,7 @@ private struct LightboxFaceTagItem<PopoverContent: View>: View {
                 popoverContent()
             }
         }
-        .animation(.easeOut(duration: 0.14), value: isHovered)
+        .troveMotion(.easeOut(duration: 0.14), value: isHovered)
         .onHover { hovering in
             isHovered = hovering
         }

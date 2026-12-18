@@ -1,7 +1,7 @@
 {
   "name": "eagle-m1-shell",
   "productName": "Trove",
-  "version": "0.9.5",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "description": "M1 只读浏览器的 Electron 外壳：拉起本地 Python 服务并开一个原生窗口",

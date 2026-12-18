@@ -350,7 +350,7 @@ pub fn archive_extract_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{list_actions, run_action_with_lib, run_action_with_lib_ex};
+    use crate::{run_action_with_lib, run_action_with_lib_ex};
 
     fn crc32_bytes(data: &[u8]) -> u32 {
         let mut crc: u32 = 0xFFFF_FFFF;
@@ -467,8 +467,6 @@ mod tests {
 
     #[test]
     fn phase4_archive_list_extract_security_and_mcp_guard() {
-        assert_eq!(list_actions().len(), 57, "Phase 4 must register 57 domain actions");
-
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()

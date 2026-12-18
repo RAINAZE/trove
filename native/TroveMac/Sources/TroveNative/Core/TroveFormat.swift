@@ -14,7 +14,7 @@ enum TroveFormat {
     }()
 
     /// Extension sets delegated to `AssetTaxonomy` (eliminating drift with `trove-types`).
-    static var videoExts: Set<String> { AssetTaxonomy.videoExts }
+    static var videoExts: Set<String> { AssetTaxonomy.videoContainerExts }
     static var audioExts: Set<String> { AssetTaxonomy.audioExts }
     static var docExts: Set<String> { AssetTaxonomy.docExts }
     static var designExts: Set<String> { AssetTaxonomy.designExts }
@@ -23,7 +23,7 @@ enum TroveFormat {
     static var model3dExts: Set<String> { AssetTaxonomy.model3dExts }
 
     static func isVideoExt(_ ext: String) -> Bool {
-        AssetTaxonomy.videoExts.contains(AssetTaxonomy.normalizeExt(ext))
+        AssetTaxonomy.videoContainerExts.contains(AssetTaxonomy.normalizeExt(ext))
     }
 
     /// Splits comma/Chinese-comma/newline separated tag input into trimmed, deduplicated tags.
@@ -101,6 +101,25 @@ enum TroveFormat {
         }
     }
 
+    /// Inserts a half-width space between ASCII digits and immediately following CJK units
+    /// (e.g. `24秒前` -> `24 秒前`, `5分钟前` -> `5 分钟前`) for clean Chinese typography.
+    static func spaceCJKRelativeTime(_ raw: String) -> String {
+        var result = ""
+        result.reserveCapacity(raw.count + 2)
+        var prevWasDigit = false
+        for scalar in raw.unicodeScalars {
+            let isDigit = scalar.value >= 0x30 && scalar.value <= 0x39
+            let isCJK = (scalar.value >= 0x4E00 && scalar.value <= 0x9FFF)
+                || (scalar.value >= 0x3400 && scalar.value <= 0x4DBF)
+            if prevWasDigit && isCJK {
+                result.append(" ")
+            }
+            result.unicodeScalars.append(scalar)
+            prevWasDigit = isDigit
+        }
+        return result
+    }
+
     static func hexColor(_ r: Int, _ g: Int, _ b: Int) -> String {
         String(format: "#%02X%02X%02X", max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
     }
@@ -162,7 +181,7 @@ enum TroveFormat {
         case "cyan", "aqua", "teal": return Color(red: 0.22, green: 0.68, blue: 0.88)
         case "blue": return Color(red: 0.12, green: 0.48, blue: 0.96)
         case "purple": return Color(red: 0.66, green: 0.34, blue: 0.86)
-        case "pink", "magenta": return Color(red: 0.98, green: 0.22, blue: 0.46)
+        case "pink", "magenta": return Color(red: 0.96, green: 0.37, blue: 0.71)
         case "brown": return Color(red: 0.60, green: 0.42, blue: 0.26)
         case "white": return Color(white: 0.94)
         case "gray", "grey": return Color(white: 0.55)

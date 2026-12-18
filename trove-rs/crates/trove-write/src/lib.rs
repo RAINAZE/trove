@@ -11,6 +11,7 @@ pub mod guard;
 pub mod item_update;
 pub mod journal;
 pub mod meta_tx;
+pub mod response;
 pub mod savedfilter;
 pub mod smartfolder;
 pub mod store_ops;
@@ -388,7 +389,7 @@ mod tests {
         )
         .unwrap();
         let f2_id = f2["result"]["id"].as_str().unwrap().to_string();
-        loaded.sync_from_store_delta(&[], true, None);
+        loaded.sync_from_store_delta(&[], true, None).unwrap();
         assert_eq!(loaded.flat_folders.len(), 2);
 
         run_action_with_lib(
@@ -423,7 +424,7 @@ mod tests {
             false,
         )
         .unwrap();
-        loaded.sync_from_store_delta(&[], true, None);
+        loaded.sync_from_store_delta(&[], true, None).unwrap();
         assert_eq!(
             loaded.folder_nodes.get(&f1_id).and_then(|v| v["name"].as_str()),
             Some("Works")
@@ -453,7 +454,7 @@ mod tests {
             .iter()
             .map(|v| v.as_str().unwrap().to_string())
             .collect();
-        loaded.sync_from_store_delta(&ids, false, None);
+        loaded.sync_from_store_delta(&ids, false, None).unwrap();
         assert_eq!(loaded.records.len(), 2);
         let rec0 = &loaded.records[loaded.id_to_idx[&ids[0]]];
         assert_eq!(rec0.width, Some(16.0));
@@ -474,17 +475,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(res["updated"].as_u64(), Some(2));
-        loaded.sync_from_store_delta(&ids, false, rep.map(|r| r.history));
+        loaded.sync_from_store_delta(&ids, false, rep.map(|r| r.history)).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&ids[0]]].star, Some(5));
         assert!(loaded.records[loaded.id_to_idx[&ids[0]]].tags.contains(&"featured".to_string()));
 
         let (u_res, _) = store_ops::undo_managed(&lib, Some(&loaded), false).unwrap();
-        loaded.sync_from_store_delta(&u_res.touched_asset_ids, false, Some(u_res.history.clone()));
+        loaded.sync_from_store_delta(&u_res.touched_asset_ids, false, Some(u_res.history.clone())).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&ids[0]]].star, None);
         assert!(loaded.history_state.can_redo);
 
         let (r_res, _) = store_ops::redo_managed(&lib, Some(&loaded), false).unwrap();
-        loaded.sync_from_store_delta(&r_res.touched_asset_ids, false, Some(r_res.history.clone()));
+        loaded.sync_from_store_delta(&r_res.touched_asset_ids, false, Some(r_res.history.clone())).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&ids[0]]].star, Some(5));
 
         // 4. Rename item + physical media path + Undo + Redo
@@ -497,18 +498,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ren["new"].as_str(), Some("hero_renamed"));
-        loaded.sync_from_store_delta(&[ids[0].clone()], false, None);
+        loaded.sync_from_store_delta(&[ids[0].clone()], false, None).unwrap();
         let renamed_orig = loaded.records[loaded.id_to_idx[&ids[0]]].original.clone().unwrap();
         assert!(renamed_orig.is_file());
         assert!(renamed_orig.to_string_lossy().contains("hero_renamed"));
 
         let (u_ren, _) = store_ops::undo_managed(&lib, Some(&loaded), false).unwrap();
-        loaded.sync_from_store_delta(&u_ren.touched_asset_ids, false, Some(u_ren.history));
+        loaded.sync_from_store_delta(&u_ren.touched_asset_ids, false, Some(u_ren.history)).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&ids[0]]].name, "hero");
         assert!(loaded.records[loaded.id_to_idx[&ids[0]]].original.as_ref().unwrap().is_file());
 
         let (r_ren, _) = store_ops::redo_managed(&lib, Some(&loaded), false).unwrap();
-        loaded.sync_from_store_delta(&r_ren.touched_asset_ids, false, Some(r_ren.history));
+        loaded.sync_from_store_delta(&r_ren.touched_asset_ids, false, Some(r_ren.history)).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&ids[0]]].name, "hero_renamed");
         assert!(loaded.records[loaded.id_to_idx[&ids[0]]].original.as_ref().unwrap().is_file());
 
@@ -529,7 +530,7 @@ mod tests {
             false,
         )
         .unwrap();
-        loaded.sync_from_store_delta(&ids, true, None);
+        loaded.sync_from_store_delta(&ids, true, None).unwrap();
         assert!(loaded.records[loaded.id_to_idx[&ids[0]]].tags.contains(&"alpha2".to_string()));
         assert!(!loaded.records[loaded.id_to_idx[&ids[0]]].tags.contains(&"beta".to_string()));
 
@@ -583,7 +584,7 @@ mod tests {
         )
         .unwrap();
         assert!(merged["updated"].as_u64().unwrap() >= 1);
-        loaded.sync_from_store_delta(&ids, false, None);
+        loaded.sync_from_store_delta(&ids, false, None).unwrap();
         let trash = run_action_with_lib("trash.list", &lib, Some(&loaded), None, false).unwrap();
         assert_eq!(trash["count"].as_u64(), Some(1));
 
@@ -596,12 +597,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(emptied["removed"].as_u64(), Some(1));
-        loaded.sync_from_store_delta(&[ids[1].clone()], false, None);
+        loaded.sync_from_store_delta(&[ids[1].clone()], false, None).unwrap();
         assert_eq!(loaded.records.len(), 1);
 
         // Undo trash.empty restores quarantined file + DB row!
         let (u_tr, _) = store_ops::undo_managed(&lib, Some(&loaded), false).unwrap();
-        loaded.sync_from_store_delta(&u_tr.touched_asset_ids, false, Some(u_tr.history));
+        loaded.sync_from_store_delta(&u_tr.touched_asset_ids, false, Some(u_tr.history)).unwrap();
         assert_eq!(loaded.records.len(), 2);
         assert!(loaded.records[loaded.id_to_idx[&ids[1]]].original.as_ref().unwrap().is_file());
 
@@ -616,11 +617,11 @@ mod tests {
         .unwrap();
         assert_eq!(tr["imported"].as_u64(), Some(3));
         let tr_ids: Vec<String> = tr["ids"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
-        loaded.sync_from_store_delta(&tr_ids, true, None);
+        loaded.sync_from_store_delta(&tr_ids, true, None).unwrap();
         assert_eq!(loaded.records.len(), 5);
 
         let (u_tree, _) = store_ops::undo_managed(&lib, Some(&loaded), false).unwrap();
-        loaded.sync_from_store_delta(&u_tree.touched_asset_ids, true, Some(u_tree.history));
+        loaded.sync_from_store_delta(&u_tree.touched_asset_ids, true, Some(u_tree.history)).unwrap();
         assert_eq!(loaded.records.len(), 2);
 
         let _ = fs::remove_dir_all(&base);
@@ -700,7 +701,7 @@ mod tests {
         assert_eq!(r_alias["diskRenamed"], json!(false));
         assert!(cat_path.is_file(), "disk file must remain untouched on default rename");
         assert!(!root.join("photos/CuteCat.bmp").exists());
-        loaded.sync_from_store_delta(&[cat_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[cat_id.clone()], false, None).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&cat_id]].name, "CuteCat");
 
         // 2. Explicit rename_disk=true atomically renames disk file + updates rel_path + Undo reverts!
@@ -720,7 +721,7 @@ mod tests {
         let kitten_path = root.join("photos/KittenDisk.bmp");
         assert!(!cat_path.exists());
         assert!(kitten_path.is_file());
-        loaded.sync_from_store_delta(&[cat_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[cat_id.clone()], false, None).unwrap();
         assert_eq!(
             loaded.records[loaded.id_to_idx[&cat_id]]
                 .original
@@ -730,7 +731,7 @@ mod tests {
         );
 
         let (u_ren, _) = store_ops::undo_managed(&root, Some(&loaded), false).unwrap();
-        loaded.sync_from_store_delta(&u_ren.touched_asset_ids, false, Some(u_ren.history));
+        loaded.sync_from_store_delta(&u_ren.touched_asset_ids, false, Some(u_ren.history)).unwrap();
         assert!(cat_path.is_file());
         assert!(!kitten_path.exists());
 
@@ -756,7 +757,7 @@ mod tests {
         )
         .unwrap();
         let vf_id = vf["result"]["id"].as_str().unwrap().to_string();
-        loaded.sync_from_store_delta(&[], true, None);
+        loaded.sync_from_store_delta(&[], true, None).unwrap();
         run_action_with_lib(
             "folder.rename",
             &root,
@@ -773,7 +774,7 @@ mod tests {
             false,
         )
         .unwrap();
-        loaded.sync_from_store_delta(&[], true, None);
+        loaded.sync_from_store_delta(&[], true, None).unwrap();
 
         // 4. folder.set_privacy persists and propagates fail-closed flags
         run_action_with_lib(
@@ -793,7 +794,7 @@ mod tests {
             false,
         )
         .unwrap();
-        loaded.sync_from_store_delta(&[], true, None);
+        loaded.sync_from_store_delta(&[], true, None).unwrap();
         assert!(!loaded.is_folder_mcp_visible(&photos_fid));
         assert!(loaded.records[loaded.id_to_idx[&cat_id]].no_mcp());
         assert!(loaded.records[loaded.id_to_idx[&cat_id]].no_ai_index());
@@ -810,7 +811,7 @@ mod tests {
         .unwrap();
         assert_eq!(tm["hiddenOnly"], json!(true));
         assert!(cat_path.is_file(), "trash.move in In-Place must NEVER delete disk file");
-        loaded.sync_from_store_delta(&[cat_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[cat_id.clone()], false, None).unwrap();
         assert!(loaded.records[loaded.id_to_idx[&cat_id]].is_deleted);
 
         let te_err = run_action_with_lib(
@@ -824,7 +825,7 @@ mod tests {
 
         // Undo restores hidden item
         let (u_tm, _) = store_ops::undo_managed(&root, Some(&loaded), false).unwrap();
-        loaded.sync_from_store_delta(&u_tm.touched_asset_ids, false, Some(u_tm.history));
+        loaded.sync_from_store_delta(&u_tm.touched_asset_ids, false, Some(u_tm.history)).unwrap();
         assert!(!loaded.records[loaded.id_to_idx[&cat_id]].is_deleted);
 
         // trash.move + explicit trash.restore
@@ -844,7 +845,7 @@ mod tests {
             false,
         )
         .unwrap();
-        loaded.sync_from_store_delta(&[cat_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[cat_id.clone()], false, None).unwrap();
         assert!(!loaded.records[loaded.id_to_idx[&cat_id]].is_deleted);
 
         // 6. missing.relink + snapshot.create
@@ -870,7 +871,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(relink["updated"], json!(1));
-        loaded.sync_from_store_delta(&[dog_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[dog_id.clone()], false, None).unwrap();
         assert_eq!(
             loaded.records[loaded.id_to_idx[&dog_id]]
                 .original
@@ -912,7 +913,7 @@ mod tests {
             false,
         )
         .unwrap();
-        loaded.sync_from_store_delta(&[dog_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[dog_id.clone()], false, None).unwrap();
         assert!(!loaded.id_to_idx.contains_key(&dog_id));
         assert!(moved_dog.is_file(), "trash.remove_catalog must NEVER delete physical file");
 
@@ -980,7 +981,7 @@ mod tests {
         )
         .unwrap();
         let vfid = vf["result"]["id"].as_str().unwrap().to_string();
-        loaded.sync_from_store_delta(&[], true, None);
+        loaded.sync_from_store_delta(&[], true, None).unwrap();
 
         let upd = run_action_with_lib(
             "item.batch_update",
@@ -995,16 +996,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(upd["updated"], 2);
-        loaded.sync_from_store_delta(&[alpha_id.clone(), beta_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[alpha_id.clone(), beta_id.clone()], false, None).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&alpha_id]].star, Some(4));
 
         // Undo then Redo!
         run_action_with_lib("undo", &root, Some(&loaded), None, false).unwrap();
-        loaded.sync_from_store_delta(&[alpha_id.clone(), beta_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[alpha_id.clone(), beta_id.clone()], false, None).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&alpha_id]].star, None);
 
         run_action_with_lib("redo", &root, Some(&loaded), None, false).unwrap();
-        loaded.sync_from_store_delta(&[alpha_id.clone(), beta_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[alpha_id.clone(), beta_id.clone()], false, None).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&alpha_id]].star, Some(4));
 
         // 3. rename.batch template with {w}, {h}, {folder}, {name}, {seq} + case="upper"
@@ -1029,6 +1030,26 @@ mod tests {
         assert_eq!(ren_prev["valid"], 2);
         let new0 = ren_prev["items"][0]["new"].as_str().unwrap();
         assert!(new0.contains("ALPHA_1X1_010"), "unexpected templated name: {new0}");
+
+        let native = json!({
+            "ids": [beta_id, alpha_id], "base_names": ["beta_{n}", "_alpha_"],
+            "template": "{name}_{n}_{seq}", "prefix": "{w}x{h}_", "suffix": "_{ext}",
+            "seq_start": 7, "seq_pad": 2
+        });
+        let rows = run_action_with_lib("rename.batch", &root, Some(&loaded),
+            native.as_object(), true).unwrap();
+        assert_eq!(rows["items"][0]["id"], beta_id);
+        assert_eq!(rows["items"][0]["new"], "1x1_beta_{n}_png_07_07");
+        assert_eq!(rows["items"][1]["new"], "1x1__alpha__png_08_08");
+        for (base, code) in [("", "empty"), ("..", "dots"), ("test.", "trailing_dot"),
+                             ("a/b", "invalid_chars"), ("a\0b", "invalid_chars"), ("CON", "reserved")] {
+            let req = json!({"ids":[alpha_id], "base_names":[base], "template":"{name}"});
+            let preview = run_action_with_lib("rename.batch", &root, Some(&loaded), req.as_object(), true).unwrap();
+            assert_eq!(preview["items"][0]["reasonCode"], code);
+            assert_eq!(preview["valid"], 0);
+        }
+        let invalid = json!({"ids":[alpha_id], "base_names":[], "template":"{name}"});
+        assert!(run_action_with_lib("rename.batch", &root, Some(&loaded), invalid.as_object(), true).is_err());
 
         // 4. library.health_check, library.compact, xmp.sync, conflict.inspect
         let hc = run_action_with_lib("library.health_check", &root, Some(&loaded), None, false).unwrap();
@@ -1068,7 +1089,7 @@ mod tests {
             false,
         )
         .unwrap();
-        loaded.sync_from_store_delta(&[alpha_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[alpha_id.clone()], false, None).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&alpha_id]].star, Some(1));
 
         let sr = run_action_with_lib(
@@ -1081,7 +1102,7 @@ mod tests {
         .unwrap();
         assert_eq!(sr["assetCount"], 2);
         assert!(PathBuf::from(sr["backupPath"].as_str().unwrap()).is_file());
-        loaded.sync_from_store_delta(&[alpha_id.clone()], false, None);
+        loaded.sync_from_store_delta(&[alpha_id.clone()], false, None).unwrap();
         assert_eq!(loaded.records[loaded.id_to_idx[&alpha_id]].star, Some(4));
 
         let _ = fs::remove_dir_all(&base);

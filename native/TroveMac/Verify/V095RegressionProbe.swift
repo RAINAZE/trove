@@ -64,6 +64,10 @@ private func v095LocateTroveCliBinary() -> URL? {
     #endif
     var candidates: [URL] = []
     if let root = v095LocateRepoRoot() {
+        if let app = E2EProbeUtil.appBundle(in: root) {
+            candidates.append(app.appendingPathComponent("Contents/MacOS/trove"))
+        }
+        candidates.append(root.appendingPathComponent("dist/Trove.app/Contents/MacOS/trove"))
         if !archTriple.isEmpty {
             candidates.append(root.appendingPathComponent("trove-rs/target/\(archTriple)/release/trove"))
         }
@@ -71,7 +75,6 @@ private func v095LocateTroveCliBinary() -> URL? {
         if !archTriple.isEmpty {
             candidates.append(root.appendingPathComponent("trove-rs/target/\(archTriple)/debug/trove"))
         }
-        candidates.append(root.appendingPathComponent("dist/TroveNative.app/Contents/MacOS/trove"))
         candidates.append(root.appendingPathComponent("trove-rs/target/debug/trove"))
     }
     if let exe = CommandLine.arguments.first, !exe.isEmpty {
@@ -725,11 +728,11 @@ private func runV095CasDedupApfsRevisionsAndSlabBits7To10(tempRoot: URL) async -
     }
 }
 
-// MARK: - 5. Batch AI/Quality/Text + 82 Conditions/DSL v3/Bilingual Dates + AIGC Lineage + VecIndex OP_DELETE & 3 Modes
+// MARK: - 5. Batch AI/Quality/Text + Conditions/DSL v3/Bilingual Dates + AIGC Lineage + VecIndex OP_DELETE & 3 Modes
 
 @MainActor
 private func runV095BatchAIDslV3ConditionsAigcAndVecModes(tempRoot: URL) async -> E2ECaseResult {
-    await E2EProbeUtil.runCase(suite: "v095", name: "v095_batch_ai_dsl_v3_82_conditions_aigc_and_vec_modes") {
+    await E2EProbeUtil.runCase(suite: "v095", name: "v095_batch_ai_dsl_v3_conditions_aigc_and_vec_modes") {
         let caseDir = try E2EProbeUtil.makeTempDir("v095_ai_dsl_vec", under: tempRoot)
         let libURL = try E2EProbeUtil.makeTempManagedLib(under: caseDir, name: "Wave2AIDsl")
         let vecDir = try E2EProbeUtil.makeTempDir("vec_index", under: caseDir)
@@ -835,8 +838,11 @@ private func runV095BatchAIDslV3ConditionsAigcAndVecModes(tempRoot: URL) async -
             "AIGC lineage reconcile mismatch: dry=\(dryLin) apply=\(applyLin) slab=\(slabAfterLin)"
         )
 
-        // 5c. 82 Condition Properties + DSL v3 + Bilingual Relative Dates
-        let propCatalogCount = VLMCopilotEngine.all82PropertyCatalog.count
+        // 5c. Condition Properties + DSL v3 + Bilingual Relative Dates
+        let catalog = VLMCopilotEngine.syncDynamicConditionsSchema(from: lib)
+        let requiredFields: Set<String> = ["aestheticScore", "c2paSource", "vlmStyle", "eyesClosed", "isUtility"]
+        let missingFields = requiredFields.subtracting(catalog.map(\.name))
+        try E2EProbeUtil.expect(missingFields.isEmpty, "Missing DSL fields: \(missingFields.sorted())")
         let dslAesthetic = v095QueryIds(lib, q: "aesthetic>=0.85")
         let dslStyle = v095QueryIds(lib, q: "style:cyberpunk lighting:volumetric mood:dramatic")
         let dslC2paCam = v095QueryIds(lib, q: "c2pa:camera")
@@ -850,8 +856,7 @@ private func runV095BatchAIDslV3ConditionsAigcAndVecModes(tempRoot: URL) async -
         let condEyesClosed = v095QueryIds(lib, conditionsJSON: #"[{"match":"AND","rules":[{"property":"eyesClosed","method":"equal","value":"true"},{"property":"isUtility","method":"equal","value":"true"}]}]"#)
 
         try E2EProbeUtil.expect(
-            propCatalogCount == 82
-                && dslAesthetic == Set([heroId])
+            dslAesthetic == Set([heroId])
                 && dslStyle == Set([heroId])
                 && dslC2paCam == Set([heroId])
                 && dslC2paAi == Set([blurId])
@@ -861,7 +866,7 @@ private func runV095BatchAIDslV3ConditionsAigcAndVecModes(tempRoot: URL) async -
                 && dslLast7Zh == Set([heroId, blurId])
                 && condHits == Set([heroId])
                 && condEyesClosed == Set([blurId]),
-            "DSL v3 / 82 conditions / relative dates mismatch: catalog=\(propCatalogCount) aes=\(dslAesthetic) style=\(dslStyle) cam=\(dslC2paCam) ai=\(dslC2paAi) today=\(dslTodayZh)/\(dslTodayEn) yday=\(dslYdayZh) last7=\(dslLast7Zh) cond=\(condHits) eyes=\(condEyesClosed)"
+            "DSL v3 / conditions / relative dates mismatch: catalog=\(catalog.count) aes=\(dslAesthetic) style=\(dslStyle) cam=\(dslC2paCam) ai=\(dslC2paAi) today=\(dslTodayZh)/\(dslTodayEn) yday=\(dslYdayZh) last7=\(dslLast7Zh) cond=\(condHits) eyes=\(condEyesClosed)"
         )
 
         // 5d. Pure-Rust mmap VecIndex: OP_DELETE (`removeBatch` + `compact`) + 3 new zero-slot modes
@@ -931,9 +936,9 @@ private func runV095BatchAIDslV3ConditionsAigcAndVecModes(tempRoot: URL) async -
         )
 
         return ProbeCaseOutcome(
-            detail: "Batch AI/Quality/Text, 82 conditions + DSL v3 + bilingual dates, AIGC lineage (#78 bit 9), and VecIndex OP_DELETE + 3 modes PASS",
+            detail: "Batch AI/Quality/Text, conditions + DSL v3 + bilingual dates, AIGC lineage (#78 bit 9), and VecIndex OP_DELETE + 3 modes PASS",
             metrics: [
-                "condition_props": propCatalogCount,
+                "condition_props": catalog.count,
                 "aigc_links_created": applyLin.created,
                 "vec_clusters": clusterRes.clusters.count,
                 "vec_alive_after_compact": stReopen.aliveCount,
@@ -1036,11 +1041,11 @@ private func runV095Mcp25ToolsetRootsMultiLibContactSheetAndNoMcp(tempRoot: URL)
         let nCurateRO = v095ExtractMcpToolNames(rCurateRO.responses[2]).count
         let nFullRO = v095ExtractMcpToolNames(rFullRO.responses[2]).count
         try E2EProbeUtil.expect(
-            nCoreRO == 11 && nCoreRW == 15 && nCurateRO == 22 && nFullRO == 23,
-            "MCP 2.5 toolset counts mismatch: coreRO=\(nCoreRO)(11) coreRW=\(nCoreRW)(15) curateRO=\(nCurateRO)(22) fullRO=\(nFullRO)(23)"
+            nCoreRO == 13 && nCoreRW == 18 && nCurateRO == 32 && nFullRO == 33,
+            "MCP 3.0 toolset counts mismatch: coreRO=\(nCoreRO)(13) coreRW=\(nCoreRW)(18) curateRO=\(nCurateRO)(32) fullRO=\(nFullRO)(33)"
         )
 
-        // 6b. Full RW session with `--allow-root`: tools/list (68), list_libraries, switch_library,
+        // 6b. Full RW session with `--allow-root`: tools/list (84), list_libraries, switch_library,
         //     item_contact_sheet, NO_MCP zero-oracle isolation, and roots-gated export_to_root
         let fullSession = E2EProbeUtil.runMCPProcess(
             executablePath: selfBin,
@@ -1080,7 +1085,7 @@ private func runV095Mcp25ToolsetRootsMultiLibContactSheetAndNoMcp(tempRoot: URL)
         let libBName = (infoBRes.obj?["name"] as? String) ?? ""
 
         let passed = fullSession.exitCode == 0
-            && nFullRW == 68
+            && nFullRW == 84
             && !listLibsRes.isError && listLibsRes.obj != nil
             && !sheetOkRes.isError && sheetImages.count == 1
             && sheetSecretRes.isError && !sheetSecretRes.text.contains("top_secret")
@@ -1094,7 +1099,7 @@ private func runV095Mcp25ToolsetRootsMultiLibContactSheetAndNoMcp(tempRoot: URL)
         return ProbeCaseOutcome(
             passed: passed,
             detail: passed
-                ? "MCP 2.5 PASS: toolset(core=11/15, curate=22, full=23/68), list/switch_library->McpLibB, item_contact_sheet(1 image block), roots whitelist & NO_MCP zero-leak"
+                ? "MCP 3.0 PASS: toolset(core=13/18, curate=32, full=33/84), list/switch_library->McpLibB, item_contact_sheet(1 image block), roots whitelist & NO_MCP zero-leak"
                 : "exit=\(fullSession.exitCode) fullRW=\(nFullRW) listLibsErr=\(listLibsRes.isError) sheetOkErr=\(sheetOkRes.isError)(imgs=\(sheetImages.count)) sheetSecErr=\(sheetSecretRes.isError) getSecErr=\(secretGetRes.isError) expForbErr=\(exportForbiddenRes.isError) expSecErr=\(exportSecretRes.isError) expOkErr=\(exportAllowedRes.isError)(files=\(allowedExportFiles.count)) switchErr=\(switchRes.isError) libB=\(libBName)",
             metrics: [
                 "tools_core_ro": nCoreRO,

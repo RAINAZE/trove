@@ -1,0 +1,1 @@
+tag:ui AND (ext:png OR -star>=4) taken:2025-01..2026-12 size>10mb ratio:16:9 "quoted (paren)"

@@ -113,8 +113,8 @@ final class FloatingMoodboardController: NSObject, ObservableObject, NSWindowDel
 
     private static let opacityDefaultsKey = "trove.floatingMoodboard.opacity"
     private static let frameDefaultsKey = "trove.floatingMoodboard.frame"
-    private static let edgeSnapDefaultsKey = "trove.v095.floatingMoodboard.edgeSnap"
-    private static let globalHotKeyDefaultsKey = "trove.v095.floatingMoodboard.globalUnlockHotKey"
+    private static let edgeSnapDefaultsKey = "trove.moodboard.floatingEdgeSnap"
+    private static let globalHotKeyDefaultsKey = "trove.moodboard.floatingGlobalUnlockHotKey"
 
     private struct FloatingUndoEntry {
         let boardId: String
@@ -703,7 +703,11 @@ final class FloatingMoodboardController: NSObject, ObservableObject, NSWindowDel
                         .split(whereSeparator: \.isNewline)
                         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                         .filter { !$0.isEmpty }
-                    for iid in ids where appState.itemIndex(forItemId: iid) != nil {
+                    guard !ids.isEmpty, ids.allSatisfy({ appState.itemIndex(forItemId: $0) != nil }) else {
+                        AssetDrop.reportIncomplete(in: appState)
+                        return false
+                    }
+                    for iid in ids {
                         matchedItemId = true
                         if seenDirectIds.insert(iid).inserted {
                             directItemIds.append(iid)
@@ -752,6 +756,10 @@ final class FloatingMoodboardController: NSObject, ObservableObject, NSWindowDel
             return false
         }
 
+        guard !appState.containsLockedItems(directItemIds) else {
+            appState.showLockedVaultBlockedToast()
+            return false
+        }
         var nextOffset = 0
         if !directItemIds.isEmpty {
             let undoLabel = TroveL10n.t("moodboard.undo.floating_drop", fallback: "悬浮板拖入素材")
@@ -790,6 +798,9 @@ final class FloatingMoodboardController: NSObject, ObservableObject, NSWindowDel
                 lib: lib
             )
 
+            guard appState.libHandle === lib, self.boundAppState === appState, !self.isClickThroughLocked,
+                  !appState.privacyVault.isPrivacyShieldActive, AssetDrop.validateResolution(resolution, in: appState),
+                  appState.extendedMeta.destinationBoard(targetBoardId) != nil else { return }
             var placedOffset = startOffset
             if !resolution.matchedIds.isEmpty {
                 let undoLabel = TroveL10n.t("moodboard.undo.floating_drop", fallback: "悬浮板拖入素材")
@@ -835,6 +846,10 @@ final class FloatingMoodboardController: NSObject, ObservableObject, NSWindowDel
                     showToastOnComplete: false
                 )
             }
+            guard appState.libHandle === lib, self.boundAppState === appState, !self.isClickThroughLocked,
+                  !appState.privacyVault.isPrivacyShieldActive,
+                  appState.extendedMeta.destinationBoard(targetBoardId) != nil else { return }
+            if let error = summary.errors.first { appState.showToast(error, severity: .warning) }
             if !summary.importedIds.isEmpty {
                 let undoLabel = TroveL10n.t("moodboard.undo.floating_import", fallback: "悬浮板导入外部素材")
                 self.pushUndoSnapshot(boardId: targetBoardId, label: undoLabel)
@@ -879,8 +894,7 @@ final class FloatingMoodboardController: NSObject, ObservableObject, NSWindowDel
             }
 
             var remaining = Set(candidateInLib.map(\.canon))
-            var matchedIds: [String] = []
-            var seenIds = Set<String>()
+            var byPath: [String: String] = [:]
 
             // Fast path: indexed stem query before any linear scan.
             for entry in candidateInLib where !remaining.isEmpty {
@@ -899,9 +913,7 @@ final class FloatingMoodboardController: NSObject, ObservableObject, NSWindowDel
                         ?? thumbCanon.flatMap { remaining.contains($0) ? $0 : nil }
                     if let hit, let iid = lib.itemId(itemIdx: idx), !iid.isEmpty {
                         remaining.remove(hit)
-                        if seenIds.insert(iid).inserted {
-                            matchedIds.append(iid)
-                        }
+                        byPath[hit] = iid
                     }
                 }
             }
@@ -922,15 +934,15 @@ final class FloatingMoodboardController: NSObject, ObservableObject, NSWindowDel
                         ?? thumbCanon.flatMap { remaining.contains($0) ? $0 : nil }
                     if let hit, let iid = lib.itemId(itemIdx: idx), !iid.isEmpty {
                         remaining.remove(hit)
-                        if seenIds.insert(iid).inserted {
-                            matchedIds.append(iid)
-                        }
+                        byPath[hit] = iid
                     }
                 }
             }
 
-            // Any in-library file that still couldn't be matched (e.g. brand-new unindexed file in In-Place)
-            // stays external only if it's genuinely outside a managed library bundle.
+            // Resolve into input order, irrespective of index hits or fallback scan order.
+            var seen = Set<String>()
+            let matchedIds = candidateInLib.compactMap { byPath[$0.canon] }.filter { seen.insert($0).inserted }
+            // The destination decides whether unmatched paths can be imported in place.
             if !remaining.isEmpty {
                 for entry in candidateInLib where remaining.contains(entry.canon) {
                     externalURLs.append(entry.url)
@@ -1045,6 +1057,9 @@ private struct FloatingMoodboardContentView: View {
     @ViewState private var canvasScale: CGFloat = 0.85
     @ViewState private var settledCanvasScale: CGFloat = 0.85
     @ViewState private var scaleBase: CGFloat = 0.85
+    @ViewState private var pinchStartOffset: CGSize? = nil
+    @ViewState private var floatingViewportSize: CGSize = CGSize(width: 480, height: 360)
+    @ViewState private var scrollMonitorBox = FloatingMoodboardScrollMonitorBox()
     @ViewState private var isHoveringPanel: Bool = false
 
     private static let headerBarHeight: CGFloat = 36
@@ -1115,7 +1130,7 @@ private struct FloatingMoodboardContentView: View {
                         floatingToolbar(board: board)
                             .frame(height: Self.headerBarHeight)
                             .opacity(isHoveringPanel || board.items.isEmpty ? 1.0 : 0.88)
-                            .animation(.easeOut(duration: 0.16), value: isHoveringPanel)
+                            .troveMotion(.easeOut(duration: 0.16), value: isHoveringPanel)
                     }
 
                     // Canvas backdrop + pan/zoom surface
@@ -1146,21 +1161,21 @@ private struct FloatingMoodboardContentView: View {
                                 VStack(spacing: 8) {
                                     Image(systemName: hiddenVaultNodeCount > 0 ? "lock.shield" : "pin.circle")
                                         .font(.system(size: 28))
-                                        .foregroundStyle(.white.opacity(0.45))
+                                        .foregroundStyle(.white.opacity(0.75))
                                     Text(
                                         hiddenVaultNodeCount > 0
                                             ? TroveL10n.f("floating_mb.empty.hidden_vault_fmt", fallback: "已隐藏 %lld 项私密空间素材", hiddenVaultNodeCount)
                                             : TroveL10n.t("floating_mb.empty.title", fallback: "拖入素材或点按主界面「加入情绪板」")
                                     )
                                         .font(.callout.weight(.medium))
-                                        .foregroundStyle(.white.opacity(0.75))
+                                        .foregroundStyle(.white.opacity(0.88))
                                     Text(
                                         hiddenVaultNodeCount > 0
                                             ? TroveL10n.t("floating_mb.empty.hidden_vault_desc", fallback: "解锁私密空间后自动恢复显示")
                                             : TroveL10n.t("floating_mb.empty.desc", fallback: "拖拽顶栏移动窗口 · 画布自由平移缩放 · 与主画板实时同步")
                                     )
                                         .font(.caption)
-                                        .foregroundStyle(.white.opacity(0.45))
+                                        .foregroundStyle(.white.opacity(0.75))
                                 }
                                 .frame(width: geo.size.width, height: geo.size.height)
                                 .allowsHitTesting(false)
@@ -1247,13 +1262,38 @@ private struct FloatingMoodboardContentView: View {
                         .troveMagnifyGesture(
                             simultaneous: true,
                             onChanged: { mag in
-                                canvasScale = min(2.8, max(0.25, scaleBase * mag))
+                                if pinchStartOffset == nil {
+                                    pinchStartOffset = canvasOffset
+                                    scaleBase = canvasScale
+                                }
+                                let startScale = max(0.20, scaleBase)
+                                let startOffset = pinchStartOffset ?? canvasOffset
+                                let nextScale = min(4.0, max(0.20, startScale * mag))
+                                let ratio = nextScale / startScale
+                                let pivot = currentFloatingPivot(in: geo.size)
+                                canvasScale = nextScale
+                                canvasOffset = CGSize(
+                                    width: pivot.x - (pivot.x - startOffset.width) * ratio,
+                                    height: pivot.y - (pivot.y - startOffset.height) * ratio
+                                )
                             },
                             onEnded: { _ in
                                 scaleBase = canvasScale
                                 settledCanvasScale = canvasScale
+                                dragStartOffset = canvasOffset
+                                pinchStartOffset = nil
                             }
                         )
+                        .onAppear {
+                            if geo.size.width > 10 && geo.size.height > 10 {
+                                floatingViewportSize = geo.size
+                            }
+                        }
+                        .troveOnChange(of: geo.size) { _, nextSize in
+                            if nextSize.width > 10 && nextSize.height > 10 {
+                                floatingViewportSize = nextSize
+                            }
+                        }
                         .clipped()
                     }
                 }
@@ -1301,6 +1341,10 @@ private struct FloatingMoodboardContentView: View {
         .onAppear {
             refreshBoardCache(for: boardCacheKey, board: board)
             syncDropTransform()
+            installFloatingScrollMonitor()
+        }
+        .onDisappear {
+            scrollMonitorBox.detach()
         }
         .troveOnChange(of: boardCacheKey) { _, nextKey in
             refreshBoardCache(for: nextKey, board: activeBoard)
@@ -1329,7 +1373,7 @@ private struct FloatingMoodboardContentView: View {
 
     private func syncDropTransform() {
         let offset = canvasOffset
-        let scale = max(0.25, Double(canvasScale))
+        let scale = max(0.20, Double(canvasScale))
         let headerOffset = controller.isClickThroughLocked ? 0.0 : Double(Self.headerBarHeight)
         controller.dropPointToCanvasLogical = { viewportPt in
             let canvasY = max(0.0, Double(viewportPt.y) - headerOffset)
@@ -1337,6 +1381,57 @@ private struct FloatingMoodboardContentView: View {
                 x: (Double(viewportPt.x) - Double(offset.width)) / scale - 90.0,
                 y: (canvasY - Double(offset.height)) / scale - 90.0
             )
+        }
+    }
+
+    /// Computes pointer-anchored pivot inside the floating canvas viewport (falls back to viewport center).
+    private func currentFloatingPivot(in size: CGSize) -> CGPoint {
+        if let panel = controller.panel {
+            let screenPt = NSEvent.mouseLocation
+            let winPt = panel.convertPoint(fromScreen: screenPt)
+            let contentH = panel.contentView?.bounds.height ?? (size.height + (controller.isClickThroughLocked ? 0 : Self.headerBarHeight))
+            let headerH = controller.isClickThroughLocked ? 0 : Self.headerBarHeight
+            let flippedY = contentH - winPt.y - headerH
+            if winPt.x >= 0 && winPt.x <= size.width && flippedY >= 0 && flippedY <= size.height {
+                return CGPoint(x: winPt.x, y: flippedY)
+            }
+        }
+        return CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+    }
+
+    private func installFloatingScrollMonitor() {
+        scrollMonitorBox.detach()
+        scrollMonitorBox.token = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            if PrivacyVaultController.shared.isPrivacyShieldActive {
+                return event
+            }
+            guard let panel = controller.panel,
+                  event.window === panel,
+                  controller.dockedEdge == nil,
+                  !controller.isClickThroughLocked
+            else {
+                return event
+            }
+            let mods = event.modifierFlags.intersection([.command, .option, .control])
+            guard mods == .command || mods == .option else { return event }
+            let dy = Double(event.scrollingDeltaY)
+            guard abs(dy) > 0.01 else { return event }
+            let delta = max(-0.35, min(0.35, event.hasPreciseScrollingDeltas ? (dy * 0.008) : (dy * 0.08)))
+            let factor = CGFloat(exp(delta))
+            let oldScale = max(0.20, canvasScale)
+            let nextScale = min(4.0, max(0.20, oldScale * factor))
+            let ratio = nextScale / oldScale
+            let pivot = currentFloatingPivot(in: floatingViewportSize)
+            let nextOffset = CGSize(
+                width: pivot.x - (pivot.x - canvasOffset.width) * ratio,
+                height: pivot.y - (pivot.y - canvasOffset.height) * ratio
+            )
+            canvasScale = nextScale
+            scaleBase = nextScale
+            settledCanvasScale = nextScale
+            canvasOffset = nextOffset
+            dragStartOffset = nextOffset
+            return nil
         }
     }
 
@@ -1371,8 +1466,8 @@ private struct FloatingMoodboardContentView: View {
 
             HStack(spacing: 6) {
                 // Explicit tactile drag grip visual (non-hit-testing so the underlying DragView receives first-mouse immediately)
-                HStack(spacing: 3) {
-                    Image(systemName: "circle.grid.2x3.fill")
+                HStack(spacing: 4) {
+                    Image(systemName: "circle.grid.2x2.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.78))
                 }
@@ -1405,7 +1500,7 @@ private struct FloatingMoodboardContentView: View {
                             .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.65))
+                            .foregroundStyle(.white.opacity(0.75))
                     }
                 }
                 .menuStyle(.borderlessButton)
@@ -1421,7 +1516,8 @@ private struct FloatingMoodboardContentView: View {
                     Image(systemName: "arrow.uturn.backward")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(controller.canUndo ? Color.white.opacity(0.86) : Color.white.opacity(0.28))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!controller.canUndo)
@@ -1434,7 +1530,8 @@ private struct FloatingMoodboardContentView: View {
                     Image(systemName: "arrow.uturn.forward")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(controller.canRedo ? Color.white.opacity(0.86) : Color.white.opacity(0.28))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!controller.canRedo)
@@ -1452,11 +1549,12 @@ private struct FloatingMoodboardContentView: View {
                     Image(systemName: "circle.lefthalf.filled.inverse")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(controller.isGrayscaleCheck ? Color.accentColor : Color.white.opacity(0.78))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
                         .background(
                             controller.isGrayscaleCheck ? Color.accentColor.opacity(0.20) : Color.clear,
                             in: Circle()
                         )
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help(TroveL10n.t("floating_mb.v095.grayscale_help", fallback: "黑白明度检查 (G)"))
@@ -1469,11 +1567,12 @@ private struct FloatingMoodboardContentView: View {
                     Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(controller.isFlippedHorizontally ? Color.accentColor : Color.white.opacity(0.78))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
                         .background(
                             controller.isFlippedHorizontally ? Color.accentColor.opacity(0.20) : Color.clear,
                             in: Circle()
                         )
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help(TroveL10n.t("floating_mb.v095.flip_h_help", fallback: "水平镜像翻转参考画布 (H)"))
@@ -1493,7 +1592,7 @@ private struct FloatingMoodboardContentView: View {
 
                 // Zoom reset
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
+                    troveWithAnimation(.easeOut(duration: 0.16)) {
                         canvasScale = 0.85
                         scaleBase = 0.85
                         settledCanvasScale = 0.85
@@ -1504,6 +1603,8 @@ private struct FloatingMoodboardContentView: View {
                     Text("\(Int((canvasScale * 100).rounded()))%")
                         .font(.system(size: 9.5, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.82))
+                        .frame(minHeight: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(TroveL10n.t("floating_mb.zoom_reset.help", fallback: "重置画布缩放与居中"))
@@ -1515,7 +1616,8 @@ private struct FloatingMoodboardContentView: View {
                     Image(systemName: "arrow.right.to.line.compact")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.82))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(TroveL10n.t("floating_mb.v095.dock_help", fallback: "磁吸收起至最近屏幕边缘"))
@@ -1533,8 +1635,9 @@ private struct FloatingMoodboardContentView: View {
                 } label: {
                     Image(systemName: controller.isAlwaysOnTop ? "pin.fill" : "pin.slash")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(controller.isAlwaysOnTop ? Color.accentColor : Color.white.opacity(0.7))
-                        .frame(width: 20, height: 20)
+                        .foregroundStyle(controller.isAlwaysOnTop ? Color.accentColor : Color.white.opacity(0.78))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(pinHelp)
@@ -1552,7 +1655,8 @@ private struct FloatingMoodboardContentView: View {
                     Image(systemName: "hand.raised.slash")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.82))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(TroveL10n.t("floating_mb.click_through.help", fallback: "锁定鼠标穿透（可直接在下方绘图软件操作，按 ⌥⌘P 解锁）"))
@@ -1591,7 +1695,8 @@ private struct FloatingMoodboardContentView: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.82))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -1606,8 +1711,9 @@ private struct FloatingMoodboardContentView: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.white.opacity(0.82))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
                         .background(Color.white.opacity(0.10), in: Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help(TroveL10n.t("floating_mb.close.help", fallback: "关闭悬浮参考板 (⌥⌘P)"))
@@ -1622,7 +1728,7 @@ private struct FloatingMoodboardContentView: View {
                 .frame(height: 0.5)
                 .allowsHitTesting(false)
         }
-        .help(TroveL10n.t("floating_mb.drag_bar.help", fallback: "按住抓手或顶栏空白处拖拽移动悬浮参考板"))
+        .help(TroveL10n.t("floating_mb.drag_bar.help", fallback: "按住拖拽柄或顶栏空白处拖拽移动悬浮参考板"))
     }
 
     private func refreshBoardCache(for key: BoardCacheKey, board: MoodboardDoc) {
@@ -1654,6 +1760,7 @@ private struct FloatingMoodboardContentView: View {
         guard var board = appState.extendedMeta.doc.moodboards.first(where: { $0.id == boardId }),
               let idx = board.items.firstIndex(where: { $0.id == nodeId })
         else { return }
+        guard board.items[idx].canMove else { return }
         let undoLabel = TroveL10n.t("moodboard.undo.move", fallback: "移动节点")
         controller.pushUndoSnapshot(boardId: boardId, label: undoLabel)
         NotificationCenter.default.post(
@@ -1674,6 +1781,7 @@ private struct FloatingMoodboardContentView: View {
             return
         }
         guard var board = appState.extendedMeta.doc.moodboards.first(where: { $0.id == boardId }) else { return }
+        guard board.items.contains(where: { $0.id == nodeId && !$0.locked }) else { return }
         let undoLabel = TroveL10n.t("moodboard.undo.remove", fallback: "移除节点")
         controller.pushUndoSnapshot(boardId: boardId, label: undoLabel)
         NotificationCenter.default.post(
@@ -1683,5 +1791,18 @@ private struct FloatingMoodboardContentView: View {
         )
         board.items.removeAll { $0.id == nodeId }
         _ = appState.extendedMeta.upsertMoodboard(board)
+    }
+}
+
+private final class FloatingMoodboardScrollMonitorBox {
+    var token: Any?
+    func detach() {
+        if let t = token {
+            NSEvent.removeMonitor(t)
+            token = nil
+        }
+    }
+    deinit {
+        detach()
     }
 }

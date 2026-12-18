@@ -4,7 +4,16 @@ import UniformTypeIdentifiers
 
 struct ShelfTrayView: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var toastHud: ToastHudStore
     @ObservedObject private var privacyVault = PrivacyVaultController.shared
+
+    private let showResumeAudio: Bool
+
+    init(appState: AppState, showResumeAudio: Bool) {
+        self.appState = appState
+        self.showResumeAudio = showResumeAudio
+        self._toastHud = ObservedObject(wrappedValue: appState.toastHud)
+    }
     @ViewState private var tagDraft: String = ""
     @ViewState private var showTagPopover: Bool = false
     @ViewState private var isDropTargeted: Bool = false
@@ -77,26 +86,49 @@ struct ShelfTrayView: View {
                                 arrowEdge: .top,
                                 isDisabled: folderDisabled
                             ) { f in
-                                appState.addItems(ids: ids, toFolder: f.id)
+                                let moveAndClear = NSEvent.modifierFlags.contains(.option)
+                                appState.fileShelfToFolder(folderId: f.id, moveAndClear: moveAndClear)
                             } label: {
                                 Label(TroveL10n.t("shelf.action.archive", fallback: "归档"), systemImage: "folder.badge.plus")
                                     .font(.caption)
                                     .foregroundStyle(folderDisabled ? Color.secondary.opacity(0.45) : Color.primary)
-                                    .padding(.horizontal, 7)
+                                    .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
                                     .contentShape(RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous))
                             }
                             .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-                            .troveNoFocusRing()
                             .fixedSize()
                             .help(
                                 appState.isWritable
                                     ? (appState.isInPlaceLibrary
-                                        ? TroveL10n.t("shelf.action.archive_collection_help", fallback: "归档到虚拟合集")
-                                        : TroveL10n.t("shelf.action.archive_folder_help", fallback: "归档到文件夹"))
+                                        ? TroveL10n.t("shelf.action.archive_collection_opt_help", fallback: "归档到虚拟合集（按住 ⌥ 移动并清空暂存架）")
+                                        : TroveL10n.t("shelf.action.archive_folder_opt_help", fallback: "归档到文件夹（按住 ⌥ 移动并清空暂存架）"))
                                     : roReason
                             )
                             .accessibilityLabel(TroveL10n.t("shelf.a11y.archive", fallback: "将暂存架素材归档到文件夹"))
+
+                            FolderPickerMenu(
+                                folders: writableFolders,
+                                arrowEdge: .top,
+                                isDisabled: folderDisabled
+                            ) { f in
+                                appState.fileShelfToFolder(folderId: f.id, moveAndClear: true)
+                            } label: {
+                                Label(TroveL10n.t("shelf.action.move_and_clear", fallback: "移入并清空"), systemImage: "folder.badge.minus")
+                                    .font(.caption)
+                                    .foregroundStyle(folderDisabled ? Color.secondary.opacity(0.45) : Color.primary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .contentShape(RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous))
+                            }
+                            .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
+                            .fixedSize()
+                            .help(
+                                appState.isWritable
+                                    ? TroveL10n.t("shelf.action.move_and_clear_help", fallback: "将暂存架全部素材移入目标文件夹并清空暂存架")
+                                    : roReason
+                            )
+                            .accessibilityLabel(TroveL10n.t("shelf.action.move_and_clear", fallback: "移入并清空"))
                         }
 
                         ShelfActionButton(
@@ -155,7 +187,7 @@ struct ShelfTrayView: View {
                             if let stk = appState.extendedMeta.createStack(memberIds: ids) {
                                 appState.showToast(TroveL10n.f("shelf.toast.stack_created", fallback: "已由暂存架创建叠放组「%@」", stk.name))
                                 appState.recomputeLayoutOnly()
-                            } else if !appState.isWritable || appState.activeReadOnlyReason != nil {
+                            } else if !appState.isWritable {
                                 appState.showToast(appState.readOnlyReasonMessage, severity: .warning)
                             }
                         }
@@ -167,9 +199,9 @@ struct ShelfTrayView: View {
                             systemImage: "rectangle.split.2x1",
                             disabled: ids.count < 2
                         ) {
-                            appState.openCompare(itemIds: Array(ids.prefix(4)))
+                            appState.startReview(.compare, itemIds: ids, source: .shelf)
                         }
-                        .help(TroveL10n.t("shelf.v095.compare_ordered_help", fallback: "按暂存架顺序并排对比前 4 项"))
+                        .help(ReviewText.t("shelfCompare"))
                         .accessibilityLabel(TroveL10n.termCompare)
 
                         ShelfActionButton(
@@ -177,7 +209,7 @@ struct ShelfTrayView: View {
                             systemImage: "square.grid.3x2",
                             disabled: ids.count < 2
                         ) {
-                            appState.openSurvey(itemIds: Array(ids.prefix(9)))
+                            appState.startReview(.survey, itemIds: ids, source: .shelf)
                         }
                         .help(TroveL10n.t("shelf.v095.survey_ordered_help", fallback: "按暂存架顺序进入联系表审片"))
                         .accessibilityLabel(TroveL10n.termSurvey)
@@ -241,6 +273,13 @@ struct ShelfTrayView: View {
 
                 // Pinned Trailing: Clear & Close
                 HStack(spacing: 4) {
+                    if showResumeAudio {
+                        TroveGlassIconButton(systemImage: "play.fill", size: 26, iconSize: 11, isCircular: true) {
+                            AmbientAudioEngine.shared.togglePlayPause()
+                        }
+                        .help(TroveL10n.t("shelf.resume_audio", fallback: "继续试听音频。收起暂存架可显示完整播放器。"))
+                        .accessibilityLabel(TroveL10n.t("audio.dock.play", fallback: "播放"))
+                    }
                     Rectangle()
                         .fill(TroveGlassTokens.hairlineDivider)
                         .frame(width: 1, height: 14)
@@ -258,7 +297,7 @@ struct ShelfTrayView: View {
 
                     TroveGlassIconButton(
                         systemImage: "xmark",
-                        size: 22,
+                        size: 24,
                         iconSize: 10.5,
                         iconWeight: .semibold,
                         isCircular: true
@@ -303,16 +342,13 @@ struct ShelfTrayView: View {
                             )
                             .equatable()
                             .onDrop(
-                                of: [.text, .utf8PlainText, .fileURL],
+                                of: [AssetDrop.type, .text, .utf8PlainText, .fileURL],
                                 delegate: ShelfReorderDropDelegate(
                                     targetItemId: iid,
                                     draggingItemId: $draggingShelfItemId,
                                     dropTargetItemId: $dropTargetShelfItemId,
-                                    onReorder: { sourceId, targetId in
-                                        appState.reorderShelfItem(id: sourceId, before: targetId)
-                                    },
-                                    onExternalDrop: { providers in
-                                        handleShelfDrop(providers)
+                                    onDrop: { providers, source in
+                                        handleShelfDrop(providers, reorder: source.map { ($0, iid) })
                                     }
                                 )
                             )
@@ -343,7 +379,7 @@ struct ShelfTrayView: View {
         .troveOnChange(of: pathCacheKey) { _, nextKey in
             refreshThumbPaths(for: nextKey)
         }
-        .onDrop(of: [.fileURL, .folder, .utf8PlainText, .text], isTargeted: $isDropTargeted) { providers in
+        .onDrop(of: [AssetDrop.type, .fileURL, .folder, .utf8PlainText, .text], isTargeted: $isDropTargeted) { providers in
             handleShelfDrop(providers)
         }
     }
@@ -379,195 +415,71 @@ struct ShelfTrayView: View {
         guard !appState.isItemHiddenInLockedVault(itemId: itemId) else {
             return NSItemProvider()
         }
+        let provider: NSItemProvider
         if let idx = appState.itemIndex(forItemId: itemId),
-           let path = appState.libHandle?.originalPath(itemIdx: idx) ?? appState.libHandle?.thumbPath(itemIdx: idx)
+           let path = appState.libHandle?.originalPath(itemIdx: idx) ?? appState.libHandle?.thumbPath(itemIdx: idx),
+           !path.isEmpty, !ApplePhotosURI.isApplePhotosPath(path)
         {
             let url = URL(fileURLWithPath: path)
-            let prov = NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
-            prov.registerDataRepresentation(forTypeIdentifier: "com.trove.item-id", visibility: .all) { completion in
-                completion(itemId.data(using: .utf8), nil)
-                return nil
-            }
-            return prov
+            provider = NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
+        } else {
+            provider = NSItemProvider(object: itemId as NSString)
         }
-        return NSItemProvider(object: itemId as NSString)
+        provider.registerDataRepresentation(forTypeIdentifier: AssetDrop.type.identifier, visibility: .all) { completion in
+            completion(itemId.data(using: .utf8), nil)
+            return nil
+        }
+        return provider
     }
 
-    private func handleShelfDrop(_ providers: [NSItemProvider]) -> Bool {
-        let customType = "com.trove.item-id"
-        var accepted = false
-        var fileProviders: [NSItemProvider] = []
-
-        for prov in providers {
-            if prov.hasItemConformingToTypeIdentifier(customType) {
-                accepted = true
-                prov.loadDataRepresentation(forTypeIdentifier: customType) { data, _ in
-                    guard let data, let raw = String(data: data, encoding: .utf8) else { return }
-                    let ids = raw.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-                    Task { @MainActor in
-                        appState.addIdsToShelf(ids)
-                    }
+    private func handleShelfDrop(_ providers: [NSItemProvider], reorder: (source: String, target: String)? = nil) -> Bool {
+        if providers.contains(where: AssetDrop.hasItemID) {
+            return AssetDrop.receive(providers, in: appState) { ids in
+                // A cancelled shelf drag can leave an old source ID. Check the actual drop.
+                if let reorder, ids == [reorder.source] {
+                    appState.reorderShelfItem(id: reorder.source, before: reorder.target)
+                } else {
+                    appState.addIdsToShelf(ids)
                 }
-            } else if prov.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-                || prov.hasItemConformingToTypeIdentifier(UTType.folder.identifier)
-            {
-                accepted = true
-                fileProviders.append(prov)
             }
         }
 
-        if !fileProviders.isEmpty {
-            let group = DispatchGroup()
-            let lock = NSLock()
-            var droppedURLs: [URL] = []
-
-            for prov in fileProviders {
-                let typeId = prov.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-                    ? UTType.fileURL.identifier
-                    : UTType.folder.identifier
-                group.enter()
-                prov.loadItem(forTypeIdentifier: typeId, options: nil) { item, _ in
-                    let url: URL? = {
-                        if let u = item as? URL { return u }
-                        if let d = item as? Data {
-                            if let fromData = URL(dataRepresentation: d, relativeTo: nil) {
-                                return fromData
-                            }
-                            if let str = String(data: d, encoding: .utf8) {
-                                return URL(string: str)
-                            }
-                        }
-                        if let s = item as? String { return URL(string: s) }
-                        return nil
-                    }()
-                    if let url, url.isFileURL {
-                        lock.lock()
-                        droppedURLs.append(url)
-                        lock.unlock()
-                    }
-                    group.leave()
-                }
-            }
-
-            group.notify(queue: .main) {
-                guard !droppedURLs.isEmpty else { return }
-                let libPath = appState.libraryPath
-                var inLibraryURLs: [URL] = []
-                var externalURLs: [URL] = []
-
-                for url in droppedURLs {
-                    if !libPath.isEmpty && ImportPipelineController.isSameOrInsideLibrary(url, libraryPath: libPath) {
-                        inLibraryURLs.append(url)
+        guard let lib = appState.libHandle else { return false }
+        let path = appState.libraryPath
+        return AssetDrop.receiveFiles(providers, in: appState) { urls in
+            Task { @MainActor in
+                let resolved = await FloatingMoodboardController.resolveExistingLibraryItemIds(
+                    for: urls, libraryPath: path, lib: lib
+                )
+                guard appState.libHandle === lib, !appState.privacyVault.isPrivacyShieldActive else { return }
+                guard AssetDrop.validateResolution(resolved, in: appState) else { return }
+                var ids = resolved.matchedIds
+                if !resolved.externalURLs.isEmpty {
+                    guard appState.guardWritableForLibraryMutation() else { return }
+                    let summary: ImportJobSummary
+                    if appState.libraryKind == .inPlaceFolder {
+                        summary = await appState.importExternalURLsIntoInPlace(
+                            resolved.externalURLs, targetFolderId: nil, preserveFolderStructure: false,
+                            reason: TroveL10n.t("shelf.drop_import.reason", fallback: "拖入暂存架"),
+                            showToastOnComplete: false
+                        )
                     } else {
-                        externalURLs.append(url)
+                        summary = await appState.importController.importURLs(
+                            resolved.externalURLs, appState: appState, targetFolderId: nil,
+                            preserveFolderStructure: false, showToastOnComplete: false
+                        )
+                    }
+                    guard appState.libHandle === lib, !appState.privacyVault.isPrivacyShieldActive else { return }
+                    ids.append(contentsOf: summary.importedIds)
+                    if let firstErr = summary.errors.first, !firstErr.isEmpty {
+                        appState.showToast(firstErr, severity: .warning)
+                    } else if summary.skippedDuplicates > 0 {
+                        appState.showToast(TroveL10n.f("shelf.drop_import.duplicates_toast", fallback: "已跳过 %d 项重复素材", summary.skippedDuplicates))
                     }
                 }
-
-                if !inLibraryURLs.isEmpty, let lib = appState.libHandle {
-                    let targetAppState = appState
-                    let targetPaths = inLibraryURLs.map { $0.standardizedFileURL.path }
-                    let targetStems = inLibraryURLs.map { $0.deletingPathExtension().lastPathComponent }
-                    Task.detached(priority: .userInitiated) {
-                        var remaining = Set(targetPaths)
-                        var matchedIds: [String] = []
-                        var seenIds = Set<String>()
-
-                        // Fast path: O(log N) indexed stem query before any linear scan.
-                        for stem in targetStems where !stem.isEmpty && !remaining.isEmpty {
-                            guard let qh = lib.runQueryV2(q: stem) else { continue }
-                            let cap = min(qh.total, 64)
-                            for pos in 0..<cap {
-                                guard let idx = qh.itemIdx(at: pos) else { continue }
-                                let orig = lib.originalPath(itemIdx: idx)
-                                let thumb = lib.thumbPath(itemIdx: idx)
-                                let hitPath = orig.flatMap { remaining.contains($0) ? $0 : nil }
-                                    ?? thumb.flatMap { remaining.contains($0) ? $0 : nil }
-                                if let hitPath, let iid = lib.itemId(itemIdx: idx) {
-                                    remaining.remove(hitPath)
-                                    if seenIds.insert(iid).inserted {
-                                        matchedIds.append(iid)
-                                    }
-                                }
-                            }
-                        }
-
-                        // Background-only fallback for renamed aliases or package paths (never blocks MainActor).
-                        if !remaining.isEmpty {
-                            let count = lib.itemCount
-                            for i in 0..<count {
-                                if remaining.isEmpty { break }
-                                let idx = UInt32(i)
-                                let orig = lib.originalPath(itemIdx: idx)
-                                let thumb = lib.thumbPath(itemIdx: idx)
-                                let hitPath = orig.flatMap { remaining.contains($0) ? $0 : nil }
-                                    ?? thumb.flatMap { remaining.contains($0) ? $0 : nil }
-                                if let hitPath, let iid = lib.itemId(itemIdx: idx) {
-                                    remaining.remove(hitPath)
-                                    if seenIds.insert(iid).inserted {
-                                        matchedIds.append(iid)
-                                    }
-                                }
-                            }
-                        }
-
-                        let finalIds = matchedIds
-                        guard !finalIds.isEmpty else { return }
-                        await MainActor.run {
-                            if targetAppState.libHandle === lib {
-                                targetAppState.addIdsToShelf(finalIds)
-                            }
-                        }
-                    }
-                }
-
-                if !externalURLs.isEmpty {
-                    guard appState.isWritable else {
-                        appState.showToast(appState.readOnlyReasonMessage, severity: .warning)
-                        return
-                    }
-                    let targetAppState = appState
-                    let urlsToImport = externalURLs
-                    Task { @MainActor in
-                        guard targetAppState.libHandle != nil else { return }
-                        guard targetAppState.guardWritableForLibraryMutation() else { return }
-                        let summary: ImportJobSummary
-                        if targetAppState.libraryKind == .inPlaceFolder {
-                            summary = await targetAppState.importExternalURLsIntoInPlace(
-                                urlsToImport,
-                                targetFolderId: nil,
-                                preserveFolderStructure: false,
-                                reason: TroveL10n.t("shelf.drop_import.reason", fallback: "拖入暂存架"),
-                                showToastOnComplete: false
-                            )
-                        } else {
-                            summary = await targetAppState.importController.importURLs(
-                                urlsToImport,
-                                appState: targetAppState,
-                                targetFolderId: nil,
-                                preserveFolderStructure: false,
-                                showToastOnComplete: false
-                            )
-                        }
-                        if !summary.importedIds.isEmpty {
-                            targetAppState.addIdsToShelf(summary.importedIds)
-                            targetAppState.showToast(
-                                TroveL10n.f("shelf.drop_import.added_toast", fallback: "已导入 %d 项素材并加入暂存架", summary.importedIds.count),
-                                severity: .success
-                            )
-                        } else if summary.skippedDuplicates > 0 {
-                            targetAppState.showToast(
-                                TroveL10n.f("shelf.drop_import.duplicates_toast", fallback: "已跳过 %d 项重复素材", summary.skippedDuplicates),
-                                severity: .info
-                            )
-                        } else if let firstErr = summary.errors.first, !firstErr.isEmpty {
-                            targetAppState.showToast(firstErr, severity: .warning)
-                        }
-                    }
-                }
+                appState.addIdsToShelf(ids)
             }
         }
-
-        return accepted
     }
 
     private func commitShelfTag(ids: [String]) {
@@ -608,7 +520,6 @@ private struct ShelfActionButton: View {
             .contentShape(RoundedRectangle(cornerRadius: TroveGlassTokens.chipRadius, style: .continuous))
         }
         .buttonStyle(TroveRestrainedPressButtonStyle(enableScale: false))
-        .troveNoFocusRing()
         .controlSize(.small)
         .disabled(disabled)
         .fixedSize()
@@ -674,7 +585,6 @@ private struct ShelfThumbCell: View, Equatable {
                     }
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .accessibilityLabel(TroveL10n.t("shelf.thumb.view_lightbox", fallback: "查看大图"))
 
                 Button {
@@ -685,7 +595,6 @@ private struct ShelfThumbCell: View, Equatable {
                         .foregroundStyle(.white, .black.opacity(0.72))
                 }
                 .buttonStyle(.plain)
-                .troveNoFocusRing()
                 .offset(x: 4, y: -4)
                 .opacity(isHovered ? 1 : 0)
                 .allowsHitTesting(isHovered)
@@ -716,7 +625,7 @@ private struct ShelfThumbCell: View, Equatable {
                     .disabled(orderNumber >= totalCount)
                 }
                 Divider()
-                Button(TroveL10n.t("shelf.thumb.remove", fallback: "移出暂存架")) {
+                Button(TroveL10n.t("shelf.thumb.remove", fallback: "移出暂存架"), role: .destructive) {
                     onRemove()
                 }
             }
@@ -730,8 +639,7 @@ private struct ShelfReorderDropDelegate: DropDelegate {
     let targetItemId: String
     @Binding var draggingItemId: String?
     @Binding var dropTargetItemId: String?
-    let onReorder: (String, String) -> Void
-    let onExternalDrop: ([NSItemProvider]) -> Bool
+    let onDrop: ([NSItemProvider], String?) -> Bool
 
     func dropEntered(info: DropInfo) {
         if let dragging = draggingItemId, dragging != targetItemId {
@@ -758,12 +666,8 @@ private struct ShelfReorderDropDelegate: DropDelegate {
             dropTargetItemId = nil
             draggingItemId = nil
         }
-        if let sourceId = draggingItemId, sourceId != targetItemId {
-            onReorder(sourceId, targetItemId)
-            return true
-        }
-        let providers = info.itemProviders(for: [.fileURL, .folder, .utf8PlainText, .text])
-        return onExternalDrop(providers)
+        let providers = info.itemProviders(for: [AssetDrop.type, .fileURL, .folder, .utf8PlainText, .text])
+        return onDrop(providers, draggingItemId == targetItemId ? nil : draggingItemId)
     }
 }
 
@@ -812,7 +716,7 @@ private struct ShelfBatchDragHandleView: View {
     }
 }
 
-private struct ShelfBatchDragSourceRepresentable: NSViewRepresentable {
+struct ShelfBatchDragSourceRepresentable: NSViewRepresentable {
     let appState: AppState
     let itemIds: [String]
 
@@ -820,6 +724,8 @@ private struct ShelfBatchDragSourceRepresentable: NSViewRepresentable {
         weak var appState: AppState?
         var itemIds: [String] = []
         private var dragOrigin: NSPoint? = nil
+        private var hasLocalFiles = false
+        private var batchDrag: AssetBatchDrag?
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
             true
@@ -838,28 +744,44 @@ private struct ShelfBatchDragSourceRepresentable: NSViewRepresentable {
         }
 
         override func mouseDragged(with event: NSEvent) {
-            guard let origin = dragOrigin,
-                  let st = appState,
-                  let lib = st.libHandle,
-                  !PrivacyVaultController.shared.isPrivacyShieldActive
-            else { return }
+            guard let origin = dragOrigin else { return }
             let cur = convert(event.locationInWindow, from: nil)
             guard hypot(cur.x - origin.x, cur.y - origin.y) >= 3.0 else { return }
             dragOrigin = nil
 
-            let customType = NSPasteboard.PasteboardType("com.trove.item-id")
+            let items = makeDraggingItems(at: cur)
+            guard !items.isEmpty else { return }
+            let session = beginDraggingSession(with: items, event: event, source: self)
+            session.draggingFormation = .pile
+        }
+
+        func makeDraggingItems(at cur: NSPoint) -> [NSDraggingItem] {
+            guard let st = appState, let lib = st.libHandle, !st.privacyVault.isPrivacyShieldActive else { return [] }
+            let indices = st.itemIndexMap(for: lib)
+            batchDrag = nil
+            if itemIds.count > AssetBatchDrag.individualLimit {
+                let ordered = itemIds.compactMap { indices[$0] }
+                guard ordered.count == itemIds.count else {
+                    AssetDrop.reportIncomplete(in: st)
+                    return []
+                }
+                guard let batch = AssetBatchDrag(indices: ordered, in: st) else { return [] }
+                batchDrag = batch
+                return [batch.draggingItem(at: cur)]
+            }
             let fallbackIcon = NSWorkspace.shared.icon(for: .image)
             var extIconCache: [String: NSImage] = [:]
             var draggingItems: [NSDraggingItem] = []
             draggingItems.reserveCapacity(itemIds.count)
             let maxPreviewStack = 5
             let baseFrame = NSRect(x: cur.x - 24, y: cur.y - 24, width: 48, height: 48)
-            var skippedCloudOrMissing = 0
+            var localFileCount = 0
 
             for iid in itemIds {
-                guard !st.isItemHiddenInLockedVault(itemId: iid),
-                      let idx = st.itemIndex(forItemId: iid)
-                else { continue }
+                guard let idx = indices[iid], !st.isItemHiddenInLockedVault(itemIdx: idx) else {
+                    AssetDrop.reportIncomplete(in: st)
+                    return []
+                }
 
                 let rawOrig = lib.originalPath(itemIdx: idx)
                 let rawThumb = lib.thumbPath(itemIdx: idx)
@@ -873,22 +795,22 @@ private struct ShelfBatchDragSourceRepresentable: NSViewRepresentable {
                     return nil
                 }()
 
-                guard let path = resolvedPath else {
-                    skippedCloudOrMissing += 1
-                    continue
-                }
-                let url = URL(fileURLWithPath: path)
+                // Filing inside Trove only needs the ID, even for cloud-only or virtual items.
                 let pbItem = NSPasteboardItem()
-                pbItem.setString(url.absoluteString, forType: .fileURL)
-                pbItem.setString(iid, forType: customType)
+                pbItem.setString(iid, forType: TroveDragPasteboardType.itemId)
+                let url = resolvedPath.map { URL(fileURLWithPath: $0) }
+                if let url {
+                    pbItem.setString(url.absoluteString, forType: .fileURL)
+                    localFileCount += 1
+                }
 
                 let dItem = NSDraggingItem(pasteboardWriter: pbItem)
                 let stackIdx = draggingItems.count
                 if stackIdx < maxPreviewStack {
-                    var preview = AsyncThumbnailCache.shared.cachedImage(itemId: iid, maxPixel: 128)
-                        ?? AsyncThumbnailCache.shared.cachedImage(itemId: iid, maxPixel: 256)
+                    var preview = AsyncThumbnailCache.shared.cachedImage(itemId: iid, path: rawThumb ?? resolvedPath, maxPixel: 128)
+                        ?? AsyncThumbnailCache.shared.cachedImage(itemId: iid, path: rawThumb ?? resolvedPath, maxPixel: 256)
                     if preview == nil {
-                        let ext = url.pathExtension.lowercased()
+                        let ext = url?.pathExtension.lowercased() ?? ""
                         if !ext.isEmpty {
                             if let cached = extIconCache[ext] {
                                 preview = cached
@@ -914,29 +836,33 @@ private struct ShelfBatchDragSourceRepresentable: NSViewRepresentable {
                 draggingItems.append(dItem)
             }
 
-            guard !draggingItems.isEmpty else {
+            hasLocalFiles = localFileCount > 0
+            if !hasLocalFiles && !draggingItems.isEmpty {
                 st.showToast(
-                    TroveL10n.t("shelf.v095.drag_all_no_local", fallback: "暂存架中无可拖出的本地文件（可能尚未下载或原文件缺失）"),
-                    severity: .warning
+                    TroveL10n.t("shelf.v095.drag_all_no_local", fallback: "这些素材没有可用的本地文件，仅可在 Trove 内拖放。"),
+                    severity: .info
                 )
-                return
-            }
-
-            if skippedCloudOrMissing > 0 {
+            } else if localFileCount < draggingItems.count {
                 st.showToast(
-                    TroveL10n.f("shelf.v095.drag_all_partial", fallback: "已拖出 %d 项本地文件（跳过 %d 项缺失或仅云端素材）", draggingItems.count, skippedCloudOrMissing),
+                    TroveL10n.f("shelf.v095.drag_all_partial", fallback: "全部 %d 项均可在 Trove 内拖放，其中 %d 项有本地文件可拖到其他应用。", draggingItems.count, localFileCount),
                     severity: .info
                 )
             }
+            return draggingItems
+        }
 
-            let session = beginDraggingSession(with: draggingItems, event: event, source: self)
-            session.draggingFormation = .pile
+        func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+            batchDrag?.moved(to: screenPoint, from: self, session: session, state: appState)
+        }
+
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            batchDrag = nil
         }
 
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
             switch context {
             case .outsideApplication:
-                return [.copy]
+                return batchDrag != nil || hasLocalFiles ? .copy : []
             case .withinApplication:
                 return [.copy, .generic, .move]
             @unknown default:

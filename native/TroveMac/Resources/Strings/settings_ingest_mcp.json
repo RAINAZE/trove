@@ -1,0 +1,1798 @@
+{
+  "ingest.auto.copied_uri": {
+    "en": "Copied %@",
+    "zh-Hans": "已复制 %@"
+  },
+  "ingest.auto.footer": {
+    "en": "All System Services and URL automation routes honor the Privacy Shield (⌘⇧H), Private Vault locks, and read-only library protection.",
+    "zh-Hans": "所有系统服务与 URL 自动化路由均受隐私遮罩（⌘⇧H）、私密空间锁与只读资源库保护。"
+  },
+  "ingest.auto.route_capture": {
+    "en": "Capture Screen",
+    "zh-Hans": "截屏入库"
+  },
+  "ingest.auto.route_clip": {
+    "en": "Clip Text / Prompt",
+    "zh-Hans": "剪藏文本 / Prompt"
+  },
+  "ingest.auto.route_collect": {
+    "en": "Collect URL",
+    "zh-Hans": "采集链接"
+  },
+  "ingest.auto.route_search": {
+    "en": "Search Assets",
+    "zh-Hans": "检索素材"
+  },
+  "ingest.auto.routes_title": {
+    "en": "Automation URL Routes (Raycast / Shortcuts / Scripts)",
+    "zh-Hans": "常用自动化 URL 路由（适用于 Raycast / 快捷指令 / 脚本）"
+  },
+  "ingest.auto.section": {
+    "en": "macOS Services & trove:// Automation",
+    "zh-Hans": "macOS 系统服务与 trove:// 自动化"
+  },
+  "ingest.auto.services_ready": {
+    "en": "Registered",
+    "zh-Hans": "已注册"
+  },
+  "ingest.auto.services_sub": {
+    "en": "Registered in Finder, Safari, and text apps to collect files, web links, and selected text or prompts directly into Trove",
+    "zh-Hans": "已在 Finder、Safari 与任意文本应用中注册系统服务，可直接采集文件列表、网页链接与选定文本 / Prompt"
+  },
+  "ingest.auto.services_title": {
+    "en": "Context Menu “Services → Collect to Trove”",
+    "zh-Hans": "系统右键「服务 → 采集到 Trove」"
+  },
+  "ingest.badge.err": {
+    "en": "Error",
+    "zh-Hans": "异常"
+  },
+  "ingest.badge.failed": {
+    "en": "Start Failed",
+    "zh-Hans": "启动异常"
+  },
+  "ingest.badge.fallback": {
+    "en": "Port Fallback · 127.0.0.1:%@",
+    "zh-Hans": "端口已回落 · 127.0.0.1:%@"
+  },
+  "ingest.badge.running": {
+    "en": "Running · 127.0.0.1:%@",
+    "zh-Hans": "运行中 · 127.0.0.1:%@"
+  },
+  "ingest.badge.stopped": {
+    "en": "Stopped",
+    "zh-Hans": "已停用"
+  },
+  "ingest.copied": {
+    "en": "Copied",
+    "zh-Hans": "已复制"
+  },
+  "ingest.ext.enable_sub": {
+    "en": "Built-in local capture service for the browser extension and local semantic search",
+    "zh-Hans": "内置本地采集服务，支持浏览器扩展直连入库与本地语义检索"
+  },
+  "ingest.ext.enable_title": {
+    "en": "Enable Local Capture Server",
+    "zh-Hans": "启用本地采集服务"
+  },
+  "ingest.ext.footer": {
+    "en": "Local-only connection (127.0.0.1) restricted to this Mac with strict origin checks.",
+    "zh-Hans": "仅限本机连接（127.0.0.1），采用严格的来源校验，不向外网暴露。"
+  },
+  "ingest.ext.sec": {
+    "en": "Browser Extension Capture Server",
+    "zh-Hans": "浏览器扩展采集服务"
+  },
+  "ingest.folder.root_none": {
+    "en": "Library Root (Uncategorized)",
+    "zh-Hans": "库根目录（未分类）"
+  },
+  "ingest.folder.selected": {
+    "en": "Selected Folder",
+    "zh-Hans": "已选文件夹"
+  },
+  "ingest.folder.sub": {
+    "en": "Used when the browser extension does not specify a target folder",
+    "zh-Hans": "扩展未指定目标文件夹时自动归入该目录"
+  },
+  "ingest.folder.title": {
+    "en": "Default Destination Folder",
+    "zh-Hans": "默认归档文件夹"
+  },
+  "ingest.folder.uncat": {
+    "en": "Uncategorized",
+    "zh-Hans": "未分类"
+  },
+  "ingest.health.failed": {
+    "en": "Connection failed",
+    "zh-Hans": "连接失败"
+  },
+  "ingest.health.ok": {
+    "en": "Connected · %.1f ms",
+    "zh-Hans": "已连通 · %.1f ms"
+  },
+  "ingest.pair.btn": {
+    "en": "Pairing Guide…",
+    "zh-Hans": "配对说明…"
+  },
+  "ingest.pair.copy_ext_url": {
+    "en": "Copy chrome://extensions",
+    "zh-Hans": "复制扩展页地址"
+  },
+  "ingest.pair.copy_token": {
+    "en": "Copy Token",
+    "zh-Hans": "复制配对码"
+  },
+  "ingest.pair.no_ext": {
+    "en": "The bundled browser extension was not found in this app package. Reinstall or update from the official Trove release.",
+    "zh-Hans": "当前安装包未包含内置浏览器扩展，请重新安装或更新官方 Trove 安装包。"
+  },
+  "ingest.pair.reveal_ext": {
+    "en": "Reveal Extension Folder",
+    "zh-Hans": "打开浏览器扩展目录"
+  },
+  "ingest.pair.step1": {
+    "en": "1. Open chrome://extensions (or the Arc / Edge extensions page) and enable Developer Mode.",
+    "zh-Hans": "1. 打开 chrome://extensions（或 Arc / Edge 扩展页）并启用右上角「开发者模式」。"
+  },
+  "ingest.pair.step2": {
+    "en": "2. Click the button below to reveal the bundled extension folder, then choose \"Load unpacked\" in your browser and select the extension folder.",
+    "zh-Hans": "2. 点按下方按钮打开内置扩展目录，在浏览器中点按「加载已解压的扩展程序」并选择该 extension 文件夹。"
+  },
+  "ingest.pair.step3": {
+    "en": "3. The extension auto-discovers Trove on 127.0.0.1:%@. If pairing is required, enter the 6-digit PIN above.",
+    "zh-Hans": "3. 扩展将自动发现本机 127.0.0.1:%@ 上的 Trove 服务；如需配对，输入上方 6 位 PIN 码即可。"
+  },
+  "ingest.pair.title": {
+    "en": "Browser Extension Pairing Guide",
+    "zh-Hans": "浏览器扩展配对说明"
+  },
+  "ingest.pin.err_server_stopped": {
+    "en": "Local capture service is not running. Enable it before generating a PIN.",
+    "zh-Hans": "本地采集服务未运行，请先启用服务后再生成 PIN 码。"
+  },
+  "ingest.pin.err_unavailable": {
+    "en": "Unable to obtain a valid PIN from the local capture service. Verify it is running and retry.",
+    "zh-Hans": "未能从本地采集服务获取有效 PIN 码，请确认服务在线后重试。"
+  },
+  "ingest.pin.expires": {
+    "en": "Expires in %ds",
+    "zh-Hans": "%d 秒后失效"
+  },
+  "ingest.pin.generate": {
+    "en": "Generate PIN",
+    "zh-Hans": "生成 PIN 码"
+  },
+  "ingest.pin.refresh": {
+    "en": "Refresh",
+    "zh-Hans": "刷新"
+  },
+  "ingest.pin.requested_by_ext": {
+    "en": "Requested by %@",
+    "zh-Hans": "来自 %@ 的配对请求"
+  },
+  "ingest.pin.subtitle": {
+    "en": "Enter this 6-digit one-time PIN in the browser extension to pair securely without copying a long token",
+    "zh-Hans": "在浏览器扩展弹窗输入 6 位一次性 PIN 码即可完成安全配对，无需手动复制长令牌"
+  },
+  "ingest.pin.title": {
+    "en": "6-Digit Pairing PIN",
+    "zh-Hans": "6 位快捷配对 PIN 码"
+  },
+  "ingest.pop.settings": {
+    "en": "Capture Settings…",
+    "zh-Hans": "采集设置…"
+  },
+  "ingest.pop.test_fail": {
+    "en": "Failed",
+    "zh-Hans": "失败"
+  },
+  "ingest.pop.title": {
+    "en": "Local Capture & Watch",
+    "zh-Hans": "本地采集与监控"
+  },
+  "ingest.pop.watch_off": {
+    "en": "Watch folders paused",
+    "zh-Hans": "目录监控未开启"
+  },
+  "ingest.pop.watch_on": {
+    "en": "Watch folders active (%d / %d enabled)",
+    "zh-Hans": "目录监控已开启（%d / %d 条生效）"
+  },
+  "ingest.port.fallback": {
+    "en": "Preferred port %@ is in use; automatically fell back to %@",
+    "zh-Hans": "首选端口 %@ 被占用，已自动回落至 %@"
+  },
+  "ingest.port.invalid": {
+    "en": "Enter a valid port number between 1024 and 65535",
+    "zh-Hans": "请输入 1024–65535 之间的有效端口号"
+  },
+  "ingest.port.sub": {
+    "en": "Default 8770; tries adjacent ports automatically if occupied",
+    "zh-Hans": "默认 8770，冲突时自动顺延尝试相邻端口"
+  },
+  "ingest.port.title": {
+    "en": "Preferred Port",
+    "zh-Hans": "首选监听端口"
+  },
+  "ingest.raycast.cli_ready": {
+    "en": "CLI Ready",
+    "zh-Hans": "CLI 已就绪"
+  },
+  "ingest.raycast.install_cli": {
+    "en": "Install CLI…",
+    "zh-Hans": "安装 CLI…"
+  },
+  "ingest.raycast.no_dir": {
+    "en": "Raycast extension folder was not found in this app package.",
+    "zh-Hans": "当前安装包未包含 Raycast 扩展目录。"
+  },
+  "ingest.raycast.reveal": {
+    "en": "Reveal Extension…",
+    "zh-Hans": "打开扩展目录…"
+  },
+  "ingest.raycast.sub": {
+    "en": "Search assets, collect URLs, and capture screenshots from Raycast using the local trove CLI",
+    "zh-Hans": "通过本机 trove CLI 在 Raycast 中快捷搜索素材、收藏链接与截屏入库"
+  },
+  "ingest.raycast.title": {
+    "en": "Raycast Extension",
+    "zh-Hans": "Raycast 扩展"
+  },
+  "ingest.retry": {
+    "en": "Retry",
+    "zh-Hans": "重试"
+  },
+  "ingest.rule.auto_tags": {
+    "en": "Auto tags",
+    "zh-Hans": "自动标签"
+  },
+  "ingest.rule.del_confirm": {
+    "en": "Delete Rule",
+    "zh-Hans": "删除规则"
+  },
+  "ingest.rule.del_help": {
+    "en": "Delete watch rule",
+    "zh-Hans": "删除此监控规则"
+  },
+  "ingest.rule.del_msg": {
+    "en": "Removes this watch rule only. Files in the folder and already-imported assets are untouched.",
+    "zh-Hans": "仅删除此监控规则，不会删除文件夹中原文件或已导入的素材。"
+  },
+  "ingest.rule.del_title": {
+    "en": "Delete Watch Rule \"%@\"?",
+    "zh-Hans": "删除监控规则「%@」？"
+  },
+  "ingest.rule.keep_subdirs": {
+    "en": "Keep Subfolders",
+    "zh-Hans": "保留子目录"
+  },
+  "ingest.rule.move_confirm": {
+    "en": "Enable Move Mode",
+    "zh-Hans": "确认移动入库"
+  },
+  "ingest.rule.move_msg": {
+    "en": "Move mode removes source files from \"%@\" after importing them into the library. Make sure you do not need to keep originals in that folder.",
+    "zh-Hans": "「移动入库」会在素材导入资源库后移除原目录「%@」中的源文件。请确认该目录无需保留原始文件副本。"
+  },
+  "ingest.rule.move_title": {
+    "en": "Switch to Move Mode?",
+    "zh-Hans": "切换为「移动入库」模式？"
+  },
+  "ingest.strip.failed": {
+    "en": "Capture Error",
+    "zh-Hans": "采集服务异常"
+  },
+  "ingest.strip.watch_only": {
+    "en": "Watching %d folder(s)",
+    "zh-Hans": "监控 %d 个目录"
+  },
+  "ingest.tags.ph": {
+    "en": "e.g. reference, inspiration",
+    "zh-Hans": "如：参考, 灵感"
+  },
+  "ingest.tags.sub": {
+    "en": "Comma-separated tags appended to every browser capture",
+    "zh-Hans": "逗号分隔，每次扩展采集自动追加"
+  },
+  "ingest.tags.title": {
+    "en": "Default Capture Tags",
+    "zh-Hans": "默认采集标签"
+  },
+  "ingest.test_conn": {
+    "en": "Test Connection",
+    "zh-Hans": "测试连接"
+  },
+  "ingest.testing": {
+    "en": "Testing…",
+    "zh-Hans": "测试中…"
+  },
+  "ingest.token.empty": {
+    "en": "(Not generated)",
+    "zh-Hans": "（尚未生成）"
+  },
+  "ingest.token.hide_help": {
+    "en": "Hide pairing token",
+    "zh-Hans": "隐藏配对码"
+  },
+  "ingest.token.manual_disclosure": {
+    "en": "Manual Pairing Token (Advanced)",
+    "zh-Hans": "手动长配对码（高级）"
+  },
+  "ingest.token.reset_help": {
+    "en": "Generate a new 32-byte random pairing token",
+    "zh-Hans": "生成新的 32 字节随机配对码"
+  },
+  "ingest.token.show_help": {
+    "en": "Show pairing token",
+    "zh-Hans": "显示配对码"
+  },
+  "ingest.token.sub": {
+    "en": "Off by default for instant local setup. When enabled, pair using the 6-digit PIN below.",
+    "zh-Hans": "默认关闭以便零配置即用；开启后使用下方 6 位 PIN 码即可安全配对"
+  },
+  "ingest.token.title": {
+    "en": "Require Pairing Authentication",
+    "zh-Hans": "要求扩展配对验证"
+  },
+  "ingest.ui.s2.rule.scan_a11y": {
+    "en": "Scan all enabled watch folders now",
+    "zh-Hans": "立即扫描所有已启用的监控文件夹"
+  },
+  "ingest.ui.s2.rule.scan_help": {
+    "en": "Scan watch folders now (checks all enabled rules for new files)",
+    "zh-Hans": "立即扫描监控文件夹（将同步检查全部已启用规则的新文件）"
+  },
+  "ingest.ui.s2.rules.create_failed": {
+    "en": "Failed to create collect-rules.json: %@",
+    "zh-Hans": "创建 collect-rules.json 失败：%@"
+  },
+  "ingest.ui.s2.rules.edit_btn": {
+    "en": "Edit Rules…",
+    "zh-Hans": "编辑规则…"
+  },
+  "ingest.ui.s2.rules.edit_help": {
+    "en": "Create (if needed) and open %@",
+    "zh-Hans": "创建（如不存在）并打开 %@"
+  },
+  "ingest.ui.s2.rules.subtitle": {
+    "en": "Pinterest and Xiaohongshu are built in; custom regex rules hot-reload on save",
+    "zh-Hans": "内置已支持 Pinterest / 小红书，自定义站点正则保存后热重载生效"
+  },
+  "ingest.ui.s2.rules.template_note": {
+    "en": "Trove original-image upscale rules (Pinterest and Xiaohongshu are built in; changes hot-reload on save). Add custom entries to the rules array: match is a URL regex, and sub is [pattern, replacement]. Optional strip sets a delimiter, and referer sets a request header.",
+    "zh-Hans": "Trove 原图放大规则（内置已支持 Pinterest / 小红书，保存后热重载生效）。在 rules 数组中添加自定义站点规则：match 为 URL 正则，sub 为 [查找正则, 替换模板]，strip 可选截断分隔符，referer 可选请求头。"
+  },
+  "ingest.ui.s2.rules.title": {
+    "en": "Original-Image Rules (collect-rules.json)",
+    "zh-Hans": "原图放大规则 (collect-rules.json)"
+  },
+  "ingest.watch.add": {
+    "en": "Add Watch Folder…",
+    "zh-Hans": "添加监控文件夹…"
+  },
+  "ingest.watch.disabled_notice": {
+    "en": "Watch folders are turned off, so the %d rule(s) below are paused. Turn on the switch above to resume.",
+    "zh-Hans": "目录监控总开关当前已关闭，以下 %d 条规则暂不生效。打开上方开关即可恢复自动监控。"
+  },
+  "ingest.watch.empty": {
+    "en": "No watch folders added yet. Click \"Add Watch Folder…\" below to pick a downloads or exports folder.",
+    "zh-Hans": "尚未添加监控文件夹。点按下方「添加监控文件夹…」选择下载或导出目录。"
+  },
+  "ingest.watch.enable_sub": {
+    "en": "Automatically imports newly added files (skips .crdownload / .part temp files and ignores existing files)",
+    "zh-Hans": "自动导入新落盘素材（跳过 .crdownload / .part 临时文件，不回溯历史旧文件）"
+  },
+  "ingest.watch.enable_title": {
+    "en": "Enable Watch Folders",
+    "zh-Hans": "启用本地目录监控"
+  },
+  "ingest.watch.folder_missing": {
+    "en": "Folder Unavailable",
+    "zh-Hans": "目录不可用"
+  },
+  "ingest.watch.footer": {
+    "en": "Watch folders import new files only after writes settle. To expose assets to external AI clients, go to MCP & Agents in the sidebar.",
+    "zh-Hans": "目录监控仅在新文件写入静默后触发入库；如需将资产开放给外部 AI 客户端，请前往侧边栏「MCP 服务」。"
+  },
+  "ingest.watch.relocate": {
+    "en": "Relocate…",
+    "zh-Hans": "重新定位…"
+  },
+  "ingest.watch.relocate_prompt": {
+    "en": "Choose",
+    "zh-Hans": "选择"
+  },
+  "ingest.watch.relocate_title": {
+    "en": "Relocate Watch Folder",
+    "zh-Hans": "重新定位监控文件夹"
+  },
+  "ingest.watch.scan_all": {
+    "en": "Scan All",
+    "zh-Hans": "全部扫描"
+  },
+  "ingest.watch.sec": {
+    "en": "Watch Folders",
+    "zh-Hans": "监控文件夹"
+  },
+  "ingest.watch.session_activity_count": {
+    "en": "Imported %d this session",
+    "zh-Hans": "本次已入库 %d 项"
+  },
+  "ingest.watch.session_activity_latest": {
+    "en": "Imported %d this session · Latest: %@",
+    "zh-Hans": "本次已入库 %d 项 · 最近：%@"
+  },
+  "mcp.badge.bridge_on": {
+    "en": "Built-In Ready · Semantic Bridge Online",
+    "zh-Hans": "内置就绪 · 语义桥接在线"
+  },
+  "mcp.badge.need_lib": {
+    "en": "Open a Library or Pass --lib",
+    "zh-Hans": "需先打开库或指定 --lib"
+  },
+  "mcp.badge.no_lib": {
+    "en": "No Library Open",
+    "zh-Hans": "未打开资源库"
+  },
+  "mcp.badge.offline": {
+    "en": "Built-In Ready (Offline Tools)",
+    "zh-Hans": "内置就绪（离线工具）"
+  },
+  "mcp.bridge.enable": {
+    "en": "Enable…",
+    "zh-Hans": "前往开启"
+  },
+  "mcp.bridge.label": {
+    "en": "Semantic Search Bridge",
+    "zh-Hans": "语义检索桥接"
+  },
+  "mcp.bridge.off": {
+    "en": "Local capture server is off",
+    "zh-Hans": "未开启本地采集服务"
+  },
+  "mcp.btn.copied_json": {
+    "en": "Copied JSON",
+    "zh-Hans": "已复制 JSON"
+  },
+  "mcp.btn.copied_toml": {
+    "en": "Copied TOML",
+    "zh-Hans": "已复制 TOML"
+  },
+  "mcp.btn.copy_json": {
+    "en": "Copy JSON Config",
+    "zh-Hans": "复制 JSON 配置"
+  },
+  "mcp.btn.copy_toml": {
+    "en": "Copy TOML",
+    "zh-Hans": "复制 TOML"
+  },
+  "mcp.btn.remove": {
+    "en": "Remove Trove MCP Config",
+    "zh-Hans": "移除 Trove MCP 配置"
+  },
+  "mcp.btn.sync_all_configured": {
+    "en": "Sync All Configured Clients (%d)",
+    "zh-Hans": "同步全部已配置客户端 (%d)"
+  },
+  "mcp.btn.write": {
+    "en": "Write Config File",
+    "zh-Hans": "一键写入配置文件"
+  },
+  "mcp.card.open_full_settings": {
+    "en": "More Settings…",
+    "zh-Hans": "更多设置…"
+  },
+  "mcp.card.policy": {
+    "en": "MCP Access Mode",
+    "zh-Hans": "MCP 读写权限模式"
+  },
+  "mcp.card.sub_v25": {
+    "en": "Built-in local server · Read-only, proposal approval & tiered toolsets",
+    "zh-Hans": "原生本地服务 · 支持只读、提案审批与分级工具集"
+  },
+  "mcp.card.title_v25": {
+    "en": "Built-in MCP 3.0 Server (AI Agent Integration)",
+    "zh-Hans": "内置 MCP 3.0 服务（AI Agent 接入）"
+  },
+  "mcp.cfg.create_new": {
+    "en": "First setup · Creates config file automatically",
+    "zh-Hans": "首次写入 · 自动创建配置文件"
+  },
+  "mcp.cfg.exists_merge": {
+    "en": "Config found · Safely merges with .bak backup",
+    "zh-Hans": "已有配置 · 安全合并并保留原始 .bak 备份"
+  },
+  "mcp.cfg.exists_outdated": {
+    "en": "Trove configured (needs sync) · original .bak preserved before update",
+    "zh-Hans": "已配置 trove（策略待同步）· 更新前保留原始 .bak 备份"
+  },
+  "mcp.cfg.exists_trove": {
+    "en": "trove configured · Preserves original .bak backup",
+    "zh-Hans": "已配置 trove · 更新前保留原始 .bak 备份"
+  },
+  "mcp.clients.chip_outdated": {
+    "en": "%@ · Needs Sync",
+    "zh-Hans": "%@ · 待同步"
+  },
+  "mcp.clients.chip_synced": {
+    "en": "%@ ✓",
+    "zh-Hans": "%@ ✓"
+  },
+  "mcp.clients.config_file": {
+    "en": "Config File",
+    "zh-Hans": "配置文件"
+  },
+  "mcp.clients.configured_row": {
+    "en": "Configured Clients",
+    "zh-Hans": "已配置客户端"
+  },
+  "mcp.clients.footer": {
+    "en": "Creates a backup before writing or removing, keeping the original .bak untouched with timestamped backups afterward. Preserves all other mcpServers and aborts if the target JSON is malformed.",
+    "zh-Hans": "写入或移除前自动生成备份（首次保留原始 .bak，后续按时间戳增量备份）。完整保留其他 mcpServers，若目标 JSON 损坏则中止写入。"
+  },
+  "mcp.clients.preview_disclosure": {
+    "en": "View Generated Configuration",
+    "zh-Hans": "查看生成的配置片段"
+  },
+  "mcp.clients.target": {
+    "en": "Target AI Client",
+    "zh-Hans": "目标 AI 客户端"
+  },
+  "mcp.clients.tcc_disclosure": {
+    "en": "macOS Disk Permission Guide",
+    "zh-Hans": "macOS 磁盘权限排查提示"
+  },
+  "mcp.cmd.copied": {
+    "en": "Copied",
+    "zh-Hans": "已复制命令"
+  },
+  "mcp.cmd.copy": {
+    "en": "Copy Command",
+    "zh-Hans": "复制命令"
+  },
+  "mcp.cmd.test": {
+    "en": "Test MCP Entrypoint",
+    "zh-Hans": "测试 MCP 入口"
+  },
+  "mcp.cmd.testing": {
+    "en": "Testing…",
+    "zh-Hans": "测试中…"
+  },
+  "mcp.cmd.title": {
+    "en": "Native In-Place Entrypoint",
+    "zh-Hans": "原生原地入口命令"
+  },
+  "mcp.drift.notice": {
+    "en": "Settings changed: sync %d configured client(s) (%@) and restart them to apply.",
+    "zh-Hans": "权限或配置已变更：%d 个已配置客户端（%@）需同步并重启后生效。"
+  },
+  "mcp.drift.sync_now": {
+    "en": "Sync All Now",
+    "zh-Hans": "立即同步"
+  },
+  "mcp.err.backup_failed": {
+    "en": "Failed to create backup file; write aborted (%@)",
+    "zh-Hans": "创建备份文件失败，已中止写入（%@）"
+  },
+  "mcp.err.invalid_json": {
+    "en": "Existing config file is not a valid JSON object; write aborted to protect other settings (%@)",
+    "zh-Hans": "现有配置文件不是合法 JSON 对象，已中止写入以防损坏其他配置（%@）"
+  },
+  "mcp.err.invalid_servers": {
+    "en": "Invalid mcpServers field in existing config file; write aborted (%@)",
+    "zh-Hans": "现有配置文件中的 mcpServers 字段格式异常，已中止写入（%@）"
+  },
+  "mcp.err.servers_not_obj": {
+    "en": "%@ is not a JSON object",
+    "zh-Hans": "%@ 不是 JSON 对象"
+  },
+  "mcp.err.toml_utf8": {
+    "en": "Unable to read existing TOML configuration as UTF-8",
+    "zh-Hans": "无法以 UTF-8 解码现有 TOML 配置文件"
+  },
+  "mcp.err.top_not_obj": {
+    "en": "Top-level JSON is not an object ({…})",
+    "zh-Hans": "顶层 JSON 不是对象（{…}）"
+  },
+  "mcp.err.write_failed": {
+    "en": "Failed to write MCP config file (%@)",
+    "zh-Hans": "写入 MCP 配置文件失败（%@）"
+  },
+  "mcp.note.no_lib": {
+    "en": "No library open: The generated configuration omits --lib <path>, so MCP automatically discovers the active library from a running Trove app. To work offline while Trove is closed, open your library first or add --lib manually.",
+    "zh-Hans": "当前未打开资源库，配置暂不含 --lib 路径，MCP 会自动连接运行中的主程序发现当前库。如需关闭主程序后离线使用，请先打开目标库再写入，或手动补充 --lib 参数。"
+  },
+  "mcp.note.tcc": {
+    "en": "System folder access permissions: If access is denied for Desktop, Documents, Downloads, or an external drive, macOS checks the parent AI client. Clients include Claude Desktop, Cursor, Raycast, and Terminal. Grant Files & Folders or Full Disk Access to that client in System Settings → Privacy & Security, then try again.",
+    "zh-Hans": "系统文件夹访问权限提示：若资源库位于「桌面」「文稿」「下载」或外置硬盘且权限被拒，macOS 会校验对应的 AI 客户端。常见客户端包括 Claude Desktop、Cursor、Raycast 或终端。请在「系统设置 → 隐私与安全性」中为该客户端授予权限后重试。"
+  },
+  "mcp.ocap.propose_only.sub": {
+    "en": "External Agents submit tag and organization edits as reviewable proposals before writing to your library",
+    "zh-Hans": "开启后外部 Agent 的标签与整理修改先进入待审队列，经你批准后才写入资源库"
+  },
+  "mcp.ocap.propose_only.sub_readonly": {
+    "en": "Read-only mode is active; switch to Allow Write above to configure proposal approval",
+    "zh-Hans": "当前为只读模式；切换为「允许写入」后可配置提案审批"
+  },
+  "mcp.ocap.propose_only.title": {
+    "en": "Submit Proposals for Approval by Default",
+    "zh-Hans": "默认仅提交待审提案（安全审批）"
+  },
+  "mcp.overview.footer_lib": {
+    "en": "Includes your active library path so OCR, people, color, triage, and stack tools work even while Trove is closed. Turn on the local capture server to enable semantic search.",
+    "zh-Hans": "已自动带入当前资源库路径，OCR、人物、色彩、审片与叠放工具可在关闭主程序后离线运行。开启「采集与监控」本地服务后可自动启用语义检索。"
+  },
+  "mcp.overview.footer_nolib": {
+    "en": "Without an open library, MCP connects automatically to whichever library is open in Trove. Open a library before writing config to use MCP while Trove is closed.",
+    "zh-Hans": "未打开资源库时，MCP 会自动连接运行中 Trove 打开的当前库。如需在关闭主程序后离线使用，请先打开目标资源库再写入配置。"
+  },
+  "mcp.policy.label": {
+    "en": "Access Mode",
+    "zh-Hans": "读写权限模式"
+  },
+  "mcp.priv.ai_blocked": {
+    "en": "AI Indexing Off",
+    "zh-Hans": "禁止 AI 索引"
+  },
+  "mcp.priv.footer": {
+    "en": "Folders marked “Hidden from MCP Agents” and their subfolders stay isolated by engine-level privacy boundaries. Control-click any sidebar folder and choose Privacy Boundary to adjust.",
+    "zh-Hans": "所有标记为「对 MCP Agent 隐藏」的文件夹及其子目录均受引擎级私密隔离保护。在侧边栏右键任意文件夹 →「隐私边界」即可调整。"
+  },
+  "mcp.priv.mcp_hidden": {
+    "en": "Hidden from MCP",
+    "zh-Hans": "对 MCP 隐身"
+  },
+  "mcp.priv.shielded": {
+    "en": "Shielded",
+    "zh-Hans": "已拦截保护"
+  },
+  "mcp.priv.stat_fmt": {
+    "en": "%d folder(s) · %@ assets",
+    "zh-Hans": "%d 文件夹 · %@ 资产"
+  },
+  "mcp.priv.title": {
+    "en": "Library Privacy Firewall",
+    "zh-Hans": "当前库隐私防火墙"
+  },
+  "mcp.priv.visible": {
+    "en": "All Visible",
+    "zh-Hans": "全库可见"
+  },
+  "mcp.probe.exit_code": {
+    "en": "exit code %d",
+    "zh-Hans": "退出码 %d"
+  },
+  "mcp.probe.handshake_err": {
+    "en": "MCP entrypoint handshake failed (%@)",
+    "zh-Hans": "MCP 入口握手未通过（%@）"
+  },
+  "mcp.probe.launch_err": {
+    "en": "Unable to launch MCP entrypoint process: %@",
+    "zh-Hans": "无法启动 MCP 入口进程：%@"
+  },
+  "mcp.probe.no_exec": {
+    "en": "Entrypoint executable does not exist or is not executable: %@",
+    "zh-Hans": "入口可执行文件不存在或无执行权限：%@"
+  },
+  "mcp.probe.ok": {
+    "en": "Entrypoint passed · %@ · %d tools (%d ms)",
+    "zh-Hans": "入口测试通过 · %@ · 返回 %d 个工具（%d ms）"
+  },
+  "mcp.probe.ok_nolib": {
+    "en": "Entrypoint passed · %@ · %d tools (%d ms) · No --lib attached; open a library for offline use",
+    "zh-Hans": "入口测试通过 · %@ · 返回 %d 个工具（%d ms） · 当前未附带 --lib，离线运行需先打开资源库"
+  },
+  "mcp.probe.timeout": {
+    "en": "MCP entrypoint self-test timed out (>5s). Check the app path and permissions, then retry.",
+    "zh-Hans": "MCP 入口自检超时（>5s），请确认应用路径与权限正常后重试"
+  },
+  "mcp.proto.label": {
+    "en": "Protocol & Tools",
+    "zh-Hans": "协议与工具集"
+  },
+  "mcp.roots.add_btn": {
+    "en": "Add Folder…",
+    "zh-Hans": "添加目录…"
+  },
+  "mcp.roots.err.duplicate": {
+    "en": "This directory is already in the allowlist",
+    "zh-Hans": "该目录已在白名单中"
+  },
+  "mcp.roots.err.empty": {
+    "en": "Choose a valid local folder",
+    "zh-Hans": "请选取有效的本地文件夹"
+  },
+  "mcp.roots.err.inside_lib": {
+    "en": "Cannot add the active library package or its internal subdirectories to the allowlist",
+    "zh-Hans": "禁止将当前资源库包体或其内部目录加入白名单"
+  },
+  "mcp.roots.err.not_dir": {
+    "en": "Selected path does not exist or is not a standard directory",
+    "zh-Hans": "所选路径不存在或不是普通文件夹"
+  },
+  "mcp.roots.err.system_dir": {
+    "en": "Cannot add system directories, root /, or the entire home folder to the allowlist",
+    "zh-Hans": "禁止将系统目录、根目录或用户主目录整体加入白名单"
+  },
+  "mcp.roots.panel.msg": {
+    "en": "Authorize specific workspace directories for controlled agent export and import; system folders and library internals are forbidden.",
+    "zh-Hans": "仅授权特定工作目录供外部 AI 代理执行受控导出与回流，严禁选取系统目录或当前资源库内部。"
+  },
+  "mcp.roots.panel.prompt": {
+    "en": "Allow Directory",
+    "zh-Hans": "加入白名单"
+  },
+  "mcp.roots.panel.title": {
+    "en": "Choose Allowed Delivery Directory",
+    "zh-Hans": "选取受控交付与回流目录"
+  },
+  "mcp.roots.remove_help": {
+    "en": "Remove from allowlist",
+    "zh-Hans": "从白名单移除"
+  },
+  "mcp.roots.subtitle": {
+    "en": "Restricts external AI agents to export and import only within allowlisted folders",
+    "zh-Hans": "限制外部 AI 代理仅在白名单目录内读写导出与回流文件"
+  },
+  "mcp.roots.subtitle_readonly": {
+    "en": "Read-only mode is active; switch to Allow Write above to authorize export and import folders",
+    "zh-Hans": "当前为只读模式；切换为「允许写入」后可授权导出与回流目录"
+  },
+  "mcp.roots.title": {
+    "en": "Allowed Export & Round-Trip Directories",
+    "zh-Hans": "受控导出与回流白名单目录"
+  },
+  "mcp.roots.toast.added": {
+    "en": "Added allowed directory: %@",
+    "zh-Hans": "已添加白名单目录：%@"
+  },
+  "mcp.sec.clients": {
+    "en": "One-Click AI Client Setup",
+    "zh-Hans": "一键配置 AI 客户端"
+  },
+  "mcp.sec.privacy": {
+    "en": "Access Policy & Privacy Firewall",
+    "zh-Hans": "权限策略与隐私防火墙"
+  },
+  "mcp.sec.service_v25": {
+    "en": "Built-in MCP 3.0 Server",
+    "zh-Hans": "内置 MCP 3.0 服务"
+  },
+  "mcp.toast.backed_up": {
+    "en": "Backed up to %@",
+    "zh-Hans": "已备份至 %@"
+  },
+  "mcp.toast.copied_cmd": {
+    "en": "Copied MCP entrypoint command",
+    "zh-Hans": "已复制 MCP 原地入口命令"
+  },
+  "mcp.toast.copied_json": {
+    "en": "Copied %@ MCP JSON config",
+    "zh-Hans": "已复制 %@ MCP JSON 配置"
+  },
+  "mcp.toast.copied_toml": {
+    "en": "Copied %@ MCP TOML configuration",
+    "zh-Hans": "已复制 %@ MCP TOML 配置"
+  },
+  "mcp.toast.not_found": {
+    "en": "No trove entry found in %@ config",
+    "zh-Hans": "%@ 配置中当前未包含 trove 条目"
+  },
+  "mcp.toast.preserved": {
+    "en": "Kept %d other MCP server(s)",
+    "zh-Hans": "保留其余 %d 个 MCP Server"
+  },
+  "mcp.toast.preserved_full": {
+    "en": "Preserved %d other MCP server(s)",
+    "zh-Hans": "完整保留其余 %d 个 MCP Server"
+  },
+  "mcp.toast.removed": {
+    "en": "Removed Trove MCP config from %@",
+    "zh-Hans": "已从 %@ 移除 Trove MCP 配置"
+  },
+  "mcp.toast.synced_all_ok": {
+    "en": "Updated %d configured AI clients (%@)",
+    "zh-Hans": "已同步更新 %d 个已配置的 AI 客户端（%@）"
+  },
+  "mcp.toast.synced_all_partial": {
+    "en": "Updated %d clients, %d failed (%@)",
+    "zh-Hans": "已更新 %d 个客户端，%d 个失败（%@）"
+  },
+  "mcp.toast.written": {
+    "en": "Safely wrote %@ config (%@)",
+    "zh-Hans": "已安全写入 %@ 配置（%@）"
+  },
+  "mcp.toolset.core_desc": {
+    "en": "Essential search and detail tools for minimal agent context usage.",
+    "zh-Hans": "精简核心检索与详情工具，显著降低外部 AI 代理上下文占用。"
+  },
+  "mcp.toolset.core_short": {
+    "en": "Core",
+    "zh-Hans": "核心检索"
+  },
+  "mcp.toolset.curate_desc": {
+    "en": "Search, tags, folders, stacks, and triage tools for everyday curation.",
+    "zh-Hans": "开放检索、标签、文件夹、叠放与审片工具，适合日常整理。"
+  },
+  "mcp.toolset.curate_short": {
+    "en": "Curate",
+    "zh-Hans": "日常整理"
+  },
+  "mcp.toolset.full_desc": {
+    "en": "Full MCP 3.0 toolset by default (includes 4×4 contact sheets, multi-library switch, moodboards, and controlled export/collect).",
+    "zh-Hans": "默认完整 MCP 3.0 工具集（含 4×4 拼板、多库切换、情绪板与受控导出/采集）。"
+  },
+  "mcp.toolset.full_short": {
+    "en": "Full",
+    "zh-Hans": "完整工具"
+  },
+  "mcp.toolset.label": {
+    "en": "Toolset Tier",
+    "zh-Hans": "工具集分级"
+  },
+  "settings.ai.auto_enqueue": {
+    "en": "Auto-Queue After Import, Watch, or Capture",
+    "zh-Hans": "导入 / 监控 / 浏览器采集后自动增量入队"
+  },
+  "settings.ai.auto_enqueue.subtitle": {
+    "en": "Automatically coalesce newly imported assets and run selected background indexing tasks",
+    "zh-Hans": "新素材入库后自动合并队列并触发选中的后台索引任务"
+  },
+  "settings.ai.chip_culling": {
+    "en": "AI Smart Culling",
+    "zh-Hans": "AI 辅助审片"
+  },
+  "settings.ai.chip_face": {
+    "en": "Face Detection",
+    "zh-Hans": "人物人脸检测"
+  },
+  "settings.ai.chip_ocr": {
+    "en": "Text Recognition (OCR)",
+    "zh-Hans": "图内文字 (OCR)"
+  },
+  "settings.ai.chip_semantic": {
+    "en": "Semantic Indexing",
+    "zh-Hans": "画面语义索引"
+  },
+  "settings.ai.download_btn": {
+    "en": "Download…",
+    "zh-Hans": "前往下载…"
+  },
+  "settings.ai.interaction_yield": {
+    "en": "Yield During 120 Hz Scroll & Zoom",
+    "zh-Hans": "120 Hz 滚动与缩放交互期间自动让路"
+  },
+  "settings.ai.interaction_yield.subtitle": {
+    "en": "Apple Neural Engine preferred to keep canvas rendering smooth",
+    "zh-Hans": "Apple 神经网络引擎优先，避免争抢画布渲染帧率"
+  },
+  "settings.ai.low_power_mode": {
+    "en": "Low Power Mode",
+    "zh-Hans": "低电量模式"
+  },
+  "settings.ai.low_power_throttle": {
+    "en": "Limit Concurrency in Low Power Mode",
+    "zh-Hans": "低电量模式下限制后台并发"
+  },
+  "settings.ai.low_power_throttle.subtitle": {
+    "en": "Throttle background indexing to a single worker to preserve battery life",
+    "zh-Hans": "开启低电量模式时降为单路节流以延长电池续航"
+  },
+  "settings.ai.mirror_url": {
+    "en": "Mirror URL",
+    "zh-Hans": "镜像地址"
+  },
+  "settings.ai.model_installed": {
+    "en": "Installed",
+    "zh-Hans": "已安装"
+  },
+  "settings.ai.model_mirror": {
+    "en": "Model Download Mirror",
+    "zh-Hans": "模型下载源"
+  },
+  "settings.ai.model_not_installed": {
+    "en": "Not Installed",
+    "zh-Hans": "未安装"
+  },
+  "settings.ai.models_none_ready": {
+    "en": "Not Installed",
+    "zh-Hans": "未安装"
+  },
+  "settings.ai.models_ready_count": {
+    "en": "%d ready",
+    "zh-Hans": "%d 项就绪"
+  },
+  "settings.ai.models_studio_footer": {
+    "en": "All analysis runs offline on your Mac. Folders marked AI-excluded are skipped automatically, and original files are never modified.",
+    "zh-Hans": "所有智能分析均在本机 Mac 上离线完成；标记为禁止 AI 索引的文件夹会被自动跳过，且绝不修改原始文件。"
+  },
+  "settings.ai.models_studio_section": {
+    "en": "Local Models & AI Studio",
+    "zh-Hans": "本地模型与智能中心"
+  },
+  "settings.ai.models_zero_usage": {
+    "en": "Unused",
+    "zh-Hans": "未占用"
+  },
+  "settings.ai.open_studio": {
+    "en": "Open AI Studio…",
+    "zh-Hans": "打开智能中心…"
+  },
+  "settings.ai.full_speed": {
+    "en": "Run background tasks at full speed",
+    "zh-Hans": "后台任务全速运行"
+  },
+  "settings.ai.scheduler_auto_footer": {
+    "en": "Full speed skips delays when your Mac is warm or in Low Power Mode. Background work yields while you browse and pauses under memory pressure or high heat.",
+    "zh-Hans": "全速运行时，温热和低电量模式不会额外限速。浏览时优先响应操作，内存压力较高或系统高热时暂停后台计算。"
+  },
+  "settings.ai.scheduler_section": {
+    "en": "Thermal Throttling & Auto-Indexing",
+    "zh-Hans": "后台热控与自动增量调度"
+  },
+  "settings.ai.search_download_section": {
+    "en": "Search & Model Downloads",
+    "zh-Hans": "搜索与模型下载偏好"
+  },
+  "settings.ai.semantic_sensitivity": {
+    "en": "Default Semantic Match Scope",
+    "zh-Hans": "默认语义匹配范围"
+  },
+  "settings.ai.shadow_tags": {
+    "en": "Write Separate AI Search Tags After Analysis",
+    "zh-Hans": "分析后自动写入独立 AI 扩展标签"
+  },
+  "settings.ai.shadow_tags.subtitle": {
+    "en": "Used exclusively for search expansion without modifying your manual tags",
+    "zh-Hans": "单独用于语义与检索扩展，绝不修改或污染你的手工标签"
+  },
+  "settings.ai.shared_models_dir": {
+    "en": "Shared Models Directory",
+    "zh-Hans": "共享模型目录"
+  },
+  "settings.ai.studio_row": {
+    "en": "AI Studio",
+    "zh-Hans": "智能中心"
+  },
+  "settings.ai.studio_subtitle": {
+    "en": "Manage semantic, face, and OCR indexes, model downloads, and cache cleanup",
+    "zh-Hans": "管理当前资源库语义 / 人脸 / OCR 索引、模型下载队列与缓存清理"
+  },
+  "settings.ai.system_state": {
+    "en": "System Thermal State",
+    "zh-Hans": "当前系统状态"
+  },
+  "settings.ai.thermal.critical": {
+    "en": "Critical",
+    "zh-Hans": "过热"
+  },
+  "settings.ai.thermal.fair": {
+    "en": "Warm",
+    "zh-Hans": "温热"
+  },
+  "settings.ai.thermal.nominal": {
+    "en": "Normal",
+    "zh-Hans": "正常"
+  },
+  "settings.ai.thermal.serious": {
+    "en": "High",
+    "zh-Hans": "高热"
+  },
+  "settings.ai.thermal.unknown": {
+    "en": "Unknown",
+    "zh-Hans": "未知"
+  },
+  "settings.ai.thermal_pause": {
+    "en": "Pause Background AI Under High Thermal Load",
+    "zh-Hans": "高热状态自动暂停后台 AI"
+  },
+  "settings.ai.thermal_pause.subtitle": {
+    "en": "Monitor Mac thermals, pause when hot, and resume once cool",
+    "zh-Hans": "监听 Mac 系统温度，过热时自动暂停并在降温后恢复"
+  },
+  "settings.ai.vlm_backend": {
+    "en": "Inference Backend",
+    "zh-Hans": "推理后端"
+  },
+  "settings.ai.vlm_endpoint": {
+    "en": "Local Endpoint",
+    "zh-Hans": "本机端点"
+  },
+  "settings.ai.vlm_footer": {
+    "en": "Restricted to local services on this Mac (127.0.0.1) or on-device models. Your assets are never uploaded to the cloud.",
+    "zh-Hans": "仅限本机服务（127.0.0.1）或端侧模型，素材绝不上传至云端。"
+  },
+  "settings.ai.vlm_loopback_blocked": {
+    "en": "Non-Local Blocked",
+    "zh-Hans": "非本机已拦截"
+  },
+  "settings.ai.vlm_loopback_ok": {
+    "en": "Local Only",
+    "zh-Hans": "仅限本机"
+  },
+  "settings.ai.vlm_model": {
+    "en": "Vision Model",
+    "zh-Hans": "视觉模型"
+  },
+  "settings.ai.vlm_model_empty": {
+    "en": "Enter a model name directly, or click \"Probe Local Servers\" below",
+    "zh-Hans": "可直接输入自定义模型名称，或点按下方「探测本机服务」获取列表"
+  },
+  "settings.ai.vlm_model_found": {
+    "en": "Detected %d local model(s); pick one or type a custom name",
+    "zh-Hans": "已探测到 %d 个本机模型，可快捷选取或直接输入自定义模型"
+  },
+  "settings.ai.vlm_model_placeholder": {
+    "en": "e.g. qwen2.5vl / llava",
+    "zh-Hans": "如 qwen2.5vl / llava"
+  },
+  "settings.ai.vlm_models_count": {
+    "en": "%d model(s)",
+    "zh-Hans": "%d 模型"
+  },
+  "settings.ai.vlm_not_running": {
+    "en": "Not Running",
+    "zh-Hans": "未运行"
+  },
+  "settings.ai.vlm_pick_model_help": {
+    "en": "Choose from detected local models",
+    "zh-Hans": "从已探测到的本机模型列表中选取"
+  },
+  "settings.ai.vlm_probe_btn": {
+    "en": "Probe Local Servers",
+    "zh-Hans": "探测本机服务"
+  },
+  "settings.ai.vlm_probing": {
+    "en": "Probing…",
+    "zh-Hans": "探测中…"
+  },
+  "settings.ai.vlm_section": {
+    "en": "Local VLM Vision Engine",
+    "zh-Hans": "Local VLM 视觉理解引擎"
+  },
+  "settings.ai.vlm_test_btn": {
+    "en": "Test Connection",
+    "zh-Hans": "测试连接"
+  },
+  "settings.app_icon.a11y": {
+    "en": "Application icon style",
+    "zh-Hans": "应用图标配色"
+  },
+  "settings.app_icon.desc.deep_emerald": {
+    "en": "Deep Cut Gem · High-contrast velvet emerald with internal fire",
+    "zh-Hans": "深切宝石 · 高对比度深翠与内敛翠绿火彩"
+  },
+  "settings.app_icon.desc.emerald": {
+    "en": "Default · Translucent crystal emerald with mint crown and peacock depth",
+    "zh-Hans": "默认主色 · 纯净祖母绿，左上薄荷透光与孔雀翠底"
+  },
+  "settings.app_icon.desc.jade": {
+    "en": "Imperial Jade · Sunlit spring jade glow over deep forest emerald",
+    "zh-Hans": "正阳翡翠 · 润泽春绿高光与松石翠底"
+  },
+  "settings.app_icon.desc.obsidian": {
+    "en": "Dark Obsidian · Deep emerald glass with prismatic crystal mark",
+    "zh-Hans": "深色曜石 · 暗翠黑曜底搭配棱镜翠白主标"
+  },
+  "settings.app_icon.desc.prism_indigo": {
+    "en": "Classic · Indigo-violet to royal blue and teal prism",
+    "zh-Hans": "经典配色 · 靛紫到皇家蓝与深青过渡"
+  },
+  "settings.app_icon.desc.sea_glass": {
+    "en": "Luminous Crystal · Ultra-translucent aqua-emerald with double caustic rim",
+    "zh-Hans": "高透水晶 · 冰青亮翠叠加双层焦散晶边"
+  },
+  "settings.app_icon.desc.tourmaline": {
+    "en": "Cool Prism · Vivid emerald transitioning into glacial tourmaline teal",
+    "zh-Hans": "冷艳棱镜 · 翡翠到碧玺青的冷冽折光"
+  },
+  "settings.app_icon.short.deep_emerald": {
+    "en": "Deep Gem",
+    "zh-Hans": "穆佐深翠"
+  },
+  "settings.app_icon.short.emerald": {
+    "en": "Emerald",
+    "zh-Hans": "祖母绿"
+  },
+  "settings.app_icon.short.jade": {
+    "en": "Jade",
+    "zh-Hans": "帝王翡翠"
+  },
+  "settings.app_icon.short.obsidian": {
+    "en": "Obsidian",
+    "zh-Hans": "曜石深翠"
+  },
+  "settings.app_icon.short.prism_indigo": {
+    "en": "Indigo",
+    "zh-Hans": "棱镜靛蓝"
+  },
+  "settings.app_icon.short.sea_glass": {
+    "en": "Sea-Glass",
+    "zh-Hans": "冰透琉璃"
+  },
+  "settings.app_icon.short.tourmaline": {
+    "en": "Tourmaline",
+    "zh-Hans": "碧玺翠青"
+  },
+  "settings.app_icon.style.deep_emerald": {
+    "en": "Deep Muzo Emerald",
+    "zh-Hans": "穆佐深翠"
+  },
+  "settings.app_icon.style.emerald": {
+    "en": "Crystal Emerald",
+    "zh-Hans": "冰种祖母绿"
+  },
+  "settings.app_icon.style.jade": {
+    "en": "Imperial Jade",
+    "zh-Hans": "帝王翡翠"
+  },
+  "settings.app_icon.style.obsidian": {
+    "en": "Obsidian Emerald",
+    "zh-Hans": "曜石深翠"
+  },
+  "settings.app_icon.style.prism_indigo": {
+    "en": "Prism Indigo",
+    "zh-Hans": "棱镜靛蓝"
+  },
+  "settings.app_icon.style.sea_glass": {
+    "en": "Luminous Sea-Glass",
+    "zh-Hans": "冰透琉璃"
+  },
+  "settings.app_icon.style.tourmaline": {
+    "en": "Tourmaline Teal",
+    "zh-Hans": "碧玺翠青"
+  },
+  "settings.app_icon.title": {
+    "en": "App Icon",
+    "zh-Hans": "应用图标"
+  },
+  "settings.apple_photos.palette_btn": {
+    "en": "Backfill Color Index",
+    "zh-Hans": "回填色彩索引"
+  },
+  "settings.apple_photos.palette_btn_running": {
+    "en": "Backfilling…",
+    "zh-Hans": "回填中…"
+  },
+  "settings.apple_photos.palette_footer": {
+    "en": "Reads only existing local thumbnails. Cloud-only photos without local previews are indexed automatically after viewing or downloading.",
+    "zh-Hans": "仅读取本机已有缩略图，纯云端未缓存照片会在浏览或下载后自动补齐色彩索引。"
+  },
+  "settings.apple_photos.palette_missing_fmt": {
+    "en": "%d items still need color indexing (uses local thumbnails only; never downloads iCloud originals)",
+    "zh-Hans": "尚有 %d 项待补齐色彩索引（仅使用本地缩略图，不主动下载 iCloud 原图）"
+  },
+  "settings.apple_photos.palette_row": {
+    "en": "Color Search Index",
+    "zh-Hans": "色彩检索索引"
+  },
+  "settings.apple_photos.palette_running": {
+    "en": "Extracting color palettes from local thumbnails…",
+    "zh-Hans": "正在从本地缩略图提取主色板…"
+  },
+  "settings.apple_photos.palette_subtitle": {
+    "en": "Extracts dominant color palettes from local thumbnails to enable color search without downloading iCloud originals",
+    "zh-Hans": "从本地缩略图提取主色板以启用色彩检索，不主动下载 iCloud 原图"
+  },
+  "settings.apple_photos.section": {
+    "en": "Apple Photos Color Index",
+    "zh-Hans": "Apple 照片色彩索引"
+  },
+  "settings.audio_hover_modifier": {
+    "en": "Hold ⌥ to Audition on Hover",
+    "zh-Hans": "仅按住 ⌥ 悬停试听"
+  },
+  "settings.audio_hover_modifier.subtitle": {
+    "en": "Prevent accidental playback while sweeping across audio; hold Option while hovering to audition",
+    "zh-Hans": "避免划过大量音频素材时意外发声，按住 Option 键悬停再试听"
+  },
+  "settings.audio_hover_preview.subtitle": {
+    "en": "Quickly audition audio cards on hover or horizontal scrub; press Space for seamless playback handoff",
+    "zh-Hans": "鼠标悬停或横向划过音频卡片时快速试听，按空格可无缝续播"
+  },
+  "settings.audio_hover_volume.title": {
+    "en": "Hover Audition Volume",
+    "zh-Hans": "悬停试听音量"
+  },
+  "settings.browsing.cache_section": {
+    "en": "Performance & GPU Cache",
+    "zh-Hans": "性能与显存缓存"
+  },
+  "settings.browsing.cache_stats_fmt": {
+    "en": "%@ (%d items)",
+    "zh-Hans": "%@（%d 项）"
+  },
+  "settings.browsing.clear_cache": {
+    "en": "Clear Texture Cache",
+    "zh-Hans": "清空纹理缓存"
+  },
+  "settings.browsing.collapse_compounds_subtitle": {
+    "en": "Group RAW+JPG pairs, font families, and PBR material sets into a single card",
+    "zh-Hans": "将 RAW+JPG、字体族、PBR 材质包等复合资产聚合为单张卡片"
+  },
+  "settings.browsing.collapse_stacks": {
+    "en": "Collapse Asset Stacks",
+    "zh-Hans": "叠放同类素材"
+  },
+  "settings.browsing.collapse_stacks_subtitle": {
+    "en": "Automatically collapse burst or variant stacks on the asset wall",
+    "zh-Hans": "在素材墙自动收起连拍或同类变体叠放组"
+  },
+  "settings.browsing.default_layout": {
+    "en": "Default Layout",
+    "zh-Hans": "默认布局"
+  },
+  "settings.browsing.display_feedback_section": {
+    "en": "Display & Haptics",
+    "zh-Hans": "显示与触感"
+  },
+  "settings.browsing.display_range": {
+    "en": "Current Display Dynamic Range",
+    "zh-Hans": "当前显示器动态范围"
+  },
+  "settings.browsing.edr_supported": {
+    "en": "EDR Supported · Up to %.1f×",
+    "zh-Hans": "支持 EDR · 最高 %.1f×"
+  },
+  "settings.browsing.gpu_cache_row": {
+    "en": "GPU Texture & Memory Usage",
+    "zh-Hans": "当前 GPU 纹理与内存占用"
+  },
+  "settings.browsing.grid_fit": {
+    "en": "Grid Fit Mode",
+    "zh-Hans": "网格适应模式"
+  },
+  "settings.browsing.haptics": {
+    "en": "Trackpad Haptic Feedback",
+    "zh-Hans": "触控板轻触反馈"
+  },
+  "settings.browsing.haptics_sub": {
+    "en": "Subtle tactile feedback on zoom detents, alignment snaps, culling, and vault unlock; automatically muted when Reduce Motion is enabled",
+    "zh-Hans": "在缩放档位、对齐吸附、审片与解锁时提供克制触感；开启系统「减弱动态效果」时自动静默"
+  },
+  "settings.browsing.hdr_display": {
+    "en": "HDR / EDR Display",
+    "zh-Hans": "HDR / EDR 显示"
+  },
+  "settings.browsing.layout_footer": {
+    "en": "Press ⌘J in the main window to adjust spacing, corner radius, and card badges live in View & Arrange.",
+    "zh-Hans": "间距、圆角与精细角标可在主窗口按 ⌘J 打开「视图与排布」实时调节。"
+  },
+  "settings.browsing.layout_section": {
+    "en": "Layout & Cards",
+    "zh-Hans": "布局与卡片"
+  },
+  "settings.browsing.lightbox_bg": {
+    "en": "Lightbox & Review Backdrop",
+    "zh-Hans": "灯箱与审片画布背景"
+  },
+  "settings.browsing.sdr_only": {
+    "en": "Standard Dynamic Range (SDR)",
+    "zh-Hans": "当前显示器为 SDR"
+  },
+  "settings.browsing.shortcuts_row": {
+    "en": "Keyboard Reference",
+    "zh-Hans": "键盘操作参考"
+  },
+  "settings.browsing.shortcuts_section": {
+    "en": "Keyboard Shortcuts",
+    "zh-Hans": "快捷键速查"
+  },
+  "settings.browsing.shortcuts_subtitle": {
+    "en": "Quick Jump, layouts, Lightbox comparison, ratings, and Privacy Shield",
+    "zh-Hans": "快速跳转、布局缩放、灯箱对比、星级审片与隐私遮罩"
+  },
+  "settings.browsing.show_dimensions": {
+    "en": "Show Dimensions",
+    "zh-Hans": "显示像素尺寸"
+  },
+  "settings.browsing.show_file_size": {
+    "en": "Show File Size",
+    "zh-Hans": "显示文件大小"
+  },
+  "settings.browsing.show_name": {
+    "en": "Show Title Below Card",
+    "zh-Hans": "在卡片下方显示标题"
+  },
+  "settings.browsing.view_all_shortcuts": {
+    "en": "View All Shortcuts",
+    "zh-Hans": "查看全部快捷键"
+  },
+  "settings.cli.subtitle_fmt": {
+    "en": "Install the built-in trove command to %@ for terminal search and batch export",
+    "zh-Hans": "将内置 trove 命令安装至 %@，支持终端检索与批量导出"
+  },
+  "settings.cli.title": {
+    "en": "trove Command-Line Tool (CLI)",
+    "zh-Hans": "trove 命令行工具 (CLI)"
+  },
+  "settings.ext_edit.subtitle": {
+    "en": "Automatically create a history revision and refresh thumbnails after saving .trovelib assets in external apps (skipped for In-Place and read-only libraries)",
+    "zh-Hans": "检测外部应用保存 .trovelib 素材后自动留存历史版本并刷新缩略图（In-Place 与只读库自动跳过）"
+  },
+  "settings.ext_edit.title": {
+    "en": "Auto-Revision on Managed External Edits",
+    "zh-Hans": "托管库外部编辑自动版本留痕"
+  },
+  "settings.general.app_support_dir": {
+    "en": "Application Support Folder",
+    "zh-Hans": "应用支持目录"
+  },
+  "settings.general.appearance": {
+    "en": "Appearance",
+    "zh-Hans": "应用外观"
+  },
+  "settings.general.appearance_language": {
+    "en": "Appearance & Language",
+    "zh-Hans": "外观与语言"
+  },
+  "settings.general.behavior": {
+    "en": "App Behavior",
+    "zh-Hans": "应用行为"
+  },
+  "settings.general.cloud_tip_notice": {
+    "en": "This library is in a cloud-synced folder. Enable Sync-Safe mode in iCloud & Sync.",
+    "zh-Hans": "当前资源库位于云同步目录，建议在「iCloud 同步」中开启 Sync-Safe 模式。"
+  },
+  "settings.general.configure_action": {
+    "en": "Configure",
+    "zh-Hans": "前往配置"
+  },
+  "settings.general.conflict_notice": {
+    "en": "Detected %d sync conflict(s); library is locked in read-only protection.",
+    "zh-Hans": "检测到 %d 处同步冲突，当前已锁定只读保护。"
+  },
+  "settings.general.current_library": {
+    "en": "Current Library",
+    "zh-Hans": "当前资源库"
+  },
+  "settings.general.diagnostics_row": {
+    "en": "Diagnostics",
+    "zh-Hans": "故障诊断"
+  },
+  "settings.general.diagnostics_section": {
+    "en": "Diagnostics & Local Data",
+    "zh-Hans": "诊断与本地数据"
+  },
+  "settings.general.diagnostics_subtitle_zip": {
+    "en": "Export a redacted .zip diagnostics bundle (environment, recent crash logs, library health, Capture & MCP status) with private paths and tokens stripped",
+    "zh-Hans": "导出脱敏 .zip 诊断包（含环境配置、近期崩溃日志、库索引体检与采集/MCP 状态，自动剔除隐私路径与令牌）"
+  },
+  "settings.general.inplace_footer": {
+    "en": "Shares ratings, tags, and notes with Adobe Lightroom Classic and Bridge via standard .xmp metadata files.",
+    "zh-Hans": "通过标准 .xmp 元数据文件与 Adobe Lightroom Classic 和 Bridge 互通评分、标签与备注。"
+  },
+  "settings.general.inplace_section": {
+    "en": "In-Place Folder & Metadata Interop",
+    "zh-Hans": "原位文件夹与元数据互通"
+  },
+  "settings.general.library_footer": {
+    "en": "Reopens the last used library at launch. Natively supports .trovelib, In-Place folders, and Eagle .library.",
+    "zh-Hans": "启动时会自动打开上次使用的资源库，原生支持 .trovelib、原位本地文件夹并兼容 Eagle .library。"
+  },
+  "settings.general.library_section": {
+    "en": "Library",
+    "zh-Hans": "资源库"
+  },
+  "settings.general.location": {
+    "en": "Location",
+    "zh-Hans": "位置"
+  },
+  "settings.general.mount_folder": {
+    "en": "Connect Folder…",
+    "zh-Hans": "直连文件夹…"
+  },
+  "settings.general.new_or_migrate": {
+    "en": "New or Migrate…",
+    "zh-Hans": "新建或迁移…"
+  },
+  "settings.general.not_open": {
+    "en": "Not Open",
+    "zh-Hans": "未打开"
+  },
+  "settings.general.onboarding_row": {
+    "en": "Welcome & Quick Start Guide",
+    "zh-Hans": "欢迎与快速上手引导"
+  },
+  "settings.general.onboarding_subtitle": {
+    "en": "Revisit library modes, core shortcuts, Private Vault, and Extension / CLI / MCP quick links anytime",
+    "zh-Hans": "随时重温三模资源库、核心快捷键、隐私空间及浏览器扩展 / CLI / MCP 快捷入口"
+  },
+  "settings.general.open_in_finder": {
+    "en": "Open in Finder",
+    "zh-Hans": "在 Finder 打开"
+  },
+  "settings.general.open_other_library": {
+    "en": "Open Library…",
+    "zh-Hans": "打开其他资源库…"
+  },
+  "settings.general.remembered_ingest_dir": {
+    "en": "Remembered Default Ingest Folder",
+    "zh-Hans": "记住的默认落盘目录"
+  },
+  "settings.general.remembered_ingest_dir_subtitle": {
+    "en": "Files pasted or captured from root or virtual collections are saved into this physical subfolder",
+    "zh-Hans": "在根目录或虚拟合集粘贴/采集时将直接写入此物理子目录"
+  },
+  "settings.general.reopen_onboarding": {
+    "en": "Reopen Guide…",
+    "zh-Hans": "重新打开引导…"
+  },
+  "settings.general.reset_ingest_dir": {
+    "en": "Reset Default Folder",
+    "zh-Hans": "重置记住的落盘目录"
+  },
+  "settings.general.resolve_action": {
+    "en": "Resolve",
+    "zh-Hans": "前往处理"
+  },
+  "settings.general.storage_mode": {
+    "en": "Storage Mode",
+    "zh-Hans": "存储模式"
+  },
+  "settings.general.xmp_row": {
+    "en": "XMP Metadata Sync",
+    "zh-Hans": "XMP 元数据互通"
+  },
+  "settings.general.xmp_sync_btn": {
+    "en": "Sync XMP Now",
+    "zh-Hans": "立即同步 XMP"
+  },
+  "settings.general.xmp_sync_now": {
+    "en": "Sync XMP Metadata",
+    "zh-Hans": "立即同步 XMP"
+  },
+  "settings.general.xmp_sync_result": {
+    "en": "Scanned %d · Imported %d · Exported %d · Errors %d",
+    "zh-Hans": "已扫描 %d 项 · 导入 %d · 导出 %d · 错误 %d"
+  },
+  "settings.general.xmp_syncing": {
+    "en": "Syncing…",
+    "zh-Hans": "同步中…"
+  },
+  "settings.group.connections": {
+    "en": "Connections & Sync",
+    "zh-Hans": "连接与同步"
+  },
+  "settings.group.workspace": {
+    "en": "Workspace",
+    "zh-Hans": "工作区"
+  },
+  "settings.hdr_mode.auto": {
+    "en": "Auto (HDR/P3)",
+    "zh-Hans": "自动 (HDR/P3)"
+  },
+  "settings.hdr_mode.edr": {
+    "en": "Force EDR Boost",
+    "zh-Hans": "强制 EDR 高亮"
+  },
+  "settings.hdr_mode.sdr": {
+    "en": "Reference SDR",
+    "zh-Hans": "参考 SDR"
+  },
+  "settings.hover_live_playback.subtitle": {
+    "en": "Automatically play animated images and videos muted while hovering",
+    "zh-Hans": "在卡片上停留时自动以静音平滑播放"
+  },
+  "settings.hover_live_playback.title": {
+    "en": "Live Hover Playback for Animations & Video",
+    "zh-Hans": "悬停实播动图与视频"
+  },
+  "settings.inplace_hide_confirm.subtitle": {
+    "en": "When off, ⌘⌫ hides in-place assets from the Trove index immediately without touching disk files (undoable with ⌘Z). You can still move files to macOS Trash from the context menu.",
+    "zh-Hans": "关闭后，按 ⌘⌫ 将直接仅从 Trove 索引隐藏原位素材（不动磁盘文件，可用 ⌘Z 撤销）；仍可通过右键菜单「移至 macOS 系统废纸篓…」删除原文件"
+  },
+  "settings.inplace_hide_confirm.title": {
+    "en": "Confirm before hiding in-place assets",
+    "zh-Hans": "原位移除时显示确认提示"
+  },
+  "settings.language": {
+    "en": "Interface Language",
+    "zh-Hans": "界面语言"
+  },
+  "settings.language.system": {
+    "en": "Follow System",
+    "zh-Hans": "跟随系统"
+  },
+  "settings.login.title": {
+    "en": "Launch at Login",
+    "zh-Hans": "登录时自动启动"
+  },
+  "settings.menubar_resident": {
+    "en": "Minimize to Menu Bar on Window Close",
+    "zh-Hans": "关闭主窗时最小化至菜单栏常驻"
+  },
+  "settings.menubar_resident.subtitle": {
+    "en": "Keep browser capture and Watch Folders running in the background after closing the main window",
+    "zh-Hans": "关闭主窗口后继续在后台保持浏览器扩展采集与监控目录运行"
+  },
+  "settings.open_action.default_app": {
+    "en": "System Default App",
+    "zh-Hans": "系统默认应用"
+  },
+  "settings.open_action.footer": {
+    "en": "All triggers default to Trove Built-in Lightbox. Press ⌥Space or ⌘Y anytime for System Quick Look. In the audio waveform list and media Lightbox, Space still controls playback.",
+    "zh-Hans": "默认全部使用 Trove 内置灯箱；随时可用 ⌥Space 或 ⌘Y 调出系统快速查看（Quick Look）。在音频波形列表与音视频灯箱中，空格键仍优先用于播放/暂停。"
+  },
+  "settings.open_action.lightbox": {
+    "en": "Trove Built-in Lightbox",
+    "zh-Hans": "Trove 内置灯箱"
+  },
+  "settings.open_action.none": {
+    "en": "Do Nothing",
+    "zh-Hans": "无操作"
+  },
+  "settings.open_action.quick_look": {
+    "en": "System Quick Look",
+    "zh-Hans": "系统快速查看 (Quick Look)"
+  },
+  "settings.open_action.reset_defaults": {
+    "en": "Reset Defaults (All Built-in Lightbox)",
+    "zh-Hans": "恢复默认（全部内置灯箱）"
+  },
+  "settings.open_action.reveal_finder": {
+    "en": "Reveal in Finder",
+    "zh-Hans": "在 Finder 中显示"
+  },
+  "settings.open_action.section": {
+    "en": "Preview & Open Actions",
+    "zh-Hans": "预览与打开方式"
+  },
+  "settings.open_action.trigger_double_click": {
+    "en": "Double-Click Asset",
+    "zh-Hans": "双击素材"
+  },
+  "settings.open_action.trigger_enter": {
+    "en": "Return / Enter",
+    "zh-Hans": "回车键（Enter）"
+  },
+  "settings.open_action.trigger_space": {
+    "en": "Spacebar",
+    "zh-Hans": "空格键（Space）"
+  },
+  "settings.privacy.autolock_title": {
+    "en": "Private Vault Auto-Lock",
+    "zh-Hans": "私密空间自动锁定"
+  },
+  "settings.privacy.boss_key_activate": {
+    "en": "Activate Now",
+    "zh-Hans": "立即开启"
+  },
+  "settings.privacy.boss_key_deactivate": {
+    "en": "Exit Shield",
+    "zh-Hans": "退出遮罩"
+  },
+  "settings.privacy.boss_key_subtitle": {
+    "en": "Press ⌘⇧H anytime to blur the window and instantly silence all audio and video playback",
+    "zh-Hans": "随时按下 ⌘⇧H 立即模糊整窗并静音所有音视频播放，再次按下恢复显示"
+  },
+  "settings.privacy.boss_key_title": {
+    "en": "Privacy Shield (⌘⇧H)",
+    "zh-Hans": "一键隐私遮罩 (⌘⇧H)"
+  },
+  "settings.privacy.footer": {
+    "en": "Right-click any sidebar folder to move it into Private Vault. Locked vault folders are hidden from Library, Search, Shuffle, and MCP, and re-lock automatically on display sleep or user switch.",
+    "zh-Hans": "在侧边栏文件夹右键菜单中可将任意文件夹设为私密空间。锁定时在全库、搜索、随机漫游与 MCP 接口中自动隔离，息屏或切换用户也会立即重锁。"
+  },
+  "settings.privacy.state_locked": {
+    "en": "Locked",
+    "zh-Hans": "已锁定"
+  },
+  "settings.privacy.state_unlocked": {
+    "en": "Unlocked",
+    "zh-Hans": "已解锁"
+  },
+  "settings.privacy.title": {
+    "en": "Privacy & Vault",
+    "zh-Hans": "隐私保护"
+  },
+  "settings.privacy.vault_status_detail": {
+    "en": "Protecting %d root folder(s) (%@)",
+    "zh-Hans": "已保护 %d 个根文件夹（%@）"
+  },
+  "settings.privacy.vault_status_title": {
+    "en": "Private Vault Status",
+    "zh-Hans": "当前私密空间状态"
+  },
+  "settings.search.empty": {
+    "en": "No matching settings",
+    "zh-Hans": "未找到匹配的设置项"
+  },
+  "settings.search.placeholder": {
+    "en": "Search Settings…",
+    "zh-Hans": "搜索设置…"
+  },
+  "settings.section.preview_motion_color": {
+    "en": "Preview, Motion & Color",
+    "zh-Hans": "预览、动效与色彩"
+  },
+  "settings.shortcuts.batch_rename": {
+    "en": "Batch Rename Selected Assets",
+    "zh-Hans": "批量重命名选中素材"
+  },
+  "settings.shortcuts.boss_key_desc": {
+    "en": "Privacy Shield (Blur Window & Mute Media)",
+    "zh-Hans": "隐私遮罩（全窗模糊与静音）"
+  },
+  "settings.shortcuts.compare_survey": {
+    "en": "Compare / Multi-Asset Survey",
+    "zh-Hans": "对比审片 / 多图筛选对比"
+  },
+  "settings.shortcuts.group_nav": {
+    "en": "Browsing & Navigation",
+    "zh-Hans": "浏览与导航"
+  },
+  "settings.shortcuts.group_review": {
+    "en": "Preview, Review & Organize",
+    "zh-Hans": "预览、审片与整理"
+  },
+  "settings.shortcuts.group_workspace": {
+    "en": "Windows, Workspace & Privacy",
+    "zh-Hans": "窗口、工作区与隐私"
+  },
+  "settings.shortcuts.layouts": {
+    "en": "Masonry / Grid / Justified / List",
+    "zh-Hans": "瀑布流 / 网格 / 等高 / 列表布局"
+  },
+  "settings.shortcuts.lightbox_ql": {
+    "en": "Lightbox / System Quick Look",
+    "zh-Hans": "灯箱预览 / 系统 Quick Look"
+  },
+  "settings.shortcuts.moodboard_float": {
+    "en": "Moodboard / Floating Reference Board",
+    "zh-Hans": "情绪板 / 悬浮置顶参考板"
+  },
+  "settings.shortcuts.nav_history": {
+    "en": "Back / Forward History",
+    "zh-Hans": "后退 / 前进导航历史"
+  },
+  "settings.shortcuts.popover_title": {
+    "en": "Trove Keyboard Shortcuts",
+    "zh-Hans": "Trove 快捷键速查"
+  },
+  "settings.shortcuts.quick_jump": {
+    "en": "Quick Jump Command Palette",
+    "zh-Hans": "快速跳转命令面板"
+  },
+  "settings.shortcuts.rating_triage": {
+    "en": "Star Rating / Pick / Reject",
+    "zh-Hans": "星级评分 / 精选 / 淘汰"
+  },
+  "settings.shortcuts.search_filter": {
+    "en": "Search Assets / Filter Bar",
+    "zh-Hans": "搜索素材 / 显示筛选栏"
+  },
+  "settings.shortcuts.semantic_toggle": {
+    "en": "Toggle Semantic Search",
+    "zh-Hans": "切换语义搜图模式"
+  },
+  "settings.shortcuts.stacks": {
+    "en": "Create / Dissolve Stack",
+    "zh-Hans": "创建叠放组 / 拆散叠放组"
+  },
+  "settings.shortcuts.trash_hide": {
+    "en": "Move to Trash / Hide In-Place Entry",
+    "zh-Hans": "移到废纸篓 / 隐藏原位索引"
+  },
+  "settings.shortcuts.undo_redo": {
+    "en": "Undo / Redo",
+    "zh-Hans": "撤销 / 重做写操作"
+  },
+  "settings.shortcuts.viewopt_inspector": {
+    "en": "View Options / Inspector",
+    "zh-Hans": "显示视图选项 / 切换检查器"
+  },
+  "settings.shortcuts.windows": {
+    "en": "New Window / Open Library in New Window",
+    "zh-Hans": "新建独立窗口 / 新窗口打开库"
+  },
+  "settings.shortcuts.zoom_cards": {
+    "en": "Zoom In / Zoom Out / Reset Card Size",
+    "zh-Hans": "放大 / 缩小 / 重置卡片大小"
+  },
+  "settings.sidebar.no_library": {
+    "en": "No Library Open",
+    "zh-Hans": "未打开资源库"
+  },
+  "settings.smooth_animations.subtitle": {
+    "en": "Switches to instant transitions when disabled or when macOS Reduce Motion is on",
+    "zh-Hans": "关闭或开启系统「减弱动态效果」时将切换为即时响应"
+  },
+  "settings.spotlight.clear_btn": {
+    "en": "Clear Index",
+    "zh-Hans": "清除索引"
+  },
+  "settings.spotlight.rebuild_btn": {
+    "en": "Rebuild Spotlight Index",
+    "zh-Hans": "重建 Spotlight 索引"
+  },
+  "settings.spotlight.subtitle": {
+    "en": "Incrementally sync titles, tags, notes, OCR, and VLM metadata to macOS Spotlight while excluding all Private Vault assets",
+    "zh-Hans": "将标题、标签、备注、OCR 与 VLM 语义增量同步至 macOS Spotlight，严格过滤全部私密空间资产"
+  },
+  "settings.spotlight.title": {
+    "en": "macOS Spotlight Search Integration",
+    "zh-Hans": "macOS Spotlight 增量搜索集成"
+  },
+  "settings.subtitle.browsing": {
+    "en": "Canvas layout, preview triggers, HDR color & GPU cache",
+    "zh-Hans": "画布布局、预览打开方式、HDR 色彩与显存缓存"
+  },
+  "settings.subtitle.general": {
+    "en": "Appearance, language, active library & diagnostics",
+    "zh-Hans": "外观、语言、资源库与诊断工具"
+  },
+  "settings.subtitle.ingest": {
+    "en": "Browser extension capture, watch folders & automation",
+    "zh-Hans": "浏览器扩展采集、自动监控目录与系统自动化"
+  },
+  "settings.subtitle.intelligence": {
+    "en": "On-device semantic search, thermal scheduling & local VLM",
+    "zh-Hans": "端侧语义搜索、热控调度与本机 VLM 引擎"
+  },
+  "settings.subtitle.mcp": {
+    "en": "AI client setup, access policy & privacy firewall",
+    "zh-Hans": "AI 客户端一键接入、读写权限与隐私防火墙"
+  },
+  "settings.subtitle.sync": {
+    "en": "iCloud Drive Sync-Safe, on-demand storage & preferences",
+    "zh-Hans": "iCloud Drive 安全同步、按需下载与跨机偏好"
+  },
+  "settings.system_ops.footer": {
+    "en": "All system integrations use native macOS frameworks with zero third-party dependencies. Private Vault assets never enter Spotlight, and In-Place folders never incur unintended disk writes.",
+    "zh-Hans": "全部系统集成均使用原生 macOS 框架零第三方依赖构建。私密空间资产永远不会进入 Spotlight 索引，原位文件夹库永远不会触发原盘写回。"
+  },
+  "settings.system_ops.section": {
+    "en": "System Integration & CLI",
+    "zh-Hans": "系统集成与命令行工具"
+  },
+  "settings.tab.browsing": {
+    "en": "Browsing",
+    "zh-Hans": "浏览与画布"
+  },
+  "settings.tab.general": {
+    "en": "General",
+    "zh-Hans": "通用"
+  },
+  "settings.tab.ingest": {
+    "en": "Capture & Watch",
+    "zh-Hans": "采集与监控"
+  },
+  "settings.tab.intelligence": {
+    "en": "Intelligence",
+    "zh-Hans": "本地智能"
+  },
+  "settings.tab.mcp": {
+    "en": "MCP & Agents",
+    "zh-Hans": "MCP 服务"
+  },
+  "settings.tab.sync": {
+    "en": "iCloud & Sync",
+    "zh-Hans": "iCloud 同步"
+  },
+  "settings.update.auto_check_subtitle": {
+    "en": "Verifies Appcast v2 signatures and SHA-256 checksums silently in the background",
+    "zh-Hans": "基于 Appcast v2 数字签名与 SHA-256 校验，仅在检测到新版本时提醒"
+  },
+  "settings.update.auto_check_title": {
+    "en": "Automatically Check for Updates",
+    "zh-Hans": "自动定时静默检查更新"
+  },
+  "settings.update.interval_title": {
+    "en": "Check Frequency",
+    "zh-Hans": "检查频率"
+  },
+  "settings.update.row_title": {
+    "en": "Software Update",
+    "zh-Hans": "软件更新"
+  },
+  "settings.video_skimming.subtitle": {
+    "en": "Scrub video frames live as the pointer moves across cards",
+    "zh-Hans": "鼠标划过视频卡片时实时拖动预览帧"
+  },
+  "settings.window.title": {
+    "en": "Settings",
+    "zh-Hans": "设置"
+  }
+}

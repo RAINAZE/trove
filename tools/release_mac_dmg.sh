@@ -345,6 +345,10 @@ else
 fi
 
 [ -d "$APP" ] && [ -x "$APP/Contents/MacOS/TroveNative" ] || { echo "Error: 未找到有效的生产包：$APP" >&2; exit 1; }
+if [ -e "$APP/Contents/Resources/.trove-dev-build" ] || [ -e "$APP/Contents/.trove-dev-build" ]; then
+  echo "Error: 拒绝打包开发构建包体（检测到 .trove-dev-build 开发标记）！请使用生产构建（不带 --dev-app / --dev-ffi）重新构建 TroveNative.app" >&2
+  exit 1
+fi
 [ -f "$BASE_ENTITLEMENTS" ] || { echo "Error: 缺少基础 entitlements 文件：$BASE_ENTITLEMENTS" >&2; exit 1; }
 plutil -lint "$BASE_ENTITLEMENTS" >/dev/null
 [ -f "$ENTITLEMENTS" ] || { echo "Error: 缺少 entitlements 文件：$ENTITLEMENTS" >&2; exit 1; }
@@ -560,9 +564,45 @@ create_release_dmg() {
   if [ -f "$APP/Contents/Resources/AppIcon.icns" ]; then
     cp "$APP/Contents/Resources/AppIcon.icns" "$STAGE_DIR/.VolumeIcon.icns"
   fi
+  if command -v chflags >/dev/null 2>&1; then
+    [ -d "$STAGE_DIR/.background" ] && chflags hidden "$STAGE_DIR/.background" 2>/dev/null || true
+    [ -f "$STAGE_DIR/.VolumeIcon.icns" ] && chflags hidden "$STAGE_DIR/.VolumeIcon.icns" 2>/dev/null || true
+  fi
+
+  _bg_rel=""
+  if [ "$_has_bg" -eq 1 ]; then
+    _bg_rel=".background/background.png"
+  fi
+  if [ -f "$HERE/generate_dmg_ds_store.py" ] && command -v python3 >/dev/null 2>&1; then
+    python3 -X utf8 "$HERE/generate_dmg_ds_store.py" \
+      --out "$STAGE_DIR/.DS_Store" \
+      --volume-name "$_vol_name" \
+      --app-name "Trove.app" \
+      --background-rel "$_bg_rel"
+  fi
 
   rm -f "$DMG_PATH" "$RW_DMG_PATH"
-  if can_style_dmg_with_finder; then
+  if [ "$DMG_STYLE" = "headless" ]; then
+    echo "==> [DMG] Headless 确定性模式（--dmg-style=headless）：使用纯 Python .DS_Store 直接生成压缩 UDZO DMG（660×400，零 Finder 依赖）"
+    hdiutil create -volname "$_vol_name" -srcfolder "$STAGE_DIR" -fs HFS+ -ov -format UDZO -imagekey zlib-level=9 "$DMG_PATH"
+  elif [ -f "$STAGE_DIR/.DS_Store" ]; then
+    echo "==> [DMG] 确定性精美布局模式（--dmg-style=${DMG_STYLE}）：使用纯 Python .DS_Store 构建 660×400 DMG（零 Finder/GUI 依赖）"
+    if [ -f "$STAGE_DIR/.VolumeIcon.icns" ] && command -v SetFile >/dev/null 2>&1; then
+      hdiutil create -volname "$_vol_name" -srcfolder "$STAGE_DIR" -fs HFS+ -ov -format UDRW "$RW_DMG_PATH" >/dev/null
+      mkdir -p "$MOUNT_DIR"
+      hdiutil attach -readwrite -noverify -noautoopen -mountpoint "$MOUNT_DIR" "$RW_DMG_PATH" >/dev/null
+      SetFile -a C "$MOUNT_DIR" 2>/dev/null || true
+      [ -d "$MOUNT_DIR/.background" ] && SetFile -a V "$MOUNT_DIR/.background" 2>/dev/null || true
+      chmod -Rf go-w "$MOUNT_DIR" 2>/dev/null || true
+      sync
+      hdiutil detach "$MOUNT_DIR" -quiet || hdiutil detach "$MOUNT_DIR" -force -quiet
+      rmdir "$MOUNT_DIR" 2>/dev/null || true
+      hdiutil convert "$RW_DMG_PATH" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG_PATH" >/dev/null
+      rm -f "$RW_DMG_PATH"
+    else
+      hdiutil create -volname "$_vol_name" -srcfolder "$STAGE_DIR" -fs HFS+ -ov -format UDZO -imagekey zlib-level=9 "$DMG_PATH"
+    fi
+  elif can_style_dmg_with_finder; then
     echo "==> [DMG] 使用 Finder 可视化窗口布局构建 DMG（660×400，含 Applications 软链与背景图）"
     hdiutil create -volname "$_vol_name" -srcfolder "$STAGE_DIR" -fs HFS+ -ov -format UDRW "$RW_DMG_PATH" >/dev/null
     mkdir -p "$MOUNT_DIR"
@@ -580,7 +620,7 @@ create_release_dmg() {
     hdiutil convert "$RW_DMG_PATH" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG_PATH" >/dev/null
     rm -f "$RW_DMG_PATH"
   else
-    echo "==> [DMG] Headless/CI 环境安全回退（--dmg-style=${DMG_STYLE}）：直接生成压缩 UDZO DMG（含 Trove.app + Applications 软链）"
+    echo "==> [DMG] 基础回退：直接生成压缩 UDZO DMG（含 Trove.app + Applications 软链）"
     hdiutil create -volname "$_vol_name" -srcfolder "$STAGE_DIR" -ov -format UDZO -imagekey zlib-level=9 "$DMG_PATH"
   fi
 }
@@ -596,6 +636,11 @@ echo "==> [Release 2/7] 代码签名与 Hardened Runtime 校验（version=${VERS
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "[dry-run] 校验现有包体签名：codesign --verify --deep --strict \"$APP\""
   codesign --verify --deep --strict "$APP"
+  if [ -f "$APP/Contents/Frameworks/libtrove_ffi.dylib" ]; then
+    echo "[dry-run] 校验共享动态库签名：codesign --verify --strict \"$APP/Contents/Frameworks/libtrove_ffi.dylib\""
+    codesign --verify --strict "$APP/Contents/Frameworks/libtrove_ffi.dylib"
+    echo "[dry-run] 将由内向外先签共享动态库：codesign --force --timestamp --sign \"\${TROVE_CODESIGN_IDENTITY}\" \"$APP/Contents/Frameworks/libtrove_ffi.dylib\""
+  fi
   if [ -x "$APP/Contents/MacOS/trove" ]; then
     echo "[dry-run] 校验内置伴生 CLI 签名：codesign --verify --strict \"$APP/Contents/MacOS/trove\""
     codesign --verify --strict "$APP/Contents/MacOS/trove"
@@ -608,11 +653,17 @@ if [ "$DRY_RUN" -eq 1 ]; then
 elif [ "$ADHOC" -eq 1 ]; then
   echo "[adhoc] 社区自签名（由内向外 Ad-hoc 签名并严格校验）：$APP"
   xattr -cr "$APP" 2>/dev/null || true
+  if [ -f "$APP/Contents/Frameworks/libtrove_ffi.dylib" ]; then
+    codesign --force --sign - "$APP/Contents/Frameworks/libtrove_ffi.dylib"
+  fi
   if [ -x "$APP/Contents/MacOS/trove" ]; then
     codesign --force --sign - "$APP/Contents/MacOS/trove"
   fi
   codesign --force --sign - "$APP"
   codesign --verify --deep --strict "$APP"
+  if [ -f "$APP/Contents/Frameworks/libtrove_ffi.dylib" ]; then
+    codesign --verify --strict "$APP/Contents/Frameworks/libtrove_ffi.dylib"
+  fi
   if [ -x "$APP/Contents/MacOS/trove" ]; then
     codesign --verify --strict "$APP/Contents/MacOS/trove"
   fi
@@ -622,11 +673,17 @@ else
     "$HERE/build_native_mac_app.sh" --apply-icloud-profile "$APP" "$TROVE_PROVISIONING_PROFILE"
   fi
   xattr -cr "$APP" 2>/dev/null || true
+  if [ -f "$APP/Contents/Frameworks/libtrove_ffi.dylib" ]; then
+    codesign --force --timestamp --sign "$TROVE_CODESIGN_IDENTITY" "$APP/Contents/Frameworks/libtrove_ffi.dylib"
+  fi
   if [ -x "$APP/Contents/MacOS/trove" ]; then
     codesign --force --options runtime --timestamp --entitlements "$BASE_ENTITLEMENTS" --sign "$TROVE_CODESIGN_IDENTITY" "$APP/Contents/MacOS/trove"
   fi
   codesign --force --options runtime --timestamp --entitlements "$SIGN_ENTITLEMENTS" --sign "$TROVE_CODESIGN_IDENTITY" "$APP"
   codesign --verify --deep --strict --verbose=2 "$APP"
+  if [ -f "$APP/Contents/Frameworks/libtrove_ffi.dylib" ]; then
+    codesign --verify --strict --verbose=2 "$APP/Contents/Frameworks/libtrove_ffi.dylib"
+  fi
   if [ -x "$APP/Contents/MacOS/trove" ]; then
     codesign --verify --strict --verbose=2 "$APP/Contents/MacOS/trove"
   fi
@@ -663,6 +720,14 @@ ln -s /Applications "$STAGE_DIR/Applications"
 if [ "$DRY_RUN" -eq 1 ]; then
   if generate_dmg_background_png "$STAGE_DIR/.background/background.png"; then
     echo "[dry-run] 已验证 DMG 背景图渲染：.background/background.png ($(stat -f%z "$STAGE_DIR/.background/background.png") bytes)"
+  fi
+  if [ -f "$HERE/generate_dmg_ds_store.py" ] && command -v python3 >/dev/null 2>&1; then
+    python3 -X utf8 "$HERE/generate_dmg_ds_store.py" \
+      --out "$STAGE_DIR/.DS_Store" \
+      --volume-name "Trove ${VERSION}" \
+      --app-name "Trove.app" \
+      --background-rel ".background/background.png"
+    echo "[dry-run] 已验证确定性 .DS_Store 生成：$(stat -f%z "$STAGE_DIR/.DS_Store") bytes"
   fi
   echo "[dry-run] 已验证暂存结构：Trove.app + Applications -> /Applications（--dmg-style=${DMG_STYLE}）"
   echo "[dry-run] 将执行：create_release_dmg -> \"$DMG_PATH\""
@@ -727,6 +792,63 @@ if [ -n "${TROVE_APPCAST_SIGN_KEY:-}" ]; then
   SIGNATURE="$(printf 'trove-appcast-v2\n%s\n%s\n%s\n%s' "$VERSION" "$DOWNLOAD_URL" "$ARTIFACT_SHA256" "$MIN_OS" \
     | openssl dgst -sha256 -sign "$TROVE_APPCAST_SIGN_KEY" | openssl base64 -A)"
   SIGN_ALG="v2-sha256-pem-base64"
+
+  # Cryptographic loopback self-check: verify the produced signature against the public key(s)
+  # embedded in Info.plist (`TroveUpdatePublicKeys` / `TroveUpdatePublicKey`) so a mismatched keypair fails closed.
+  python3 -X utf8 - "$PLIST" "$VERSION" "$DOWNLOAD_URL" "$ARTIFACT_SHA256" "$MIN_OS" "$SIGNATURE" "$DRY_RUN" "$ADHOC" <<'PY'
+import base64, pathlib, plistlib, subprocess, sys, tempfile
+
+plist_path, ver, url, sha, min_os, sig_b64, dry_run, adhoc = sys.argv[1:9]
+doc = plistlib.loads(pathlib.Path(plist_path).read_bytes())
+
+keys: list[str] = []
+raw_arr = doc.get("TroveUpdatePublicKeys")
+if isinstance(raw_arr, list):
+    for item in raw_arr:
+        if isinstance(item, str) and item.strip() and item.strip() not in keys:
+            keys.append(item.strip())
+raw_single = doc.get("TroveUpdatePublicKey")
+if isinstance(raw_single, str) and raw_single.strip() and raw_single.strip() not in keys:
+    keys.append(raw_single.strip())
+
+if not keys:
+    if dry_run == "0" and adhoc == "0":
+        sys.exit("Error: 正式发布启用了 TROVE_APPCAST_SIGN_KEY，但 Info.plist 未嵌入任何 TroveUpdatePublicKey(s)，拒绝签发无法验签的 appcast")
+    print("==> [Appcast][WARN] Info.plist 未嵌入公钥，跳过反向回环验签（仅允许 dry-run/adhoc）", file=sys.stderr)
+    sys.exit(0)
+
+payload = f"trove-appcast-v2\n{ver}\n{url}\n{sha}\n{min_os}".encode("utf-8")
+sig_bytes = base64.b64decode(sig_b64)
+
+with tempfile.TemporaryDirectory(prefix="trove-appcast-verify-") as td:
+    td_path = pathlib.Path(td)
+    payload_file = td_path / "payload.txt"
+    sig_file = td_path / "sig.bin"
+    payload_file.write_bytes(payload)
+    sig_file.write_bytes(sig_bytes)
+
+    matched_idx = None
+    last_err = ""
+    for idx, pem in enumerate(keys, start=1):
+        pem_text = pem if pem.endswith("\n") else (pem + "\n")
+        pub_file = td_path / f"pub_{idx}.pem"
+        pub_file.write_text(pem_text, encoding="utf-8")
+        p = subprocess.run(
+            ["openssl", "dgst", "-sha256", "-verify", str(pub_file), "-signature", str(sig_file), str(payload_file)],
+            capture_output=True,
+            text=True,
+        )
+        if p.returncode == 0:
+            matched_idx = idx
+            break
+        last_err = (p.stderr or p.stdout or "").strip()
+
+    if matched_idx is None:
+        sys.exit(
+            f"Error: Appcast v2 公私钥反向回环验签失败！已尝试 Info.plist 全部 {len(keys)} 枚预置公钥均未通过（{last_err}）"
+        )
+    print(f"==> [Appcast] 公私钥反向回环验签通过（匹配 Info.plist 预置公钥 #{matched_idx} / 共 {len(keys)} 枚）")
+PY
 fi
 
 python3 -X utf8 - "$APPCAST_PATH" "$VERSION" "$BUILD_VER" "$ARCH" "$MIN_OS" "$DOWNLOAD_URL" \

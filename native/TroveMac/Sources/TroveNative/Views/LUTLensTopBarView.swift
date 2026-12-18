@@ -90,8 +90,8 @@ final class LUTLensState: ObservableObject {
     private var suppressPersistence: Bool = false
     private var restoredLibraryKey: String? = nil
 
-    private static let intensityDefaultsKey = "trove.v09.lutLens.intensity"
-    private static let referenceByLibDefaultsKey = "trove.v09.lutLens.referenceByLib"
+    private static let intensityDefaultsKey = "trove.lutLens.intensity"
+    private static let referenceByLibDefaultsKey = "trove.lutLens.referenceByLib"
 
     init() {
         let ud = UserDefaults.standard
@@ -522,7 +522,6 @@ struct LUTLensTopBarView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .troveNoFocusRing()
                     .fixedSize()
                     .help(TroveL10n.t("lut.control.bypass_help", fallback: "一键切换 LUT 滤镜前/后原图对比"))
                     .accessibilityLabel(TroveL10n.t("lut.control.bypass_compare", fallback: "原图对比"))

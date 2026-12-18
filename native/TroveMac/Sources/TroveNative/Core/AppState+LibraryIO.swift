@@ -319,8 +319,9 @@ extension AppState {
             if mergedSourceProvider == ApplePhotosURI.sourceProviderKey {
                 return "iCloud Photos"
             }
-            if self.cloudProvider.isUbiquitousPath(URL(fileURLWithPath: path)) {
-                return "iCloud Drive"
+            let detected = self.cloudProvider.detectProvider(for: URL(fileURLWithPath: path))
+            if detected.kind.isFileProvider {
+                return detected.displayName
             }
             return nil
         }()
@@ -561,7 +562,7 @@ extension AppState {
                 updated.cloudProvider = "iCloud Photos"
             }
         } else if probe.exists && !probe.isCloudSyncedPath
-            && !self.cloudProvider.isUbiquitousPath(URL(fileURLWithPath: updated.path))
+            && !self.cloudProvider.isCloudManagedPath(URL(fileURLWithPath: updated.path))
         {
             updated.cloudProvider = nil
         }
@@ -866,7 +867,7 @@ extension AppState {
         let previousLib = libHandle
         let previousKind = libraryKind
         let previousPath = libraryPath
-        let wasPreviousICloud = isICloudLibrary
+        let wasPreviousSoftLease = supportsCloudSoftLease
         let wq = writeQueue
         let provider = cloudProvider
         let leaseMgr = cloudSoftLease
@@ -875,11 +876,14 @@ extension AppState {
 
         cloudStatusRefreshTask?.cancel()
         cloudStatusRefreshTask = nil
+        openLibraryHydrationTask?.cancel()
+        openLibraryHydrationTask = nil
         cloudHydration.cancelAll(provider: provider)
         WorkspaceWindowManager.shared.unregisterCloudPresenter(for: self)
 
         let openTaskId = "lib.open.\(String(windowSessionId.uuidString.prefix(8)))"
         let openingDisplayName = URL(fileURLWithPath: path).lastPathComponent
+        canvasError = nil
         isLoadingLibrary = true
         TroveBackgroundScheduler.shared.registerTask(
             id: openTaskId,
@@ -889,6 +893,7 @@ extension AppState {
             total: 0,
             canCancel: false
         )
+        showQuickJump = false
         lightboxItemIdx = nil
         VideoWatchTracker.shared.flushAndEndSession(lib: previousLib, isReadOnly: !isWritable)
         privacyVault.lockVault(libraryKey: currentVaultLibraryKey)
@@ -905,7 +910,7 @@ extension AppState {
         lutLensState.releaseAll()
         clearSelection()
 
-        Task.detached(priority: .userInitiated) {
+        openLibraryHydrationTask = Task.detached(priority: .userInitiated) {
             // Drain pending writes, WAL-checkpoint, and release soft cloud lease for previous library.
             if let previousLib, previousKind != .eagleLegacy {
                 await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
@@ -915,8 +920,21 @@ extension AppState {
                     }
                 }
             }
-            if !previousPath.isEmpty && previousKind == .troveManaged && wasPreviousICloud {
+            if !previousPath.isEmpty && wasPreviousSoftLease {
                 leaseMgr.release(libraryURL: URL(fileURLWithPath: previousPath))
+            }
+
+            if Task.isCancelled {
+                await MainActor.run { [weak self] in
+                    if let self, self.openGeneration == gen {
+                        self.openLibraryHydrationTask = nil
+                        self.isLoadingLibrary = false
+                        self.isHydratingLibraryIndex = false
+                        TroveBackgroundScheduler.shared.finishTask(id: openTaskId)
+                    }
+                    onOpened?(false)
+                }
+                return
             }
 
             // Pre-open iCloud hydration gate: if `.trovelib`'s `manifest.json` or `catalog.sqlite`
@@ -946,7 +964,7 @@ extension AppState {
                     }
                     let deadline = Date().addingTimeInterval(60.0)
                     var frac = 0.15
-                    while Date() < deadline {
+                    while !Task.isCancelled && Date() < deadline {
                         let mReady = !provider.isDataless(path: manifestURL.path)
                         let cReady = !provider.isDataless(path: catalogURL.path)
                         if mReady && cReady {
@@ -959,10 +977,24 @@ extension AppState {
                             self.cloudSyncState = .hydratingIndex(curFrac)
                         }
                         try? await Task.sleep(nanoseconds: 250_000_000)
+                        if Task.isCancelled {
+                            break
+                        }
                     }
                     await MainActor.run { [weak self] in
                         guard let self, self.openGeneration == gen else { return }
                         self.isHydratingLibraryIndex = false
+                    }
+                    if Task.isCancelled {
+                        await MainActor.run { [weak self] in
+                            if let self, self.openGeneration == gen {
+                                self.openLibraryHydrationTask = nil
+                                self.isLoadingLibrary = false
+                                TroveBackgroundScheduler.shared.finishTask(id: openTaskId)
+                            }
+                            onOpened?(false)
+                        }
+                        return
                     }
                 }
             }
@@ -1007,22 +1039,34 @@ extension AppState {
                     onOpened?(false)
                     return
                 }
+                self.openLibraryHydrationTask = nil
                 self.isLoadingLibrary = false
                 self.isHydratingLibraryIndex = false
                 TroveBackgroundScheduler.shared.finishTask(id: openTaskId)
                 guard let handle else {
                     let baseName = URL(fileURLWithPath: path).lastPathComponent
+                    let errMessage: String
                     if let detail = capturedErr?.displayText, !detail.isEmpty {
+                        errMessage = detail
                         self.showToast(
                             TroveL10n.f("libio.s2.toast.open_failed_detail", fallback: "打开资源库失败（%@）：%@", baseName, detail),
                             severity: .error
                         )
                     } else {
-                        self.showToast(
-                            TroveL10n.f("libio.s2.toast.open_failed", fallback: "打开资源库失败：%@", baseName),
-                            severity: .error
-                        )
+                        errMessage = TroveL10n.f("libio.s2.toast.open_failed", fallback: "打开资源库失败：%@", baseName)
+                        self.showToast(errMessage, severity: .error)
                     }
+                    TroveDiagnostics.shared.log(
+                        "Failed to open library '\(baseName)': \(errMessage)",
+                        level: .error,
+                        category: .library
+                    )
+                    self.canvasError = LibraryCanvasError(
+                        kind: .openLibraryFailed,
+                        libraryPath: path,
+                        libraryName: baseName,
+                        message: errMessage
+                    )
                     onOpened?(false)
                     return
                 }
@@ -1045,15 +1089,27 @@ extension AppState {
         elapsedMs: Double,
         isFreshInPlaceMount: Bool
     ) {
+        self.canvasError = nil
+        self.renameTargetItemIdx = nil
+        self.renameItemAlsoRenameDiskFile = false
+        rememberCurrentWorkspace()
+        initialBakeTask?.cancel()
+        initialBakeTask = nil
+        privacyVault.removeVaultStateListener(id: windowSessionId)
+        cancelPendingSearch()
         self.libHandle = handle
         self.libraryPath = path
+        self.scheduleToneIndexBackfill(for: handle)
         self.canUndo = false
         self.canRedo = false
         self.undoLabel = ""
         self.redoLabel = ""
         self.scope = .all
-        self.navHistory = [.all]
-        self.navCursor = 0
+        self.navigation = NavigationHistory()
+        self.lastQueryContextSignature = nil
+        self.pendingPostRemovalSelectionPos = nil
+        self.pendingPostRemovalLightboxPos = nil
+        self.lastRepeatableQuickAction = nil
         self.updateNavFlags()
         // Release previous library's session-activated fonts so external drives can eject cleanly,
         // and reset all Workspace Lens states/filters/references back to the fresh library scope.
@@ -1061,10 +1117,7 @@ extension AppState {
         self.lensState.lutReferenceItemId = nil
         self.lensState.applyScopeChange(.all, fallbackLayoutMode: self.layoutMode)
         self.fontLensState.resetFilters()
-        let savedVideoFiltersChanged = self.videoLensState.onFiltersChanged
-        self.videoLensState.onFiltersChanged = nil
-        self.videoLensState.resetFilters()
-        self.videoLensState.onFiltersChanged = savedVideoFiltersChanged
+        self.videoLensState.resetFilters(notify: false)
         self.lutLensState.releaseAll()
         self.lutLensState.resetToBuiltInChart()
         self.lutLensState.intensity = 1.0
@@ -1074,8 +1127,15 @@ extension AppState {
         self.searchText = ""
         self.searchMode = .keyword
         self.semanticNegativeQuery = ""
+        self.semanticExcludedIds.removeAll()
+        self.isSemanticExcluding = false
+        self.searchDSL.isSemanticExclusionTruncated = false
+        self.semanticExclusionLatencyMs = 0
+        self.semanticExclusionStatusMessage = nil
+        self.searchDSL.semanticExclusionCacheKey = ""
         self.semanticReferenceItemIdx = nil
         self.semanticScoreById.removeAll()
+        self.visualRecipe.clear()
         self.semanticStatusMessage = nil
         self.semanticLatencyMs = 0
         self.preSimilaritySortField = nil
@@ -1103,6 +1163,8 @@ extension AppState {
         self.syncConflictFiles = []
         self.isCloudSyncedPath = false
         self.isICloudLibrary = false
+        self.cloudStorageKind = .local
+        self.cloudCapabilities = []
         self.cloudProviderName = "Local"
         self.cloudSyncState = .local
         self.cloudStorageSummary = .empty
@@ -1134,17 +1196,25 @@ extension AppState {
         self.watchSortOverride = nil
         self.contactPeekTarget = nil
         self.highlightReel.stop()
-        self.privacyVault.reloadVaultFolders(lib: handle, libraryKey: self.extendedMeta.currentLibraryKey)
+        // This window performs its first query after binding. Other windows still receive the lock event.
+        let vaultKey = extendedMeta.currentLibraryKey
+        privacyVault.reloadVaultFolders(lib: handle, libraryKey: vaultKey)
+        privacyVault.addVaultStateListener(id: windowSessionId, libraryKey: vaultKey) { [weak self] in
+            self?.handlePrivacyVaultStateChanged()
+        }
         VideoWatchTracker.shared.reloadStats(lib: handle)
         if resolvedKind == .eagleLegacy && !self.extendedMeta.ocrCache.isEmpty {
             _ = handle.setOCRMap(self.extendedMeta.ocrCache)
         }
         self.vision.loadForLibrary(visionDir: self.extendedMeta.visionDirectoryURL)
-        self.semanticEngine.loadForLibrary(libURL)
+        self.semanticEngine.loadForLibrary(libURL, packId: self.aiModels.activeSemanticPackId)
         self.faceEngine.loadForLibrary(libURL, appState: self)
         self.backgroundAIQueue.resetForLibraryChange()
         self.libraryOps.resetLibraryScopedState()
         self.duplicateController.resetForLibraryChange()
+        self.filterScent.reset()
+        self.warburgResonance.reset()
+        self.sheetRouter.showVisualTrailsDrawer = false
         SmartCullingEngine.shared.ensureLoaded(for: path)
         LocalVLMHub.shared.ensureLoaded(for: path)
 
@@ -1153,15 +1223,14 @@ extension AppState {
         self.libraryWatcher?.stop()
         self.libraryWatcher = nil
         if resolvedKind == .eagleLegacy {
-            weak let weakSelf = self
             let watcher = LibraryWatcher(
                 libraryURL: libURL,
                 selfWriteTimestampMsProvider: { [weak handle] in
                     handle?.lastSelfWriteMs ?? 0
                 }
-            ) {
+            ) { [weak self] in
                 DispatchQueue.main.async {
-                    weakSelf?.reloadLibrary()
+                    self?.reloadLibrary()
                 }
             }
             watcher.start()
@@ -1177,11 +1246,13 @@ extension AppState {
         } else {
             self.refreshSummary()
         }
+        self.syncNetworkVolumeLifecycleOnLibraryChange(path: path, summary: summary)
         if self.shouldPersistUserPreferences {
             let resolvedCloudProvider: String? = {
                 if self.isApplePhotosLibrary { return "iCloud Photos" }
-                if self.cloudProvider.isUbiquitousPath(libURL) {
-                    return (self.cloudProviderName == "Local" || self.cloudProviderName.isEmpty) ? "iCloud Drive" : self.cloudProviderName
+                let detected = self.cloudProvider.detectProvider(for: libURL)
+                if detected.kind.isFileProvider {
+                    return detected.displayName
                 }
                 if self.cloudProviderName != "Local" && !self.cloudProviderName.isEmpty {
                     return self.cloudProviderName
@@ -1199,6 +1270,41 @@ extension AppState {
                 cloudProvider: resolvedCloudProvider
             )
         }
+
+        self.ingestManager.bindLibrary(handle, libraryPath: path)
+        WorkspaceWindowManager.shared.noteLibraryDidOpen(in: self)
+        Task.detached(priority: .background) {
+            TrovePaths.cleanupStaleClipboardStaging()
+        }
+        self.wallView?.resetForLibraryChange()
+        self.listView?.resetForLibraryChange()
+        self.mediaPipeline?.enableHDRDecode = (self.displayOptions.hdrDisplayMode != .sdrReference)
+        // File Provider lifecycle wiring (iCloud Drive + ~/Library/CloudStorage/*):
+        // detect provider & capabilities, acquire soft multi-device lease,
+        // auto-enforce Sync-Safe when configured, and register shared NSFilePresenter.
+        let detectedCloud = self.cloudProvider.detectProvider(for: libURL)
+        if self.isApplePhotosLibrary {
+            self.cloudStorageKind = .iCloudPhotos
+            self.cloudCapabilities = .iCloudPhotosDefaults
+            self.isICloudLibrary = true
+            self.cloudProviderName = "iCloud Photos"
+            self.applePhotosAuthState = ApplePhotosBridge.shared.currentAuthState(forceRefresh: true)
+        } else if detectedCloud.kind.isFileProvider {
+            self.cloudStorageKind = detectedCloud.kind
+            self.cloudCapabilities = detectedCloud.capabilities
+            self.isCloudSyncedPath = true
+            self.isICloudLibrary = (detectedCloud.kind == .iCloudDrive)
+            if detectedCloud.kind != .genericFileProvider || self.cloudProviderName == "Local" || self.cloudProviderName.isEmpty {
+                self.cloudProviderName = detectedCloud.displayName
+            }
+        } else if self.cloudProviderName.lowercased().contains("icloud") {
+            self.cloudStorageKind = .iCloudDrive
+            self.cloudCapabilities = .iCloudDriveDefaults
+            self.isICloudLibrary = true
+            self.isCloudSyncedPath = true
+        }
+        self.mediaPipeline?.syncLightweightPreviews = (self.supportsCloudLightweightPreviews && self.cloudSyncPolicy.syncLightweightPreviews)
+        self.mediaPipeline?.bindLibrary(handle, libPath: path, summary: summary)
         if self.shouldPersistUserPreferences {
             let libKey = TrovePaths.libraryKey(for: libURL)
             let restoredShelf = TrovePaths.loadShelfItemIds(forLibraryKey: libKey)
@@ -1212,34 +1318,10 @@ extension AppState {
             self.customFolderColors = TrovePaths.loadFolderColors(forLibraryKey: libKey)
             self.itemRotationQuarters = TrovePaths.loadLightboxRotations(forLibraryKey: libKey)
         }
-        self.ingestManager.bindLibrary(handle, libraryPath: path)
-        WorkspaceWindowManager.shared.noteLibraryDidOpen(in: self)
-        Task.detached(priority: .background) {
-            TrovePaths.cleanupStaleClipboardStaging()
-        }
-        self.wallView?.resetForLibraryChange()
-        self.listView?.resetForLibraryChange()
-        self.mediaPipeline?.enableHDRDecode = (self.displayOptions.hdrDisplayMode != .sdrReference)
-        self.mediaPipeline?.syncLightweightPreviews = (self.libraryKind == .troveManaged && self.cloudSyncPolicy.syncLightweightPreviews)
-        self.mediaPipeline?.bindLibrary(handle, libPath: path, clearDiskCache: false)
 
-        // iCloud Drive lifecycle wiring: detect ubiquity, acquire soft multi-device lease,
-        // auto-enforce Sync-Safe when configured, and register shared NSFilePresenter.
-        let ubiquitousPath = self.cloudProvider.isUbiquitousPath(libURL)
-        self.isICloudLibrary = ubiquitousPath || (self.cloudProviderName.lowercased().contains("icloud"))
-        if ubiquitousPath {
-            self.isCloudSyncedPath = true
-            if self.cloudProviderName == "Local" || self.cloudProviderName.isEmpty {
-                self.cloudProviderName = "iCloud Drive"
-            }
-        }
-        if self.isApplePhotosLibrary {
-            self.applePhotosAuthState = ApplePhotosBridge.shared.currentAuthState(forceRefresh: true)
-        }
-        if self.libraryKind == .troveManaged && self.isICloudLibrary {
+        if self.supportsCloudSoftLease {
             if let peer = self.cloudSoftLease.acquireOnOpen(libraryURL: libURL) {
                 self.cloudSoftLeasePeer = peer
-                self.isWritable = false
                 self.cloudSyncState = .leaseContended(peer)
                 self.appendCloudSyncLog(
                     TroveL10n.f("libio.s2.log.peer_writing_ro", fallback: "检测到另一台设备「%@」正在写入，已自动进入只读保护", peer.hostName),
@@ -1255,8 +1337,16 @@ extension AppState {
             self.writeQueue.async {
                 _ = handle.syncSetDeviceInfo(deviceId: devId, hostName: hostName)
             }
-            WorkspaceWindowManager.shared.registerCloudPresenter(for: self, libraryURL: libURL)
-            if self.cloudSyncPolicy.autoSyncSafeOnICloud && !self.syncSafeMode && self.isWritable && !self.hasSyncConflict {
+            if self.supportsCloudFilePresenter {
+                WorkspaceWindowManager.shared.registerCloudPresenter(for: self, libraryURL: libURL)
+            } else {
+                WorkspaceWindowManager.shared.unregisterCloudPresenter(for: self)
+            }
+            if self.cloudSyncPolicy.autoSyncSafeOnICloud
+                && self.cloudCapabilities.contains(.autoSyncSafe)
+                && !self.syncSafeMode
+                && self.isWritable
+            {
                 self.setSyncSafeMode(true)
             }
         } else if self.isApplePhotosLibrary {
@@ -1265,14 +1355,18 @@ extension AppState {
                 : .offlineOrPaused(
                     TroveL10n.t("apple_photos.sync.auth_required", fallback: "需要「照片」访问权限")
                 )
-        } else if self.isICloudLibrary {
+        } else if self.isFileProviderCloudLibrary || self.isICloudLibrary {
             self.cloudSyncState = self.hasSyncConflict ? .conflicted(max(1, self.syncConflictFiles.count)) : .idleSynced
         } else {
             WorkspaceWindowManager.shared.unregisterCloudPresenter(for: self)
             self.cloudSyncState = .local
         }
         self.refreshCloudStatus(silent: true)
+        VisualTrailsStore.shared.reload(for: self, force: true)
+        self.agentProposals.bind(to: self)
+        bindWorkspace(to: extendedMeta.currentLibraryKey)
 
+        navigation.capture(currentNavigationEntry(captureAnchor: false))
         self.runQueryAndLayout()
         if !self.isSafeModeActive && (!self.isApplePhotosLibrary || self.applePhotosAuthState.canReadLibrary) {
             self.scheduleInitialL0Bake(lib: handle, layout: self.layoutHandle)
@@ -1322,33 +1416,8 @@ extension AppState {
             category: .library
         )
 
-        let cacheDesc: String
-        switch self.libraryKind {
-        case .troveManaged:
-            if self.hasSyncConflict {
-                cacheDesc = TroveL10n.t("libio.s2.cache_desc.conflict_ro", fallback: "冲突只读保护")
-            } else if self.syncSafeMode {
-                cacheDesc = TroveL10n.t("libio.s2.cache_desc.sync_safe", fallback: "云同步安全")
-            } else {
-                cacheDesc = TroveL10n.t("libio.s2.cache_desc.native_sqlite", fallback: "原生 SQLite")
-            }
-        case .inPlaceFolder:
-            if self.isApplePhotosLibrary {
-                cacheDesc = TroveL10n.t("libio.s2.cache_desc.apple_photos", fallback: "Apple 照片原位索引")
-            } else if self.hasSyncConflict {
-                cacheDesc = TroveL10n.t("libio.s2.cache_desc.conflict_ro", fallback: "冲突只读保护")
-            } else {
-                cacheDesc = self.isInPlaceOfflineReadOnly
-                    ? TroveL10n.t("libio.s2.cache_desc.inplace_offline_ro", fallback: "原位离线只读")
-                    : TroveL10n.t("libio.s2.cache_desc.inplace_index", fallback: "原位索引")
-            }
-        case .eagleLegacy:
-            cacheDesc = handle.cacheHit
-                ? TroveL10n.t("libio.s2.cache_desc.cache_hit", fallback: "缓存命中")
-                : TroveL10n.t("libio.s2.cache_desc.fresh_index", fallback: "新建索引")
-        }
         self.showToast(
-            TroveL10n.f("libio.s2.toast.loaded_items", fallback: "已加载 %lld 项 · %.1f ms（%@）", handle.itemCount, elapsedMs, cacheDesc)
+            TroveL10n.f("libio.s2.toast.loaded_items_clean", fallback: "已打开「%@」· %lld 项", self.libraryName, handle.itemCount)
         )
     }
 
@@ -1358,8 +1427,13 @@ extension AppState {
             triggerInPlaceRescan()
             return
         }
+        reloadLibraryProjection(lib)
+    }
+
+    func reloadLibraryProjection(_ lib: TroveLibraryHandle) {
         let pathSnap = libraryPath
         let reloadTaskId = "lib.open.\(String(windowSessionId.uuidString.prefix(8)))"
+        canvasError = nil
         isLoadingLibrary = true
         TroveBackgroundScheduler.shared.registerTask(
             id: reloadTaskId,
@@ -1371,12 +1445,14 @@ extension AppState {
         )
         Task.detached(priority: .userInitiated) {
             let ok = lib.reload()
+            let reloadErr = ok ? nil : TroveLibraryHandle.lastError()
             let sum = ok ? lib.summaryDict() : nil
             await MainActor.run { [weak self] in
                 guard let self, self.libHandle === lib else { return }
                 self.isLoadingLibrary = false
                 TroveBackgroundScheduler.shared.finishTask(id: reloadTaskId)
                 if ok {
+                    self.canvasError = nil
                     if self.libraryKind == .eagleLegacy && !self.extendedMeta.ocrCache.isEmpty {
                         _ = lib.setOCRMap(self.extendedMeta.ocrCache)
                     } else if self.libraryKind != .eagleLegacy {
@@ -1391,10 +1467,48 @@ extension AppState {
                     self.loadPrimaryInspector()
                     self.showToast(TroveL10n.t("libio.s2.toast.reloaded", fallback: "已刷新资源库索引"))
                 } else {
-                    self.showToast(TroveL10n.t("libio.s2.toast.reload_failed", fallback: "刷新索引失败"))
+                    let detail = (reloadErr?.displayText).flatMap { $0.isEmpty ? nil : $0 }
+                        ?? TroveL10n.t("libio.s2.toast.reload_failed", fallback: "刷新索引失败")
+                    TroveDiagnostics.shared.log(
+                        "Failed to reload library '\(self.libraryName)': \(detail)",
+                        level: .error,
+                        category: .library
+                    )
+                    self.canvasError = LibraryCanvasError(
+                        kind: .reloadLibraryFailed,
+                        libraryPath: pathSnap,
+                        libraryName: self.libraryName,
+                        message: detail
+                    )
+                    self.showToast(TroveL10n.t("libio.s2.toast.reload_failed", fallback: "刷新索引失败"), severity: .error)
                 }
             }
         }
+    }
+
+    func retryCanvasError() {
+        guard let err = canvasError else { return }
+        switch err.kind {
+        case .openLibraryFailed:
+            if !err.libraryPath.isEmpty {
+                openLibrary(path: err.libraryPath)
+            } else {
+                canvasError = nil
+                openLibraryManager()
+            }
+        case .reloadLibraryFailed:
+            if libHandle != nil {
+                reloadLibrary()
+            } else if !err.libraryPath.isEmpty {
+                openLibrary(path: err.libraryPath)
+            } else {
+                canvasError = nil
+            }
+        }
+    }
+
+    func dismissCanvasError() {
+        canvasError = nil
     }
 
     func refreshSummary() {
@@ -1404,29 +1518,24 @@ extension AppState {
 
     @discardableResult
     func guardWritableForLibraryMutation() -> Bool {
-        guard isWritable else {
-            if hasSyncConflict || !cloudConflictVersions.isEmpty {
-                showToast(
-                    readOnlyReasonMessage,
-                    severity: .warning,
-                    viewActionTitle: TroveL10n.t("libio.s2.action.resolve_sync_conflict", fallback: "处理同步冲突")
-                ) { [weak self] in
-                    self?.activeBatchSheet = .syncConflict
-                }
-            } else if cloudSoftLeasePeer != nil {
-                showToast(
-                    readOnlyReasonMessage,
-                    severity: .warning,
-                    viewActionTitle: TroveL10n.t("libio.s2.action.sync_settings", fallback: "同步设置")
-                ) { [weak self] in
-                    self?.openSettings(tab: .sync)
-                }
-            } else {
-                showToast(readOnlyReasonMessage, severity: .warning)
-            }
-            return false
+        guard let reason = activeReadOnlyReason else { return true }
+        switch reason {
+        case .syncConflict:
+            showToast(
+                reason.localizedMessage,
+                severity: .warning,
+                viewActionTitle: TroveL10n.t("libio.s2.action.resolve_sync_conflict", fallback: "处理同步冲突")
+            ) { [weak self] in self?.activeBatchSheet = .syncConflict }
+        case .icloudSoftLease:
+            showToast(
+                reason.localizedMessage,
+                severity: .warning,
+                viewActionTitle: TroveL10n.t("libio.s2.action.sync_settings", fallback: "同步设置")
+            ) { [weak self] in self?.openSettings(tab: .sync) }
+        default:
+            showToast(reason.localizedMessage, severity: .warning)
         }
-        return true
+        return false
     }
 
     /// Re-probes Rust `summary["writable"]` (and sync-conflict state) off the main thread.
@@ -1482,12 +1591,7 @@ extension AppState {
                     if let rawXmp = FFIJSON.str(sum, "xmpMode", "xmp_mode") {
                         next.xmpMode = XmpSidecarMode.fromWireString(rawXmp)
                     }
-                    let rawWritable = FFIJSON.bool(sum, "writable") ?? !next.isInPlaceOfflineReadOnly
-                    next.isWritable = rawWritable
-                        && !next.hasSyncConflict
-                        && self.cloudConflictVersions.isEmpty
-                        && self.cloudSoftLeasePeer == nil
-                        && !self.isHydratingLibraryIndex
+                    next.storageWritable = FFIJSON.bool(sum, "writable") ?? !next.isInPlaceOfflineReadOnly
                     if self.summary != next {
                         self.summary = next
                     }
@@ -1522,7 +1626,6 @@ extension AppState {
             showToast(TroveL10n.t("libio.s2.toast.sync_safe_eagle_unsupported", fallback: "Eagle 兼容库不支持云同步安全模式（迁移为 .trovelib 后可用）"))
             return
         }
-        guard guardWritableForLibraryMutation() else { return }
         if enabled == syncSafeMode { return }
         let pathSnap = libraryPath
         performSerializedWrite(
@@ -1561,7 +1664,6 @@ extension AppState {
             showToast(TroveL10n.t("libio.s2.toast.xmp_inplace_only", fallback: "XMP Sidecar 互通仅适用于原位文件夹模式"))
             return
         }
-        guard guardWritableForLibraryMutation() else { return }
         if mode == xmpMode { return }
         let pathSnap = libraryPath
         performSerializedWrite(
@@ -1686,16 +1788,41 @@ extension AppState {
         next.syncConflictFiles = FFIJSON.strArray(sum, "conflictFiles", "syncConflictFiles", "conflict_files") ?? []
         next.isCloudSyncedPath = FFIJSON.bool(sum, "isCloudSyncedPath", "is_cloud_synced_path") ?? false
         if next.sourceProvider == ApplePhotosURI.sourceProviderKey {
+            next.cloudStorageKind = .iCloudPhotos
+            next.cloudCapabilities = .iCloudPhotosDefaults
             next.cloudProviderName = "iCloud Photos"
             next.isICloudLibrary = true
         } else {
-            if let rawCloudProv = FFIJSON.nonEmptyStr(sum, "cloudProvider", "cloud_provider") {
+            let detected = !fallbackPath.isEmpty
+                ? cloudProvider.detectProvider(for: URL(fileURLWithPath: fallbackPath))
+                : (kind: CloudStorageProviderKind.local, displayName: "Local", capabilities: CloudProviderCapabilities())
+            let rawCloudProv = FFIJSON.nonEmptyStr(sum, "cloudProvider", "cloud_provider")
+            if detected.kind.isFileProvider {
+                next.cloudStorageKind = detected.kind
+                next.cloudCapabilities = detected.capabilities
+                next.isCloudSyncedPath = true
+                next.isICloudLibrary = (detected.kind == .iCloudDrive)
+                if detected.kind == .genericFileProvider, let rawCloudProv, rawCloudProv.lowercased() != "local" {
+                    next.cloudProviderName = rawCloudProv
+                } else {
+                    next.cloudProviderName = detected.displayName
+                }
+            } else if let rawCloudProv, rawCloudProv.lowercased() != "local" {
                 next.cloudProviderName = rawCloudProv
-            } else if !fallbackPath.isEmpty && cloudProvider.isUbiquitousPath(URL(fileURLWithPath: fallbackPath)) {
-                next.cloudProviderName = "iCloud Drive"
+                if rawCloudProv.lowercased().contains("icloud") {
+                    next.cloudStorageKind = .iCloudDrive
+                    next.cloudCapabilities = .iCloudDriveDefaults
+                    next.isICloudLibrary = true
+                } else {
+                    next.cloudStorageKind = .local
+                    next.cloudCapabilities = []
+                    next.isICloudLibrary = false
+                }
+            } else {
+                next.cloudStorageKind = .local
+                next.cloudCapabilities = []
+                next.isICloudLibrary = false
             }
-            next.isICloudLibrary = (!fallbackPath.isEmpty && cloudProvider.isUbiquitousPath(URL(fileURLWithPath: fallbackPath)))
-                || next.cloudProviderName.lowercased().contains("icloud")
         }
         if let host = FFIJSON.nonEmptyStr(sum, "lastWriterHost", "last_writer_host") {
             next.lastWriterHostName = host
@@ -1704,12 +1831,7 @@ extension AppState {
             next.lastWriterTimestampMs = ts
         }
         next.xmpMode = XmpSidecarMode.fromWireString(FFIJSON.str(sum, "xmpMode", "xmp_mode"))
-        let rawWritable = FFIJSON.bool(sum, "writable") ?? !next.isInPlaceOfflineReadOnly
-        next.isWritable = rawWritable
-            && !next.hasSyncConflict
-            && cloudConflictVersions.isEmpty
-            && cloudSoftLeasePeer == nil
-            && !isHydratingLibraryIndex
+        next.storageWritable = FFIJSON.bool(sum, "writable") ?? !next.isInPlaceOfflineReadOnly
         next.canUndo = FFIJSON.bool(sum, "canUndo", "can_undo") ?? false
         next.canRedo = FFIJSON.bool(sum, "canRedo", "can_redo") ?? false
         next.undoLabel = FFIJSON.str(sum, "undoLabel", "undo_label") ?? ""
@@ -1746,9 +1868,6 @@ extension AppState {
         next.exts = (FFIJSON.dictArray(sum, "exts") ?? []).compactMap { e in
             guard let ext = FFIJSON.str(e, "ext") else { return nil }
             return SidebarExt(ext: ext, count: FFIJSON.int(e, "count") ?? 0)
-        }
-        if let extTable = TroveLibraryHandle.parseExtTable(from: sum) {
-            AssetTaxonomy.hydrateExtTable(extTable)
         }
         next.formatCounts = (FFIJSON.dictArray(sum, "formatCounts") ?? []).compactMap { fc in
             guard let key = FFIJSON.str(fc, "key"), let label = FFIJSON.str(fc, "label") else { return nil }
@@ -1880,2166 +1999,68 @@ extension AppState {
     }
 
     func scheduleInitialL0Bake(lib: TroveLibraryHandle, layout: TroveLayoutHandle?) {
-        guard let store = mediaPipeline?.l0Store else { return }
-        let libPathSnap = libraryPath
-        let isManaged = (libraryKind == .troveManaged)
-        Task.detached(priority: .utility) {
-            let allIds = lib.allItemIds()
-            let total = allIds.count
-            guard total > 0 else { return }
-
-            var candidates: [L0AstcAtlasStore.BakeCandidate] = []
-            candidates.reserveCapacity(min(total, 50_000))
-            var seen = [Bool](repeating: false, count: total)
-
-            func appendCandidate(idx: UInt32, priority: Float) {
-                let i = Int(idx)
-                guard i >= 0 && i < total else { return }
-                let iid = allIds[i]
-                guard !iid.isEmpty else { return }
-                let rawTp = lib.thumbPath(itemIdx: idx) ?? ""
-                let rawOp = lib.originalPath(itemIdx: idx) ?? ""
-                // Download-storm Gate 1: NEVER feed SF_DATALESS / .icloud evicted files into background ASTC bake.
-                var safeTp = (!rawTp.isEmpty && !ICloudPlatformService.isDataless(path: rawTp)) ? rawTp : ""
-                let safeOp = (!rawOp.isEmpty && !ICloudPlatformService.isDataless(path: rawOp)) ? rawOp : ""
-                if safeTp.isEmpty && safeOp.isEmpty && isManaged {
-                    if let previewPath = ICloudPlatformService.existingLightweightPreviewPath(libraryPath: libPathSnap, itemId: iid) {
-                        safeTp = previewPath
-                    }
-                }
-                guard !safeTp.isEmpty || !safeOp.isEmpty else { return }
+        initialBakeTask?.cancel()
+        guard let pipeline = mediaPipeline, let store = pipeline.l0Store else { return }
+        let path = libraryPath
+        let managed = libraryKind == .troveManaged
+        // Only the first screen needs eager page-in. Background work follows the library in small
+        // batches so it never pins a previous layout or a copy of the entire ID index during edits.
+        let viewport = layout?.withRectsV4 { rects in
+            rects.prefix(64).filter { $0.has_thumb != 0 }.map(\.item_idx)
+        } ?? []
+        initialBakeTask = Task.detached(priority: .utility) {
+            let total = lib.itemCount
+            let visible = Set(viewport)
+            func candidate(_ idx: UInt32, id: String, priority: Float) -> L0AstcAtlasStore.BakeCandidate? {
                 let mtime = lib.itemMediaInfo(itemIdx: idx)?.mtimeNs ?? 1
-                candidates.append(L0AstcAtlasStore.BakeCandidate(
-                    itemId: iid,
-                    thumbPath: safeTp,
-                    origPath: safeOp,
-                    mtimeNs: mtime,
-                    priority: priority
-                ))
+                if priority >= 2, store.lookup(itemId: id)?.mtimeNs == mtime { return nil }
+
+                // A cold bake must never hydrate a cloud placeholder.
+                func localPath(_ value: String?) -> String {
+                    guard let value, !value.isEmpty, !ICloudPlatformService.isDataless(path: value) else { return "" }
+                    return value
+                }
+                let thumbPath = lib.thumbPath(itemIdx: idx)
+                let origPath = lib.originalPath(itemIdx: idx)
+                var thumb = localPath(thumbPath)
+                let original = thumbPath == origPath ? "" : localPath(origPath)
+                if managed && thumb.isEmpty && original.isEmpty {
+                    thumb = ICloudPlatformService.existingLightweightPreviewPath(libraryPath: path, itemId: id) ?? ""
+                }
+                guard !thumb.isEmpty || !original.isEmpty else { return nil }
+                return .init(itemId: id, thumbPath: thumb, origPath: original, mtimeNs: mtime, priority: priority)
             }
 
-            if let layout {
-                if layout.isV4 {
-                    layout.withRectsV4 { rects in
-                        for (order, r) in rects.enumerated() where r.has_thumb != 0 {
-                            let i = Int(r.item_idx)
-                            guard i >= 0 && i < total, !seen[i] else { continue }
-                            seen[i] = true
-                            let prio: Float = order < 64 ? Float(order) * 0.01 : 2.0 + Float(order) * 0.001
-                            appendCandidate(idx: r.item_idx, priority: prio)
-                        }
+            // Never carry the library index across a suspension. Resolve paths against one revision.
+            func enqueue(_ indices: [UInt32], eager: Bool) {
+                while !Task.isCancelled {
+                    let revision = lib.rev
+                    // Copy only this batch before probing paths. Holding the full array during I/O
+                    // would make a concurrent edit copy all of the library's ID slots.
+                    let ids = pipeline.itemMapping(for: lib, revision: revision).map { mapping in
+                        indices.map { i in Int(i) < mapping.ids.count ? mapping.ids[Int(i)] : nil }
                     }
-                } else {
-                    layout.withRects { rects in
-                        for (order, r) in rects.enumerated() where r.has_thumb != 0 {
-                            let i = Int(r.item_idx)
-                            guard i >= 0 && i < total, !seen[i] else { continue }
-                            seen[i] = true
-                            let prio: Float = order < 64 ? Float(order) * 0.01 : 2.0 + Float(order) * 0.001
-                            appendCandidate(idx: r.item_idx, priority: prio)
-                        }
+                    var batch: [L0AstcAtlasStore.BakeCandidate] = []
+                    for (order, idx) in indices.enumerated() {
+                        if Task.isCancelled { return }
+                        guard let id = ids?[order] ?? lib.itemId(itemIdx: idx), !id.isEmpty else { continue }
+                        let priority = eager ? Float(order) * 0.01 : 2 + Float(idx) * 0.001
+                        if let item = candidate(idx, id: id, priority: priority) { batch.append(item) }
                     }
-                }
-            }
-            for i in 0..<total where !seen[i] {
-                appendCandidate(idx: UInt32(i), priority: 10.0 + Float(i) * 0.001)
-            }
-            if !candidates.isEmpty {
-                store.scheduleStreamingBake(candidates: candidates)
-            }
-        }
-    }
-
-    // MARK: - Unified Serialized Write Queue (Zero Main-Thread Disk IO, Zero Concurrent Write Races)
-
-    /// Core single-queue serialized write primitive shared by callback and async write wrappers.
-    /// Brackets work on `writeQueue` with `LibraryWatcher.markSelfWrite()` and records iCloud soft-lease mutation.
-    func enqueueOnWriteQueue<T>(
-        lib: TroveLibraryHandle,
-        operation: @escaping (TroveLibraryHandle, String) -> (result: T, didMutate: Bool),
-        completion: @escaping (T, Bool, [String: Any]?) -> Void
-    ) {
-        let jdir = journalDir
-        let pathSnap = libraryPath
-        let watcher = libraryWatcher
-        let isCloudManaged = (libraryKind == .troveManaged && isICloudLibrary && !pathSnap.isEmpty)
-        let leaseMgr = cloudSoftLease
-        watcher?.markSelfWrite()
-        writeQueue.async {
-            watcher?.markSelfWrite()
-            let (res, didMutate) = operation(lib, jdir)
-            if didMutate && isCloudManaged {
-                leaseMgr.noteLocalMutation(libraryURL: URL(fileURLWithPath: pathSnap))
-            }
-            watcher?.markSelfWrite()
-            let sum = didMutate ? lib.summaryDict() : nil
-            completion(res, didMutate, sum)
-        }
-    }
-
-    func executeOnWriteQueue<T>(
-        lib: TroveLibraryHandle,
-        operation: @escaping (TroveLibraryHandle, String) -> (result: T, didMutate: Bool)
-    ) async -> (result: T, didMutate: Bool, summary: [String: Any]?) {
-        await withCheckedContinuation { cont in
-            enqueueOnWriteQueue(lib: lib, operation: operation) { res, didMutate, sum in
-                cont.resume(returning: (res, didMutate, sum))
-            }
-        }
-    }
-
-    /// Executes a mutating Rust FFI operation on the single serial `writeQueue`, bracketed by
-    /// `LibraryWatcher.markSelfWrite()` before and after completion, then applies UI refresh
-    /// back on `@MainActor` only if the same library handle is still active.
-    func performSerializedWrite(
-        showBusySpinner: Bool = false,
-        operation: @escaping (TroveLibraryHandle, String) -> [String: Any]?,
-        onComplete: @escaping @MainActor (AppState, TroveLibraryHandle, Bool, [String: Any]?, [String: Any]?) -> Void
-    ) {
-        guard let lib = libHandle else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        if showBusySpinner {
-            isLoadingLibrary = true
-        }
-        enqueueOnWriteQueue(
-            lib: lib,
-            operation: { lib, jdir in
-                let res = operation(lib, jdir)
-                return (res, FFIJSON.isSuccess(res))
-            },
-            completion: { [weak self] res, ok, sum in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    if showBusySpinner {
-                        self.isLoadingLibrary = false
-                    }
-                    guard self.libHandle === lib else { return }
-                    onComplete(self, lib, ok, res, sum)
-                    if !ok {
-                        self.refreshWritableStatus(silent: true)
-                    }
-                }
-            }
-        )
-    }
-
-    func updateSelectedItems(spec: [String: Any]) {
-        guard let lib = libHandle, !selectedItemIndices.isEmpty else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        let ids = selectedItemIndices.compactMap { lib.itemId(itemIdx: $0) }
-        guard !ids.isEmpty else { return }
-
-        var normalizedSpec = spec
-        if let addT = spec["addTags"] as? [String], !addT.isEmpty {
-            normalizedSpec["addTags"] = addT.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-        }
-
-        // Optimistic detail update for instant inspector/lightbox feedback
-        if ids.count == 1, var det = inspector.selectedDetail {
-            if let s = normalizedSpec["star"] as? Int { det["star"] = s }
-            if let ann = normalizedSpec["annotation"] as? String { det["annotation"] = ann }
-            if let u = normalizedSpec["url"] as? String { det["url"] = u }
-            inspector.selectedDetail = det
-        }
-
-        let pathSnap = libraryPath
-        let specCopy = normalizedSpec
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.updateItems(ids: ids, spec: specCopy, journalDir: jdir)
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok {
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.pendingScrollAnchor = st.wallView?.captureScrollAnchor()
-                    st.runQueryAndLayout()
-                    st.loadPrimaryInspector()
-                    st.showToast(TroveL10n.f("libio.s2.toast.updated_items", fallback: "已更新 %lld 项", ids.count))
-                } else {
-                    st.loadPrimaryInspector()
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.write_denied", fallback: "写入被拒绝"))
-                }
-            }
-        )
-    }
-
-    func updateItems(ids: [String], spec: [String: Any], successToast: String? = nil) {
-        guard libHandle != nil, !ids.isEmpty else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        var normalizedSpec = spec
-        if let addT = spec["addTags"] as? [String], !addT.isEmpty {
-            normalizedSpec["addTags"] = addT.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-        }
-        let pathSnap = libraryPath
-        let specCopy = normalizedSpec
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.updateItems(ids: ids, spec: specCopy, journalDir: jdir)
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok {
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.pendingScrollAnchor = st.wallView?.captureScrollAnchor()
-                    st.runQueryAndLayout()
-                    st.loadPrimaryInspector()
-                    if let successToast {
-                        st.showToast(successToast)
-                    }
-                } else if let msg = res?["message"] as? String {
-                    st.showToast(msg)
-                }
-            }
-        )
-    }
-
-    func appendTags(_ tags: [String], toItemIds ids: [String]) {
-        guard guardWritableForLibraryMutation() else { return }
-        let canon = tags.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-        guard !canon.isEmpty, !ids.isEmpty else { return }
-        updateItems(
-            ids: ids,
-            spec: ["addTags": canon],
-            successToast: TroveL10n.f("libio.s2.toast.tags_added", fallback: "已添加标签 #%@", canon.joined(separator: ", #"))
-        )
-    }
-
-    func addSelectedToFolder(folderId: String) {
-        guard guardWritableForLibraryMutation() else { return }
-        let ids = selectedItemIds()
-        addItems(ids: ids, toFolder: folderId)
-    }
-
-    func removeSelectedFromFolder(folderId: String) {
-        updateSelectedItems(spec: ["removeFolders": [folderId]])
-    }
-
-    func addItems(ids: [String], toFolder folderId: String) {
-        guard libHandle != nil, !ids.isEmpty else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        if libraryKind == .inPlaceFolder,
-           flatFolders.first(where: { $0.id == folderId })?.isPhysicalFS == true
-        {
-            showToast(
-                TroveL10n.t("libio.s2.toast.inplace_physical_readonly_move", fallback: "原位模式下磁盘物理目录为只读镜像，请归档至虚拟合集或在 Finder 中移动文件"),
-                severity: .warning
-            )
-            return
-        }
-        var spec: [String: Any] = ["addFolders": [folderId]]
-        let exclusiveRemovals = extendedMeta.siblingFolderIdsToRemove(whenAdding: folderId)
-        if !exclusiveRemovals.isEmpty {
-            spec["removeFolders"] = exclusiveRemovals
-        }
-        if let bp = extendedMeta.blueprint(for: folderId) {
-            if !bp.autoTags.isEmpty {
-                spec["addTags"] = bp.autoTags.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-            }
-            if let s = bp.autoStar {
-                spec["star"] = s
-            }
-            if let t = bp.autoTriage {
-                extendedMeta.setTriage(t, for: ids)
-                recomputeInboxCount()
-            }
-        }
-        let toast = exclusiveRemovals.isEmpty
-            ? TroveL10n.f("libio.s2.toast.filed_items", fallback: "已归档 %lld 项", ids.count)
-            : TroveL10n.f("libio.s2.toast.filed_items_exclusive", fallback: "已归档 %lld 项（已触发互斥组切换）", ids.count)
-        updateItems(ids: ids, spec: spec, successToast: toast)
-    }
-
-    func moveSelectedToTrash(onConfirmed: (@MainActor () -> Void)? = nil) {
-        guard let lib = libHandle, !selectedItemIndices.isEmpty else { return }
-        guard guardWritableForLibraryMutation() else { return }
-
-        if libraryKind == .inPlaceFolder {
-            let ordered = orderedSelectedIndices()
-            let targets: [InPlaceDeleteItem] = ordered.compactMap { idx in
-                guard let iid = lib.itemId(itemIdx: idx), !iid.isEmpty else { return nil }
-                let name = lib.itemBrief(itemIdx: idx)?.name ?? iid
-                let diskPath = lib.originalPath(itemIdx: idx)
-                return InPlaceDeleteItem(id: iid, itemIdx: idx, name: name, diskPath: diskPath)
-            }
-            guard !targets.isEmpty else { return }
-            inPlaceDeleteErrorMessage = nil
-            pendingInPlaceDeleteOnConfirmed = onConfirmed
-            pendingInPlaceDeleteItems = targets
-            return
-        }
-
-        updateSelectedItems(spec: ["isDeleted": true])
-        clearSelection()
-        onConfirmed?()
-    }
-
-    func restoreSelectedFromTrash() {
-        guard let lib = libHandle, !selectedItemIndices.isEmpty else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        if libraryKind == .inPlaceFolder {
-            let ids = selectedItemIndices.compactMap { lib.itemId(itemIdx: $0) }
-            guard !ids.isEmpty else { return }
-            clearSelection()
-            let pathSnap = libraryPath
-            performSerializedWrite(
-                operation: { handle, jdir in
-                    handle.runAction(
-                        name: "trash.restore",
-                        params: ["ids": ids],
-                        dryRun: false,
-                        journalDir: jdir
-                    )
-                },
-                onComplete: { st, handle, ok, res, sum in
-                    if ok {
-                        if let sum {
-                            st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                        } else {
-                            st.refreshSummary()
-                        }
-                        st.pendingScrollAnchor = st.wallView?.captureScrollAnchor()
-                        st.runQueryAndLayout()
-                        st.loadPrimaryInspector()
-                        st.showToast(TroveL10n.f("libio.s2.toast.restored_hidden", fallback: "已还原 %lld 项隐藏素材", ids.count))
-                    } else {
-                        st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.restore_failed", fallback: "还原失败"))
-                    }
-                }
-            )
-            return
-        }
-        updateSelectedItems(spec: ["isDeleted": false])
-        clearSelection()
-    }
-
-    func promptRenamePrimaryItem() {
-        guard guardWritableForLibraryMutation() else { return }
-        guard let idx = primarySelectedIndex,
-              let detail = inspector.selectedDetail ?? libHandle?.itemDetailDict(itemIdx: idx)
-        else { return }
-        renameTargetItemIdx = idx
-        renameItemDraft = (detail["name"] as? String) ?? ""
-        renameItemAlsoRenameDiskFile = false
-    }
-
-    func commitRenameItem(newName: String, renameDiskFile: Bool = false) {
-        guard guardWritableForLibraryMutation() else {
-            renameTargetItemIdx = nil
-            renameItemAlsoRenameDiskFile = false
-            return
-        }
-        guard let idx = renameTargetItemIdx else { return }
-        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        renameTargetItemIdx = nil
-        renameItemAlsoRenameDiskFile = false
-        renameItem(itemIdx: idx, newName: trimmed, renameDiskFile: renameDiskFile)
-    }
-
-    func renameItem(itemIdx: UInt32, newName: String, renameDiskFile: Bool = false) {
-        guard guardWritableForLibraryMutation() else { return }
-        guard let lib = libHandle,
-              let iid = lib.itemId(itemIdx: itemIdx) else { return }
-        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let isInPlace = (libraryKind == .inPlaceFolder)
-        let effectiveRenameDisk = isInPlace ? renameDiskFile : false
-        var params: [String: Any] = ["iid": iid, "new_name": trimmed]
-        if isInPlace {
-            params["rename_disk"] = effectiveRenameDisk
-        }
-        let paramsCopy = params
-        let pathSnap = libraryPath
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.runAction(
-                    name: "rename.item",
-                    params: paramsCopy,
-                    dryRun: false,
-                    journalDir: jdir
-                )
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok {
-                    st.mediaPipeline?.invalidateItem(itemId: iid)
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.runQueryAndLayout()
-                    st.loadPrimaryInspector()
-                    if isInPlace {
-                        st.showToast(
-                            effectiveRenameDisk
-                                ? TroveL10n.f("libio.s2.toast.renamed_item_and_disk", fallback: "已重命名条目及磁盘文件为「%@」", trimmed)
-                                : TroveL10n.f("libio.s2.toast.renamed_alias_only", fallback: "已重命名显示标题为「%@」（原磁盘文件名未变动）", trimmed)
-                        )
-                    } else {
-                        st.showToast(TroveL10n.f("libio.s2.toast.renamed_item", fallback: "已重命名为「%@」", trimmed))
-                    }
-                } else {
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.rename_failed", fallback: "重命名失败"))
-                }
-            }
-        )
-    }
-
-    func commitCreateFolder() {
-        guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else {
-            showNewFolderSheet = false
-            return
-        }
-        let name = newFolderNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        var params: [String: Any] = ["name": name]
-        if let pid = newFolderParentId, !pid.isEmpty {
-            params["parent_id"] = pid
-        }
-        showNewFolderSheet = false
-        newFolderNameDraft = ""
-        newFolderParentId = nil
-        let pathSnap = libraryPath
-        let paramsCopy = params
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.runAction(name: "folder.create", params: paramsCopy, dryRun: false, journalDir: jdir)
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok {
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.showToast(TroveL10n.f("libio.s2.toast.folder_created", fallback: "已新建文件夹「%@」", name))
-                } else {
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.folder_create_failed", fallback: "新建文件夹失败"))
-                }
-            }
-        )
-    }
-
-    func commitRenameFolder() {
-        guard libHandle != nil, let fid = renameFolderId else { return }
-        guard guardWritableForLibraryMutation() else {
-            renameFolderId = nil
-            return
-        }
-        if libraryKind == .inPlaceFolder,
-           flatFolders.first(where: { $0.id == fid })?.isPhysicalFS == true
-        {
-            renameFolderId = nil
-            showToast(TroveL10n.t("libio.s2.toast.inplace_physical_readonly_rename", fallback: "原位模式下磁盘物理目录为只读镜像，请在 Finder 中重命名"))
-            return
-        }
-        let name = renameFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        renameFolderId = nil
-        let pathSnap = libraryPath
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.runAction(name: "folder.rename", params: ["fid": fid, "name": name], dryRun: false, journalDir: jdir)
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok {
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.showToast(TroveL10n.f("libio.s2.toast.folder_renamed", fallback: "文件夹已重命名为「%@」", name))
-                } else {
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.rename_failed", fallback: "重命名失败"))
-                }
-            }
-        )
-    }
-
-    func deleteFolder(id: String) {
-        guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        if libraryKind == .inPlaceFolder,
-           flatFolders.first(where: { $0.id == id })?.isPhysicalFS == true
-        {
-            showToast(TroveL10n.t("libio.s2.toast.inplace_physical_readonly_delete", fallback: "原位模式下禁止从 Trove 删除磁盘物理目录，请在 Finder 中操作"))
-            return
-        }
-        var deletedSubtreeIds: Set<String> = [id]
-        func collectSubtree(_ nodes: [FolderTreeNode], insideTarget: Bool) {
-            for node in nodes {
-                let inSubtree = insideTarget || node.id == id
-                if inSubtree {
-                    deletedSubtreeIds.insert(node.id)
-                }
-                if !node.children.isEmpty {
-                    collectSubtree(node.children, insideTarget: inSubtree)
-                }
-            }
-        }
-        collectSubtree(folderTree, insideTarget: false)
-        let deletedIdsSnap = deletedSubtreeIds
-
-        let pathSnap = libraryPath
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.runAction(name: "folder.delete", params: ["fid": id, "recursive": true], dryRun: false, journalDir: jdir)
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok {
-                    if case .folder(let cur) = st.scope, deletedIdsSnap.contains(cur) {
-                        st.setScope(.all)
-                    }
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.runQueryAndLayout()
-                    st.showToast(TroveL10n.t("libio.s2.toast.folder_deleted", fallback: "已删除文件夹（可用 ⌘Z 撤销）"))
-                } else {
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.folder_delete_failed", fallback: "删除文件夹失败"))
-                }
-            }
-        )
-    }
-
-    func importFilesPanel() {
-        guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.treatsFilePackagesAsDirectories = false
-        panel.message = TroveL10n.t("libio.s2.panel.import_msg", fallback: "选择要导入当前资源库的文件或文件夹")
-        panel.prompt = TroveL10n.t("libio.s2.panel.import_prompt", fallback: "导入")
-
-        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 34))
-        let preserveCheckbox = NSButton(
-            checkboxWithTitle: TroveL10n.t("libio.s2.panel.preserve_hierarchy", fallback: "保留文件夹层级结构"),
-            target: nil,
-            action: nil
-        )
-        preserveCheckbox.state = .on
-        preserveCheckbox.translatesAutoresizingMaskIntoConstraints = false
-        accessory.addSubview(preserveCheckbox)
-        NSLayoutConstraint.activate([
-            preserveCheckbox.leadingAnchor.constraint(equalTo: accessory.leadingAnchor, constant: 12),
-            preserveCheckbox.centerYAnchor.constraint(equalTo: accessory.centerYAnchor),
-            preserveCheckbox.trailingAnchor.constraint(lessThanOrEqualTo: accessory.trailingAnchor, constant: -12),
-        ])
-        panel.accessoryView = accessory
-
-        if panel.runModal() == .OK, !panel.urls.isEmpty {
-            let preserveHierarchy = (preserveCheckbox.state == .on)
-            importExternalURLs(panel.urls, targetFolderId: nil, preserveFolderStructure: preserveHierarchy)
-        }
-    }
-
-    func importExternalURLs(
-        _ urls: [URL],
-        targetFolderId: String? = nil,
-        preserveFolderStructure: Bool = true
-    ) {
-        guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        guard !urls.isEmpty else { return }
-        if libraryKind == .inPlaceFolder {
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                _ = await self.importExternalURLsIntoInPlace(
-                    urls,
-                    targetFolderId: targetFolderId,
-                    preserveFolderStructure: preserveFolderStructure,
-                    reason: TroveL10n.t("libio.s2.reason.import_assets", fallback: "导入素材"),
-                    showToastOnComplete: true
-                )
-            }
-            return
-        }
-        importController.startImport(
-            urls,
-            appState: self,
-            targetFolderId: targetFolderId,
-            preserveFolderStructure: preserveFolderStructure
-        )
-    }
-
-    /// Refreshes library summary, query, and layout after a streaming or clipboard import
-    /// while preserving scroll position and existing selection when possible.
-    func applyPostImportRefresh(lib: TroveLibraryHandle, importedIds: [String]) async {
-        guard libHandle === lib else { return }
-        let pathSnap = libraryPath
-        let savedSelectedIds = selectedItemIds()
-        let savedPrimaryId = primarySelectedIndex.flatMap { lib.itemId(itemIdx: $0) }
-        let savedAnchor = wallView?.captureScrollAnchor()
-
-        let sum = await Task.detached(priority: .userInitiated) {
-            lib.summaryDict()
-        }.value
-
-        guard libHandle === lib else { return }
-        mediaPipeline?.rebindItemIndices(lib: lib)
-        if let sum {
-            applySummaryDict(sum, fallbackPath: pathSnap, itemCount: lib.itemCount)
-        } else {
-            refreshSummary()
-        }
-        pendingScrollAnchor = savedAnchor
-        runQueryAndLayout()
-
-        if !savedSelectedIds.isEmpty {
-            var restored = Set<UInt32>()
-            restored.reserveCapacity(savedSelectedIds.count)
-            for iid in savedSelectedIds {
-                if let idx = itemIndex(forItemId: iid) {
-                    restored.insert(idx)
-                }
-            }
-            let restoredPrimary = savedPrimaryId.flatMap { itemIndex(forItemId: $0) }
-            if !restored.isEmpty {
-                setSelection(restored, primary: restoredPrimary)
-                listView?.syncState()
-            }
-        }
-
-        if !importedIds.isEmpty {
-            scheduleL0BakeForItems(lib: lib, itemIds: importedIds)
-            if !isSafeModeActive {
-                TroveBackgroundScheduler.shared.enqueuePostIngestWork(
-                    appState: self,
-                    itemIds: importedIds,
-                    queue: backgroundAIQueue,
-                    reason: "import"
-                )
-            }
-        }
-    }
-
-    /// 250ms-coalesced incremental refresh invoked by `IngestManager` when browser extension
-    /// or Watch Folder adds assets in the background, without interrupting active user selection.
-    func applyIncrementalIngestRefresh(
-        lib: TroveLibraryHandle,
-        importedCount: Int,
-        source: String,
-        importedIds: [String] = []
-    ) async {
-        guard libHandle === lib else { return }
-        let pathSnap = libraryPath
-        let savedSelectedIds = selectedItemIds()
-        let savedPrimaryId = primarySelectedIndex.flatMap { lib.itemId(itemIdx: $0) }
-        let savedAnchor = wallView?.captureScrollAnchor()
-
-        let sum = await Task.detached(priority: .userInitiated) {
-            lib.summaryDict()
-        }.value
-
-        guard libHandle === lib else { return }
-        mediaPipeline?.rebindItemIndices(lib: lib)
-        if let sum {
-            applySummaryDict(sum, fallbackPath: pathSnap, itemCount: lib.itemCount)
-        } else {
-            refreshSummary()
-        }
-        pendingScrollAnchor = savedAnchor
-        runQueryAndLayout()
-
-        if !savedSelectedIds.isEmpty {
-            var restored = Set<UInt32>()
-            restored.reserveCapacity(savedSelectedIds.count)
-            for iid in savedSelectedIds {
-                if let idx = itemIndex(forItemId: iid) {
-                    restored.insert(idx)
-                }
-            }
-            let restoredPrimary = savedPrimaryId.flatMap { itemIndex(forItemId: $0) }
-            if restored != selectedItemIndices || restoredPrimary != primarySelectedIndex {
-                setSelection(restored, primary: restoredPrimary)
-                listView?.syncState()
-            }
-        }
-
-        if importedCount > 0 || !importedIds.isEmpty {
-            var seen = Set<String>()
-            var combinedIds: [String] = []
-            for iid in importedIds where !iid.isEmpty && seen.insert(iid).inserted {
-                combinedIds.append(iid)
-            }
-            if importedCount > 0 {
-                let recentIds = ingestManager.recentIngests
-                    .prefix(min(max(importedCount, 1), 32))
-                    .compactMap(\.itemId)
-                for iid in recentIds where !iid.isEmpty && seen.insert(iid).inserted {
-                    combinedIds.append(iid)
-                }
-            }
-            if !combinedIds.isEmpty {
-                scheduleL0BakeForItems(lib: lib, itemIds: combinedIds)
-                if !isSafeModeActive {
-                    let trigger: AutoRuleTriggerKind = source.lowercased().contains("watch") ? .watch : .ingest
-                    applyEnabledAutoRules(trigger: trigger, itemIds: combinedIds)
-                }
-            }
-            if !isSafeModeActive {
-                TroveBackgroundScheduler.shared.enqueuePostIngestWork(
-                    appState: self,
-                    itemIds: combinedIds,
-                    queue: backgroundAIQueue,
-                    reason: source
-                )
-            }
-        }
-    }
-
-    func scheduleL0BakeForItems(lib: TroveLibraryHandle, itemIds: [String]) {
-        guard let store = mediaPipeline?.l0Store, !itemIds.isEmpty else { return }
-        let idSet = Set(itemIds)
-        let libPathSnap = libraryPath
-        let isManaged = (libraryKind == .troveManaged)
-        Task.detached(priority: .utility) {
-            let allIds = lib.allItemIds()
-            var candidates: [L0AstcAtlasStore.BakeCandidate] = []
-            candidates.reserveCapacity(min(idSet.count, allIds.count))
-            for (i, iid) in allIds.enumerated() where idSet.contains(iid) {
-                let idx = UInt32(i)
-                let rawTp = lib.thumbPath(itemIdx: idx) ?? ""
-                let rawOp = lib.originalPath(itemIdx: idx) ?? ""
-                var safeTp = (!rawTp.isEmpty && !ICloudPlatformService.isDataless(path: rawTp)) ? rawTp : ""
-                let safeOp = (!rawOp.isEmpty && !ICloudPlatformService.isDataless(path: rawOp)) ? rawOp : ""
-                if safeTp.isEmpty && safeOp.isEmpty && isManaged {
-                    if let previewPath = ICloudPlatformService.existingLightweightPreviewPath(libraryPath: libPathSnap, itemId: iid) {
-                        safeTp = previewPath
-                    }
-                }
-                guard !safeTp.isEmpty || !safeOp.isEmpty else { continue }
-                let mtime = lib.itemMediaInfo(itemIdx: idx)?.mtimeNs ?? 1
-                candidates.append(L0AstcAtlasStore.BakeCandidate(
-                    itemId: iid,
-                    thumbPath: safeTp,
-                    origPath: safeOp,
-                    mtimeNs: mtime,
-                    priority: 0.05
-                ))
-            }
-            if !candidates.isEmpty {
-                store.scheduleStreamingBake(candidates: candidates)
-            }
-        }
-    }
-
-    private static func extractHistoryActionLabel(from res: [String: Any]?) -> String? {
-        guard let res else { return nil }
-        if let data = res["data"] as? [String: Any],
-           let lbl = data["label"] as? String, !lbl.isEmpty
-        {
-            return lbl
-        }
-        if let lbl = res["label"] as? String, !lbl.isEmpty {
-            return lbl
-        }
-        return nil
-    }
-
-    private static func didPerformHistoryStep(_ res: [String: Any]?) -> Bool {
-        guard let res else { return false }
-        if let data = res["data"] as? [String: Any],
-           let performed = data["performed"] as? Bool
-        {
-            return performed
-        }
-        if let performed = res["performed"] as? Bool {
-            return performed
-        }
-        return (res["status"] as? String) == "success"
-    }
-
-    func refreshHistoryState() {
-        guard let lib = libHandle else {
-            canUndo = false
-            canRedo = false
-            undoLabel = ""
-            redoLabel = ""
-            return
-        }
-        Task.detached(priority: .userInitiated) {
-            let state = lib.historyState()
-            await MainActor.run { [weak self] in
-                guard let self, self.libHandle === lib, let state else { return }
-                self.canUndo = state.canUndo
-                self.canRedo = state.canRedo
-                self.undoLabel = state.undoLabel
-                self.redoLabel = state.redoLabel
-            }
-        }
-    }
-
-    func undoLast() {
-        guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        let fallbackLabel = undoLabel
-        let pathSnap = libraryPath
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.undo(journalDir: jdir)
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok && Self.didPerformHistoryStep(res) {
-                    if st.libraryKind != .eagleLegacy {
-                        st.extendedMeta.reloadFromSQLite()
-                    }
-                    st.mediaPipeline?.rebindItemIndices(lib: handle)
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.runQueryAndLayout()
-                    st.loadPrimaryInspector()
-                    let lbl = Self.extractHistoryActionLabel(from: res) ?? fallbackLabel
-                    st.showToast(
-                        lbl.isEmpty
-                            ? TroveL10n.t("libio.s2.toast.undone_last", fallback: "已撤销上一次修改")
-                            : TroveL10n.f("libio.s2.toast.undone_label", fallback: "已撤销：%@", lbl)
-                    )
-                } else {
-                    st.refreshHistoryState()
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.nothing_to_undo", fallback: "暂无可撤销操作"))
-                }
-            }
-        )
-    }
-
-    func redoLast() {
-        guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        if libraryKind == .eagleLegacy {
-            showToast(TroveL10n.t("libio.s2.toast.redo_eagle_unsupported", fallback: "Eagle 兼容库暂不支持重做（迁移为 .trovelib 后可用）"))
-            return
-        }
-        let fallbackLabel = redoLabel
-        let pathSnap = libraryPath
-        performSerializedWrite(
-            operation: { handle, _ in
-                handle.redo()
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok && Self.didPerformHistoryStep(res) {
-                    if st.libraryKind != .eagleLegacy {
-                        st.extendedMeta.reloadFromSQLite()
-                    }
-                    st.mediaPipeline?.rebindItemIndices(lib: handle)
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.runQueryAndLayout()
-                    st.loadPrimaryInspector()
-                    let lbl = Self.extractHistoryActionLabel(from: res) ?? fallbackLabel
-                    st.showToast(
-                        lbl.isEmpty
-                            ? TroveL10n.t("libio.s2.toast.redone_last", fallback: "已重做上一次操作")
-                            : TroveL10n.f("libio.s2.toast.redone_label", fallback: "已重做：%@", lbl)
-                    )
-                } else {
-                    st.refreshHistoryState()
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.nothing_to_redo", fallback: "暂无可重做操作"))
-                }
-            }
-        )
-    }
-
-    func saveCurrentFilterAsSmartFolder(name: String) {
-        guard libHandle != nil else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else { return }
-        guard let condStr = filters.buildConditionsJSON(),
-              let data = condStr.data(using: .utf8),
-              let conds = try? JSONSerialization.jsonObject(with: data)
-        else {
-            showToast(TroveL10n.t("libio.s2.toast.smart_folder_need_filter", fallback: "请先开启至少一个结构化筛选条件"))
-            return
-        }
-        let pathSnap = libraryPath
-        let params: [String: Any] = ["name": cleanName, "conditions": conds]
-        performSerializedWrite(
-            operation: { handle, jdir in
-                handle.runAction(name: "smartfolder.create", params: params, dryRun: false, journalDir: jdir)
-            },
-            onComplete: { st, handle, ok, res, sum in
-                if ok {
-                    if let sum {
-                        st.applySummaryDict(sum, fallbackPath: pathSnap, itemCount: handle.itemCount)
-                    } else {
-                        st.refreshSummary()
-                    }
-                    st.showToast(TroveL10n.f("libio.s2.toast.smart_folder_saved", fallback: "已保存为智能文件夹「%@」", cleanName))
-                } else {
-                    st.showToast((res?["message"] as? String) ?? TroveL10n.t("libio.s2.toast.smart_folder_save_failed", fallback: "保存智能文件夹失败"))
-                }
-            }
-        )
-    }
-
-    // MARK: - iCloud Drive Sync, Hydration, Eviction, Soft Lease, Migration & Unified Conflicts
-
-    func updateCloudSyncPolicy(_ mutate: (inout ICloudSyncPolicy) -> Void) {
-        var next = cloudSyncPolicy
-        mutate(&next)
-        guard next != cloudSyncPolicy else { return }
-        cloudSyncPolicy = next
-        next.save()
-        mediaPipeline?.syncLightweightPreviews = (libraryKind == .troveManaged && next.syncLightweightPreviews)
-        if next.autoSyncSafeOnICloud && libraryKind == .troveManaged && isICloudLibrary && !syncSafeMode && isWritable && !hasSyncConflict {
-            setSyncSafeMode(true)
-        }
-        appendCloudSyncLog(TroveL10n.t("libio.s2.log.policy_updated", fallback: "已更新 iCloud 同步策略"), level: "info", category: "policy")
-    }
-
-    func appendCloudSyncLog(_ message: String, level: String = "info", category: String = "sync") {
-        let entry = CloudSyncLogEntry(level: level, category: category, message: message)
-        cloudSyncLogs.append(entry)
-        if cloudSyncLogs.count > 200 {
-            cloudSyncLogs.removeFirst(cloudSyncLogs.count - 200)
-        }
-        let diagLevel: TroveDiagnostics.Level = (level == "error") ? .error : ((level == "warn") ? .warning : .info)
-        TroveDiagnostics.shared.log("[iCloud/\(category)] \(message)", level: diagLevel, category: .library)
-    }
-
-    func setCloudFilterMode(_ mode: CloudFilterMode) {
-        guard cloudFilterMode != mode else { return }
-        cloudFilterMode = mode
-        runQueryAndLayout()
-    }
-
-    func cloudResidency(forItemId itemId: String) -> CloudItemResidency {
-        if let progress = cloudHydration.progressByItemId[itemId] {
-            return .downloading(progress: progress)
-        }
-        if let cached = cloudItemResidencyById[itemId] {
-            if case .cloudOnly(let bytes) = cached, bytes <= 0,
-               let lib = libHandle, let idx = itemIndex(forItemId: itemId),
-               let realBytes = lib.itemBrief(itemIdx: idx)?.size, realBytes > 0
-            {
-                return .cloudOnly(bytes: Int64(realBytes))
-            }
-            return cached
-        }
-        guard isICloudLibrary, let lib = libHandle, let idx = itemIndex(forItemId: itemId) else {
-            return .localOnly
-        }
-        let path = lib.originalPath(itemIdx: idx) ?? lib.thumbPath(itemIdx: idx) ?? ""
-        if path.isEmpty { return .localOnly }
-        if cloudProvider.isDataless(path: path) {
-            let bytes = Int64(lib.itemBrief(itemIdx: idx)?.size ?? 0)
-            return .cloudOnly(bytes: bytes)
-        }
-        return .downloadedSynced
-    }
-
-    func cloudResidency(forItemIdx idx: UInt32) -> CloudItemResidency {
-        guard let lib = libHandle, let iid = lib.itemId(itemIdx: idx), !iid.isEmpty else {
-            return .localOnly
-        }
-        return cloudResidency(forItemId: iid)
-    }
-
-    func refreshDiscoveredICloudLibraries() {
-        let provider = cloudProvider
-        Task.detached(priority: .utility) {
-            let found = provider.discoverCloudLibraries()
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                if self.discoveredICloudLibraries != found {
-                    self.discoveredICloudLibraries = found
-                }
-            }
-        }
-    }
-
-    func refreshCloudStatus(silent: Bool = false) {
-        cloudStatusRefreshTask?.cancel()
-        guard let lib = libHandle, !libraryPath.isEmpty else {
-            if cloudSyncState != .local { cloudSyncState = .local }
-            if cloudStorageSummary != .empty { cloudStorageSummary = .empty }
-            if !cloudConflictVersions.isEmpty { cloudConflictVersions = [] }
-            if cloudOnlyCount != 0 { cloudOnlyCount = 0 }
-            return
-        }
-
-        if isApplePhotosLibrary {
-            refreshApplePhotosResidencyFromStore()
-            return
-        }
-
-        let pathSnap = libraryPath
-        let kindSnap = libraryKind
-        let provider = cloudProvider
-        let leaseMgr = cloudSoftLease
-        let isPaused = isCloudSyncPaused
-        let activeDownloadsCount = cloudHydration.activeItemIds.count
-
-        cloudStatusRefreshTask = Task.detached(priority: .utility) {
-            let libURL = URL(fileURLWithPath: pathSnap, isDirectory: true).standardizedFileURL
-            let accountAvailable = provider.isAccountAvailable
-            let isUbiq = provider.isUbiquitousPath(libURL)
-            let statusSnap = lib.syncStatus()
-            let datalessStats = (isUbiq || statusSnap?.isCloudPath == true) ? lib.syncDatalessStats() : nil
-
-            let catalogURL = libURL.appendingPathComponent("catalog.sqlite")
-            var conflictVersions: [CloudVersionDescriptor] = []
-            if kindSnap == .troveManaged && isUbiq {
-                if FileManager.default.fileExists(atPath: catalogURL.path) {
-                    conflictVersions.append(contentsOf: provider.unresolvedConflictVersions(at: catalogURL))
-                }
-                conflictVersions.append(contentsOf: provider.unresolvedConflictVersions(at: libURL))
-            }
-
-            let peerLease: CloudSoftLeaseInfo? = (kindSnap == .troveManaged && isUbiq)
-                ? leaseMgr.checkPeerLease(libraryURL: libURL)
-                : nil
-
-            let previewBytes: Int64 = (kindSnap == .troveManaged)
-                ? ICloudPlatformService.lightweightPreviewsDiskBytes(libraryPath: pathSnap)
-                : 0
-            let conflictVersionsSnap = conflictVersions
-
-            await MainActor.run { [weak self] in
-                guard let self, self.libHandle === lib, self.libraryPath == pathSnap else { return }
-
-                var nextSummary = self.summary
-                let effectiveCloudPath = isUbiq || (statusSnap?.isCloudPath ?? false)
-                nextSummary.isCloudSyncedPath = effectiveCloudPath
-                if let prov = statusSnap?.cloudProvider, !prov.isEmpty {
-                    nextSummary.cloudProviderName = prov
-                } else if isUbiq {
-                    nextSummary.cloudProviderName = "iCloud Drive"
-                } else if !effectiveCloudPath {
-                    nextSummary.cloudProviderName = "Local"
-                }
-                nextSummary.isICloudLibrary = isUbiq || nextSummary.cloudProviderName.lowercased().contains("icloud")
-
-                if let statusSnap {
-                    nextSummary.syncSafeMode = statusSnap.syncSafeMode
-                    nextSummary.hasSyncConflict = statusSnap.hasSyncConflict || !conflictVersionsSnap.isEmpty
-                    nextSummary.syncConflictFiles = statusSnap.conflictFiles
-                    if let host = statusSnap.lastWriterHost, !host.isEmpty {
-                        nextSummary.lastWriterHostName = host
-                    }
-                    if let ts = statusSnap.lastWriterTsMs {
-                        nextSummary.lastWriterTimestampMs = ts
-                    }
-                } else if !conflictVersionsSnap.isEmpty {
-                    nextSummary.hasSyncConflict = true
-                }
-
-                // Recompute writability and top-level CloudSyncState in one coalesced pass.
-                let totalConflicts = nextSummary.syncConflictFiles.count + conflictVersionsSnap.count
-                let nextSyncState: CloudSyncState
-                if nextSummary.hasSyncConflict || totalConflicts > 0 {
-                    nextSummary.isWritable = false
-                    nextSyncState = .conflicted(max(1, totalConflicts))
-                } else if let peerLease {
-                    nextSummary.isWritable = false
-                    nextSyncState = .leaseContended(peerLease)
-                } else if self.isHydratingLibraryIndex {
-                    nextSummary.isWritable = false
-                    nextSyncState = self.cloudSyncState
-                } else if isPaused {
-                    nextSyncState = .offlineOrPaused(TroveL10n.t("libio.s2.sync.paused_reason", fallback: "已暂停自动云端同步刷新"))
-                } else if nextSummary.isICloudLibrary && !accountAvailable {
-                    nextSyncState = .offlineOrPaused(TroveL10n.t("libio.s2.sync.not_signed_in", fallback: "当前未登录 iCloud 账号"))
-                } else if !nextSummary.isICloudLibrary {
-                    nextSyncState = .local
-                } else if self.cloudHydration.isHydrating {
-                    nextSyncState = .transferring(activeDownloads: self.cloudHydration.activeItemIds.count, activeUploads: 0)
-                } else {
-                    nextSyncState = .idleSynced
-                }
-
-                if self.summary != nextSummary {
-                    self.summary = nextSummary
-                }
-                if self.cloudConflictVersions != conflictVersionsSnap {
-                    self.cloudConflictVersions = conflictVersionsSnap
-                }
-                if self.cloudSoftLeasePeer != peerLease {
-                    self.cloudSoftLeasePeer = peerLease
-                }
-
-                // Update residency cache from fast Rust SF_DATALESS scan without triggering any download.
-                let prevStorage = self.cloudStorageSummary
-                let nextStorage: CloudStorageSummary
-                if let stats = datalessStats {
-                    let evictedSet = Set(stats.evictedItemIds)
-                    var nextMap = self.cloudItemResidencyById
-                    // Clear stale cloudOnly markers for items that have since been hydrated locally
-                    for (iid, prev) in nextMap {
-                        if case .cloudOnly = prev, !evictedSet.contains(iid), !self.cloudHydration.activeItemIds.contains(iid) {
-                            nextMap[iid] = .downloadedSynced
-                        }
-                    }
-                    for iid in stats.evictedItemIds where !self.cloudHydration.activeItemIds.contains(iid) {
-                        if case .cloudOnly(let prevBytes) = nextMap[iid], prevBytes > 0 { continue }
-                        let itemBytes: Int64 = self.itemIndex(forItemId: iid)
-                            .flatMap { lib.itemBrief(itemIdx: $0)?.size }
-                            .map { Int64($0) } ?? 0
-                        nextMap[iid] = .cloudOnly(bytes: itemBytes)
-                    }
-                    if self.cloudItemResidencyById != nextMap {
-                        self.cloudItemResidencyById = nextMap
-                    }
-                    if self.cloudOnlyCount != stats.evictedCount {
-                        self.cloudOnlyCount = stats.evictedCount
-                    }
-                    let candidate = CloudStorageSummary(
-                        isCloudLibrary: nextSummary.isICloudLibrary,
-                        cloudProviderName: nextSummary.cloudProviderName,
-                        isAccountAvailable: accountAvailable,
-                        localItemCount: stats.localCount,
-                        localBytes: stats.localBytes,
-                        cloudOnlyItemCount: stats.evictedCount,
-                        cloudOnlyBytes: stats.evictedBytes,
-                        downloadingItemCount: self.cloudHydration.activeItemIds.count,
-                        uploadingItemCount: 0,
-                        conflictCount: totalConflicts,
-                        lightweightPreviewBytes: previewBytes,
-                        lastSyncedAt: silent ? prevStorage.lastSyncedAt : Date()
-                    )
-                    nextStorage = (silent && candidate == prevStorage) ? prevStorage : CloudStorageSummary(
-                        isCloudLibrary: candidate.isCloudLibrary,
-                        cloudProviderName: candidate.cloudProviderName,
-                        isAccountAvailable: candidate.isAccountAvailable,
-                        localItemCount: candidate.localItemCount,
-                        localBytes: candidate.localBytes,
-                        cloudOnlyItemCount: candidate.cloudOnlyItemCount,
-                        cloudOnlyBytes: candidate.cloudOnlyBytes,
-                        downloadingItemCount: candidate.downloadingItemCount,
-                        uploadingItemCount: candidate.uploadingItemCount,
-                        conflictCount: candidate.conflictCount,
-                        lightweightPreviewBytes: candidate.lightweightPreviewBytes,
-                        lastSyncedAt: Date()
-                    )
-                } else {
-                    if self.cloudOnlyCount != 0 {
-                        self.cloudOnlyCount = 0
-                    }
-                    let candidate = CloudStorageSummary(
-                        isCloudLibrary: nextSummary.isICloudLibrary,
-                        cloudProviderName: nextSummary.cloudProviderName,
-                        isAccountAvailable: accountAvailable,
-                        localItemCount: nextSummary.aliveCount,
-                        localBytes: Int64(nextSummary.aliveBytes),
-                        cloudOnlyItemCount: 0,
-                        cloudOnlyBytes: 0,
-                        downloadingItemCount: activeDownloadsCount,
-                        uploadingItemCount: 0,
-                        conflictCount: totalConflicts,
-                        lightweightPreviewBytes: previewBytes,
-                        lastSyncedAt: silent ? prevStorage.lastSyncedAt : (nextSummary.isICloudLibrary ? Date() : nil)
-                    )
-                    nextStorage = (silent && candidate == prevStorage) ? prevStorage : CloudStorageSummary(
-                        isCloudLibrary: candidate.isCloudLibrary,
-                        cloudProviderName: candidate.cloudProviderName,
-                        isAccountAvailable: candidate.isAccountAvailable,
-                        localItemCount: candidate.localItemCount,
-                        localBytes: candidate.localBytes,
-                        cloudOnlyItemCount: candidate.cloudOnlyItemCount,
-                        cloudOnlyBytes: candidate.cloudOnlyBytes,
-                        downloadingItemCount: candidate.downloadingItemCount,
-                        uploadingItemCount: candidate.uploadingItemCount,
-                        conflictCount: candidate.conflictCount,
-                        lightweightPreviewBytes: candidate.lightweightPreviewBytes,
-                        lastSyncedAt: nextSummary.isICloudLibrary ? Date() : nil
-                    )
-                }
-                if self.cloudStorageSummary != nextStorage {
-                    self.cloudStorageSummary = nextStorage
-                }
-                if self.cloudSyncState != nextSyncState {
-                    self.cloudSyncState = nextSyncState
-                }
-
-                if !silent {
-                    self.appendCloudSyncLog(
-                        TroveL10n.f(
-                            "libio.s2.log.status_refreshed",
-                            fallback: "已刷新云同步状态（本地 %lld 项 · 仅云端 %lld 项 · 冲突 %lld）",
-                            self.cloudStorageSummary.localItemCount,
-                            self.cloudOnlyCount,
-                            totalConflicts
-                        ),
-                        level: "info",
-                        category: "status"
-                    )
-                }
-            }
-        }
-    }
-
-    func handleCloudStoreResumed(_ outcome: SyncStoreResumeResult?, reason: String) {
-        guard let lib = libHandle else { return }
-        if let outcome {
-            if outcome.hasSyncConflict {
-                hasSyncConflict = true
-                syncConflictFiles = outcome.conflictFiles
-                isWritable = false
-                cloudSyncState = .conflicted(max(1, outcome.conflictFiles.count + cloudConflictVersions.count))
-                appendCloudSyncLog(
-                    TroveL10n.f("libio.s2.log.remote_conflict_detected", fallback: "远端同步完成后检测到冲突（%@）", reason),
-                    level: "warn",
-                    category: "conflict"
-                )
-                showToast(
-                    TroveL10n.t("libio.s2.toast.icloud_conflict_ro", fallback: "检测到 iCloud 同步冲突，已进入只读保护"),
-                    severity: .warning,
-                    viewActionTitle: TroveL10n.t("libio.s2.action.resolve_conflict", fallback: "处理冲突")
-                ) { [weak self] in
-                    self?.activeBatchSheet = .syncConflict
-                }
-            } else if outcome.reloaded || outcome.inodeChanged || outcome.dataVersionChanged {
-                cloudSyncState = .remoteReloading
-                appendCloudSyncLog(
-                    TroveL10n.f("libio.s2.log.remote_db_update", fallback: "已接收来自其他 Mac 的数据库更新（%@，条目 %lld）", reason, outcome.itemCount),
-                    level: "info",
-                    category: "presenter"
-                )
-                if libraryKind != .eagleLegacy {
-                    extendedMeta.reloadFromSQLite()
-                }
-                faceEngine.syncPeopleMapToLibrary(lib)
-                refreshSummary()
-                mediaPipeline?.rebindItemIndices(lib: lib)
-                runQueryAndLayout()
-                loadPrimaryInspector()
-                wallView?.requestRender()
-                listView?.syncState()
-                showToast(TroveL10n.t("libio.s2.toast.remote_update_synced", fallback: "已同步来自其他设备的更新"))
-            }
-        }
-        refreshCloudStatus(silent: true)
-    }
-
-    func handleCloudExternalChange() {
-        guard let lib = libHandle, !isCloudSyncPaused else { return }
-        let wq = writeQueue
-        Task.detached(priority: .userInitiated) {
-            let outcome = await withCheckedContinuation { (cont: CheckedContinuation<SyncStoreResumeResult?, Never>) in
-                wq.async {
-                    cont.resume(returning: lib.syncReopenIfReplaced())
-                }
-            }
-            await MainActor.run { [weak self] in
-                guard let self, self.libHandle === lib else { return }
-                self.handleCloudStoreResumed(outcome, reason: "presentedItemDidChange")
-            }
-        }
-    }
-
-    @discardableResult
-    func hydrateItem(id: String) async -> Bool {
-        guard let lib = libHandle, let idx = itemIndex(forItemId: id),
-              let origPath = lib.originalPath(itemIdx: idx), !origPath.isEmpty
-        else { return false }
-
-        if let apLocalId = ApplePhotosURI.localIdentifier(from: origPath) {
-            return await hydrateApplePhotosItem(id: id, localId: apLocalId, version: .edited)
-        }
-
-        let url = URL(fileURLWithPath: origPath)
-        if !cloudProvider.isDataless(path: origPath) {
-            cloudItemResidencyById[id] = cloudProvider.residency(for: origPath)
-            return true
-        }
-
-        cloudSyncState = .transferring(activeDownloads: max(1, cloudHydration.activeItemIds.count + 1), activeUploads: 0)
-        appendCloudSyncLog(
-            TroveL10n.f("libio.s2.log.hydrate_start", fallback: "开始按需下载素材：%@", url.lastPathComponent),
-            level: "info",
-            category: "hydrate"
-        )
-
-        let ok = await cloudHydration.hydrate(
-            itemId: id,
-            url: url,
-            provider: cloudProvider
-        ) { [weak self] itemId, residency in
-            guard let self else { return }
-            self.cloudItemResidencyById[itemId] = residency
-            self.wallView?.requestRender()
-            self.listView?.syncState()
-        }
-
-        if ok {
-            cloudOnlyCount = max(0, cloudOnlyCount - 1)
-            scheduleL0BakeForItems(lib: lib, itemIds: [id])
-            if primarySelectedIndex == idx {
-                loadPrimaryInspector()
-            }
-            appendCloudSyncLog(
-                TroveL10n.f("libio.s2.log.hydrate_done", fallback: "素材已下载到本地：%@", url.lastPathComponent),
-                level: "info",
-                category: "hydrate"
-            )
-        } else {
-            appendCloudSyncLog(
-                TroveL10n.f("libio.s2.log.hydrate_failed", fallback: "下载素材失败或已取消：%@", url.lastPathComponent),
-                level: "warn",
-                category: "hydrate"
-            )
-        }
-        refreshCloudStatus(silent: true)
-        return ok
-    }
-
-    @discardableResult
-    func hydrateItems(ids: [String]) async -> (succeeded: Int, failed: Int) {
-        guard let lib = libHandle, !ids.isEmpty else { return (0, 0) }
-        if isApplePhotosLibrary {
-            var apTargets: [(id: String, localId: String)] = []
-            for iid in ids {
-                if let idx = itemIndex(forItemId: iid),
-                   let origPath = lib.originalPath(itemIdx: idx),
-                   let localId = ApplePhotosURI.localIdentifier(from: origPath),
-                   cloudResidency(forItemId: iid).isCloudOnly
-                {
-                    apTargets.append((iid, localId))
-                }
-            }
-            guard !apTargets.isEmpty else {
-                showToast(TroveL10n.t("libio.s2.toast.photos_all_local", fallback: "所选照片原片均已在本地"))
-                return (ids.count, 0)
-            }
-            return await hydrateApplePhotosItems(targets: apTargets, version: .edited)
-        }
-        var targets: [(itemId: String, url: URL)] = []
-        targets.reserveCapacity(ids.count)
-        for iid in ids {
-            if let idx = itemIndex(forItemId: iid),
-               let origPath = lib.originalPath(itemIdx: idx), !origPath.isEmpty,
-               cloudProvider.isDataless(path: origPath)
-            {
-                targets.append((iid, URL(fileURLWithPath: origPath)))
-            }
-        }
-        guard !targets.isEmpty else {
-            showToast(TroveL10n.t("libio.s2.toast.items_all_local", fallback: "所选素材均已在本地"))
-            return (ids.count, 0)
-        }
-
-        cloudSyncState = .transferring(activeDownloads: targets.count, activeUploads: 0)
-        appendCloudSyncLog(
-            TroveL10n.f("libio.s2.log.batch_hydrate_start", fallback: "开始批量下载 %lld 项云端素材…", targets.count),
-            level: "info",
-            category: "hydrate"
-        )
-        showToast(TroveL10n.f("libio.s2.toast.hydrating_count", fallback: "正在从 iCloud 下载 %lld 项素材…", targets.count))
-
-        let res = await cloudHydration.hydrateBatch(
-            items: targets,
-            provider: cloudProvider
-        ) { [weak self] itemId, residency in
-            guard let self else { return }
-            self.cloudItemResidencyById[itemId] = residency
-            self.wallView?.requestRender()
-            self.listView?.syncState()
-        }
-
-        if res.succeeded > 0 {
-            let hydratedIds = targets.map(\.itemId)
-            scheduleL0BakeForItems(lib: lib, itemIds: hydratedIds)
-            loadPrimaryInspector()
-        }
-        if res.failed == 0 {
-            showToast(TroveL10n.f("libio.s2.toast.hydrated_count", fallback: "已从 iCloud 下载 %lld 项素材", res.succeeded))
-        } else {
-            showToast(
-                TroveL10n.f("libio.s2.toast.hydrated_partial", fallback: "下载完成：成功 %lld 项，失败 %lld 项", res.succeeded, res.failed),
-                severity: .warning
-            )
-        }
-        appendCloudSyncLog(
-            TroveL10n.f("libio.s2.log.batch_hydrate_done", fallback: "批量下载结束：成功 %lld，失败 %lld", res.succeeded, res.failed),
-            level: res.failed == 0 ? "info" : "warn",
-            category: "hydrate"
-        )
-        refreshCloudStatus(silent: true)
-        return res
-    }
-
-    func cancelHydration(ids: [String]) {
-        if ids.isEmpty {
-            cloudHydration.cancelAll(provider: cloudProvider)
-            appendCloudSyncLog(
-                TroveL10n.t("libio.s2.log.hydrate_cancelled_all", fallback: "已取消全部正在进行的 iCloud 下载任务"),
-                level: "info",
-                category: "hydrate"
-            )
-        } else {
-            cloudHydration.cancel(itemIds: ids, provider: cloudProvider)
-            appendCloudSyncLog(
-                TroveL10n.f("libio.s2.log.hydrate_cancelled_count", fallback: "已取消 %lld 项 iCloud 下载任务", ids.count),
-                level: "info",
-                category: "hydrate"
-            )
-        }
-        refreshCloudStatus(silent: true)
-    }
-
-    @discardableResult
-    func evictItems(ids: [String]) async -> (evicted: Int, skipped: Int, firstError: String?) {
-        guard let lib = libHandle, !ids.isEmpty else { return (0, 0, nil) }
-        guard isICloudLibrary else {
-            let msg = TroveL10n.t("libio.s2.toast.evict_not_icloud", fallback: "当前资源库不在 iCloud Drive 中，无法释放本地空间")
-            showToast(msg, severity: .warning)
-            return (0, ids.count, msg)
-        }
-
-        var targets: [(itemId: String, url: URL, size: Int64)] = []
-        targets.reserveCapacity(ids.count)
-        for iid in ids {
-            if let idx = itemIndex(forItemId: iid),
-               let origPath = lib.originalPath(itemIdx: idx), !origPath.isEmpty
-            {
-                let sz = Int64(lib.itemBrief(itemIdx: idx)?.size ?? 0)
-                targets.append((iid, URL(fileURLWithPath: origPath), sz))
-            }
-        }
-        guard !targets.isEmpty else { return (0, ids.count, nil) }
-
-        let provider = cloudProvider
-        let outcome: (evictedIds: [(String, Int64)], skipped: Int, firstError: String?) = await Task.detached(priority: .userInitiated) {
-            var evictedIds: [(String, Int64)] = []
-            var skipped = 0
-            var firstErr: String? = nil
-            for entry in targets {
-                do {
-                    try provider.evictLocalCopy(url: entry.url)
-                    evictedIds.append((entry.itemId, entry.size))
-                } catch {
-                    skipped += 1
-                    if firstErr == nil {
-                        firstErr = error.localizedDescription
-                    }
-                }
-            }
-            return (evictedIds, skipped, firstErr)
-        }.value
-
-        for (iid, sz) in outcome.evictedIds {
-            cloudItemResidencyById[iid] = .cloudOnly(bytes: sz)
-        }
-        wallView?.requestRender()
-        listView?.syncState()
-        refreshCloudStatus(silent: true)
-
-        if outcome.evictedIds.count > 0 && outcome.skipped == 0 {
-            showToast(TroveL10n.f("libio.s2.toast.evicted_all", fallback: "已释放 %lld 项素材的本地空间（原件安全保留在 iCloud）", outcome.evictedIds.count))
-        } else if outcome.evictedIds.count > 0 {
-            showToast(
-                TroveL10n.f("libio.s2.toast.evicted_partial", fallback: "已释放 %lld 项，跳过 %lld 项：%@", outcome.evictedIds.count, outcome.skipped, outcome.firstError ?? ""),
-                severity: .warning
-            )
-        } else if let err = outcome.firstError {
-            showToast(err, severity: .warning)
-        }
-        appendCloudSyncLog(
-            TroveL10n.f("libio.s2.log.evict_done", fallback: "释放本地副本完成：成功 %lld，跳过 %lld", outcome.evictedIds.count, outcome.skipped),
-            level: outcome.firstError == nil ? "info" : "warn",
-            category: "evict"
-        )
-        return (outcome.evictedIds.count, outcome.skipped, outcome.firstError)
-    }
-
-    func hydrateAllCloudOnly() {
-        guard let lib = libHandle else { return }
-        Task { @MainActor [weak self, weak lib] in
-            guard let self, let lib, self.libHandle === lib else { return }
-            let stats = await Task.detached(priority: .userInitiated) {
-                lib.syncDatalessStats()
-            }.value
-            let ids = stats?.evictedItemIds ?? []
-            guard !ids.isEmpty else {
-                self.showToast(TroveL10n.t("libio.s2.toast.no_cloud_only_items", fallback: "当前资源库没有仅在云端的素材"))
-                return
-            }
-            _ = await self.hydrateItems(ids: ids)
-        }
-    }
-
-    func evictAllUploaded() {
-        guard let lib = libHandle else { return }
-        guard isICloudLibrary else {
-            showToast(TroveL10n.t("libio.s2.toast.not_in_icloud", fallback: "当前资源库不在 iCloud Drive 中"), severity: .warning)
-            return
-        }
-        Task { @MainActor [weak self, weak lib] in
-            guard let self, let lib, self.libHandle === lib else { return }
-            let allIds = await Task.detached(priority: .userInitiated) {
-                lib.allItemIds().filter { !$0.isEmpty }
-            }.value
-            _ = await self.evictItems(ids: allIds)
-        }
-    }
-
-    func takeOverCloudSoftLease() {
-        guard let lib = libHandle, !libraryPath.isEmpty, libraryKind == .troveManaged else { return }
-        let libURL = URL(fileURLWithPath: libraryPath, isDirectory: true).standardizedFileURL
-        let prevPeer = cloudSoftLeasePeer?.hostName ?? TroveL10n.t("libio.s2.lease.other_device", fallback: "其他设备")
-        let leaseMgr = cloudSoftLease
-        let wq = writeQueue
-
-        Task.detached(priority: .userInitiated) {
-            let outcome = await withCheckedContinuation { (cont: CheckedContinuation<SyncStoreResumeResult?, Never>) in
-                wq.async {
-                    let res = lib.syncReopenIfReplaced()
-                    leaseMgr.forceTakeOver(libraryURL: libURL)
-                    _ = lib.syncSetDeviceInfo(deviceId: leaseMgr.deviceId, hostName: leaseMgr.hostName)
-                    cont.resume(returning: res)
-                }
-            }
-            await MainActor.run { [weak self] in
-                guard let self, self.libHandle === lib else { return }
-                self.cloudSoftLeasePeer = nil
-                self.handleCloudStoreResumed(outcome, reason: "leaseTakeOver")
-                self.refreshWritableStatus(silent: true)
-                self.appendCloudSyncLog(
-                    TroveL10n.f("libio.s2.log.lease_taken_over", fallback: "已手动接管来自「%@」的写入租约", prevPeer),
-                    level: "warn",
-                    category: "lease"
-                )
-                self.showToast(TroveL10n.t("libio.s2.toast.lease_taken_over", fallback: "已接管写入权限并刷新最新索引"))
-            }
-        }
-    }
-
-    func togglePauseCloudSync() {
-        isCloudSyncPaused.toggle()
-        if isCloudSyncPaused {
-            cloudHydration.cancelAll(provider: cloudProvider)
-            cloudSyncState = .offlineOrPaused(TroveL10n.t("libio.s2.sync.paused_reason", fallback: "已暂停自动云端同步刷新"))
-            appendCloudSyncLog(TroveL10n.t("libio.s2.log.sync_paused", fallback: "用户已暂停自动云端同步监听"), level: "info", category: "sync")
-            showToast(TroveL10n.t("libio.s2.toast.sync_paused", fallback: "已暂停 iCloud 自动同步监听"))
-        } else {
-            appendCloudSyncLog(TroveL10n.t("libio.s2.log.sync_resumed", fallback: "用户已恢复自动云端同步监听"), level: "info", category: "sync")
-            handleCloudExternalChange()
-            showToast(TroveL10n.t("libio.s2.toast.sync_resumed", fallback: "已恢复 iCloud 同步监听"))
-        }
-    }
-
-    @discardableResult
-    func migrateActiveLibrary(
-        toICloud: Bool,
-        destinationDir: URL? = nil,
-        keepSourceBackup: Bool = true
-    ) async -> Result<URL, ICloudPlatformError> {
-        guard let lib = libHandle, !libraryPath.isEmpty else {
-            return .failure(.migrationFailed(TroveL10n.t("libio.s2.err.open_library_first", fallback: "请先打开一个资源库")))
-        }
-        guard libraryKind == .troveManaged else {
-            let err = ICloudPlatformError.migrationFailed(
-                TroveL10n.t("libio.s2.err.migrate_native_only", fallback: "仅原生 .trovelib 资源库支持直接迁移至 iCloud Drive")
-            )
-            showToast(err.localizedDescription, severity: .warning)
-            return .failure(err)
-        }
-        guard !hasSyncConflict && cloudConflictVersions.isEmpty else {
-            let err = ICloudPlatformError.migrationFailed(
-                TroveL10n.t("libio.s2.err.migrate_resolve_conflict_first", fallback: "请先解决当前同步冲突后再执行迁移")
-            )
-            showToast(err.localizedDescription, severity: .warning)
-            return .failure(err)
-        }
-
-        let targetParent: URL
-        if let destinationDir {
-            targetParent = destinationDir.standardizedFileURL
-        } else if toICloud {
-            guard let icloudRoot = cloudProvider.defaultTroveCloudFolderURL else {
-                let err = ICloudPlatformError.cloudUnavailable(
-                    TroveL10n.t("libio.s2.err.icloud_dir_unavailable", fallback: "未检测到可用的 iCloud Drive 目录，请确认已在系统设置中开启 iCloud Drive")
-                )
-                showToast(err.localizedDescription, severity: .warning)
-                return .failure(err)
-            }
-            targetParent = icloudRoot
-        } else {
-            targetParent = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Pictures/Trove", isDirectory: true)
-        }
-
-        let sourceURL = URL(fileURLWithPath: libraryPath, isDirectory: true).standardizedFileURL
-        let expectedItems = totalItems
-        let stateDir = TrovePaths.stateRoot().path
-        let wq = writeQueue
-
-        appendCloudSyncLog(
-            TroveL10n.f(
-                "libio.s2.log.migrate_start",
-                fallback: "开始迁移资源库「%@」→ %@（保留备份：%@）",
-                sourceURL.lastPathComponent,
-                targetParent.path,
-                keepSourceBackup ? TroveL10n.t("libio.s2.common.yes", fallback: "是") : TroveL10n.t("libio.s2.common.no", fallback: "否")
-            ),
-            level: "info",
-            category: "migrate"
-        )
-
-        let result = await cloudMigrator.migrateManagedLibrary(
-            sourceURL: sourceURL,
-            destinationParentURL: targetParent,
-            targetIsICloud: toICloud,
-            keepSourceBackup: keepSourceBackup,
-            expectedItemCount: expectedItems,
-            stateDir: stateDir,
-            onOpenUI: { [weak self] in
-                self?.openBatchSheet(.cloudMove)
-            },
-            beforeCopyPrepare: { [weak self, weak lib] in
-                guard let self, let lib, self.libHandle === lib else { return false }
-                self.extendedMeta.flushSync()
-                self.backgroundAIQueue.cancelAll()
-                self.cloudHydration.cancelAll(provider: self.cloudProvider)
-                WorkspaceWindowManager.shared.unregisterCloudPresenter(for: self)
-                if self.isICloudLibrary {
-                    self.cloudSoftLease.release(libraryURL: sourceURL)
-                }
-                let ok: Bool = await withCheckedContinuation { cont in
-                    wq.async {
-                        if toICloud {
-                            _ = lib.workflowMutate(op: "library.set_sync_safe_mode", payload: ["enabled": true])
-                        }
-                        _ = lib.checkpoint(truncate: true)
-                        let susp = lib.syncSuspendStore()
-                        cont.resume(returning: susp?.ok ?? true)
-                    }
-                }
-                return ok
-            },
-            onAbortRestoreSource: { [weak self, weak lib] in
-                guard let self, let lib, self.libHandle === lib else { return }
-                await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-                    wq.async {
-                        _ = lib.syncResumeStore()
-                        cont.resume()
-                    }
-                }
-                if self.isICloudLibrary {
-                    WorkspaceWindowManager.shared.registerCloudPresenter(for: self, libraryURL: sourceURL)
-                }
-            }
-        )
-
-        switch result {
-        case .success(let newURL):
-            cloudMigrator.phase = .switching
-            cloudMigrator.progress = 0.96
-            cloudMigrator.detailText = TroveL10n.t("libio.s2.migrate.detail.switching", fallback: "正在切换至新位置并保持索引与缩略图缓存绑定…")
-            let newPath = newURL.path
-            let reopened: Bool = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
-                openLibrary(path: newPath) { opened in
-                    cont.resume(returning: opened)
-                }
-            }
-            guard reopened else {
-                let err = ICloudPlatformError.migrationFailed(
-                    TroveL10n.f("libio.s2.migrate.err.reopen_failed", fallback: "资源库已迁移至 %@，但自动重新打开失败，请手动打开目标位置", newPath)
-                )
-                cloudMigrator.phase = .failed(err.localizedDescription)
-                cloudMigrator.progress = 0
-                cloudMigrator.detailText = err.localizedDescription
-                cloudMigrator.finishMigrationSchedulerTask()
-                appendCloudSyncLog(
-                    TroveL10n.f("libio.s2.log.migrate_reopen_failed", fallback: "迁移后重新打开目标库失败：%@", newPath),
-                    level: "error",
-                    category: "migrate"
-                )
-                showToast(err.localizedDescription, severity: .warning)
-                return .failure(err)
-            }
-            cloudMigrator.phase = .completed(destinationPath: newPath)
-            cloudMigrator.progress = 1.0
-            cloudMigrator.detailText = TroveL10n.f("libio.s2.migrate.detail.done", fallback: "迁移完成：%@", newURL.lastPathComponent)
-            cloudMigrator.finishMigrationSchedulerTask()
-            refreshDiscoveredICloudLibraries()
-            appendCloudSyncLog(
-                TroveL10n.f("libio.s2.log.migrate_succeeded", fallback: "资源库迁移成功并已切换至：%@", newPath),
-                level: "info",
-                category: "migrate"
-            )
-            showToast(
-                toICloud
-                    ? TroveL10n.t("libio.s2.toast.migrated_to_icloud", fallback: "已将资源库安全迁移至 iCloud Drive")
-                    : TroveL10n.t("libio.s2.toast.migrated_to_local", fallback: "已将资源库迁回本地磁盘")
-            )
-            return .success(newURL)
-
-        case .failure(let err):
-            appendCloudSyncLog(
-                TroveL10n.f("libio.s2.log.migrate_incomplete", fallback: "资源库迁移未完成：%@", err.localizedDescription),
-                level: "warn",
-                category: "migrate"
-            )
-            showToast(err.localizedDescription, severity: .warning)
-            return .failure(err)
-        }
-    }
-
-    nonisolated static func cleanupConflictStageDirectory() {
-        let stageDir = TrovePaths.conflictStageDir()
-        let fm = FileManager.default
-        guard let entries = try? fm.contentsOfDirectory(at: stageDir, includingPropertiesForKeys: nil) else {
-            return
-        }
-        for entry in entries {
-            try? fm.removeItem(at: entry)
-        }
-    }
-
-    nonisolated private static func stagedConflictFileName(
-        index: Int,
-        version: CloudVersionDescriptor,
-        isPackage: Bool
-    ) -> String {
-        let safeHost = (version.savingComputerName ?? "iCloud")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: ":", with: "_")
-            .replacingOccurrences(of: " ", with: "_")
-        let prefix = isPackage ? "package_nsfv" : "catalog_nsfv"
-        return "\(prefix)_\(index)_\(safeHost).sqlite"
-    }
-
-    nonisolated private static func collectUnresolvedNSFileVersions(
-        libURL: URL,
-        catalogURL: URL,
-        provider: CloudStorageProvider
-    ) -> (catalog: [CloudVersionDescriptor], package: [CloudVersionDescriptor], combined: [CloudVersionDescriptor]) {
-        let fm = FileManager.default
-        let catalogVersions: [CloudVersionDescriptor] = fm.fileExists(atPath: catalogURL.path)
-            ? provider.unresolvedConflictVersions(at: catalogURL)
-            : []
-        let packageVersions: [CloudVersionDescriptor] = provider.unresolvedConflictVersions(at: libURL)
-        var combined: [CloudVersionDescriptor] = []
-        var seenIds = Set<String>()
-        for ver in catalogVersions where seenIds.insert(ver.id).inserted {
-            combined.append(ver)
-        }
-        for ver in packageVersions where seenIds.insert(ver.id).inserted {
-            combined.append(ver)
-        }
-        return (catalogVersions, packageVersions, combined)
-    }
-
-    nonisolated private static func stageNSFileVersionForSQLite(
-        _ ver: CloudVersionDescriptor,
-        to dst: URL,
-        provider: CloudStorageProvider
-    ) -> String? {
-        let fm = FileManager.default
-        var srcIsDir: ObjCBool = false
-        let descriptorToStage: CloudVersionDescriptor
-        if fm.fileExists(atPath: ver.fileURL.path, isDirectory: &srcIsDir), srcIsDir.boolValue {
-            let pkgCatalog = ver.fileURL.appendingPathComponent("catalog.sqlite")
-            var catIsDir: ObjCBool = false
-            guard fm.fileExists(atPath: pkgCatalog.path, isDirectory: &catIsDir), !catIsDir.boolValue else {
-                return nil
-            }
-            descriptorToStage = CloudVersionDescriptor(
-                id: ver.id,
-                fileURL: pkgCatalog,
-                targetPath: ver.targetPath,
-                displayName: ver.displayName,
-                savingComputerName: ver.savingComputerName,
-                modificationDate: ver.modificationDate,
-                byteSize: ver.byteSize,
-                isConflict: ver.isConflict,
-                isResolved: ver.isResolved,
-                isNSFileVersion: ver.isNSFileVersion
-            )
-        } else {
-            descriptorToStage = ver
-        }
-
-        guard (try? provider.stageConflictVersion(descriptorToStage, to: dst)) != nil else {
-            return nil
-        }
-        var dstIsDir: ObjCBool = false
-        guard fm.fileExists(atPath: dst.path, isDirectory: &dstIsDir), !dstIsDir.boolValue else {
-            try? fm.removeItem(at: dst)
-            return nil
-        }
-        return dst.path
-    }
-
-    func inspectUnifiedConflicts() async -> SyncConflictInspectReport? {
-        guard let lib = libHandle, !libraryPath.isEmpty else { return nil }
-        let libURL = URL(fileURLWithPath: libraryPath, isDirectory: true).standardizedFileURL
-        let provider = cloudProvider
-        let kindSnap = libraryKind
-
-        return await Task.detached(priority: .userInitiated) {
-            Self.cleanupConflictStageDirectory()
-            var stagedPaths: [String] = []
-            var nsfvVersions: [CloudVersionDescriptor] = []
-            if kindSnap == .troveManaged && provider.isUbiquitousPath(libURL) {
-                let catalogURL = libURL.appendingPathComponent("catalog.sqlite")
-                let collected = Self.collectUnresolvedNSFileVersions(
-                    libURL: libURL,
-                    catalogURL: catalogURL,
-                    provider: provider
-                )
-                nsfvVersions = collected.combined
-                let stageDir = TrovePaths.conflictStageDir()
-                for (idx, ver) in collected.catalog.enumerated() {
-                    let dst = stageDir.appendingPathComponent(
-                        Self.stagedConflictFileName(index: idx, version: ver, isPackage: false)
-                    )
-                    if let path = Self.stageNSFileVersionForSQLite(ver, to: dst, provider: provider) {
-                        stagedPaths.append(path)
-                    }
-                }
-                for (idx, ver) in collected.package.enumerated() {
-                    let dst = stageDir.appendingPathComponent(
-                        Self.stagedConflictFileName(index: idx, version: ver, isPackage: true)
-                    )
-                    if let path = Self.stageNSFileVersionForSQLite(ver, to: dst, provider: provider) {
-                        stagedPaths.append(path)
-                    }
-                }
-            }
-            let report = lib.inspectSyncConflicts(extraConflictPaths: stagedPaths)
-            let versionsSnap = nsfvVersions
-            await MainActor.run { [weak self] in
-                guard let self, self.libHandle === lib else { return }
-                self.cloudConflictVersions = versionsSnap
-                if let report {
-                    self.hasSyncConflict = report.hasConflict || !versionsSnap.isEmpty
-                    self.syncConflictFiles = report.conflictFiles
-                } else {
-                    self.hasSyncConflict = !versionsSnap.isEmpty
-                }
-            }
-            return report
-        }.value
-    }
-
-    @discardableResult
-    func resolveUnifiedConflicts(
-        strategy: String,
-        conflictFile: String? = nil,
-        selectedNSFileVersion: CloudVersionDescriptor? = nil
-    ) async -> (report: SyncConflictResolveReport?, errorMessage: String?) {
-        guard let lib = libHandle, !libraryPath.isEmpty else {
-            return (nil, TroveL10n.t("libio.s2.err.no_library_open", fallback: "未打开资源库"))
-        }
-        let libURL = URL(fileURLWithPath: libraryPath, isDirectory: true).standardizedFileURL
-        let provider = cloudProvider
-        let kindSnap = libraryKind
-        let jdir = journalDir
-        let wq = writeQueue
-
-        appendCloudSyncLog(
-            TroveL10n.f("libio.s2.log.conflict_resolve_start", fallback: "开始执行冲突恢复（策略：%@）…", strategy),
-            level: "info",
-            category: "conflict"
-        )
-
-        struct UnifiedResolveOutcome: Sendable {
-            let report: SyncConflictResolveReport?
-            let errorMessage: String?
-            let remainingVersions: [CloudVersionDescriptor]
-        }
-
-        let outcome: UnifiedResolveOutcome = await Task.detached(priority: .userInitiated) {
-            defer { Self.cleanupConflictStageDirectory() }
-            Self.cleanupConflictStageDirectory()
-
-            var stagedPaths: [String] = []
-            var catalogVersions: [CloudVersionDescriptor] = []
-            var packageVersions: [CloudVersionDescriptor] = []
-            var nsfvVersions: [CloudVersionDescriptor] = []
-            var stagedByVersionId: [String: String] = [:]
-            var versionByStagedPath: [String: CloudVersionDescriptor] = [:]
-            var versionByStagedName: [String: CloudVersionDescriptor] = [:]
-
-            let catalogURL = libURL.appendingPathComponent("catalog.sqlite")
-            let isManagedCloud = (kindSnap == .troveManaged && provider.isUbiquitousPath(libURL))
-            if isManagedCloud {
-                let collected = Self.collectUnresolvedNSFileVersions(
-                    libURL: libURL,
-                    catalogURL: catalogURL,
-                    provider: provider
-                )
-                catalogVersions = collected.catalog
-                packageVersions = collected.package
-                nsfvVersions = collected.combined
-
-                let stageDir = TrovePaths.conflictStageDir()
-                for (idx, ver) in catalogVersions.enumerated() {
-                    let dst = stageDir.appendingPathComponent(
-                        Self.stagedConflictFileName(index: idx, version: ver, isPackage: false)
-                    )
-                    if let path = Self.stageNSFileVersionForSQLite(ver, to: dst, provider: provider) {
-                        stagedPaths.append(path)
-                        stagedByVersionId[ver.id] = path
-                        versionByStagedPath[path] = ver
-                        versionByStagedName[dst.lastPathComponent] = ver
-                    }
-                }
-                for (idx, ver) in packageVersions.enumerated() {
-                    let dst = stageDir.appendingPathComponent(
-                        Self.stagedConflictFileName(index: idx, version: ver, isPackage: true)
-                    )
-                    if let path = Self.stageNSFileVersionForSQLite(ver, to: dst, provider: provider) {
-                        stagedPaths.append(path)
-                        stagedByVersionId[ver.id] = path
-                        versionByStagedPath[path] = ver
-                        versionByStagedName[dst.lastPathComponent] = ver
-                    }
+                    if lib.rev != revision { continue }
+                    if !Task.isCancelled { store.scheduleStreamingBake(candidates: batch) }
+                    return
                 }
             }
 
-            let stratLow = strategy.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let chosenNSFV: CloudVersionDescriptor? = {
-                if let explicit = selectedNSFileVersion {
-                    return nsfvVersions.first(where: { $0.id == explicit.id }) ?? explicit
-                }
-                if let cf = conflictFile, !cf.isEmpty {
-                    if let byPath = versionByStagedPath[cf] {
-                        return byPath
-                    }
-                    let name = URL(fileURLWithPath: cf).lastPathComponent
-                    if let byName = versionByStagedName[name] {
-                        return byName
-                    }
-                    return nil
-                }
-                if stratLow == "keep_conflict", stagedPaths.isEmpty, nsfvVersions.count == 1 {
-                    return nsfvVersions.first
-                }
-                return nil
-            }()
-
-            let effectiveConflictFile: String? = {
-                if let cf = conflictFile, !cf.isEmpty {
-                    let cfName = URL(fileURLWithPath: cf).lastPathComponent
-                    if let matched = versionByStagedName[cfName], let freshPath = stagedByVersionId[matched.id] {
-                        return freshPath
-                    }
-                    return cf
-                }
-                if let chosen = chosenNSFV, let staged = stagedByVersionId[chosen.id] {
-                    return staged
-                }
-                return nil
-            }()
-
-            let res: (report: SyncConflictResolveReport?, errorMessage: String?) = await withCheckedContinuation { cont in
-                wq.async {
-                    let out = lib.resolveSyncConflicts(
-                        strategy: strategy,
-                        conflictFile: effectiveConflictFile,
-                        extraConflictPaths: stagedPaths,
-                        journalDir: jdir
-                    )
-                    cont.resume(returning: out)
-                }
+            enqueue(viewport, eager: true)
+            let step = L0AstcAtlasStore.initialBakeBatchSize
+            for start in stride(from: 0, to: total, by: step) {
+                await store.waitForBakeCapacity()
+                if Task.isCancelled { return }
+                let range = UInt32(start)..<UInt32(min(start + step, total))
+                enqueue(range.filter { !visible.contains($0) }, eager: false)
             }
-
-            var nsfvErrorMessage: String? = nil
-            if res.report != nil {
-                let keepCatalogURL: URL? = {
-                    guard !catalogVersions.isEmpty,
-                          stratLow == "keep_conflict",
-                          let chosen = chosenNSFV,
-                          URL(fileURLWithPath: chosen.targetPath).standardizedFileURL == catalogURL.standardizedFileURL
-                    else { return nil }
-                    var isDir: ObjCBool = false
-                    let exists = FileManager.default.fileExists(atPath: chosen.fileURL.path, isDirectory: &isDir)
-                    return (exists && !isDir.boolValue) ? chosen.fileURL : nil
-                }()
-
-                let keepPackageURL: URL? = {
-                    guard !packageVersions.isEmpty,
-                          stratLow == "keep_conflict",
-                          let chosen = chosenNSFV,
-                          URL(fileURLWithPath: chosen.targetPath).standardizedFileURL == libURL.standardizedFileURL
-                    else { return nil }
-                    var isDir: ObjCBool = false
-                    let exists = FileManager.default.fileExists(atPath: chosen.fileURL.path, isDirectory: &isDir)
-                    // Only pass `keepURL` when replacing a package directory with a package directory.
-                    return (exists && isDir.boolValue) ? chosen.fileURL : nil
-                }()
-
-                let hasNSFVWork = !catalogVersions.isEmpty || !packageVersions.isEmpty
-                nsfvErrorMessage = await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
-                    wq.async {
-                        var errMsg: String? = nil
-                        if hasNSFVWork {
-                            // Suspend open SQLite fd BEFORE NSFileVersion replaces catalog.sqlite or package dir,
-                            // then always resume and reload cleanly so Rust never writes to a stale unlinked inode.
-                            let didSuspend = (lib.syncSuspendStore()?.ok == true)
-                            defer {
-                                if didSuspend {
-                                    _ = lib.syncResumeStore()
-                                }
-                                _ = lib.reload()
-                            }
-                            if !catalogVersions.isEmpty {
-                                do {
-                                    try provider.markConflictVersionsResolved(at: catalogURL, keepURL: keepCatalogURL)
-                                } catch {
-                                    errMsg = TroveL10n.f("libio.s2.err.replace_conflict_db_failed", fallback: "替换冲突数据库版本失败：%@", error.localizedDescription)
-                                }
-                            }
-                            if errMsg == nil, !packageVersions.isEmpty {
-                                do {
-                                    try provider.markConflictVersionsResolved(at: libURL, keepURL: keepPackageURL)
-                                } catch {
-                                    errMsg = TroveL10n.f("libio.s2.err.replace_conflict_pkg_failed", fallback: "替换冲突资源库包版本失败：%@", error.localizedDescription)
-                                }
-                            }
-                        } else {
-                            _ = lib.reload()
-                        }
-                        cont.resume(returning: errMsg)
-                    }
-                }
-            }
-
-            let remainingVersions: [CloudVersionDescriptor] = isManagedCloud
-                ? Self.collectUnresolvedNSFileVersions(libURL: libURL, catalogURL: catalogURL, provider: provider).combined
-                : []
-            return UnifiedResolveOutcome(
-                report: nsfvErrorMessage == nil ? res.report : nil,
-                errorMessage: res.errorMessage ?? nsfvErrorMessage,
-                remainingVersions: remainingVersions
-            )
-        }.value
-
-        if let rep = outcome.report {
-            cloudConflictVersions = outcome.remainingVersions
-            hasSyncConflict = !rep.remainingConflicts.isEmpty || !outcome.remainingVersions.isEmpty
-            syncConflictFiles = rep.remainingConflicts
-            if libraryKind != .eagleLegacy {
-                extendedMeta.reloadFromSQLite()
-            }
-            faceEngine.syncPeopleMapToLibrary(lib)
-            refreshSummary()
-            mediaPipeline?.rebindItemIndices(lib: lib)
-            runQueryAndLayout()
-            loadPrimaryInspector()
-            refreshWritableStatus(silent: true)
-            refreshCloudStatus(silent: true)
-            appendCloudSyncLog(
-                TroveL10n.f(
-                    "libio.s2.log.conflict_resolve_done",
-                    fallback: "冲突恢复完成（策略 %@，合并新增 %lld / 更新 %lld，归档 %lld 文件，剩余冲突 %lld）",
-                    rep.strategy,
-                    rep.mergedInserted,
-                    rep.mergedUpdated,
-                    rep.archivedFiles.count,
-                    rep.remainingConflicts.count + outcome.remainingVersions.count
-                ),
-                level: "info",
-                category: "conflict"
-            )
-            if rep.remainingConflicts.isEmpty && outcome.remainingVersions.isEmpty && isWritable {
-                showToast(TroveL10n.t("libio.s2.toast.conflict_resolved_backup", fallback: "同步冲突已恢复，备份已保存在库外安全目录"))
-            } else {
-                showToast(
-                    TroveL10n.t("libio.s2.toast.conflict_resolved_still_ro", fallback: "冲突处理已执行，当前仍处于只读状态，请查看剩余冲突或只读提示"),
-                    severity: .warning
-                )
-            }
-        } else if let err = outcome.errorMessage {
-            appendCloudSyncLog(
-                TroveL10n.f("libio.s2.log.conflict_resolve_failed", fallback: "冲突恢复失败：%@", err),
-                level: "error",
-                category: "conflict"
-            )
-            showToast(err, severity: .warning)
-        }
-        return (outcome.report, outcome.errorMessage)
-    }
-
-    private static let syncDiagISOFormatter = ISO8601DateFormatter()
-
-    @discardableResult
-    func exportSyncDiagnostics() -> URL? {
-        let diagDir = TrovePaths.logsDir()
-        let nowStr = Self.syncDiagISOFormatter.string(from: Date())
-        let stamp = nowStr.replacingOccurrences(of: ":", with: "-")
-        let outURL = diagDir.appendingPathComponent("icloud_sync_diagnostics_\(stamp).json")
-
-        let ent = ICloudEntitlements.current
-        let payload: [String: Any] = [
-            "exportedAt": nowStr,
-            "libraryPath": libraryPath,
-            "libraryKind": libraryKind.rawValue,
-            "isICloudLibrary": isICloudLibrary,
-            "cloudProviderName": cloudProviderName,
-            "syncSafeMode": syncSafeMode,
-            "isWritable": isWritable,
-            "readOnlyReason": readOnlyReasonMessage,
-            "hasSyncConflict": hasSyncConflict,
-            "syncConflictFiles": syncConflictFiles,
-            "nsFileVersionConflictCount": cloudConflictVersions.count,
-            "cloudSyncState": cloudSyncState.label,
-            "cloudOnlyCount": cloudOnlyCount,
-            "localItemCount": cloudStorageSummary.localItemCount,
-            "localBytes": cloudStorageSummary.localBytes,
-            "cloudOnlyBytes": cloudStorageSummary.cloudOnlyBytes,
-            "lightweightPreviewBytes": cloudStorageSummary.lightweightPreviewBytes,
-            "entitlementsTier": ent.activeTierSummary,
-            "hasCloudDocumentsEntitlement": ent.hasCloudDocuments,
-            "hasKeyValueStoreEntitlement": ent.hasKeyValueStore,
-            "hasCloudKitEntitlement": ent.hasCloudKit,
-            "hasEmbeddedProvisioningProfile": ent.hasEmbeddedProvisioningProfile,
-            "deviceId": cloudSoftLease.deviceId,
-            "hostName": cloudSoftLease.hostName,
-            "lastWriterHostName": lastWriterHostName ?? "",
-            "lastWriterTimestampMs": lastWriterTimestampMs ?? 0,
-            "recentLogs": cloudSyncLogs.suffix(50).map { entry in
-                [
-                    "timestamp": Self.syncDiagISOFormatter.string(from: entry.timestamp),
-                    "level": entry.level,
-                    "category": entry.category,
-                    "message": entry.message,
-                ]
-            },
-        ]
-
-        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else {
-            showToast(TroveL10n.t("libio.s2.toast.diag_build_failed", fallback: "生成同步诊断包失败"), severity: .warning)
-            return nil
-        }
-        do {
-            try data.write(to: outURL, options: .atomic)
-            NSWorkspace.shared.activateFileViewerSelecting([outURL])
-            appendCloudSyncLog(
-                TroveL10n.f("libio.s2.log.diag_exported", fallback: "已导出 iCloud 同步诊断报告：%@", outURL.lastPathComponent),
-                level: "info",
-                category: "diag"
-            )
-            showToast(TroveL10n.t("libio.s2.toast.diag_exported", fallback: "已导出同步诊断报告并在访达中显示"))
-            return outURL
-        } catch {
-            showToast(
-                TroveL10n.f("libio.s2.toast.diag_write_failed", fallback: "写入诊断报告失败：%@", error.localizedDescription),
-                severity: .warning
-            )
-            return nil
         }
     }
 }

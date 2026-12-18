@@ -9,6 +9,9 @@ struct LibraryKindBadge: View {
     var isApplePhotos: Bool = false
     var compact: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
     private var tintColor: Color {
         if isApplePhotos { return .pink }
         switch kind {
@@ -16,6 +19,27 @@ struct LibraryKindBadge: View {
         case .inPlaceFolder: return .teal
         case .eagleLegacy: return .orange
         }
+    }
+
+    private var baseNSColor: NSColor {
+        if isApplePhotos { return .systemPink }
+        switch kind {
+        case .troveManaged: return .controlAccentColor
+        case .inPlaceFolder: return .systemTeal
+        case .eagleLegacy: return .systemOrange
+        }
+    }
+
+    private var foregroundTint: Color {
+        let base = baseNSColor.usingColorSpace(.sRGB) ?? baseNSColor
+        if colorScheme == .dark {
+            let fraction: CGFloat = (contrast == .increased) ? 0.62 : 0.48
+            return Color(nsColor: base.blended(withFraction: fraction, of: .white) ?? base)
+        }
+        if contrast == .increased {
+            return Color(nsColor: base.blended(withFraction: 0.18, of: .black) ?? base)
+        }
+        return tintColor
     }
 
     private var symbolName: String {
@@ -38,15 +62,121 @@ struct LibraryKindBadge: View {
                 .font((compact ? Font.system(size: 10, weight: .semibold) : Font.caption2.weight(.semibold)))
                 .lineLimit(1)
         }
-        .foregroundStyle(tintColor)
+        .foregroundStyle(foregroundTint)
         .padding(.horizontal, compact ? 5.5 : 7)
         .padding(.vertical, compact ? 1.5 : 2.5)
-        .background(tintColor.opacity(0.12), in: Capsule())
+        .background(tintColor.opacity(colorScheme == .dark ? 0.22 : 0.12), in: Capsule())
         .overlay(
             Capsule()
-                .strokeBorder(tintColor.opacity(0.28), lineWidth: 0.5)
+                .strokeBorder(
+                    (colorScheme == .dark ? foregroundTint : tintColor)
+                        .opacity(contrast == .increased ? 0.55 : (colorScheme == .dark ? 0.38 : 0.28)),
+                    lineWidth: 0.5
+                )
         )
         .fixedSize()
+    }
+}
+
+/// Restrained, low-saturation macOS segmented control for modal wizard sheets so only the primary CTA carries saturated accent blue.
+private struct WizardSegmentedControl<Option: Hashable>: View {
+    struct Segment: Identifiable {
+        let value: Option
+        let label: String
+        var id: Option { value }
+    }
+
+    let segments: [Segment]
+    @Binding var selection: Option
+    var equalWidth: Bool = true
+    var animationsEnabled: Bool = true
+    var accessibilityLabelText: String = ""
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var hoveredValue: Option? = nil
+
+    var body: some View {
+        let trackShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let pillShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+
+        HStack(spacing: 2) {
+            ForEach(segments) { seg in
+                let isSelected = (selection == seg.value)
+                let isHovered = (hoveredValue == seg.value)
+                Button {
+                    if selection != seg.value {
+                        selection = seg.value
+                    }
+                } label: {
+                    Text(seg.label)
+                        .font(.callout.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: equalWidth ? .infinity : nil, minHeight: 24)
+                        .background {
+                            if isSelected {
+                                pillShape
+                                    .fill(
+                                        colorScheme == .dark
+                                            ? Color.primary.opacity(0.15)
+                                            : Color(nsColor: .controlBackgroundColor)
+                                    )
+                                    .overlay(
+                                        pillShape
+                                            .strokeBorder(
+                                                Color.primary.opacity(
+                                                    contrast == .increased
+                                                        ? 0.28
+                                                        : (colorScheme == .dark ? 0.14 : 0.08)
+                                                ),
+                                                lineWidth: 0.5
+                                            )
+                                    )
+                                    .shadow(
+                                        color: Color(nsColor: .shadowColor).opacity(colorScheme == .dark ? 0.16 : 0.08),
+                                        radius: 1.5,
+                                        x: 0,
+                                        y: 0.5
+                                    )
+                            } else if isHovered {
+                                pillShape
+                                    .fill(Color.primary.opacity(0.045))
+                            }
+                        }
+                        .contentShape(pillShape)
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    hoveredValue = hovering ? seg.value : (hoveredValue == seg.value ? nil : hoveredValue)
+                }
+                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+            }
+        }
+        .padding(2.5)
+        .background(
+            Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055),
+            in: trackShape
+        )
+        .overlay(
+            trackShape
+                .strokeBorder(
+                    Color.primary.opacity(contrast == .increased ? 0.22 : 0.08),
+                    lineWidth: 0.5
+                )
+                .allowsHitTesting(false)
+        )
+        .troveAnimation(
+            .easeOut(duration: 0.14),
+            value: selection,
+            enabled: animationsEnabled,
+            reduceMotion: reduceMotion
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilityLabelText)
     }
 }
 
@@ -131,7 +261,7 @@ struct LibrarySetupWizardSheet: View {
     // Tab 2: Eagle migration state
     @ViewState private var migrateStep: MigrateStep = .selectSource
     @ViewState private var migrateSourcePath: String = ""
-    @ViewState private var isProbingSource: Bool = false
+    @ViewState private var sourceRecognized = false
     @ViewState private var preflightInfo: EaglePreflightInfo? = nil
     @ViewState private var preflightError: String? = nil
     @ViewState private var preflightTask: Task<Void, Never>? = nil
@@ -149,11 +279,15 @@ struct LibrarySetupWizardSheet: View {
     @ViewState private var migrateAICache: Bool = true
     @ViewState private var verifySHA256: Bool = false
     @ViewState private var showAdvancedMigrateOptions: Bool = false
+    @ViewState private var migrationStartedAt: Date? = nil
+    @ViewState private var migrationElapsedSeconds: Double? = nil
 
     // Tab 3: Mount In-Place folder state
     @ViewState private var mountSelectedPath: String = ""
     @ViewState private var mountDisplayName: String = ""
     @ViewState private var mountValidation: InPlaceMountPathValidation? = nil
+    @ViewState private var mountVolumeProbe: NetworkVolumeProbeInfo? = nil
+    @ViewState private var mountNetProfile: NetworkVolumeProfileMode = .auto
     @ViewState private var mountExtraIgnoresDraft: String = ""
 
     private var isCreating: Bool { libraryOps.isCreatingLibrary }
@@ -208,6 +342,9 @@ struct LibrarySetupWizardSheet: View {
             }
             if nextTab == .mountInPlace && !mountSelectedPath.isEmpty {
                 mountValidation = AppState.validateInPlaceMountPath(mountSelectedPath)
+                mountVolumeProbe = NetworkVolumeBookmarkStore.probeVolume(
+                    at: URL(fileURLWithPath: mountSelectedPath, isDirectory: true)
+                )
             }
         }
         .troveOnChange(of: createParentDir) { _, nextDir in
@@ -228,7 +365,7 @@ struct LibrarySetupWizardSheet: View {
     // MARK: - Header Bar
 
     private var headerBar: some View {
-        ZStack {
+        VStack(spacing: 10) {
             HStack {
                 Text(TroveL10n.t("wizard.header.title", fallback: "资源库向导"))
                     .font(.headline)
@@ -239,24 +376,24 @@ struct LibrarySetupWizardSheet: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
                         .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(TroveL10n.t("wizard.header.close_a11y", fallback: "关闭资源库向导"))
                 .help(isWizardBusy ? TroveL10n.t("wizard.header.close_bg_help", fallback: "关闭向导（任务将在后台继续运行）") : TroveL10n.t("wizard.header.close_help", fallback: "关闭向导"))
             }
 
-            Picker(TroveL10n.t("wizard.header.mode_picker", fallback: "向导模式"), selection: $activeTab) {
-                ForEach(WizardTab.allCases) { tab in
-                    Text(tab.label).tag(tab)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .fixedSize()
-            .accessibilityLabel(TroveL10n.t("wizard.header.mode_a11y", fallback: "切换新建资源库、从 Eagle 迁移或挂载文件夹模式"))
+            WizardSegmentedControl(
+                segments: WizardTab.allCases.map { .init(value: $0, label: $0.label) },
+                selection: $activeTab,
+                equalWidth: true,
+                animationsEnabled: appState.displayOptions.enableAnimations,
+                accessibilityLabelText: TroveL10n.t("wizard.header.mode_a11y", fallback: "切换新建资源库、从 Eagle 迁移或挂载文件夹模式")
+            )
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 13)
+        .padding(.vertical, 12)
     }
 
     // MARK: - Initialization
@@ -272,6 +409,12 @@ struct LibrarySetupWizardSheet: View {
         switch initialMode {
         case .create:
             activeTab = .create
+            let queuedImportURLs = appState.sheetRouter.wizardInitialImportURLs
+            if !queuedImportURLs.isEmpty {
+                appState.sheetRouter.wizardInitialImportURLs = []
+                initialImportURLs = queuedImportURLs
+                importAfterCreate = true
+            }
             prefillDefaultEagleSourceIfAvailable(explicitPath: nil)
         case .migrate(let preselectedSource):
             activeTab = .migrate
@@ -286,14 +429,24 @@ struct LibrarySetupWizardSheet: View {
             }
         case .mountInPlace:
             activeTab = .mountInPlace
-            if let pendingPath = WorkspaceWindowManager.shared.consumePendingInPlaceMountPath(), !pendingPath.isEmpty {
+            let queuedMountURL = appState.sheetRouter.wizardInitialMountURL
+            appState.sheetRouter.wizardInitialMountURL = nil
+            if let pendingPath = queuedMountURL?.path ?? WorkspaceWindowManager.shared.consumePendingInPlaceMountPath(),
+               !pendingPath.isEmpty
+            {
                 mountSelectedPath = pendingPath
                 mountValidation = AppState.validateInPlaceMountPath(pendingPath)
+                mountVolumeProbe = NetworkVolumeBookmarkStore.probeVolume(
+                    at: URL(fileURLWithPath: pendingPath, isDirectory: true)
+                )
                 let folderName = URL(fileURLWithPath: pendingPath).lastPathComponent
                 mountDisplayName = folderName.isEmpty ? pendingPath : folderName
             } else if !libraryOps.mountingInPlacePath.isEmpty {
                 mountSelectedPath = libraryOps.mountingInPlacePath
                 mountValidation = AppState.validateInPlaceMountPath(libraryOps.mountingInPlacePath)
+                mountVolumeProbe = NetworkVolumeBookmarkStore.probeVolume(
+                    at: URL(fileURLWithPath: libraryOps.mountingInPlacePath, isDirectory: true)
+                )
                 mountDisplayName = libraryOps.mountingInPlaceName
             }
             prefillDefaultEagleSourceIfAvailable(explicitPath: nil)
@@ -377,8 +530,8 @@ struct LibrarySetupWizardSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     AISectionHeader(
-                        TroveL10n.t("wizard.create.header", fallback: "新建 Trove 原生资源库（.trovelib）"),
-                        subtitle: TroveL10n.t("wizard.create.subtitle", fallback: "SQLite WAL · 毫秒冷启 · 真撤销/重做")
+                        TroveL10n.t("wizard.create.header", fallback: "新建带版本保护的素材库"),
+                        subtitle: TroveL10n.t("wizard.create.subtitle", fallback: "单包收纳 · 版本历史 · 完整撤销")
                     ) {
                         AIStatusBadge(TroveL10n.t("day0.card.create.badge", fallback: "推荐"), style: .accent)
                     }
@@ -388,7 +541,7 @@ struct LibrarySetupWizardSheet: View {
                             HStack(spacing: 12) {
                                 Text(TroveL10n.t("wizard.create.name_label", fallback: "资源库名称"))
                                     .font(.callout.weight(.medium))
-                                    .frame(width: 82, alignment: .leading)
+                                    .frame(minWidth: 84, alignment: .leading)
                                 TextField(TroveL10n.t("wizard.create.name_placeholder", fallback: "例如：我的设计素材库"), text: $createName)
                                     .textFieldStyle(.roundedBorder)
                                     .troveOnChange(of: createName) { _, nextValue in
@@ -408,23 +561,28 @@ struct LibrarySetupWizardSheet: View {
                                 HStack(spacing: 12) {
                                     Text(TroveL10n.t("wizard.create.storage_label", fallback: "存储位置"))
                                         .font(.callout.weight(.medium))
-                                        .frame(width: 82, alignment: .leading)
-                                    Picker(TroveL10n.t("wizard.create.storage_picker", fallback: "快速选择存储位置"), selection: Binding(
-                                        get: { isTargetingICloud },
-                                        set: { wantCloud in
-                                            if wantCloud {
-                                                createParentDir = icloudDefaultDir
-                                            } else {
-                                                createParentDir = Self.defaultPicturesDirectory()
+                                        .frame(minWidth: 84, alignment: .leading)
+                                    WizardSegmentedControl(
+                                        segments: [
+                                            .init(value: false, label: TroveL10n.t("wizard.create.storage_local", fallback: "本地磁盘")),
+                                            .init(value: true, label: TroveL10n.t("wizard.create.storage_icloud", fallback: "iCloud Drive · 自动安全模式")),
+                                        ],
+                                        selection: Binding(
+                                            get: { isTargetingICloud },
+                                            set: { wantCloud in
+                                                if wantCloud {
+                                                    createParentDir = icloudDefaultDir
+                                                } else {
+                                                    createParentDir = Self.defaultPicturesDirectory()
+                                                }
+                                                libraryOps.resetCreateLibraryFeedbackIfIdle()
                                             }
-                                            libraryOps.resetCreateLibraryFeedbackIfIdle()
-                                        }
-                                    )) {
-                                        Text(TroveL10n.t("wizard.create.storage_local", fallback: "本地磁盘")).tag(false)
-                                        Text(TroveL10n.t("wizard.create.storage_icloud", fallback: "iCloud Drive · 自动安全模式")).tag(true)
-                                    }
-                                    .labelsHidden()
-                                    .pickerStyle(.segmented)
+                                        ),
+                                        equalWidth: false,
+                                        animationsEnabled: appState.displayOptions.enableAnimations,
+                                        accessibilityLabelText: TroveL10n.t("wizard.create.storage_picker", fallback: "快速选择存储位置")
+                                    )
+                                    Spacer(minLength: 0)
                                 }
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 9)
@@ -435,7 +593,7 @@ struct LibrarySetupWizardSheet: View {
                             HStack(spacing: 12) {
                                 Text(TroveL10n.t("wizard.field.location", fallback: "存放位置"))
                                     .font(.callout.weight(.medium))
-                                    .frame(width: 82, alignment: .leading)
+                                    .frame(minWidth: 84, alignment: .leading)
                                 Text(Self.abbreviatedPath(createParentDir.path))
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
@@ -462,7 +620,7 @@ struct LibrarySetupWizardSheet: View {
                                     Image(systemName: "icloud.and.arrow.up")
                                         .font(.caption)
                                         .foregroundStyle(Color.accentColor)
-                                    Text(TroveL10n.t("wizard.create.icloud_note", fallback: "已检测到 iCloud Drive 目录：将自动启用 Sync-Safe 安全模式（journal_mode=DELETE）与多机软租约保护。"))
+                                    Text(TroveL10n.t("wizard.create.icloud_note", fallback: "已检测到 iCloud Drive 目录：将自动开启云同步安全模式与多设备写入保护。"))
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
@@ -476,7 +634,7 @@ struct LibrarySetupWizardSheet: View {
                                 Text(TroveL10n.t("wizard.create.full_path", fallback: "完整路径"))
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 82, alignment: .leading)
+                                    .frame(minWidth: 84, alignment: .leading)
                                 HStack(spacing: 6) {
                                     Image(systemName: "shippingbox.fill")
                                         .font(.caption)
@@ -502,16 +660,21 @@ struct LibrarySetupWizardSheet: View {
 
                     AISurfaceCard {
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle(isOn: $importAfterCreate) {
+                            HStack(alignment: .center, spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(TroveL10n.t("wizard.create.import_after", fallback: "创建后立刻导入文件夹或素材"))
                                         .font(.callout.weight(.medium))
-                                    Text(TroveL10n.t("wizard.create.import_after_desc", fallback: "保留原有子文件夹层级，采用 APFS 零拷贝加速导入"))
+                                    Text(TroveL10n.t("wizard.create.import_after_desc", fallback: "保留原有子文件夹层级，同盘导入无需额外占盘"))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
+                                Spacer(minLength: 8)
+                                Toggle("", isOn: $importAfterCreate)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                                    .accessibilityLabel(TroveL10n.t("wizard.create.import_after", fallback: "创建后立刻导入文件夹或素材"))
                             }
-                            .toggleStyle(.checkbox)
 
                             if importAfterCreate {
                                 HStack(spacing: 8) {
@@ -525,7 +688,7 @@ struct LibrarySetupWizardSheet: View {
                                         .truncationMode(.middle)
                                     Spacer(minLength: 6)
                                     if !initialImportURLs.isEmpty {
-                                        Button(TroveL10n.t("action.clear", fallback: "清空")) {
+                                        Button(TroveL10n.t("action.clear", fallback: "清空"), role: .destructive) {
                                             initialImportURLs.removeAll()
                                         }
                                         .buttonStyle(.borderless)
@@ -746,7 +909,7 @@ struct LibrarySetupWizardSheet: View {
                     if !migrateSourcePath.isEmpty {
                         AISectionHeader(TroveL10n.t("wizard.migrate.s1.preflight_header", fallback: "源库预检与缓存检测"))
 
-                        if isProbingSource {
+                        if preflightInfo == nil && preflightError == nil {
                             AISurfaceCard {
                                 HStack(spacing: 10) {
                                     ProgressView()
@@ -819,6 +982,33 @@ struct LibrarySetupWizardSheet: View {
                                 }
                             }
                         }
+                    } else {
+                        AISectionHeader(TroveL10n.t("wizard.migrate.s1.guide_header", fallback: "安全迁移保障"))
+
+                        AISurfaceCard(padded: false) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                migrateFeatureRow(
+                                    icon: "checkmark.shield.fill",
+                                    tint: .green,
+                                    title: TroveL10n.t("wizard.migrate.s1.feat1.title", fallback: "源库全程只读，零改动"),
+                                    detail: TroveL10n.t("wizard.migrate.s1.feat1.desc", fallback: "迁移期间绝不修改或删除原 .library 包内文件，随时可继续在 Eagle 中打开。")
+                                )
+                                AISurfaceDivider()
+                                migrateFeatureRow(
+                                    icon: "bolt.fill",
+                                    tint: .accentColor,
+                                    title: TroveL10n.t("wizard.migrate.s1.feat2.title", fallback: "同盘 APFS 零额外占盘"),
+                                    detail: TroveL10n.t("wizard.migrate.s1.feat2.desc", fallback: "目标目录与源库位于同一 APFS 磁盘时自动采用写时复制克隆，秒级迁移且不倍增存储空间。")
+                                )
+                                AISurfaceDivider()
+                                migrateFeatureRow(
+                                    icon: "folder.badge.gearshape",
+                                    tint: .orange,
+                                    title: TroveL10n.t("wizard.migrate.s1.feat3.title", fallback: "完整继承目录、标签与审片"),
+                                    detail: TroveL10n.t("wizard.migrate.s1.feat3.desc", fallback: "自动迁入文件夹树、标签、星级、注释、智能文件夹及已有的 Trove 审片与 AI 缓存。")
+                                )
+                            }
+                        }
                     }
                 }
                 .padding(20)
@@ -841,7 +1031,7 @@ struct LibrarySetupWizardSheet: View {
                     migrateStep = .configureDestination
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isProbingSource || preflightInfo == nil)
+                .disabled(!sourceRecognized)
                 .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 20)
@@ -858,6 +1048,26 @@ struct LibrarySetupWizardSheet: View {
                 .foregroundStyle(.secondary)
         }
         .frame(minWidth: 64, alignment: .leading)
+    }
+
+    private func migrateFeatureRow(icon: String, tint: Color, title: String, detail: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 20)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.callout.weight(.medium))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     // MARK: Migrate Step 2: Destination & APFS Auto-Detection
@@ -914,7 +1124,7 @@ struct LibrarySetupWizardSheet: View {
                             HStack(spacing: 12) {
                                 Text(TroveL10n.t("wizard.migrate.s2.name_label", fallback: "新库名称"))
                                     .font(.callout.weight(.medium))
-                                    .frame(width: 76, alignment: .leading)
+                                    .frame(minWidth: 80, alignment: .leading)
                                 TextField(TroveL10n.t("wizard.migrate.s2.name_placeholder", fallback: "目标资源库名称"), text: $migrateDestName)
                                     .textFieldStyle(.roundedBorder)
                             }
@@ -926,7 +1136,7 @@ struct LibrarySetupWizardSheet: View {
                             HStack(spacing: 12) {
                                 Text(TroveL10n.t("wizard.field.location", fallback: "存放位置"))
                                     .font(.callout.weight(.medium))
-                                    .frame(width: 76, alignment: .leading)
+                                    .frame(minWidth: 80, alignment: .leading)
                                 Text(Self.abbreviatedPath(migrateDestParentDir.path))
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
@@ -935,7 +1145,7 @@ struct LibrarySetupWizardSheet: View {
                                 Spacer(minLength: 6)
                                 Button(TroveL10n.t("wizard.btn.choose_location", fallback: "选择位置…")) {
                                     if let chosen = Self.chooseDirectoryPanel(
-                                        message: TroveL10n.t("wizard.migrate.s2.panel_msg", fallback: "选择迁移后 .trovelib 的存放目录（同卷 APFS 可零占盘克隆）"),
+                                        message: TroveL10n.t("wizard.migrate.s2.panel_msg", fallback: "选择迁移后素材库的存放目录（同盘迁移无需额外占盘）"),
                                         initialDir: migrateDestParentDir
                                     ) {
                                         migrateDestParentDir = chosen
@@ -954,7 +1164,7 @@ struct LibrarySetupWizardSheet: View {
                                 Text(TroveL10n.t("wizard.migrate.s2.target_path", fallback: "目标路径"))
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 76, alignment: .leading)
+                                    .frame(minWidth: 80, alignment: .leading)
                                 Text(migrateDestURL.path)
                                     .font(.caption.monospaced())
                                     .foregroundStyle(.secondary)
@@ -972,9 +1182,9 @@ struct LibrarySetupWizardSheet: View {
 
                     AISectionHeader(TroveL10n.t("wizard.migrate.s2.mode_header", fallback: "文件迁移方式")) {
                         if volumeProbe.canCloneSameVolume {
-                            AIStatusBadge(TroveL10n.t("wizard.migrate.s2.badge_apfs", fallback: "同卷 APFS · 零占盘"), style: .active)
+                            AIStatusBadge(TroveL10n.t("wizard.migrate.s2.badge_apfs", fallback: "同盘瞬时 · 0 B 额外占盘"), style: .active)
                         } else {
-                            AIStatusBadge(TroveL10n.t("wizard.migrate.s2.badge_copy", fallback: "跨卷 / 安全复制"), style: .neutral)
+                            AIStatusBadge(TroveL10n.t("wizard.migrate.s2.badge_copy", fallback: "跨卷 · 独立副本"), style: .neutral)
                         }
                     }
 
@@ -1010,7 +1220,8 @@ struct LibrarySetupWizardSheet: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                            .toggleStyle(.checkbox)
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
 
@@ -1053,7 +1264,8 @@ struct LibrarySetupWizardSheet: View {
                                         Text(TroveL10n.t("wizard.migrate.s2.verify_sha", fallback: "启用 SHA-256 逐文件完整性校验（增加迁移耗时）"))
                                             .font(.caption)
                                     }
-                                    .toggleStyle(.checkbox)
+                                    .toggleStyle(.switch)
+                                    .controlSize(.mini)
                                 }
                                 .padding(.top, 8)
                             } label: {
@@ -1125,11 +1337,11 @@ struct LibrarySetupWizardSheet: View {
     private func fileModeHeadline(_ mode: MigrationFileCopyMode) -> String {
         switch mode {
         case .clonefile:
-            return TroveL10n.t("wizard.migrate.mode.clone_head", fallback: "APFS 写时复制克隆（瞬时 · 0 额外占盘，互不影响源库）")
+            return TroveL10n.t("wizard.migrate.mode.clone_head", fallback: "同盘瞬时克隆（0 B 额外占盘，原库保持不动）")
         case .copy:
             return TroveL10n.t("model.migrate.copy", fallback: "安全完整复制")
         case .hardlink:
-            return TroveL10n.t("wizard.migrate.mode.hl_head", fallback: "同卷硬链接（0 额外占盘）")
+            return TroveL10n.t("wizard.migrate.mode.hl_head", fallback: "同卷硬链接（0 B 额外占盘）")
         }
     }
 
@@ -1137,15 +1349,15 @@ struct LibrarySetupWizardSheet: View {
         switch mode {
         case .clonefile:
             let vol = volumeProbe.sourceVolumeName.map {
-                TroveL10n.f("wizard.migrate.mode.vol_named", fallback: "卷「%@」", $0)
-            } ?? TroveL10n.t("wizard.migrate.mode.vol_same_apfs", fallback: "同一 APFS 卷")
-            return TroveL10n.f("wizard.migrate.mode.clone_desc", fallback: "已检测到源库与目标均位于 %@，采用 macOS 原生 clonefile 瞬时克隆，磁盘零额外占用且修改新库绝不影响源库。", vol)
+                TroveL10n.f("wizard.migrate.mode.vol_named", fallback: "磁盘「%@」", $0)
+            } ?? TroveL10n.t("wizard.migrate.mode.vol_same_apfs", fallback: "同一磁盘")
+            return TroveL10n.f("wizard.migrate.mode.clone_desc", fallback: "源库与目标位于 %@，系统原生瞬时克隆不占用额外空间，之后修改新库也不会影响原 Eagle 资源库。", vol)
         case .copy:
             return volumeProbe.sameVolume
-                ? TroveL10n.t("wizard.migrate.mode.copy_same_desc", fallback: "为所有媒体原文件创建独立物理副本，原 Eagle 资源库 100% 保持只读不变。")
-                : TroveL10n.t("wizard.migrate.mode.copy_cross_desc", fallback: "源库与目标位于不同磁盘卷或不支持 APFS 克隆，已自动切换为安全完整复制，原库保持只读不变。")
+                ? TroveL10n.t("wizard.migrate.mode.copy_same_desc", fallback: "为所有素材原文件创建独立副本，原 Eagle 资源库保持只读不变。")
+                : TroveL10n.t("wizard.migrate.mode.copy_cross_desc", fallback: "源库与目标位于不同磁盘，将创建独立完整副本，原 Eagle 资源库保持只读不变。")
         case .hardlink:
-            return TroveL10n.t("wizard.migrate.mode.hl_desc", fallback: "同卷硬链接零额外占盘；注意两库共享底层 inode，如用外部工具原地改写文件内容将同步生效。")
+            return TroveL10n.t("wizard.migrate.mode.hl_desc", fallback: "同卷硬链接不占额外空间；两库共享底层文件实体，外部原地修改文件内容时会同步生效。")
         }
     }
 
@@ -1241,13 +1453,30 @@ struct LibrarySetupWizardSheet: View {
                     Button(TroveL10n.t("common.close", fallback: "关闭")) {
                         dismiss()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .keyboardShortcut(.cancelAction)
                 }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
+        .troveOnChange(of: snap?.succeeded ?? false) { _, didSucceed in
+            if didSucceed && migrationElapsedSeconds == nil, let started = migrationStartedAt {
+                migrationElapsedSeconds = max(0.05, Date().timeIntervalSince(started))
+            }
+        }
+    }
+
+    private var formattedMigrationDuration: String {
+        guard let elapsed = migrationElapsedSeconds else {
+            return TroveL10n.t("wizard.migrate.s3.duration_instant", fallback: "已完成")
+        }
+        if elapsed < 60.0 {
+            return TroveL10n.f("wizard.migrate.s3.duration_sec", fallback: "%.1f 秒", max(0.1, elapsed))
+        }
+        let mins = Int(elapsed) / 60
+        let secs = Int(elapsed) % 60
+        return TroveL10n.f("wizard.migrate.s3.duration_min_sec", fallback: "%d 分 %d 秒", mins, secs)
     }
 
     private func migrationRunningCard(_ snap: MigrationPollSnapshot) -> some View {
@@ -1312,15 +1541,21 @@ struct LibrarySetupWizardSheet: View {
 
     private func migrationSuccessCard(_ snap: MigrationPollSnapshot) -> some View {
         let dstDisplay = (snap.dstPath?.isEmpty == false ? snap.dstPath! : finalMigratedPath)
+        let migratedItemsCount = max(snap.processedItems, snap.totalItems)
+        let isZeroExtraDisk = snap.copiedFiles == 0 && (snap.clonedFiles > 0 || snap.hardlinkedFiles > 0 || migratedItemsCount == 0)
+        let extraDiskLabel: String = isZeroExtraDisk
+            ? TroveL10n.t("wizard.migrate.s3.zero_disk", fallback: "0 B")
+            : TroveL10n.f("wizard.migrate.s3.copied_disk", fallback: "独立副本 %@ 项", TroveFormat.count(snap.copiedFiles))
+
         return VStack(alignment: .leading, spacing: 12) {
             AISurfaceCard(padded: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 22))
                             .foregroundStyle(.green)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(TroveL10n.t("wizard.migrate.s3.done_title", fallback: "迁移完成 · 源/目标校验一致"))
+                            Text(TroveL10n.t("wizard.migrate.s3.done_title", fallback: "迁移完成 · 核对一致"))
                                 .font(.callout.weight(.semibold))
                             Text(dstDisplay)
                                 .font(.caption2.monospaced())
@@ -1331,25 +1566,33 @@ struct LibrarySetupWizardSheet: View {
                         Spacer()
                         AIStatusBadge(TroveL10n.t("wizard.migrate.s3.done_badge", fallback: "原生库就绪"), style: .active)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 12)
 
                     AISurfaceDivider()
 
-                    HStack(spacing: 14) {
-                        preflightMetric(label: TroveL10n.t("wizard.migrate.s3.m_migrated", fallback: "已迁移素材"), value: TroveFormat.count(max(snap.processedItems, snap.totalItems)))
-                        preflightMetric(label: TroveL10n.t("wizard.migrate.s3.m_cloned", fallback: "APFS 克隆"), value: TroveFormat.count(snap.clonedFiles))
-                        if snap.copiedFiles > 0 {
-                            preflightMetric(label: TroveL10n.t("wizard.migrate.s3.m_copied", fallback: "完整复制"), value: TroveFormat.count(snap.copiedFiles))
-                        }
-                        if snap.hardlinkedFiles > 0 {
-                            preflightMetric(label: TroveL10n.t("model.migrate.hardlink", fallback: "硬链接"), value: TroveFormat.count(snap.hardlinkedFiles))
-                        }
-                        preflightMetric(label: TroveL10n.t("wizard.migrate.s3.m_skipped", fallback: "跳过"), value: TroveFormat.count(snap.skippedFiles))
-                        Spacer()
+                    // 4-Metric Reassurance Grid: Count · Duration · Extra Disk · Original Status
+                    HStack(spacing: 16) {
+                        preflightMetric(
+                            label: TroveL10n.t("wizard.migrate.s3.m_migrated", fallback: "迁移条数"),
+                            value: TroveFormat.count(migratedItemsCount)
+                        )
+                        preflightMetric(
+                            label: TroveL10n.t("wizard.migrate.s3.m_duration", fallback: "用时"),
+                            value: formattedMigrationDuration
+                        )
+                        preflightMetric(
+                            label: TroveL10n.t("wizard.migrate.s3.m_extra_disk", fallback: "额外占盘"),
+                            value: extraDiskLabel
+                        )
+                        preflightMetric(
+                            label: TroveL10n.t("wizard.migrate.s3.m_original", fallback: "原库状态"),
+                            value: TroveL10n.t("wizard.migrate.s3.m_untouched", fallback: "原库未改动")
+                        )
+                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
 
                     AISurfaceDivider()
 
@@ -1357,16 +1600,19 @@ struct LibrarySetupWizardSheet: View {
                         Label(TroveL10n.f("wizard.migrate.s3.lbl_folders", fallback: "文件夹 %@", TroveFormat.count(snap.folderCount)), systemImage: "folder")
                         Label(TroveL10n.f("wizard.migrate.s3.lbl_tags", fallback: "标签 %@", TroveFormat.count(snap.tagCount)), systemImage: "tag")
                         Label(TroveL10n.f("wizard.migrate.s3.lbl_smarts", fallback: "智能文件夹 %@", TroveFormat.count(snap.smartFolderCount)), systemImage: "sparkles.rectangle.stack")
+                        if snap.skippedFiles > 0 {
+                            Label(TroveL10n.f("wizard.migrate.s3.stat_skipped", fallback: "跳过 %@", TroveFormat.count(snap.skippedFiles)), systemImage: "arrow.uturn.forward")
+                        }
                     }
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
 
                     AISurfaceDivider()
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(TroveL10n.t("wizard.migrate.s3.inherited_header", fallback: "审片、OCR 与 AI 索引继承"))
+                        Text(TroveL10n.t("wizard.migrate.s3.inherited_header", fallback: "审片、OCR 与本地索引继承"))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                         FlowLayout(spacing: 6, lineSpacing: 6) {
@@ -1377,23 +1623,23 @@ struct LibrarySetupWizardSheet: View {
                                 AIStatusBadge(TroveL10n.f("wizard.migrate.s3.inh_ocr", fallback: "已继承 OCR %@ 条", TroveFormat.count(snap.ocrMigratedCount)), style: .active)
                             }
                             if snap.aiCacheMigrated {
-                                AIStatusBadge(TroveL10n.t("wizard.migrate.s3.inh_ai", fallback: "已继承 AI 本地索引"), style: .active)
+                                AIStatusBadge(TroveL10n.t("wizard.migrate.s3.inh_ai", fallback: "已继承本地索引"), style: .active)
                             }
                             if !snap.v7MetaMigrated && snap.ocrMigratedCount == 0 && !snap.aiCacheMigrated {
-                                AIStatusBadge(TroveL10n.t("wizard.migrate.s3.inh_none", fallback: "纯素材库迁移（无历史扩展缓存）"), style: .neutral)
+                                AIStatusBadge(TroveL10n.t("wizard.migrate.s3.inh_none", fallback: "纯素材迁移（无历史缓存）"), style: .neutral)
                             }
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                 }
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Image(systemName: "lock.shield")
                     .font(.caption)
                     .foregroundStyle(.green)
-                Text(TroveL10n.t("wizard.migrate.s3.untouched_note", fallback: "原 Eagle 资源库 100% 保持原样未做任何修改，您可以放心验证后再决定是否保留。"))
+                Text(TroveL10n.t("wizard.migrate.s3.untouched_note", fallback: "原 Eagle 资源库保持原样未作改动，可先在新库中浏览核对，再决定是否归档原库。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1434,14 +1680,14 @@ struct LibrarySetupWizardSheet: View {
             return TroveL10n.t("wizard.migrate.phase.scan", fallback: "正在读取 Eagle 资源库元数据…")
         case "cloning_media", "cloning", "copying", "files", "media":
             switch selectedFileMode {
-            case .clonefile: return TroveL10n.t("wizard.migrate.phase.clone", fallback: "正在 APFS 克隆媒体原文件…")
-            case .hardlink: return TroveL10n.t("wizard.migrate.phase.hl", fallback: "正在硬链接媒体原文件…")
+            case .clonefile: return TroveL10n.t("wizard.migrate.phase.clone", fallback: "正在无损迁移媒体原文件…")
+            case .hardlink: return TroveL10n.t("wizard.migrate.phase.hl", fallback: "正在链接媒体原文件…")
             case .copy: return TroveL10n.t("wizard.migrate.phase.copy", fallback: "正在复制媒体原文件…")
             }
         case "probing_metadata", "probing", "metadata":
-            return TroveL10n.t("wizard.migrate.phase.probe", fallback: "正在解析媒体尺寸、色彩与 EXIF 元数据…")
+            return TroveL10n.t("wizard.migrate.phase.probe", fallback: "正在读取素材尺寸、色彩与拍摄信息…")
         case "writing_catalog", "sqlite", "writing", "catalog", "db":
-            return TroveL10n.t("wizard.migrate.phase.catalog", fallback: "正在写入原生 SQLite 索引与 EXIF/AI 元数据…")
+            return TroveL10n.t("wizard.migrate.phase.catalog", fallback: "正在建立素材索引与元数据…")
         case "migrating_state", "state", "caches", "ai_cache", "v7_meta":
             return TroveL10n.t("wizard.migrate.phase.state", fallback: "正在继承审片、OCR 与 AI 本地索引…")
         case "verify", "verifying", "checkpoint", "committing", "commit":
@@ -1469,22 +1715,22 @@ struct LibrarySetupWizardSheet: View {
         userOverrodeFileMode = false
         refreshVolumeCloneProbe()
 
-        isProbingSource = true
+        sourceRecognized = false
         let stateRootPath = TrovePaths.stateRoot().path
-
         preflightTask = Task.detached(priority: .userInitiated) {
-            let result = Self.inspectEagleLibraryPreflight(path: stdPath, stateDir: stateRootPath)
-            guard !Task.isCancelled else { return }
+            let recognized = Self.isEagleSource(srcURL)
             await MainActor.run {
-                self.isProbingSource = false
-                switch result {
-                case .success(let info):
-                    self.preflightInfo = info
-                    self.preflightError = nil
-                case .failure(let err):
-                    self.preflightInfo = nil
-                    self.preflightError = err.localizedDescription
+                guard !Task.isCancelled, self.migrateSourcePath == stdPath else { return }
+                self.sourceRecognized = recognized
+                if !recognized {
+                    self.preflightError = TroveL10n.t("wizard.migrate.err.not_eagle", fallback: "所选路径不是有效的 Eagle .library 资源库（需要包含 metadata.json 与 images/ 目录）")
                 }
+            }
+            guard recognized, !Task.isCancelled else { return }
+            let info = Self.eagleStatistics(path: stdPath, stateDir: stateRootPath)
+            await MainActor.run {
+                guard !Task.isCancelled, self.migrateSourcePath == stdPath else { return }
+                self.preflightInfo = info
             }
         }
     }
@@ -1508,6 +1754,8 @@ struct LibrarySetupWizardSheet: View {
 
     private func startEagleMigration() {
         guard migrateDestinationError == nil, !migrateSourcePath.isEmpty else { return }
+        migrationStartedAt = Date()
+        migrationElapsedSeconds = nil
         let opts = MigrationStartOptions(
             fileMode: selectedFileMode,
             migrateAICache: migrateAICache,
@@ -1548,6 +1796,12 @@ struct LibrarySetupWizardSheet: View {
             return norm
         }
         return nil
+    }
+
+    private var isSelectedMountNetworkVolume: Bool {
+        if mountNetProfile == .off { return false }
+        if mountNetProfile == .on { return true }
+        return mountVolumeProbe?.isNetworkVolume == true
     }
 
     private var mountInPlaceTabContent: some View {
@@ -1649,9 +1903,17 @@ struct LibrarySetupWizardSheet: View {
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
-                            Text(URL(fileURLWithPath: mountSelectedPath).lastPathComponent)
-                                .font(.callout.weight(.semibold))
-                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(URL(fileURLWithPath: mountSelectedPath).lastPathComponent)
+                                    .font(.callout.weight(.semibold))
+                                    .lineLimit(1)
+                                if isSelectedMountNetworkVolume {
+                                    AIStatusBadge(
+                                        TroveL10n.t("wizard.mount.nas_badge", fallback: "网络卷 · NAS"),
+                                        style: .accent
+                                    )
+                                }
+                            }
                             Text(Self.abbreviatedPath(mountSelectedPath))
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
@@ -1687,7 +1949,7 @@ struct LibrarySetupWizardSheet: View {
                     HStack(spacing: 12) {
                         Text(TroveL10n.t("wizard.mount.display_name", fallback: "显示名称"))
                             .font(.callout.weight(.medium))
-                            .frame(width: 68, alignment: .leading)
+                            .frame(minWidth: 72, alignment: .leading)
                         TextField(TroveL10n.t("wizard.mount.display_name_ph", fallback: "默认使用文件夹名（不改磁盘目录名）"), text: $mountDisplayName)
                             .textFieldStyle(.roundedBorder)
                             .disabled(isMountingInPlace)
@@ -1713,6 +1975,42 @@ struct LibrarySetupWizardSheet: View {
 
         if let mountError, !mountError.isEmpty {
             AIWarningBanner(mountError)
+        }
+
+        if validMountNormalizedPath != nil && isSelectedMountNetworkVolume {
+            AISurfaceCard {
+                HStack(alignment: .top, spacing: 9) {
+                    Image(systemName: "externaldrive.connected.to.line.below")
+                        .font(.callout)
+                        .foregroundStyle(.teal)
+                        .padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(TroveL10n.t("wizard.mount.nas_title", fallback: "网络卷模式 · 本地索引缓存在本机，低延迟对账"))
+                                .font(.callout.weight(.semibold))
+                            if let fs = mountVolumeProbe?.fsType, !fs.isEmpty {
+                                Text(fs.uppercased())
+                                    .font(.caption2.monospaced().weight(.semibold))
+                                    .foregroundStyle(.teal)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.teal.opacity(0.12), in: Capsule())
+                            }
+                        }
+                        if let server = mountVolumeProbe?.serverDisplayName, !server.isEmpty {
+                            Text(server)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Text(TroveL10n.t("wizard.mount.nas_desc", fallback: "检测到 SMB / NFS / NAS 网络共享卷：目录索引与缩略图独立缓存在本机 Application Support，自动启用低 RTT 增量对账与离线只读保护，绝不向 NAS 写入私有文件。"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
         }
 
         if let norm = validMountNormalizedPath,
@@ -1776,11 +2074,33 @@ struct LibrarySetupWizardSheet: View {
                     Text(TroveL10n.t("wizard.mount.extra_ignore", fallback: "额外忽略"))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
-                        .frame(width: 56, alignment: .leading)
+                        .frame(minWidth: 64, alignment: .leading)
                     TextField(TroveL10n.t("wizard.mount.extra_ignore_ph", fallback: "可选，逗号分隔（如 build, dist, *.tmp）"), text: $mountExtraIgnoresDraft)
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
                         .disabled(isMountingInPlace)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+
+                AISurfaceDivider()
+
+                HStack(spacing: 10) {
+                    Text(TroveL10n.t("wizard.mount.net_profile.label", fallback: "网络卷策略"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 64, alignment: .leading)
+                    WizardSegmentedControl(
+                        segments: NetworkVolumeProfileMode.allCases.map { mode in
+                            WizardSegmentedControl.Segment(value: mode, label: mode.label)
+                        },
+                        selection: $mountNetProfile,
+                        equalWidth: true,
+                        animationsEnabled: appState.displayOptions.enableAnimations,
+                        accessibilityLabelText: TroveL10n.t("wizard.mount.net_profile.label", fallback: "网络卷策略")
+                    )
+                    .disabled(isMountingInPlace)
+                    .help(TroveL10n.t("wizard.mount.net_profile.help", fallback: "按网络卷策略处理此目录：「自动」识别 SMB/NFS；「始终开启」强制低 RTT 对账与定时轮询；「关闭」按常规本地盘处理。"))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
@@ -1849,7 +2169,7 @@ struct LibrarySetupWizardSheet: View {
                     } label: {
                         Label(TroveL10n.t("wizard.mount.existing.migrate_btn", fallback: "迁移为原生库（推荐）"), systemImage: "arrow.triangle.2.circlepath")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
 
                     Button(TroveL10n.t("wall.drop_eagle.compat_open", fallback: "兼容模式直接打开")) {
@@ -1867,7 +2187,7 @@ struct LibrarySetupWizardSheet: View {
                         dismiss()
                         appState.openLibrary(path: path)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
                 Spacer()
@@ -1941,6 +2261,9 @@ struct LibrarySetupWizardSheet: View {
         libraryOps.resetMountInPlaceFeedbackIfIdle()
         let validation = AppState.validateInPlaceMountPath(stdPath)
         mountValidation = validation
+        mountVolumeProbe = NetworkVolumeBookmarkStore.probeVolume(
+            at: URL(fileURLWithPath: stdPath, isDirectory: true)
+        )
         if case .valid(let normPath) = validation {
             mountSelectedPath = normPath
             mountDisplayName = URL(fileURLWithPath: normPath).lastPathComponent
@@ -1951,6 +2274,7 @@ struct LibrarySetupWizardSheet: View {
         guard let normPath = validMountNormalizedPath, !isMountingInPlace else { return }
         let trimmedName = mountDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let globs = effectiveMountIgnoreGlobs
+        NetworkVolumeCoordinator.shared.setPendingMountNetProfile(mountNetProfile, forPath: normPath)
         libraryOps.startMountInPlaceFolder(
             path: normPath,
             name: trimmedName.isEmpty ? nil : trimmedName,
@@ -2067,39 +2391,23 @@ struct LibrarySetupWizardSheet: View {
         )
     }
 
-    private enum PreflightError: LocalizedError {
-        case notEagleLibrary
-
-        var errorDescription: String? {
-            switch self {
-            case .notEagleLibrary:
-                return TroveL10n.t("wizard.migrate.err.not_eagle", fallback: "所选路径不是有效的 Eagle .library 资源库（需要包含 metadata.json 与 images/ 目录）")
-            }
-        }
+    // Recognize the source without enumerating images. Statistics never block destination setup.
+    nonisolated static func isEagleSource(_ url: URL) -> Bool {
+        let fm = FileManager.default
+        var directory: ObjCBool = false
+        return fm.fileExists(atPath: url.appendingPathComponent("metadata.json").path, isDirectory: &directory)
+            && !directory.boolValue
+            && fm.fileExists(atPath: url.appendingPathComponent("images").path, isDirectory: &directory)
+            && directory.boolValue
+            && !(fm.fileExists(atPath: url.appendingPathComponent("manifest.json").path)
+                && fm.fileExists(atPath: url.appendingPathComponent("catalog.sqlite").path))
     }
 
-    private nonisolated static func inspectEagleLibraryPreflight(
-        path: String,
-        stateDir: String
-    ) -> Result<EaglePreflightInfo, PreflightError> {
+    private nonisolated static func eagleStatistics(path: String, stateDir: String) -> EaglePreflightInfo {
         let url = URL(fileURLWithPath: path, isDirectory: true)
         let fm = FileManager.default
         let metaURL = url.appendingPathComponent("metadata.json")
-        let imagesURL = url.appendingPathComponent("images", isDirectory: true)
-        var isImgDir: ObjCBool = false
-        guard fm.fileExists(atPath: metaURL.path),
-              fm.fileExists(atPath: imagesURL.path, isDirectory: &isImgDir),
-              isImgDir.boolValue
-        else {
-            return .failure(.notEagleLibrary)
-        }
-
         let probe = TroveLibraryHandle.probeLibrary(path: path, stateDir: stateDir)
-        if let probe, let kind = probe.kind, kind != .eagleLegacy {
-            return .failure(.notEagleLibrary)
-        }
-
-        var folderCount = probe?.folderCount ?? 0
         var smartFolderCount = 0
         var tagCount = probe?.tagCount ?? 0
 
@@ -2115,10 +2423,6 @@ struct LibrarySetupWizardSheet: View {
         }
 
         if let obj = readBoundedJSONObject(metaURL) {
-            if let folders = obj["folders"] as? [[String: Any]] {
-                let counted = countFoldersRecursive(folders)
-                if folderCount == 0 { folderCount = counted }
-            }
             if let smarts = obj["smartFolders"] as? [[String: Any]] {
                 smartFolderCount = countFoldersRecursive(smarts)
             }
@@ -2133,52 +2437,21 @@ struct LibrarySetupWizardSheet: View {
             }
         }
 
-        // Fast tag count fallback from tags.json if available
-        if tagCount == 0 {
-            let tagsFile = url.appendingPathComponent("tags.json")
-            if let obj = readBoundedJSONObject(tagsFile) {
-                var uniq = Set<String>()
-                if let hist = obj["historyTags"] as? [String] {
-                    for t in hist { uniq.insert(t.lowercased()) }
-                }
-                if let star = obj["starredTags"] as? [String] {
-                    for t in star { uniq.insert(t.lowercased()) }
-                }
-                tagCount = uniq.count
-            }
-        }
-
-        // Item count: prefer probe, else fast mtime.json key count, else images/*.info directory count
-        var itemCount = probe?.itemCount ?? -1
-        if itemCount <= 0 {
-            let mtimeFile = url.appendingPathComponent("mtime.json")
-            if let obj = readBoundedJSONObject(mtimeFile) {
-                let cnt = obj.keys.filter { $0 != "all" }.count
-                if cnt > 0 { itemCount = cnt }
-            }
-        }
-        if itemCount <= 0 {
-            let entries = (try? fm.contentsOfDirectory(atPath: imagesURL.path)) ?? []
-            itemCount = entries.filter { $0.hasSuffix(".info") }.count
-        }
-
+        let itemCount = probe?.itemCount ?? readBoundedJSONObject(url.appendingPathComponent("mtime.json"))?
+            .keys.filter { $0 != "all" }.count ?? 0
         var extraKeys: [String] = []
         if let pid = probe?.libraryId, !pid.isEmpty {
             extraKeys.append(pid)
         }
         let caches = TrovePaths.detectDerivedCaches(for: url, extraCandidateKeys: extraKeys)
-        let displayName = (probe?.name?.isEmpty == false ? probe!.name! : url.deletingPathExtension().lastPathComponent)
-
-        return .success(
-            EaglePreflightInfo(
-                sourcePath: path,
-                name: displayName,
-                itemCount: max(0, itemCount),
-                folderCount: max(0, folderCount),
-                tagCount: max(0, tagCount),
-                smartFolderCount: max(0, smartFolderCount),
-                caches: caches
-            )
+        return EaglePreflightInfo(
+            sourcePath: path,
+            name: probe?.name ?? url.deletingPathExtension().lastPathComponent,
+            itemCount: itemCount,
+            folderCount: probe?.folderCount ?? 0,
+            tagCount: tagCount,
+            smartFolderCount: smartFolderCount,
+            caches: caches
         )
     }
 
@@ -2266,9 +2539,22 @@ struct LibrarySetupWizardSheet: View {
 
 struct InPlaceDeleteConfirmSheet: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var sheetRouter: SheetRouterStore
+    @ObservedObject private var netVol = NetworkVolumeCoordinator.shared
+    @ViewState private var dontAskAgain: Bool = false
+
+    init(appState: AppState) {
+        self.appState = appState
+        self._sheetRouter = ObservedObject(wrappedValue: appState.sheetRouter)
+    }
 
     private var items: [InPlaceDeleteItem] {
         appState.pendingInPlaceDeleteItems
+    }
+
+    private var isNetworkVolumeTarget: Bool {
+        _ = netVol.revision
+        return appState.isActiveLibraryOrTargetsOnNetworkVolume(items)
     }
 
     private var previewItems: ArraySlice<InPlaceDeleteItem> {
@@ -2358,6 +2644,14 @@ struct InPlaceDeleteConfirmSheet: View {
                             .padding(.vertical, 10)
                         }
                     } else {
+                        if isNetworkVolumeTarget {
+                            AIWarningBanner(
+                                TroveL10n.t(
+                                    "inplace.del.network_trash_warning",
+                                    fallback: "当前素材位于网络卷（SMB/NFS/NAS）：网络共享卷通常不支持 macOS 系统废纸篓。若移至废纸篓失败，Trove 将立即中止并保留原文件，绝不会降级执行永久删除。建议优先使用「仅从 Trove 索引隐藏」。"
+                                )
+                            )
+                        }
                         AISurfaceCard(padded: false) {
                             VStack(alignment: .leading, spacing: 0) {
                                 HStack(alignment: .top, spacing: 10) {
@@ -2428,6 +2722,25 @@ struct InPlaceDeleteConfirmSheet: View {
             }
             .frame(maxHeight: 330)
 
+            if !appState.skipInPlaceHideConfirm {
+                HStack(spacing: 8) {
+                    Toggle(isOn: $dontAskAgain) {
+                        Text(
+                            appState.isApplePhotosLibrary
+                                ? TroveL10n.t("inplace.del.dont_ask_photos", fallback: "不再提示，以后直接从 Trove 隐藏（可在「设置 → 通用」重新开启）")
+                                : TroveL10n.t("inplace.del.dont_ask_hide", fallback: "不再提示，以后默认仅从 Trove 索引隐藏（可在「设置 → 通用」重新开启）")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    .toggleStyle(.checkbox)
+                    .disabled(appState.isPerformingInPlaceSystemTrash)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+            }
+
             Divider()
 
             HStack(spacing: 10) {
@@ -2466,7 +2779,7 @@ struct InPlaceDeleteConfirmSheet: View {
                 .keyboardShortcut(.cancelAction)
 
                 Button {
-                    appState.hideInPlaceSelectedItems()
+                    appState.hideInPlaceSelectedItems(rememberSkipConfirm: dontAskAgain)
                 } label: {
                     Label(TroveL10n.t("inplace.del.hide_title", fallback: "仅从 Trove 索引隐藏"), systemImage: "eye.slash")
                 }
@@ -2484,7 +2797,7 @@ struct InPlaceDeleteConfirmSheet: View {
 // MARK: - In-Place Paste / Collect Destination Picker Sheet (Q2)
 
 struct InPlaceIngestDestinationSheet: View {
-    @ObservedObject var appState: AppState
+    let appState: AppState
     let request: PendingInPlaceIngestDestination
 
     private enum PickMode: String, CaseIterable, Identifiable {
@@ -2688,7 +3001,8 @@ struct InPlaceIngestDestinationSheet: View {
                         Text(TroveL10n.t("inplace.dest.remember", fallback: "为此原位库记住该落盘目录（下次粘贴或采集直接生效）"))
                             .font(.caption)
                     }
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)

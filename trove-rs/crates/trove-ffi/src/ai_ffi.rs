@@ -32,17 +32,35 @@ pub extern "C" fn trove_lib_set_ocr_json(lib: *mut TroveLib, json_utf8: *const c
     })
 }
 
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum PeopleUpdate {
+    Items { changes: HashMap<String, Vec<String>> },
+    All(HashMap<String, Vec<String>>),
+}
+
+#[test]
+fn people_update_distinguishes_deltas_from_an_item_named_changes() {
+    let parse = serde_json::from_str::<PeopleUpdate>;
+    assert!(matches!(parse(r#"{"changes":["Alice"]}"#), Ok(PeopleUpdate::All(_))));
+    assert!(matches!(parse(r#"{"changes":{"photo":[]}}"#), Ok(PeopleUpdate::Items { .. })));
+    assert!(matches!(parse("{}"), Ok(PeopleUpdate::All(_))));
+    assert!(parse(r#"{"changes":{"photo":[]},"other":["Bob"]}"#).is_err());
+}
+
 #[no_mangle]
 pub extern "C" fn trove_lib_replace_people_json(lib: *mut TroveLib, json_utf8: *const c_char) -> i32 {
     ffi_guard(-1, || {
         if lib.is_null() || json_utf8.is_null() {
             return -1;
         }
-        let s = unsafe { CStr::from_ptr(json_utf8).to_str().unwrap_or("") };
-        let map: HashMap<String, Vec<String>> = if s.trim().is_empty() {
-            HashMap::new()
+        let Ok(s) = (unsafe { CStr::from_ptr(json_utf8).to_str() }) else {
+            return -1;
+        };
+        let update = if s.trim().is_empty() {
+            PeopleUpdate::All(HashMap::new())
         } else {
-            let Ok(m) = serde_json::from_str::<HashMap<String, Vec<String>>>(s) else {
+            let Ok(m) = serde_json::from_str::<PeopleUpdate>(s) else {
                 return -1;
             };
             m
@@ -50,7 +68,10 @@ pub extern "C" fn trove_lib_replace_people_json(lib: *mut TroveLib, json_utf8: *
         let handle = unsafe { &*lib };
         let _wguard = handle.lock_write();
         let mut l = handle.write_lib();
-        l.replace_people_map(map) as i32
+        match update {
+            PeopleUpdate::Items { changes } => l.set_people_map(changes) as i32,
+            PeopleUpdate::All(map) => l.replace_people_map(map) as i32,
+        }
     })
 }
 

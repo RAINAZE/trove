@@ -57,7 +57,6 @@ extension MediaDecodePipeline {
             if let newHeap = device.makeHeap(descriptor: heapDesc) {
                 newHeap.label = "L2_Private_Texture_Heap_\(l2Heaps.count)"
                 l2Heaps.append(newHeap)
-                if l2Heap == nil { l2Heap = newHeap }
                 if let tex = newHeap.makeTexture(descriptor: desc) {
                     return tex
                 }
@@ -81,18 +80,11 @@ extension MediaDecodePipeline {
         if shouldTrimStaging {
             pendingStagingTrim = false
         }
-        let isPendingEmpty = pendingL2Uploads.isEmpty
-        var peekCount = 0
-        var peekNeededBytes = 0
-        if !isPendingEmpty {
-            peekCount = min(maxUploadsPerFrame, pendingL2Uploads.count)
-            let curGen = generation
-            for i in 0..<peekCount {
-                if pendingL2Uploads[i].gen == curGen {
-                    peekNeededBytes += (pendingL2Uploads[i].bytes.count + 255) & ~255
-                }
-            }
+        if let first = pendingL2Uploads.first, first.gen != generation {
+            pendingL2Uploads.removeAll { $0.gen != generation }
+            rebuildPendingL2IndexLocked()
         }
+        let firstSize = pendingL2Uploads.first?.bytes.count
         lock.unlock()
 
         if shouldTrimStaging {
@@ -114,31 +106,20 @@ extension MediaDecodePipeline {
             }
         }
 
-        if isPendingEmpty {
-            return []
-        }
-
-        if peekNeededBytes == 0 {
-            lock.lock()
-            let drop = min(peekCount, pendingL2Uploads.count)
-            if drop > 0 {
-                pendingL2Uploads.removeFirst(drop)
-                rebuildPendingL2IndexLocked()
-            }
-            lock.unlock()
-            return []
-        }
+        guard let firstSize else { return [] }
+        // Keep each burst within the usual staging allocation. One larger
+        // texture (e.g. RGBA16F) can use a frame on its own without downsampling.
+        let frameBudget = max(16 * 1024 * 1024, (firstSize + 255) & ~255)
 
         // Acquire staging buffer and blit encoder BEFORE popping pending uploads!
         let sSlot = ((ringSlot % 3) + 3) % 3
-        if l2StagingBuffers[sSlot] == nil || l2StagingCapacities[sSlot] < peekNeededBytes {
-            let allocBytes = max(peekNeededBytes, 16 * 1024 * 1024)
-            guard let buf = device.makeBuffer(length: allocBytes, options: .storageModeShared) else {
+        if l2StagingBuffers[sSlot] == nil || l2StagingCapacities[sSlot] < frameBudget {
+            guard let buf = device.makeBuffer(length: frameBudget, options: .storageModeShared) else {
                 return []
             }
             buf.label = "L2_Staging_\(sSlot)"
             l2StagingBuffers[sSlot] = buf
-            l2StagingCapacities[sSlot] = allocBytes
+            l2StagingCapacities[sSlot] = frameBudget
         }
         guard let stg = l2StagingBuffers[sSlot],
               let blit = commandBuffer.makeBlitCommandEncoder()
@@ -146,7 +127,18 @@ extension MediaDecodePipeline {
         blit.label = "L2PrivateUploadAndMipBlit"
 
         lock.lock()
-        let take = min(peekCount, pendingL2Uploads.count)
+        // A decode may have replaced an entry during buffer allocation. Only
+        // dequeue the prefix that actually fits, leaving the rest indexed.
+        var take = 0
+        var used = 0
+        for item in pendingL2Uploads.prefix(maxUploadsPerFrame) {
+            if item.gen == generation {
+                let aligned = (item.bytes.count + 255) & ~255
+                guard used + aligned <= frameBudget else { break }
+                used += aligned
+            }
+            take += 1
+        }
         let batch = Array(pendingL2Uploads.prefix(take))
         if take > 0 {
             pendingL2Uploads.removeFirst(take)
@@ -157,7 +149,6 @@ extension MediaDecodePipeline {
 
         let now = CACurrentMediaTime()
         let basePtr = stg.contents()
-        let maxStgBytes = l2StagingCapacities[sSlot]
         var cursor = 0
         var createdNodes: [L2Node] = []
         createdNodes.reserveCapacity(batch.count)
@@ -166,9 +157,7 @@ extension MediaDecodePipeline {
 
         for item in batch where item.gen == activeGen {
             let byteLen = item.bytes.count
-            let alignedCursor = (cursor + 255) & ~255
-            guard alignedCursor + byteLen <= maxStgBytes else { continue }
-            cursor = alignedCursor
+            cursor = (cursor + 255) & ~255
 
             let desc = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: item.pixelFormat,
@@ -210,13 +199,12 @@ extension MediaDecodePipeline {
             }
             cursor += byteLen
 
-            let mipCost = (byteLen * 4) / 3
             let node = L2Node(
                 key: item.key,
                 texture: dstTex,
                 pixelWidth: item.width,
                 pixelHeight: item.height,
-                byteCost: mipCost,
+                byteCost: dstTex.allocatedSize,
                 isSRGBSource: item.isSRGBSource,
                 isHDR: item.isHDR,
                 uploadedAt: now,

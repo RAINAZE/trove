@@ -15,7 +15,93 @@ extension AppState {
         if !inspector.urlDraft.isEmpty { inspector.urlDraft = "" }
     }
 
+    /// Flushes any unsaved single-item Inspector annotation or URL draft to its ORIGINAL item ID
+    /// BEFORE selection changes or clears — eliminating both silent draft loss and cross-item overwrites
+    /// when a user rapidly clicks from Item A to Item B without manually pressing Save.
+    func flushPendingInspectorDraftsIfNeeded() {
+        guard isWritable,
+              let detail = inspector.selectedDetail,
+              let origId = detail["id"] as? String,
+              !origId.isEmpty
+        else { return }
+        let savedAnn = (detail["annotation"] as? String) ?? ""
+        let draftAnn = inspector.annotationDraft
+        let savedURL = ((detail["url"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let draftURL = inspector.urlDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var spec: [String: Any] = [:]
+        if draftAnn != savedAnn {
+            spec["annotation"] = draftAnn
+        }
+        if draftURL != savedURL {
+            spec["url"] = draftURL
+        }
+        guard !spec.isEmpty else { return }
+
+        var syncedDetail = detail
+        if let ann = spec["annotation"] as? String {
+            syncedDetail["annotation"] = ann
+        }
+        if let u = spec["url"] as? String {
+            syncedDetail["url"] = u
+        }
+        inspector.selectedDetail = syncedDetail
+        updateItems(ids: [origId], spec: spec, successToast: nil)
+    }
+
+    /// Returns true when QuickJump or Shortcut Cheat Sheet is currently layered over the workspace.
+    var isQuickPaletteOverlayOpen: Bool {
+        sheetRouter.showQuickJump || sheetRouter.showShortcutCheatSheet
+    }
+
+    /// Selects and reveals the first query result when the user submits a search with no selection,
+    /// enabling immediate arrow-key or Space navigation on the canvas.
+    func selectFirstQueryResultIfEmpty() {
+        guard selectionState.selectedItemIndices.isEmpty,
+              let firstIdx = queryHandle?.itemIdx(at: 0)
+        else { return }
+        setSelection([firstIdx], primary: firstIdx)
+        wallView?.ensureItemVisible(firstIdx, smooth: false)
+    }
+
+    func recordQuickJumpRecent(id: String) {
+        guard !id.isEmpty, !id.hasPrefix("dynamic."), !id.hasPrefix("asset.") else { return }
+        var next = quickJumpRecentOrder.filter { $0 != id }
+        next.insert(id, at: 0)
+        if next.count > 64 {
+            next = Array(next.prefix(64))
+        }
+        quickJumpRecentOrder = next
+        quickJumpUseCounts[id, default: 0] += 1
+        quickJumpHistoryVersion &+= 1
+        if shouldPersistUserPreferences {
+            UserDefaults.standard.set(quickJumpUseCounts, forKey: "trove.quickJump.mru")
+            UserDefaults.standard.set(next, forKey: "trove.quickJump.mruRecent")
+        }
+    }
+
+    @discardableResult
+    func repeatLastQuickAction(itemID: String? = nil) -> Bool {
+        let ids = itemID.map { [$0] } ?? selectedItemIds()
+        guard !ids.isEmpty else { return false }
+        guard let action = lastRepeatableQuickAction else {
+            showToast(TroveL10n.t("quickaction.repeat.empty", fallback: "尚无可重复的归档或打标操作（先按 M 或 T 执行一次）"))
+            return false
+        }
+        switch action {
+        case .addToFolder(let folderId, _):
+            return addItems(ids: ids, toFolder: folderId)
+        case .moveToFolder(let folderId, _):
+            return addItems(ids: ids, toFolder: folderId, mode: .moveSelection)
+        case .addTags(let tags):
+            return appendTags(tags, toItemIds: ids)
+        case .removeTags(let tags):
+            return removeTags(tags, fromItemIds: ids)
+        }
+    }
+
     func clearSelection() {
+        flushPendingInspectorDraftsIfNeeded()
         inspectorLoadTask?.cancel()
         inspectorLoadTask = nil
         inspectorPreviewTask?.cancel()
@@ -50,11 +136,14 @@ extension AppState {
     }
 
     func setSelection(_ indices: Set<UInt32>, primary: UInt32?) {
-        let nextPrimary = primary.flatMap { indices.contains($0) ? $0 : nil } ?? indices.first
+        let nextPrimary = primary.flatMap { indices.contains($0) ? $0 : nil } ?? orderedIndices(indices, limit: 1).first
         guard selectionState.selectedItemIndices != indices || selectionState.primarySelectedIndex != nextPrimary else {
             return
         }
         let prevPrimary = selectionState.primarySelectedIndex
+        if nextPrimary != prevPrimary || indices.count != 1 {
+            flushPendingInspectorDraftsIfNeeded()
+        }
         selectionState.selectionVersion &+= 1
         if selectionState.selectedItemIndices != indices {
             selectionState.selectedItemIndices = indices
@@ -106,9 +195,7 @@ extension AppState {
             let nextPrimary: UInt32?
             if nextSet.contains(itemIdx) {
                 nextSet.remove(itemIdx)
-                nextPrimary = (selectionState.primarySelectedIndex == itemIdx)
-                    ? nextSet.first
-                    : selectionState.primarySelectedIndex
+                nextPrimary = selectionState.primarySelectedIndex
             } else {
                 nextSet.insert(itemIdx)
                 nextPrimary = itemIdx
@@ -184,6 +271,11 @@ extension AppState {
                     return false
                 }
 
+                // A write or requery can refresh this item while the user edits either field.
+                let previous = self.inspector.selectedDetail
+                let sameItem = !itemIdSnap.isEmpty && previous?["id"] as? String == itemIdSnap
+                let editingNote = sameItem && self.inspector.annotationDraft != (previous?["annotation"] as? String ?? "")
+                let editingURL = sameItem && self.inspector.urlDraft != (previous?["url"] as? String ?? "")
                 self.inspector.selectedItemIdx = idx
                 self.inspector.selectedDetail = detail
                 self.inspector.selectedOriginalPath = origPath
@@ -196,11 +288,11 @@ extension AppState {
                     }
                 }
                 let nextAnn = (detail?["annotation"] as? String) ?? ""
-                if self.inspector.annotationDraft != nextAnn {
+                if !editingNote && self.inspector.annotationDraft != nextAnn {
                     self.inspector.annotationDraft = nextAnn
                 }
                 let nextURL = (detail?["url"] as? String) ?? ""
-                if self.inspector.urlDraft != nextURL {
+                if !editingURL && self.inspector.urlDraft != nextURL {
                     self.inspector.urlDraft = nextURL
                 }
                 if !self.inspector.isPresented {
@@ -337,7 +429,13 @@ extension AppState {
             showLockedVaultBlockedToast()
             return
         }
-        if !selectionState.selectedItemIndices.contains(itemIdx) {
+        if review.lightboxIDs == nil, lightboxItemIdx == nil, selectedItemIndices.count > 1,
+           selectedItemIndices.contains(itemIdx), surveyItemIndices == nil, compareItemIndices == nil {
+            review.lightboxIDs = selectedItemIds()
+        }
+        if review.lightboxIDs != nil {
+            if review.lightboxFromStage { focusReviewItem(itemIdx) }
+        } else if !selectionState.selectedItemIndices.contains(itemIdx) {
             handleItemClick(itemIdx: itemIdx, command: false, shift: false)
         } else if selectionState.primarySelectedIndex != itemIdx {
             setSelection(selectionState.selectedItemIndices, primary: itemIdx)
@@ -350,6 +448,13 @@ extension AppState {
         let wasAlreadyOpen = (lightboxItemIdx == itemIdx)
         if lightboxItemIdx != itemIdx {
             lightboxItemIdx = itemIdx
+        }
+        if let win = wallView?.window ?? listView?.window,
+           let frView = win.firstResponder as? NSView,
+           ((wallView.map { frView === $0 || frView.isDescendant(of: $0) } ?? false)
+            || (listView.map { frView === $0 || frView.isDescendant(of: $0) } ?? false))
+        {
+            win.makeFirstResponder(win.contentView)
         }
         if let itemId = libHandle?.itemId(itemIdx: itemIdx),
            let matchedSec = semanticMatchedTimestamp(for: itemId),
@@ -375,8 +480,15 @@ extension AppState {
         if lightboxHighlightPersonId != nil {
             lightboxHighlightPersonId = nil
         }
+        finishReviewLightbox()
+        guard !isPeopleCanvas, surveyItemIndices == nil, compareItemIndices == nil else { return }
         if let closingIdx {
             wallView?.ensureItemVisible(closingIdx, smooth: true)
+        }
+        restoreCanvasFocus()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lightboxItemIdx == nil, !self.showQuickJump else { return }
+            self.restoreCanvasFocus()
         }
     }
 
@@ -394,7 +506,9 @@ extension AppState {
             showLockedVaultBlockedToast()
             return
         }
-        if !scope.isNonWallScope, queryHandle?.pos(for: idx) != nil {
+        if isPeopleCanvas {
+            review.lightboxIDs = [itemId]
+        } else if !scope.isNonWallScope, queryHandle?.pos(for: idx) != nil {
             setSelection([idx], primary: idx)
             wallView?.ensureItemVisible(idx, smooth: true)
             listView?.syncState()
@@ -403,6 +517,7 @@ extension AppState {
     }
 
     func canStepLightbox(_ delta: Int, from currentIdx: UInt32) -> Bool {
+        if review.lightboxIDs != nil { return scopedLightboxStep(delta, from: currentIdx) != nil }
         guard !scope.isNonWallScope,
               let qh = queryHandle,
               let pos = qh.pos(for: currentIdx) else { return false }
@@ -411,6 +526,7 @@ extension AppState {
     }
 
     func steppedLightboxItemIndex(_ delta: Int, from currentIdx: UInt32) -> UInt32? {
+        if review.lightboxIDs != nil { return scopedLightboxStep(delta, from: currentIdx) }
         guard !scope.isNonWallScope,
               let qh = queryHandle,
               let pos = qh.pos(for: currentIdx) else { return nil }
@@ -420,6 +536,10 @@ extension AppState {
     }
 
     func lightboxPositionText(for currentIdx: UInt32) -> String {
+        if let ids = review.lightboxIDs {
+            guard let pos = reviewLightboxPosition(currentIdx) else { return "" }
+            return "\(pos + 1) / \(ids.count)"
+        }
         guard !scope.isNonWallScope,
               let qh = queryHandle,
               let pos = qh.pos(for: currentIdx) else { return "" }
@@ -434,11 +554,15 @@ extension AppState {
     func stepLightbox(_ delta: Int) {
         guard let cur = lightboxItemIdx,
               let nextIdx = steppedLightboxItemIndex(delta, from: cur) else { return }
-        if lightboxHighlightPersonId != nil {
+        if !isPeopleCanvas && lightboxHighlightPersonId != nil {
             lightboxHighlightPersonId = nil
         }
         lightboxItemIdx = nextIdx
-        handleItemClick(itemIdx: nextIdx, command: false, shift: false)
+        if review.lightboxIDs != nil {
+            if review.lightboxFromStage { focusReviewItem(nextIdx) }
+        } else {
+            handleItemClick(itemIdx: nextIdx, command: false, shift: false)
+        }
     }
 
     func lightboxPositionText() -> String {
@@ -475,11 +599,11 @@ extension AppState {
         var targets: [UInt32] = []
         if let primary = primarySelectedIndex, selectedItemIndices.contains(primary) {
             targets.append(primary)
-            for idx in selectedItemIndices where idx != primary {
+            for idx in orderedSelectedIndices() where idx != primary {
                 targets.append(idx)
             }
         } else if !selectedItemIndices.isEmpty {
-            targets = Array(selectedItemIndices)
+            targets = orderedSelectedIndices()
         } else if let primary = primarySelectedIndex {
             targets = [primary]
         } else if let first = layoutHandle?.firstItemIdx ?? queryHandle?.itemIdx(at: 0) {
@@ -685,7 +809,7 @@ extension AppState {
                 searchText = ""
                 activeWhitelistIds = nil
                 activeSimilarityBanner = nil
-                setScope(.all)
+                if scope == .all { runQueryAndLayout() } else { setScope(.all) }
             } else {
                 runQueryAndLayout()
             }
@@ -699,8 +823,17 @@ extension AppState {
 
     func itemIndex(forItemId id: String) -> UInt32? {
         guard let lib = libHandle else { return nil }
-        if itemIdToIndexRev != lib.rev {
-            itemIdToIndexRev = lib.rev
+        return itemIndexMap(for: lib)[id]
+    }
+
+    /// Use the renderer's live mapping synchronously. Only unbound sessions need their own index.
+    func itemIndexMap(for lib: TroveLibraryHandle) -> [String: UInt32] {
+        let revision = lib.rev
+        if let mapping = mediaPipeline?.itemMapping(for: lib, revision: revision) {
+            return mapping.indices
+        }
+        if itemIdToIndexRev != revision {
+            itemIdToIndexRev = revision
             let allIds = lib.allItemIds()
             itemIdToIndexCache.removeAll(keepingCapacity: true)
             itemIdToIndexCache.reserveCapacity(allIds.count)
@@ -708,27 +841,54 @@ extension AppState {
                 itemIdToIndexCache[iid] = UInt32(i)
             }
         }
-        return itemIdToIndexCache[id]
+        return itemIdToIndexCache
     }
 
-    func selectedItemIds() -> [String] {
+    func selectedItemIds(limit: Int = .max) -> [String] {
         guard let lib = libHandle else { return [] }
-        return orderedSelectedIndices().compactMap { lib.itemId(itemIdx: $0) }
+        let selected = orderedSelectedIndices(limit: limit)
+        if let ids = mediaPipeline?.itemMapping(for: lib, revision: lib.rev)?.ids {
+            return selected.compactMap { ids.indices.contains(Int($0)) ? ids[Int($0)] : nil }
+        }
+        return selected.compactMap { lib.itemId(itemIdx: $0) }
     }
 
     // MARK: - Moodboard Selection Preservation & Insertion
 
-    func orderedSelectedIndices() -> [UInt32] {
-        guard !selectedItemIndices.isEmpty else { return [] }
-        if let qh = queryHandle {
-            return selectedItemIndices.sorted { a, b in
-                let pa = qh.pos(for: a) ?? Int.max
-                let pb = qh.pos(for: b) ?? Int.max
-                if pa != pb { return pa < pb }
-                return a < b
-            }
+    func orderedSelectedIndices(limit: Int = .max) -> [UInt32] {
+        orderedIndices(selectedItemIndices, limit: limit)
+    }
+
+    private func orderedIndices(_ selection: Set<UInt32>, limit: Int) -> [UInt32] {
+        let count = min(limit, selection.count)
+        guard count > 0 else { return [] }
+        guard let query = queryHandle, selection.count > 1 else {
+            if count == 1, let first = selection.min() { return [first] }
+            return Array(selection.sorted().prefix(count))
         }
-        return selectedItemIndices.sorted()
+        // Scan dense selections in display order. A capped preview can stop at its last row.
+        let total = query.total
+        if selection.count * 2 >= total {
+            var ordered: [UInt32] = []
+            ordered.reserveCapacity(count)
+            for position in 0..<total {
+                if let idx = query.itemIdx(at: position), selection.contains(idx) {
+                    ordered.append(idx)
+                    if ordered.count == count { return ordered }
+                }
+            }
+            let missing = selection.subtracting(ordered).sorted()
+            ordered.append(contentsOf: missing.prefix(count - ordered.count))
+            return ordered
+        }
+        // Sparse selections only need one FFI lookup per item, regardless of sort comparisons.
+        if count == 1 {
+            let first = selection.lazy.map { (query.pos(for: $0) ?? Int.max, $0) }.min(by: <)
+            return first.map { [$0.1] } ?? []
+        }
+        var ranked = selection.map { (query.pos(for: $0) ?? Int.max, $0) }
+        ranked.sort { $0 < $1 }
+        return ranked.prefix(count).map { $0.1 }
     }
 
     func capturePreservedLibrarySelection() {
@@ -795,9 +955,7 @@ extension AppState {
     }
 
     private func notifyReadOnlyIfExtendedMetaBlocked() {
-        if !isWritable || activeReadOnlyReason != nil {
-            showToast(readOnlyReasonMessage, severity: .warning)
-        }
+        guardWritableForLibraryMutation()
     }
 
     private func commitExtendedMeta(_ op: () -> Bool) -> Bool {
@@ -816,6 +974,7 @@ extension AppState {
         guard var board = extendedMeta.doc.moodboards.first(where: { $0.id == boardId }),
               let idx = board.items.firstIndex(where: { $0.id == nodeId })
         else { return false }
+        guard !board.items[idx].locked else { return false }
         mutate(&board, idx)
         return commitExtendedMeta { extendedMeta.upsertMoodboard(board) }
     }
@@ -835,7 +994,6 @@ extension AppState {
             uniqueIds.append(iid)
         }
         guard !uniqueIds.isEmpty else { return }
-        guard guardWritableForLibraryMutation() else { return }
 
         if libraryKind == .inPlaceFolder {
             let targets: [InPlaceDeleteItem] = uniqueIds.compactMap { iid in
@@ -845,6 +1003,11 @@ extension AppState {
                 return InPlaceDeleteItem(id: iid, itemIdx: idx, name: name, diskPath: diskPath)
             }
             guard !targets.isEmpty else { return }
+            if skipInPlaceHideConfirm {
+                performInPlaceHide(items: targets, onConfirmed: nil)
+                return
+            }
+            guard guardWritableForLibraryMutation() else { return }
             inPlaceDeleteErrorMessage = nil
             pendingInPlaceDeleteOnConfirmed = nil
             pendingInPlaceDeleteItems = targets
@@ -868,14 +1031,16 @@ extension AppState {
             uniqueIds.append(iid)
         }
         guard !uniqueIds.isEmpty else {
-            showToast("先在图库视图选中素材，再加入情绪板")
+            showToast(TroveL10n.t("moodboard.add.empty", fallback: "请先选择要加入情绪板的素材。"))
             return 0
         }
 
         let targetBoardId = boardId ?? activeMoodboardId
-        let existingBoard = targetBoardId.flatMap { bid in
-            extendedMeta.doc.moodboards.first { $0.id == bid }
-        } ?? extendedMeta.doc.moodboards.first
+        let existingBoard = extendedMeta.destinationBoard(targetBoardId)
+        guard targetBoardId == nil || existingBoard != nil else {
+            showToast(TroveL10n.t("moodboard.add.missing", fallback: "目标情绪板已不存在，请重新选择。"), severity: .warning)
+            return 0
+        }
         let beforeCount = existingBoard?.items.count ?? 0
 
         let resolvedId = extendedMeta.addItemsToMoodboard(uniqueIds, boardId: targetBoardId)
@@ -888,17 +1053,14 @@ extension AppState {
         let updatedBoard = extendedMeta.doc.moodboards.first { $0.id == resolvedId }
         let afterCount = updatedBoard?.items.count ?? beforeCount
         let added = max(0, afterCount - beforeCount)
-        let boardName = updatedBoard?.name ?? "默认情绪板"
-
-        if added > 0 {
-            let skipped = uniqueIds.count - added
-            if skipped > 0 {
-                showToast("已添加 \(added) 项到情绪板「\(boardName)」（跳过 \(skipped) 项重复）")
-            } else {
-                showToast("已添加 \(added) 项到情绪板「\(boardName)」")
-            }
+        let boardName = updatedBoard?.name ?? TroveL10n.t("moodboard.default_name", fallback: "默认情绪板")
+        let skipped = uniqueIds.count - added
+        if added == 0 {
+            showToast(TroveL10n.f("moodboard.add.already", fallback: "所选 %lld 项已在情绪板「%@」中。", uniqueIds.count, boardName))
+        } else if skipped > 0 {
+            showToast(TroveL10n.f("moodboard.add.some", fallback: "已添加 %lld 项到情绪板「%@」，跳过 %lld 项重复。", added, boardName, skipped))
         } else {
-            showToast("所选 \(uniqueIds.count) 项已在情绪板「\(boardName)」中")
+            showToast(TroveL10n.f("moodboard.add.done", fallback: "已添加 %lld 项到情绪板「%@」。", added, boardName))
         }
         return added
     }
@@ -907,13 +1069,17 @@ extension AppState {
     func addMoodboardItem(_ itemId: String, boardId: String? = nil, at point: CGPoint? = nil) -> Bool {
         guard !itemId.isEmpty else { return false }
         let targetBoardId = boardId ?? activeMoodboardId
-        var board = targetBoardId.flatMap { bid in extendedMeta.doc.moodboards.first { $0.id == bid } }
-            ?? extendedMeta.doc.moodboards.first
-            ?? MoodboardDoc(id: "mb_\(UUID().uuidString.prefix(8))", name: "默认情绪板", items: [])
+        let destination = extendedMeta.destinationBoard(targetBoardId)
+        guard targetBoardId == nil || destination != nil else {
+            showToast(TroveL10n.t("moodboard.add.missing", fallback: "目标情绪板已不存在，请重新选择。"), severity: .warning)
+            return false
+        }
+        var board = destination ?? MoodboardDoc(id: "mb_\(UUID().uuidString.prefix(8))", name: TroveL10n.t("moodboard.default_name", fallback: "默认情绪板"), items: [])
 
         if let existingIdx = board.items.firstIndex(where: { $0.itemId == itemId && $0.kind == .image }) {
             let maxZ = (board.items.map(\.zIndex).max() ?? 0) + 1
-            if let point {
+            guard !board.items[existingIdx].locked else { return false }
+            if let point, board.items[existingIdx].canMove {
                 board.items[existingIdx].x = Double(point.x)
                 board.items[existingIdx].y = Double(point.y)
             }
@@ -1002,139 +1168,221 @@ extension AppState {
         }
     }
 
-    func setTriage(_ flag: TriageFlag, forItemIds ids: [String]) {
-        guard !ids.isEmpty else { return }
-        guard commitExtendedMeta({ extendedMeta.setTriage(flag, for: ids) }) else { return }
+    @discardableResult
+    func setTriage(_ flag: TriageFlag, forItemIds ids: [String]) -> Bool {
+        let toast: String
+        switch flag {
+        case .none: toast = TroveL10n.t("toast.triage.cleared", fallback: "已清除审片标记")
+        case .pick: toast = TroveL10n.t("toast.triage.picked", fallback: "已标记为精选")
+        case .reject: toast = TroveL10n.t("toast.triage.rejected", fallback: "已标记为淘汰")
+        }
+        var changes: [String: TriageFlag] = [:]
+        for id in ids where !id.isEmpty { changes[id] = flag }
+        if ids.count == 1, let index = itemIndex(forItemId: ids[0]), !isItemHiddenInLockedVault(itemIdx: index),
+           let name = libHandle?.itemBrief(itemIdx: index)?.name {
+            return commitTriage(changes, message: "\(name) · \(toast)")
+        }
+        return commitTriage(changes, message: toast)
+    }
+
+    @discardableResult
+    func pickReviewWinner(_ winner: UInt32, among shown: [UInt32], excluding reference: UInt32? = nil) -> Bool {
+        guard winner != reference, shown.contains(winner), let lib = libHandle else { return false }
+        var changes: [String: TriageFlag] = [:]
+        for idx in shown where idx != reference {
+            guard let id = lib.itemId(itemIdx: idx), !isItemHiddenInLockedVault(itemIdx: idx) else { return false }
+            changes[id] = idx == winner ? .pick : .reject
+        }
+        let name = lib.itemBrief(itemIdx: winner)?.name ?? ""
+        let message = TroveL10n.f("compare.cull.picked_winner_toast", fallback: "已精选「%@」并淘汰其余 %lld 项", name, changes.count - 1)
+        return commitTriage(changes, message: message)
+    }
+
+    func commitTriage(_ changes: [String: TriageFlag], message: String, global: Bool = false) -> Bool {
+        if !global && reviewingTask {
+            guard changes.keys.allSatisfy({ !isItemHiddenInLockedVault(itemId: $0) }),
+                  review.mark(changes, meta: extendedMeta) else { return false }
+            if review.session?.filter != .all && review.lightboxIDs == nil { showReviewPage() }
+            let key = review.session?.key
+            showToast(message, undoable: true, onUndo: { [weak self] in
+                guard let self, self.review.session?.key == key else { return }
+                _ = self.stepTaskHistory(false)
+            })
+            return true
+        }
+        guard !changes.isEmpty, guardWritableForLibraryMutation(), let lib = libHandle else { return false }
+        var previous: [String: TriageFlag] = [:]
+        for (id, flag) in changes {
+            let old = extendedMeta.triageFlag(for: id)
+            if old != flag { previous[id] = old }
+        }
+        guard !previous.isEmpty else { return true }
+        let label = ReviewText.t("triage")
+        guard extendedMeta.setTriageMap(changes, label: label) else { return false }
+        refreshTriage(previous)
+        let cursor = extendedMeta.isSQLiteBacked ? lib.historyState()?.cursor : nil
+        showToast(message, severity: .info, undoable: true, onUndo: { @MainActor [weak self, weak lib] in
+            guard let self, let lib, self.libHandle === lib, self.guardWritableForLibraryMutation() else { return }
+            if self.extendedMeta.isSQLiteBacked {
+                guard let cursor, lib.historyState()?.cursor == cursor else {
+                    self.showToast(ReviewText.t("historyChanged"), severity: .warning)
+                    return
+                }
+                self.undoLast()
+            } else if self.extendedMeta.setTriageMap(previous, label: label) {
+                self.refreshTriage(changes)
+                self.showToast(TroveL10n.t("toast.triage.undone", fallback: "已撤销审片标记"))
+            }
+        })
+        return true
+    }
+
+    private func refreshTriage(_ previous: [String: TriageFlag]) {
+        if review.session?.filter != .all { refreshReviewIfNeeded() }
         recomputeInboxCount()
+        pendingScrollAnchor = captureActiveScrollAnchor()
         switch scope {
         case .inbox, .triagePick, .triageReject:
             runQueryAndLayout()
         default:
             recomputeLayoutOnly()
         }
-        let toast: String
-        switch flag {
-        case .none: toast = "已清除审片标记"
-        case .pick: toast = "已标记为精选"
-        case .reject: toast = "已标记为淘汰"
-        }
-        showToast(toast)
     }
 
-    func setTriageForSelection(_ flag: TriageFlag) {
-        let ids = selectedItemIds()
-        guard !ids.isEmpty else { return }
-        setTriage(flag, forItemIds: ids)
+    @discardableResult
+    func setTriageForSelection(_ flag: TriageFlag) -> Bool {
+        setTriage(flag, forItemIds: selectedItemIds())
     }
 
     func toggleShelf(itemIdx: UInt32) {
-        guard let iid = libHandle?.itemId(itemIdx: itemIdx) else { return }
-        if shelfItemIds.contains(iid) {
-            shelfItemIds.removeAll { $0 == iid }
-            persistShelfItemIds()
-            showToast("已移出暂存架")
-        } else {
-            shelfItemIds.append(iid)
-            persistShelfItemIds()
-            showShelf = true
-            showToast("已加入暂存架 (\(shelfItemIds.count))")
-        }
+        guard let id = libHandle?.itemId(itemIdx: itemIdx) else { return }
+        toggleShelf(ids: [id])
     }
 
     func toggleShelfForSelection() {
-        let ids = selectedItemIds()
-        guard !ids.isEmpty else { return }
+        toggleShelf(ids: selectedItemIds())
+    }
+
+    var selectionOnShelf: Bool {
+        guard !selectedItemIndices.isEmpty, selectedItemIndices.count <= shelfItemIds.count else { return false }
         let existing = Set(shelfItemIds)
-        let missing = ids.filter { !existing.contains($0) }
-        if !missing.isEmpty {
-            shelfItemIds.append(contentsOf: missing)
-            persistShelfItemIds()
-            showShelf = true
-            showToast("已加入暂存架 (当前 \(shelfItemIds.count) 项)")
-        } else {
-            let removeSet = Set(ids)
-            shelfItemIds.removeAll { removeSet.contains($0) }
-            persistShelfItemIds()
-            showToast("已从暂存架移出")
+        return selectedItemIndices.allSatisfy { idx in
+            guard let id = libHandle?.itemId(itemIdx: idx) else { return false }
+            return existing.contains(id)
         }
+    }
+
+    private func toggleShelf(ids: [String]) {
+        guard !ids.isEmpty else { return }
+        let snapshot = shelfItemIds
+        let existing = Set(snapshot)
+        let missing = ids.filter { !existing.contains($0) }
+        let message: String
+        if missing.isEmpty {
+            let removed = Set(ids)
+            shelfItemIds.removeAll { removed.contains($0) }
+            message = TroveL10n.t("toast.shelf.removed", fallback: "已移出暂存架")
+        } else {
+            shelfItemIds.append(contentsOf: missing)
+            showShelf = true
+            message = TroveL10n.f("toast.shelf.added_count_fmt", fallback: "已加入暂存架（共 %lld 项）", shelfItemIds.count)
+        }
+        commitShelfChange(from: snapshot, message: message)
+    }
+
+    /// A toast can outlive a window's library or a subsequent shelf edit.
+    private func commitShelfChange(from snapshot: [String], message: String) {
+        persistShelfItemIds()
+        let after = shelfItemIds
+        showToast(message, severity: .info, undoable: true, onUndo: { @MainActor [weak self, weak lib = libHandle] in
+            guard let self, let lib, self.libHandle === lib, !self.privacyVault.isPrivacyShieldActive else { return }
+            guard self.shelfItemIds == after else {
+                self.showToast(TroveL10n.t("toast.shelf.changed", fallback: "暂存架已有新变化，已保留当前内容。"), severity: .warning)
+                return
+            }
+            let index = self.itemIndexMap(for: lib)
+            guard snapshot.allSatisfy({ index[$0] != nil }), !self.containsLockedItems(snapshot) else {
+                self.showToast(TroveL10n.t("toast.shelf.unavailable", fallback: "部分素材已不可用，暂存架保持原样。"), severity: .warning)
+                return
+            }
+            self.restoreShelfSnapshot(snapshot)
+        })
+    }
+
+    func containsLockedItems(_ ids: [String]) -> Bool {
+        guard !ids.isEmpty, let lib = libHandle else { return false }
+        let selection = OrderedItemIDs(self, library: lib)
+        guard !selection.hidden.isEmpty else { return false }
+        let index = itemIndexMap(for: lib)
+        let indices = ids.compactMap { index[$0] }
+        return indices.count != ids.count || selection.read(indices: indices) != ids
     }
 
     func addIdsToShelf(_ ids: [String]) {
-        var added = 0
-        for id in ids where !id.isEmpty {
-            if !shelfItemIds.contains(id) {
-                shelfItemIds.append(id)
-                added += 1
-            }
+        guard !ids.isEmpty else { return }
+        let snapshot = shelfItemIds
+        var existing = Set(snapshot)
+        let additions = ids.filter { !$0.isEmpty && existing.insert($0).inserted }
+        guard !additions.isEmpty else {
+            showToast(TroveL10n.t("toast.shelf.already_added", fallback: "这些素材已在暂存架中。"))
+            return
         }
-        guard added > 0 else { return }
-        persistShelfItemIds()
+        shelfItemIds.append(contentsOf: additions)
         showShelf = true
-        showToast("已加入暂存架 (+\(added) · 共 \(shelfItemIds.count) 项)")
+        commitShelfChange(from: snapshot, message: TroveL10n.f("toast.shelf.added_delta_fmt", fallback: "已加入暂存架（+%lld · 共 %lld 项）", additions.count, shelfItemIds.count))
     }
 
     func removeIdFromShelf(_ id: String) {
-        shelfItemIds.removeAll { $0 == id }
+        guard let position = shelfItemIds.firstIndex(of: id) else { return }
+        let snapshot = shelfItemIds
+        shelfItemIds.remove(at: position)
+        commitShelfChange(from: snapshot, message: TroveL10n.t("toast.shelf.removed", fallback: "已移出暂存架"))
+    }
+
+    func restoreShelfSnapshot(_ snapshot: [String]) {
+        shelfItemIds = snapshot
         persistShelfItemIds()
+        showShelf = true
+        showToast(TroveL10n.f("toast.shelf.restored_fmt", fallback: "已还原暂存架中的 %lld 项素材", snapshot.count))
     }
 
     func clearShelf() {
+        let snapshot = shelfItemIds
+        guard !snapshot.isEmpty else { return }
         shelfItemIds.removeAll()
-        persistShelfItemIds()
+        commitShelfChange(from: snapshot, message: TroveL10n.f("toast.shelf.cleared_fmt", fallback: "已清空暂存架中的 %lld 项素材", snapshot.count))
+    }
+
+    func fileShelfToFolder(folderId: String, moveAndClear: Bool) {
+        addItems(ids: shelfItemIds, toFolder: folderId, mode: moveAndClear ? .moveFromShelf : .add)
     }
 
     func openCompare(itemIds: [String]? = nil) {
-        if let itemIds {
-            let idxs = itemIds.compactMap { itemIndex(forItemId: $0) }
-            if !idxs.isEmpty { compareItemIndices = Array(idxs.prefix(4)) }
-            return
-        }
-        let ordered = orderedSelectedIndices()
-        if ordered.count >= 2 {
-            compareItemIndices = Array(ordered.prefix(4))
-        } else if let p = primarySelectedIndex {
-            var list = [p]
-            if let nxt = neighborItemIndices(around: p).first { list.append(nxt) }
-            compareItemIndices = list
-        }
+        startReview(.compare, itemIds: itemIds, source: itemIds == nil ? .selection : .group)
     }
 
     func openSurvey(itemIds: [String]? = nil) {
-        if let itemIds {
-            let idxs = itemIds.compactMap { itemIndex(forItemId: $0) }
-            if !idxs.isEmpty { surveyItemIndices = Array(idxs.prefix(9)) }
-            return
-        }
-        let ordered = orderedSelectedIndices()
-        if ordered.count >= 2 {
-            surveyItemIndices = Array(ordered.prefix(9))
-        } else if let p = primarySelectedIndex, let qh = queryHandle {
-            var list = [p]
-            let curPos = qh.pos(for: p) ?? 0
-            for delta in 1..<6 {
-                if let idx = qh.itemIdx(at: curPos + delta) {
-                    list.append(idx)
-                }
-            }
-            surveyItemIndices = list
-        }
+        startReview(.survey, itemIds: itemIds, source: itemIds == nil ? .selection : .group)
     }
 
     func createStackFromSelection() {
         let ids = selectedItemIds()
         guard ids.count >= 2 else {
-            showToast("请至少选中 2 项以创建叠放组")
+            showToast(TroveL10n.t("toast.stack.need_two", fallback: "请至少选中 2 项以创建叠放组"))
             return
         }
-        let lead = primarySelectedIndex.flatMap { libHandle?.itemId(itemIdx: $0) }
+        // A range selection ends at its last member, even after choosing a winner in Compare.
+        let picks = Array(ids.lazy.filter { self.extendedMeta.triageFlag(for: $0) == .pick }.prefix(2))
+        let lead = picks.count == 1 ? picks.first : primarySelectedIndex.flatMap { libHandle?.itemId(itemIdx: $0) }
         guard let stk = extendedMeta.createStack(memberIds: ids, leadItemId: lead) else {
-            if !isWritable || activeReadOnlyReason != nil {
-                showToast(readOnlyReasonMessage, severity: .warning)
-            }
+            guardWritableForLibraryMutation()
             return
+        }
+        if let index = itemIndex(forItemId: stk.leadItemId) {
+            setSelection(selectedItemIndices, primary: index)
         }
         recomputeLayoutOnly()
-        showToast("已创建叠放「\(stk.name)」")
+        showToast(TroveL10n.f("toast.stack.created_fmt", fallback: "已创建叠放「%@」", stk.name))
     }
 
     func dissolveStackContainingSelection() {
@@ -1142,36 +1390,33 @@ extension AppState {
               let iid = libHandle?.itemId(itemIdx: p),
               let stk = extendedMeta.stack(containing: iid) else { return }
         guard extendedMeta.dissolveStack(id: stk.id) else {
-            if !isWritable || activeReadOnlyReason != nil {
-                showToast(readOnlyReasonMessage, severity: .warning)
-            }
+            guardWritableForLibraryMutation()
             return
         }
         recomputeLayoutOnly()
-        showToast("已拆散叠放组")
+        showToast(TroveL10n.t("toast.stack.dissolved", fallback: "已拆散叠放组"))
     }
 
     func togglePainterSource(itemIdx: UInt32?) {
         if let itemIdx {
             painterSourceItemIdx = (painterSourceItemIdx == itemIdx) ? nil : itemIdx
             if painterSourceItemIdx != nil {
-                showToast("格式刷已启用 · 点击其他卡片应用评分与标签")
+                showToast(TroveL10n.t("painter.toast.enabled", fallback: "格式刷已启用 · 点按其他卡片应用评分与标签"))
             } else {
-                showToast("已关闭格式刷")
+                showToast(TroveL10n.t("painter.toast.disabled", fallback: "已关闭格式刷"))
             }
         } else if painterSourceItemIdx != nil {
             painterSourceItemIdx = nil
-            showToast("已关闭格式刷")
+            showToast(TroveL10n.t("painter.toast.disabled", fallback: "已关闭格式刷"))
         } else if let p = primarySelectedIndex {
             painterSourceItemIdx = p
-            showToast("已吸取当前选中项作为格式刷源")
+            showToast(TroveL10n.t("painter.toast.picked", fallback: "已吸取当前选中项作为格式刷源"))
         } else {
-            showToast("先选中一张素材作为格式刷源")
+            showToast(TroveL10n.t("painter.toast.need_selection", fallback: "先选中一张素材作为格式刷源"))
         }
     }
 
     func applyPainter(to targetIdx: UInt32) {
-        guard guardWritableForLibraryMutation() else { return }
         guard let srcIdx = painterSourceItemIdx,
               srcIdx != targetIdx,
               let lib = libHandle,
@@ -1183,42 +1428,89 @@ extension AppState {
         var spec: [String: Any] = ["star": star]
         if !tags.isEmpty { spec["addTags"] = tags }
         let tri = extendedMeta.triageFlag(for: srcId)
-        if tri != .none {
-            extendedMeta.setTriage(tri, for: [targetId])
-            recomputeInboxCount()
-        }
-        updateItems(ids: [targetId], spec: spec, successToast: "格式刷已应用（★\(star), \(tags.count) 标签）")
+        updateItems(
+            ids: [targetId],
+            spec: spec,
+            triage: tri == .none ? nil : tri,
+            successToast: TroveL10n.f("toast.painter.applied_fmt", fallback: "格式刷已应用（★%d · %lld 个标签）", star, tags.count)
+        )
     }
 
     func findColorSimilar(itemIdx: UInt32) {
         guard let lib = libHandle else { return }
         let hits = lib.oklabSimilar(itemIdx: itemIdx, limit: 48)
         guard !hits.isEmpty else {
-            showToast("该素材缺少可用调色板信息")
+            showToast(TroveL10n.t("toast.similar.no_palette", fallback: "该素材缺少可用调色板信息"))
             return
         }
         let targetId = lib.itemId(itemIdx: itemIdx)
         activeWhitelistIds = (targetId.map { [$0] } ?? []) + hits.map(\.id)
-        activeSimilarityBanner = "相近色调（共 \(hits.count) 项）"
+        activeSimilarityBanner = TroveL10n.f("banner.similar.color_fmt", fallback: "相近色调（共 %lld 项）", hits.count)
         activateRelevanceSort()
         runQueryAndLayout()
     }
 
+    /// 1D-EMD photographic tonal curve similarity search (optionally decoupled from color when `lockColor == false`).
+    func findSimilarTone(itemIdx: UInt32, lockColor: Bool = false) {
+        guard let lib = libHandle else { return }
+        let hits = lib.searchSimilarTone(
+            itemIdx: itemIdx,
+            limit: 120,
+            lockColor: lockColor,
+            maxDistance: lockColor ? 0.36 : 0.28
+        )
+        guard !hits.isEmpty else {
+            showToast(TroveL10n.t("tone.similar.none_found", fallback: "未找到影调曲线相近的素材"))
+            return
+        }
+        let targetId = lib.itemId(itemIdx: itemIdx)
+        activeWhitelistIds = (targetId.map { [$0] } ?? []) + hits.map(\.itemId)
+        if lockColor {
+            activeSimilarityBanner = TroveL10n.f("tone.similar.banner_locked_fmt", fallback: "同影调 + 同色调（共 %lld 项）", hits.count)
+        } else {
+            activeSimilarityBanner = TroveL10n.f("tone.similar.banner_tone_fmt", fallback: "相近影调曲线 · 1D-EMD（共 %lld 项）", hits.count)
+        }
+        activateRelevanceSort()
+        runQueryAndLayout()
+    }
+
+    /// Background incremental pixel-exact tone index backfill (`STATE_DIR/toneindex/`).
+    /// Non-blocking, bounded batches, automatically stops if the library handle changes.
+    func scheduleToneIndexBackfill(for handle: TroveLibraryHandle) {
+        Task.detached(priority: .utility) { [weak self] in
+            // Let initial frame & thumbnails settle first
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            var rounds = 0
+            while rounds < 64 {
+                let stillActive = await MainActor.run { [weak self] in
+                    self?.libHandle === handle
+                }
+                if !stillActive { break }
+                guard let res = handle.pumpToneIndexBackfill(maxItems: 256) else { break }
+                if res.remaining <= 0 || res.upgraded == 0 {
+                    break
+                }
+                rounds += 1
+                try? await Task.sleep(nanoseconds: 180_000_000)
+            }
+        }
+    }
+
     func findVisualSimilar(itemIdx: UInt32) {
         guard let lib = libHandle else { return }
-        let name = lib.itemBrief(itemIdx: itemIdx)?.name ?? "所选素材"
-        showToast("正在查找相似画面…")
+        let name = lib.itemBrief(itemIdx: itemIdx)?.name ?? TroveL10n.t("common.selected_asset", fallback: "所选素材")
+        showToast(TroveL10n.t("toast.similar.searching", fallback: "正在查找相似画面…"))
         Task { [weak self] in
             guard let self else { return }
             let hits = await self.vision.findVisuallySimilar(itemIdx: itemIdx, appState: self, limit: 48)
             guard self.libHandle === lib else { return }
             let targetId = lib.itemId(itemIdx: itemIdx)
             if hits.isEmpty {
-                self.showToast("未找到更多相似画面")
+                self.showToast(TroveL10n.t("toast.similar.none_found", fallback: "未找到更多相似画面"))
                 return
             }
             self.activeWhitelistIds = (targetId.map { [$0] } ?? []) + hits.map(\.id)
-            self.activeSimilarityBanner = "与「\(name)」相似（共 \(hits.count) 项）"
+            self.activeSimilarityBanner = TroveL10n.f("banner.similar.visual_fmt", fallback: "与「%@」相似（共 %lld 项）", name, hits.count)
             self.activateRelevanceSort()
             self.runQueryAndLayout()
         }
@@ -1236,184 +1528,44 @@ extension AppState {
         case watch
     }
 
-    /// Evaluates enabled rules configured to auto-trigger on Ingest or Watch against newly added item IDs.
-    /// Uses `parseAutoRuleExtensions` (supporting comma-separated extensions & `"raw"` expansion)
-    /// and applies Folder Blueprint actions (`autoTags`, `autoStar`, `autoTriage`) matching `applySmartRuleAsync` 1:1.
     func applyEnabledAutoRules(trigger: AutoRuleTriggerKind, itemIds: [String]) {
         guard isWritable, !isSafeModeActive, let lib = libHandle, !itemIds.isEmpty else { return }
         let rules = extendedMeta.doc.autoTriageRules.filter { rule in
-            guard rule.enabled else { return false }
-            switch trigger {
-            case .ingest: return rule.autoOnIngest
-            case .watch: return rule.autoOnWatch
-            }
+            rule.enabled && (trigger == .ingest ? rule.autoOnIngest : rule.autoOnWatch)
         }
         guard !rules.isEmpty else { return }
-
-        for rule in rules {
-            let exts = Self.parseAutoRuleExtensions(rule.extMatch)
-            let extSet = Set(exts)
-            let maxBytes = rule.maxSizeMB > 0 ? Int64(rule.maxSizeMB * 1024 * 1024) : Int64.max
-            var matchedIds: [String] = []
-            for iid in itemIds {
-                guard let idx = itemIndex(forItemId: iid),
-                      let brief = lib.itemBrief(itemIdx: idx) else { continue }
-                if !extSet.isEmpty && !extSet.contains(brief.ext.lowercased()) { continue }
-                if rule.minWidth > 0 && Int(brief.width ?? 0) < rule.minWidth { continue }
-                if rule.minStar > 0 && (brief.star ?? 0) < rule.minStar { continue }
-                if let sz = brief.size, sz > maxBytes { continue }
-                matchedIds.append(iid)
-            }
-            guard !matchedIds.isEmpty else { continue }
-
-            var spec: [String: Any] = [:]
-            var mergedTags = rule.addTags.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-            var effectiveTriage = rule.setTriage
-
-            if !rule.targetFolderId.isEmpty,
-               !(libraryKind == .inPlaceFolder && flatFolders.first(where: { $0.id == rule.targetFolderId })?.isPhysicalFS == true)
-            {
-                spec["addFolders"] = [rule.targetFolderId]
-                let ex = extendedMeta.siblingFolderIdsToRemove(whenAdding: rule.targetFolderId)
-                if !ex.isEmpty { spec["removeFolders"] = ex }
-                if let bp = extendedMeta.blueprint(for: rule.targetFolderId) {
-                    if !bp.autoTags.isEmpty {
-                        let bpTags = bp.autoTags.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-                        mergedTags.append(contentsOf: bpTags)
-                    }
-                    if let s = bp.autoStar {
-                        spec["star"] = s
-                    }
-                    if effectiveTriage == nil, let t = bp.autoTriage {
-                        effectiveTriage = t
-                    }
-                }
-            }
-            if !mergedTags.isEmpty {
-                var seen = Set<String>()
-                spec["addTags"] = mergedTags.filter { seen.insert($0.lowercased()).inserted }
-            }
-            if let tr = effectiveTriage {
-                if extendedMeta.setTriage(tr, for: matchedIds) {
-                    recomputeInboxCount()
-                }
-            }
-            let toast = "自动规则「\(rule.name)」已处理 \(matchedIds.count) 项新素材"
-            if !spec.isEmpty {
-                updateItems(ids: matchedIds, spec: spec, successToast: toast)
-            } else if effectiveTriage != nil {
-                if scope == .inbox || scope == .triagePick || scope == .triageReject {
-                    runQueryAndLayout()
-                } else {
-                    recomputeLayoutOnly()
-                }
-                showToast(toast)
-            }
+        Task { @MainActor [weak self] in
+            guard let self, self.libHandle === lib else { return }
+            await self.applyAutomaticRules(rules, itemIDs: itemIds)
         }
     }
 
     // MARK: - v0.9.5 Action-First QuickJump, Selection Folder Move, Shelf 2.0 & Workspace Scene Presets
 
-    func openQuickJump(mode: QuickJumpLaunchMode = .standard) {
-        guard !privacyVault.isPrivacyShieldActive, libHandle != nil else { return }
-        switch mode {
-        case .standard:
-            quickJumpLaunchMode = .standard
-            showQuickJump = true
-        case .quickFileFolder:
-            guard !selectedItemIndices.isEmpty else {
-                showToast(TroveL10n.t("quickjump.v095.toast.select_before_file", fallback: "请先选中素材，再按 M 快捷归档"))
+    func openQuickJump(mode: QuickJumpLaunchMode = .standard, itemIdx: UInt32? = nil) {
+        guard !privacyVault.isPrivacyShieldActive, let lib = libHandle else { return }
+        var itemID: String?
+        if mode != .standard {
+            guard guardWritableForLibraryMutation() else { return }
+            if let itemIdx {
+                guard !isItemHiddenInLockedVault(itemIdx: itemIdx), let id = lib.itemId(itemIdx: itemIdx) else { return }
+                itemID = id
+            }
+            guard itemID != nil || !selectedItemIndices.isEmpty else {
+                showToast(mode == .quickFileFolder
+                    ? TroveL10n.t("quickjump.v095.toast.select_before_file", fallback: "请先选中素材，再按 M 快捷归档")
+                    : TroveL10n.t("quickjump.v095.toast.select_before_tag", fallback: "请先选中素材，再按 T 快捷打标"))
                 return
             }
-            guard isWritable else {
-                showToast(readOnlyReasonMessage, severity: .warning)
-                return
-            }
-            quickJumpLaunchMode = .quickFileFolder
-            showQuickJump = true
-        case .quickTag:
-            guard !selectedItemIndices.isEmpty else {
-                showToast(TroveL10n.t("quickjump.v095.toast.select_before_tag", fallback: "请先选中素材，再按 T 快捷打标"))
-                return
-            }
-            guard isWritable else {
-                showToast(readOnlyReasonMessage, severity: .warning)
-                return
-            }
-            quickJumpLaunchMode = .quickTag
-            showQuickJump = true
         }
+        sheetRouter.quickJumpItemID = itemID
+        quickJumpLaunchMode = mode
+        showQuickJump = true
     }
 
-    /// Moves selected items into `folderId` (`⌥⏎` in Quick Jump): removes the active writable scope folder
-    /// (or any existing writable folders on the selected items) while adding `folderId`.
-    func moveSelectedToFolder(folderId: String) {
-        guard let lib = libHandle else { return }
-        guard guardWritableForLibraryMutation() else { return }
-        if libraryKind == .inPlaceFolder,
-           flatFolders.first(where: { $0.id == folderId })?.isPhysicalFS == true
-        {
-            showToast(
-                TroveL10n.t("libio.s2.toast.inplace_physical_readonly_move", fallback: "原位模式下磁盘物理目录为只读镜像，请归档至虚拟合集或在 Finder 中移动文件"),
-                severity: .warning
-            )
-            return
-        }
-        let ordered = orderedSelectedIndices()
-        let ids = ordered.compactMap { lib.itemId(itemIdx: $0) }.filter { !$0.isEmpty }
-        guard !ids.isEmpty else { return }
-
-        var removeFolderIds = Set<String>()
-        if let activeF = activeWritableScopeFolderId, activeF != folderId {
-            removeFolderIds.insert(activeF)
-        } else {
-            for idx in ordered {
-                guard let brief = lib.itemBrief(itemIdx: idx) else { continue }
-                for existingFid in brief.folders where existingFid != folderId {
-                    if libraryKind == .inPlaceFolder,
-                       summary.folderById[existingFid]?.isPhysicalFS == true
-                    {
-                        continue
-                    }
-                    removeFolderIds.insert(existingFid)
-                }
-            }
-        }
-        for sib in extendedMeta.siblingFolderIdsToRemove(whenAdding: folderId) where sib != folderId {
-            removeFolderIds.insert(sib)
-        }
-
-        var spec: [String: Any] = ["addFolders": [folderId]]
-        if !removeFolderIds.isEmpty {
-            spec["removeFolders"] = Array(removeFolderIds)
-        }
-        if let bp = extendedMeta.blueprint(for: folderId) {
-            if !bp.autoTags.isEmpty {
-                spec["addTags"] = bp.autoTags.map { extendedMeta.canonicalTag($0) }.filter { !$0.isEmpty }
-            }
-            if let s = bp.autoStar { spec["star"] = s }
-            if let t = bp.autoTriage {
-                extendedMeta.setTriage(t, for: ids)
-                recomputeInboxCount()
-            }
-        }
-        let targetName = summary.folderById[folderId]?.name ?? folderId
-        updateItems(
-            ids: ids,
-            spec: spec,
-            successToast: TroveL10n.f("quickjump.v095.toast.moved_to_folder", fallback: "已移动 %lld 项到「%@」", ids.count, targetName)
-        )
-    }
-
-    func removeTags(_ tags: [String], fromItemIds ids: [String]) {
-        guard guardWritableForLibraryMutation() else { return }
-        let cleaned = tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        guard !cleaned.isEmpty, !ids.isEmpty else { return }
-        updateItems(
-            ids: ids,
-            spec: ["removeTags": cleaned],
-            successToast: TroveL10n.f("quickjump.v095.toast.tags_removed", fallback: "已移除标签 #%@", cleaned.joined(separator: ", #"))
-        )
+    @discardableResult
+    func moveSelectedToFolder(folderId: String) -> Bool {
+        addItems(ids: selectedItemIds(), toFolder: folderId, mode: .moveSelection)
     }
 
     func reorderShelfItem(id sourceId: String, before targetId: String) {
@@ -1423,9 +1575,7 @@ extension AppState {
         else { return }
         var next = shelfItemIds
         let item = next.remove(at: fromIdx)
-        let dest = fromIdx < toIdx ? toIdx : toIdx
-        let clampedDest = max(0, min(next.count, dest))
-        next.insert(item, at: clampedDest)
+        next.insert(item, at: fromIdx < toIdx ? toIdx - 1 : toIdx)
         if next != shelfItemIds {
             shelfItemIds = next
             persistShelfItemIds()
@@ -1640,7 +1790,7 @@ extension AppState {
         } else {
             key = "global"
         }
-        return "trove.v095.workspacePresets.\(key)"
+        return "trove.workspace.presets.\(key)"
     }
 
     private func loadLegacyUserDefaultsPresets() -> [WorkspaceScenePreset] {
@@ -1666,7 +1816,7 @@ extension AppState {
             for p in fetched where !p.builtIn {
                 customById[p.id] = p
             }
-            if !canMutateManagedStore {
+            if !isWritable {
                 for p in loadLegacyUserDefaultsPresets() where !p.builtIn && customById[p.id] == nil {
                     customById[p.id] = p
                 }
@@ -1759,7 +1909,7 @@ extension AppState {
         lensState.setLens(targetLens, for: scope, fallbackLayoutMode: targetLayout, persist: shouldPersistUserPreferences)
         releaseLensCachesIfExited(from: prevResolved, to: lensState.resolvedLens)
 
-        preferredSidebarVisible = preset.showSidebar
+        workbench.sidebarVisible = preset.showSidebar
         inspector.isPresented = preset.showInspector
         activeWorkspacePresetId = preset.id
 
@@ -1793,7 +1943,7 @@ extension AppState {
         workspacePresets = builtIns + nextCustom
         activeWorkspacePresetId = preset.id
 
-        if let lib = libHandle, libraryKind != .eagleLegacy, canMutateManagedStore {
+        if let lib = libHandle, libraryKind != .eagleLegacy, isWritable {
             writeQueue.async { [weak self] in
                 let ok = lib.setWorkspacePreset(preset)
                 if !ok {
@@ -1828,7 +1978,7 @@ extension AppState {
         let remainingLocal = loadLegacyUserDefaultsPresets().filter { $0.id != id }
         saveLegacyUserDefaultsPresets(remainingLocal)
 
-        if let lib = libHandle, libraryKind != .eagleLegacy, canMutateManagedStore {
+        if let lib = libHandle, libraryKind != .eagleLegacy, isWritable {
             writeQueue.async {
                 _ = lib.deleteWorkspacePreset(id: id)
             }

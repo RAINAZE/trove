@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Trove · Review</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#151619;color:#f5f5f6}
+body{margin:0} header,main,footer{max-width:1300px;margin:auto;padding:20px}
+header,nav,footer{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+h1{font-size:21px;margin:0 auto 0 0} p{color:#bbc0ca;width:100%;margin:0}
+button,textarea{font:inherit;color:inherit;background:#30333b;border:none;border-radius:8px;padding:9px 12px}
+button{cursor:pointer}button:disabled{opacity:.32;cursor:auto}button:hover:not(:disabled){background:#474c55}
+button[aria-pressed=true],#save{background:#b4f4d0;color:#102e20}
+button.reject[aria-pressed=true]{background:#ffa790;color:#461400}
+main{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));padding-top:0}
+article{background:#22252b;border-radius:13px;padding:12px}
+img{display:block;width:100%;height:100%;object-fit:contain}
+.zoom{display:block;background:#111216;aspect-ratio:4/3;width:100%;padding:0;cursor:zoom-in}
+nav{margin:12px 0}strong{margin-right:auto;font-variant-numeric:tabular-nums}
+textarea{resize:vertical;box-sizing:border-box;width:100%}
+dialog{position:fixed;inset:0;padding:0;background:#111;border:none;max-width:98vw}
+dialog::backdrop{background:#000c}
+dialog[open]{display:flex;flex-direction:column;width:100vw;height:100dvh;max-width:none;max-height:none;color:inherit}
+#stage{flex:1;min-height:0;display:flex;gap:4px}
+#stage img{flex:1;min-width:0;cursor:zoom-out}
+#stage [hidden]{display:none}
+@media(max-aspect-ratio:1/1){#stage{flex-direction:column}#stage img{min-height:0}}
+footer{justify-content:center}
+</style></head><body>
+<header><h1 id="title"></h1><span id="count"></span><button id="language"></button><button id="save"></button><p id="tip"></p></header>
+<main></main>
+<footer><button id="prev">←</button><span id="pages"></span><button id="next">→</button></footer>
+<dialog><div id="stage"><img id="reference" hidden alt=""><img id="large" alt=""></div><footer><button id="pin"></button><button id="back">←</button><button id="close"></button><button id="forward">→</button></footer></dialog>
+<script>
+'use strict';
+const token='__PACKAGE__', total=__COUNT__, size=36;
+const el=id=>document.getElementById(id), grid=document.querySelector('main'), viewer=document.querySelector('dialog');
+let zh=navigator.language.startsWith('zh'), page=0, focus=1, reference=0, dirty=false;
+const choices=new Map();
+function t(en,cn){return zh?cn:en}
+function path(n){return 'previews/'+n+'.jpg'}
+function number(n){return '#'+String(n).padStart(3,'0')}
+function update(){
+ const rows=[...choices.values()];
+ el('count').textContent=total+'  ·  ♥ '+rows.filter(e=>e.mark===1).length+'  ·  × '+rows.filter(e=>e.mark===2).length;
+}
+function show(n){
+ el('pin').disabled=total<2;
+ el('pin').textContent=reference?t('Unpin ','取消固定 ')+number(reference):t('Pin to compare','固定对比');
+ el('pin').setAttribute('aria-pressed',String(reference!==0));
+ el('reference').hidden=!reference;
+ if(reference){el('reference').src=path(reference);el('reference').alt=number(reference)}
+ focus=n;el('large').src=path(n);el('large').alt=number(n);
+ el('close').textContent=number(n)+' · '+t('Close','关闭');el('back').disabled=n===1;el('forward').disabled=n===total;
+ if(!viewer.open)viewer.showModal();
+}
+function draw(){
+ document.documentElement.lang=zh?'zh-Hans':'en';
+ el('title').textContent=t('Photo review','选片');el('language').textContent=zh?'English':'中文';
+ el('save').textContent=t('Download selections','下载选片结果');
+ el('tip').textContent=t('Open a preview to enlarge it. Select again to clear. Before closing, download the JSON file and send it back to the photographer.','点按预览可放大，再次点按标记可取消。关闭前请下载 JSON 选片结果并发回给摄影师。');
+ el('prev').disabled=page===0;el('next').disabled=(page+1)*size>=total;
+ el('pages').textContent=(page+1)+' / '+Math.ceil(total/size);grid.replaceChildren();
+ for(let n=page*size+1;n<=Math.min(total,(page+1)*size);n++){
+  const row=choices.get(n)||{number:n,mark:0,note:''};
+  const card=document.createElement('article');
+  card.innerHTML='<button class="zoom"><img loading="lazy"></button><nav><strong></strong><button class="pick"></button><button class="reject"></button></nav><textarea rows="2" maxlength="1000"></textarea>';
+  const q=s=>card.querySelector(s),pick=q('.pick'),reject=q('.reject'),note=q('textarea');
+  q('img').src='thumbnails/'+n+'.jpg';q('img').alt=number(n);q('.zoom').onclick=()=>show(n);q('strong').textContent=number(n);
+  pick.textContent='♥ '+t('Pick','收藏');reject.textContent='× '+t('Reject','淘汰');
+  note.placeholder=t('Add a note…','添加备注…');note.value=row.note;
+  function state(){pick.setAttribute('aria-pressed',row.mark===1);reject.setAttribute('aria-pressed',row.mark===2)}
+  function edit(mark){
+   if(mark)row.mark=mark===row.mark?0:mark;
+   row.note=note.value;dirty=true;
+   if(row.mark||row.note.trim())choices.set(n,row);else choices.delete(n);
+   state();update();
+  }
+  pick.onclick=()=>edit(1);reject.onclick=()=>edit(2);note.oninput=()=>edit(0);state();grid.append(card);
+ }
+ update();
+}
+function move(step){page+=step;draw();window.scrollTo(0,0)}
+el('next').onclick=()=>move(1);el('prev').onclick=()=>move(-1);
+el('pin').onclick=()=>{
+ if(reference){reference=0;show(focus)}
+ else{reference=focus;show(focus<total?focus+1:focus-1)}
+};
+viewer.onclose=()=>{reference=0;el('reference').removeAttribute('src')};
+el('reference').onclick=el('large').onclick=el('close').onclick=()=>viewer.close();
+el('back').onclick=()=>show(focus-1);el('forward').onclick=()=>show(focus+1);
+el('language').onclick=()=>{zh=!zh;draw()};
+document.addEventListener('keydown',e=>{
+ if(!viewer.open)return;
+ if(e.key==='ArrowLeft'&&focus>1)show(focus-1);
+ if(e.key==='ArrowRight'&&focus<total)show(focus+1);
+});
+el('save').onclick=()=>{
+ const file=new Blob([JSON.stringify({schema:'trove-review-1',package:token,choices:[...choices.values()]})],{type:'application/json'});
+ if(file.size>16777216){alert(t('Shorten your notes to keep this file below 16 MB.','请精简备注，将文件控制在 16 MB 以内。'));return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download='review-'+token+'.json';
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);dirty=false;
+};
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+draw();
+</script></body></html>

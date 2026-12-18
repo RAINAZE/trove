@@ -8,20 +8,18 @@
 
 # Trove
 
-**Built for Apple Silicon & Intel Macs. Made for every file you create.**
+**Organize, review and deliver your work from one Mac library.**
 
-Native macOS digital asset management written in Swift, Metal, and Rust.  
-No Electron. No Python runtime. Fast past 500,000 assets at 120 Hz.
+Trove is a native macOS app built with Swift, Metal and Rust. Keep originals in existing folders or manage them in the [open `.trovelib` format](docs/specs/trovelib-format-v1.md).
 
 **English** · [简体中文](README.zh-CN.md)
 
 [![Release](https://img.shields.io/github/v/release/RAINAZE/trove?include_prereleases&style=flat-square&color=10B981)](https://github.com/RAINAZE/trove/releases/latest)
-[![macOS 15+ Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-111827?style=flat-square&logo=apple)](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-arm64.dmg)
-[![macOS 13+ Intel x86_64](https://img.shields.io/badge/macOS-13%2B%20Intel%20x86__64-374151?style=flat-square&logo=apple)](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-x86_64.dmg)
-[![Bundle Size](https://img.shields.io/badge/App%20Size-~32%20MiB%20arm64%20%C2%B7%20~41%20MiB%20x86__64-1F2937?style=flat-square)](#fast-by-construction)
+[![macOS 15+ Apple Silicon](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-111827?style=flat-square&logo=apple)](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-arm64.dmg)
+[![macOS 13+ Intel x86_64](https://img.shields.io/badge/macOS-13%2B%20Intel%20x86__64-374151?style=flat-square&logo=apple)](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-x86_64.dmg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563EB?style=flat-square)](LICENSE)
 
-[**Download Apple Silicon (v0.9.5)**](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-arm64.dmg) · [**Download Intel x86_64 (v0.9.5)**](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-x86_64.dmg) · [Release Notes](https://github.com/RAINAZE/trove/releases/tag/v0.9.5) · [60 fps Showcase Reel](https://github.com/RAINAZE/trove/releases/download/v0.9.0/Trove-0.9.0-Showcase-60fps.mp4)
+[**Download Apple Silicon (v1.0.0)**](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-arm64.dmg) · [**Download Intel x86_64 (v1.0.0)**](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-x86_64.dmg) · [Release Notes](https://github.com/RAINAZE/trove/releases/tag/v1.0.0) · [60 fps Showcase Reel](https://github.com/RAINAZE/trove/releases/download/v0.9.0/Trove-0.9.0-Showcase-60fps.mp4)
 
 <br />
 
@@ -84,35 +82,23 @@ Live Metal and GLSL shaders, cinema video with MKV/WebM hardware decode, and 5-m
 
 ---
 
-## Why Trove
+## Working with Trove 1.0
 
-### Fast by construction.
+### From a contact sheet to a delivery
 
-Trove ships as a self-contained native app linking only Apple system frameworks and system `libsqlite3` — `~32 MiB` on Apple Silicon and `~41 MiB` on Intel x86_64, bundled `trove` CLI included. On Apple Silicon, its Display P3 Metal canvas runs paged **ASTC 8×8 L0** texture pools. On Intel and AMD Macs, it switches automatically to a **pure-Swift BC7 Mode 6 L0 (`TLB4`)** Metal engine with `.managed` GPU sync and Tier-1 instanced walls.
+- **Organize a batch.** Pin a group in the inbox while you rate and file it. Switch to Review without losing your selection or scroll position.
+- **Make independent picks.** The same frame can be a pick for one brief and a reject for another. Apply the decisions to the library when you choose.
+- **Collect feedback offline.** Export a proofing page and import the returned feedback as a separate review. Deliver only changed or failed items while keeping the original numbers.
 
-Scrolling, zooming, and filtering stay responsive at 120 Hz past 500,000 assets. V4 `f64` layout, 16-bit HDR tiled pyramids, MKV/WebM VideoToolbox decoding, and 4-modality side-by-side compare — dual LUT, audio A-B with Camelot harmonic matching, dual font pairing, and synchronized dual 3D orbit — all run directly on GPU.
+### Find the right frame and keep your originals
 
-### Your files stay yours.
+- Check suggested face matches in People and combine keyword and semantic search. Resume interrupted indexing and keep the existing index available during a rebuild.
+- In-place folders use display names and hide items in the index by default. Managed libraries use SQLite schema v4 and back up older catalogs outside the library before upgrading. You can also connect Apple Photos or an Eagle library.
+- The Metal canvas supports Display P3 and HDR. Compare LUTs, fonts, audio or 3D models side by side. Scrolling and toggling the inspector can still drop frames in large libraries. See the [benchmark results](docs/benchmark.md).
 
-Choose the storage model that fits each project without locking yourself in:
+### Connect your tools
 
-- **`.trovelib` Managed Library** — Built on SQLite Schema v3 with transactional Undo and Redo, **APFS copy-on-write version chains** (auto-snapshotting external edits), **O(1) CAS SHA-256** deduplication and bit-rot checks, **pure-Rust C2PA Content Credentials** parsing, and automatic grouping for RAW + JPG + XMP, Live Photos, PBR sets, and font families.
-- **In-Place Folders** — Mount any folder on disk without writing a single private file inside it. Sync-conflict scanning stays strictly inside external `STATE_DIR`, renaming changes catalog aliases by default, and deleting uses `FileManager.trashItem` only without ever falling back to `unlink`.
-- **Apple Photos Zero-Copy Sync** — Sync incrementally via `PHPersistentChangeToken` and virtual `apple-photos://` paths without duplicating originals on disk or triggering iCloud download storms.
-- **Eagle `.library` Compatibility** — Read and write existing Eagle libraries directly, with automatic lock detection when Eagle is open on the same library.
-
-Move a `.trovelib` into iCloud Drive for native Mac-to-Mac sync with `SF_DATALESS` guards and conflict merge, or deliver 16-bit HDR, 10-bit HEIC, AVIF, and animated HEICS/APNG through Export 2.0.
-
-### Private by default.
-
-- **Privacy Vault & CoreSpotlight** — Protect private folders with Touch ID or your Mac password (`⌘⇧L`). Locked content stays invisible across search, Quick Jump, deep links, duplicate detection, browser capture, CoreSpotlight, and MCP. Press `⌘⇧H` to veil every window at once.
-- **On-Device Intelligence & VLM Copilot** — SigLIP 2 semantic search, video keyframes, and AuraFace embeddings live in a pure-Rust partitioned `mmap` `VecIndex`, powering multi-asset **Visual Recipe Radar** (`w₁·A + w₂·B − w₃·C`) and **4 deterministic local VLM copilots** (natural-language filtering across 82 attributes, alias-safe semantic batch rename, moodboard art-direction briefs, and long-media summaries) via local Ollama, LM Studio, or `mlx-vlm` on `127.0.0.1`.
-
-### Built to fit your workflow.
-
-- **Unified MCP 2.5** — Run `Trove.app --mcp` or standalone `trove-mcp` over stdio or Streamable HTTP (`Mcp-Session-Id`). Exposes **23 read-only** and **68 full tools** with `--toolset core|curate|full` token budgets, bidirectional `roots/list` + `--allow-root` delivery, 4×4 contact sheets, multi-library switching, and strict `NO_MCP` isolation.
-- **Bundled CLI, Raycast, `NSServices` & Local HTTP** — Single-bundle `trove` CLI ships **14 subcommands** with `--json` output alongside an official **Raycast extension** ([integrations/raycast](integrations/raycast/)), **4 macOS `NSServices`**, 8 `trove://` deep links, zero-Sparkle signed Appcast v2 updates, and a 76-route `trove-server` bound strictly to `127.0.0.1`.
-- **Browser Clipper v4** — Bundled Chromium Manifest V3 extension unpacks directly from Settings, supporting **21 design and media site adapters**, full-page scroll capture, MSE video frame capture, Reader Clean Markdown, and high-fidelity offline web archives. See [extension/README.md](extension/README.md).
+Use the bundled `trove` CLI, [Raycast](integrations/raycast/) and the [Chromium clipper v5](extension/README.md). MCP 3.0 supports `propose_only` so you can inspect proposed changes before they run. See the [reference](docs/reference.md).
 
 ---
 
@@ -122,31 +108,27 @@ Move a `.trovelib` into iCloud Drive for native Mac-to-Mac sync with `SF_DATALES
 
 | Platform | macOS Requirement | Release Package | Update Channel | Metal L0 & GPU Path | Local AI & Speech |
 | --- | --- | --- | --- | --- | --- |
-| **Apple Silicon (`arm64`)** | macOS 15.0+ (Sequoia and later) | [`Trove-0.9.5-arm64.dmg`](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-arm64.dmg) | `appcast.json` | ASTC 8×8 L0 (`TL04`), unified `.shared` textures, Tier-2 bindless canvas | CoreML ANE, Apple on-device Speech, Ollama / LM Studio / `mlx-vlm` |
-| **Intel (`x86_64`, 2017–2020 Macs)** | macOS 13.0+ (Ventura and later) | [`Trove-0.9.5-x86_64.dmg`](https://github.com/RAINAZE/trove/releases/download/v0.9.5/Trove-0.9.5-x86_64.dmg) | `appcast-x86_64.json` | Pure-Swift BC7 Mode 6 L0 (`TLB4`), `.managed` GPU sync, Tier-1 instanced wall | CoreML `.all` (AMD dGPU / CPU), Ollama / LM Studio *(Apple Speech & `mlx-vlm` require Apple Silicon)* |
+| **Apple Silicon (`arm64`)** | macOS 15.0+ (Sequoia and later) | [`Trove-1.0.0-arm64.dmg`](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-arm64.dmg) | `appcast.json` | ASTC 8×8 L0 (`TL04`), unified `.shared` textures, Tier-2 bindless canvas | CoreML ANE, Apple on-device Speech, Ollama / LM Studio / `mlx-vlm` |
+| **Intel (`x86_64`, 2017–2020 Macs)** | macOS 13.0+ (Ventura and later) | [`Trove-1.0.0-x86_64.dmg`](https://github.com/RAINAZE/trove/releases/download/v1.0.0/Trove-1.0.0-x86_64.dmg) | `appcast-x86_64.json` | Pure-Swift BC7 Mode 6 L0 (`TLB4`), `.managed` GPU sync, Tier-1 instanced wall | CoreML `.all` (AMD dGPU / CPU), Ollama / LM Studio *(Apple Speech & `mlx-vlm` require Apple Silicon)* |
 
 ### Download DMG
 
-1. Download the DMG for your Mac from [Releases (`v0.9.5`)](https://github.com/RAINAZE/trove/releases/tag/v0.9.5): `Trove-0.9.5-arm64.dmg` (Apple Silicon, macOS 15+) or `Trove-0.9.5-x86_64.dmg` (Intel x86_64, macOS 13+).
+1. Download the DMG for your Mac from [Releases (`v1.0.0`)](https://github.com/RAINAZE/trove/releases/tag/v1.0.0): `Trove-1.0.0-arm64.dmg` (Apple Silicon, macOS 15+) or `Trove-1.0.0-x86_64.dmg` (Intel x86_64, macOS 13+).
 2. Open the DMG and drag `Trove.app` into **Applications**.
-3. Community builds are ad-hoc signed and not yet Apple-notarized. If Gatekeeper blocks the first launch, run once in Terminal:
-
-```bash
-xattr -dr com.apple.quarantine /Applications/Trove.app
-```
+3. Community builds use ad-hoc signing and have no Apple notarization. Check the SHA-256 digest on the release page before opening the app.
 
 ### Homebrew Cask
 
 The release Cask (`tools/trove.rb`, also attached to each GitHub Release) automatically selects the right build via `on_arm` / `on_intel` and links the bundled `trove` CLI into your `PATH`:
 
 ```bash
-curl -fsSLO https://github.com/RAINAZE/trove/releases/download/v0.9.5/trove.rb
+curl -fsSLO https://github.com/RAINAZE/trove/releases/download/v1.0.0/trove.rb
 brew install --cask ./trove.rb
 ```
 
 ### Build from Source
 
-Only Xcode Command Line Tools and Rust are required. Full Xcode is not needed:
+Install Xcode Command Line Tools, Rust and Python 3.10 or later.
 
 ```bash
 git clone https://github.com/RAINAZE/trove.git
@@ -170,9 +152,9 @@ open dist/x86_64/TroveNative.app
 | --- | --- |
 | Build Apple Silicon app (`arm64`, macOS 15+) | `./tools/build_native_mac_app.sh` |
 | Build Legacy Intel app (`x86_64`, macOS 13+) | `./tools/build_native_mac_app.sh --legacy-intel` |
-| Static lint & SSoT check | `./tools/gate.sh fast` |
-| Targeted Swift, Rust, or Intel gate | `./tools/gate.sh swift` / `./tools/gate.sh rust` / `./tools/gate.sh intel` |
-| Full release verification | `./tools/gate.sh release` |
+| Check versions and translations | `python3 tools/sync_version.py --check` / `python3 tools/build_l10n.py --check` |
+| Test the Rust workspace | `cargo test --locked --manifest-path trove-rs/Cargo.toml --workspace` |
+| Test the clipper and Raycast | `node --test tools/extension.test.mjs tools/raycast.test.mjs` |
 | Build `trove` CLI & servers | `(cd trove-rs && cargo build --release --workspace)` |
 | Package community DMG (`arm64` / `x86_64`) | `./tools/release_mac_dmg.sh --adhoc --release-base-url https://github.com/RAINAZE/trove/releases` |
 
@@ -183,13 +165,13 @@ open dist/x86_64/TroveNative.app
 | Path | Description |
 | --- | --- |
 | `native/TroveMac/Sources/TroveNative/` | macOS native client in Swift and Metal (`arm64` macOS 15+ & `x86_64` macOS 13+), zero third-party dependencies |
-| `native/TroveMac/Resources/` | English and Simplified Chinese `.lproj` strings, 1:1 key parity |
+| `native/TroveMac/Resources/` | English and Simplified Chinese `Strings/*.json` translations, 1:1 key parity |
 | `native/TroveMac/Sources/CTroveFFI/` | Rust C-ABI bridge headers, synced automatically during builds |
 | `native/TroveMac/Verify/` | Verification, E2E, and 500k stress probes excluded from release builds |
 | `trove-rs/crates/` | 11-crate Rust workspace covering storage, query, ingest, CLI, MCP, HTTP, and FFI |
-| `extension/` | Chromium Manifest V3 web clipper v4 in plain ES and CSS (21 site adapters) |
+| `extension/` | Chromium Manifest V3 web clipper v5 in plain ES and CSS (21 site adapters) |
 | `integrations/raycast/` | Official 3-command Raycast extension backed by bundled `trove` CLI & `trove://` |
-| `tools/` | Build, dual-arch DMG packaging, Homebrew Cask, version sync, and tiered gate scripts |
+| `tools/` | Build, dual-arch DMG packaging, Homebrew Cask, version sync, and test scripts |
 | `docs/` | Architecture, reference, benchmark docs, and showcase media |
 | `src/` | Legacy Python / Web / Electron prototype, frozen for security fixes only |
 

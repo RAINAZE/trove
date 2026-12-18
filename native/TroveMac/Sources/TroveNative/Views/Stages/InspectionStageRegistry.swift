@@ -202,6 +202,7 @@ enum InspectionStageRegistry {
             || (context.traits.contains(.livePhoto) && !ApplePhotosURI.isApplePhotosPath(context.originalPath))
             || context.traits.contains(.vfxOverlay)
             || context.traits.contains(.logColorSpace)
+            || (ext == "ts" && context.domain == .motionVideo)
         {
             return .videoMotionStage
         }

@@ -1,0 +1,1 @@
+[{"match": "AND", "rules": [{"property": "star", "method": "gt", "value": 4}, {"property": "star", "method": "lt", "value": 2}, {"property": "width", "method": "gte", "value": 4000}, {"property": "width", "method": "lte", "value": 100}]}]

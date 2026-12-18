@@ -33,17 +33,17 @@ final class WorkspaceWindowManager: ObservableObject {
     @Published private(set) var activeAppState: AppState
     @Published private(set) var libraryManagerTargetSessionId: UUID?
 
-    private static let detachedFollowSelectionDefaultsKey = "trove.v095.detachedFollowSelection"
+    private static let detachedFollowSelectionDefaultsKey = "trove.window.detachedFollowSelection"
 
     // Decoupled Dual-Monitor Detached Stage state (never hijacks main window full-screen overlays).
     @Published private(set) var isDetachedStageOpen: Bool = false
     @Published private(set) var detachedLightboxWindowCount: Int = 0
     @Published private(set) var detachedCompareWindowCount: Int = 0
     @Published var detachedStageFollowsSelection: Bool = {
-        if UserDefaults.standard.object(forKey: "trove.v095.detachedFollowSelection") == nil {
+        if UserDefaults.standard.object(forKey: WorkspaceWindowManager.detachedFollowSelectionDefaultsKey) == nil {
             return true
         }
-        return UserDefaults.standard.bool(forKey: "trove.v095.detachedFollowSelection")
+        return UserDefaults.standard.bool(forKey: WorkspaceWindowManager.detachedFollowSelectionDefaultsKey)
     }() {
         didSet {
             if primaryAppState.shouldPersistUserPreferences {
@@ -120,7 +120,7 @@ final class WorkspaceWindowManager: ObservableObject {
         guard detachedStageFollowsSelection,
               !PrivacyVaultController.shared.isPrivacyShieldActive
         else { return }
-        if isDetachedLightboxOpen,
+        if isDetachedLightboxOpen, activeAppState.review.lightboxIDs == nil,
            let primaryIdx = activeAppState.primarySelectedIndex,
            !activeAppState.isItemHiddenInLockedVault(itemIdx: primaryIdx)
         {
@@ -131,11 +131,9 @@ final class WorkspaceWindowManager: ObservableObject {
         if isDetachedCompareOpen {
             let ordered = activeAppState.orderedSelectedIndices()
                 .filter { !activeAppState.isItemHiddenInLockedVault(itemIdx: $0) }
-            if ordered.count >= 2 {
-                let top = Array(ordered.prefix(4))
-                if _detachedCompareIndices != top {
-                    _detachedCompareIndices = top
-                }
+            if ordered.count >= 2, activeAppState.review.lightboxIDs == nil,
+               activeAppState.compareItemIndices == nil, activeAppState.surveyItemIndices == nil {
+                activeAppState.startReview(.compare, indices: ordered, detached: true)
             }
         }
     }
@@ -165,6 +163,9 @@ final class WorkspaceWindowManager: ObservableObject {
         let isApplePhotosLibrary: Bool
         let isInPlaceLibrary: Bool
         let isICloudLibrary: Bool
+        let isFileProviderCloudLibrary: Bool
+        let supportsCloudHydration: Bool
+        let supportsCloudEviction: Bool
         let isWritable: Bool
         let isInPlaceOfflineReadOnly: Bool
         let hasSyncConflict: Bool
@@ -187,6 +188,7 @@ final class WorkspaceWindowManager: ObservableObject {
         let canGoBack: Bool
         let canGoForward: Bool
         let keepMenuBarResident: Bool
+        let skipInPlaceHideConfirm: Bool
         let languagePreference: TroveLanguagePreference
         let recentLibrariesSignature: [String]
 
@@ -198,6 +200,9 @@ final class WorkspaceWindowManager: ObservableObject {
             self.isApplePhotosLibrary = state.isApplePhotosLibrary
             self.isInPlaceLibrary = state.isInPlaceLibrary
             self.isICloudLibrary = state.isICloudLibrary
+            self.isFileProviderCloudLibrary = state.isFileProviderCloudLibrary
+            self.supportsCloudHydration = state.supportsCloudHydration
+            self.supportsCloudEviction = state.supportsCloudEviction
             self.isWritable = state.isWritable
             self.isInPlaceOfflineReadOnly = state.isInPlaceOfflineReadOnly
             self.hasSyncConflict = state.hasSyncConflict
@@ -213,13 +218,14 @@ final class WorkspaceWindowManager: ObservableObject {
             self.hasLightbox = state.lightboxItemIdx != nil
             self.hasCompare = state.compareItemIndices != nil
             self.hasSurvey = state.surveyItemIndices != nil
-            self.isNonWallScope = state.scope.isNonWallScope
+            self.isNonWallScope = state.scope.isNonWallScope || state.isFaceGrid
             self.isTrashScope = (state.scope == .trash)
             self.hasMatches = state.matchedTotal > 0
             self.hasDeleted = state.deletedCount > 0
             self.canGoBack = state.canGoBack
             self.canGoForward = state.canGoForward
             self.keepMenuBarResident = state.keepMenuBarResident
+            self.skipInPlaceHideConfirm = state.skipInPlaceHideConfirm
             self.languagePreference = state.languagePreference
             self.recentLibrariesSignature = state.recentLibraries.map {
                 "\($0.path)|\($0.name)|\($0.resolvedKind.rawValue)|\($0.pinned ? 1 : 0)|\($0.isApplePhotos ? 1 : 0)"
@@ -233,6 +239,7 @@ final class WorkspaceWindowManager: ObservableObject {
     private var pendingSecondaryWindowIds: Set<UUID> = []
     private var windowBoxes: [UUID: WeakWindowBox] = [:]
     private var pendingInitialLibraryBySession: [UUID: String] = [:]
+    private var pendingInitialScopeBySession: [UUID: SidebarScope] = [:]
     private var restoredSessionAliases: [UUID: UUID] = [:]
     private var lazySessionsStorage: [UUID: AppState] = [:]
     /// Secondary sessions whose window closed while long-running background tasks were still active.
@@ -241,6 +248,8 @@ final class WorkspaceWindowManager: ObservableObject {
     private var detachedDrainCancellable: AnyCancellable?
     private var activeStateForwardCancellable: AnyCancellable?
     private var activeSelectionForwardCancellable: AnyCancellable?
+    private var activeCloudSyncForwardCancellable: AnyCancellable?
+    private var activeToastHudForwardCancellable: AnyCancellable?
     private var activePrimaryFollowCancellable: AnyCancellable?
     private var lastCommandMenuSnapshot: CommandMenuSnapshot?
     private var commandMenuSyncScheduled: Bool = false
@@ -322,6 +331,30 @@ final class WorkspaceWindowManager: ObservableObject {
         }
     }
 
+    func setSkipInPlaceHideConfirm(_ skip: Bool, originatingSession: AppState? = nil) {
+        var anyChanged = false
+        let activeChanged = (activeAppState.skipInPlaceHideConfirm != skip)
+        if let originatingSession, originatingSession.skipInPlaceHideConfirm != skip {
+            originatingSession.skipInPlaceHideConfirm = skip
+            anyChanged = true
+        }
+        if primaryAppState.skipInPlaceHideConfirm != skip {
+            primaryAppState.skipInPlaceHideConfirm = skip
+            anyChanged = true
+        }
+        for st in sessions.values where st.skipInPlaceHideConfirm != skip {
+            st.skipInPlaceHideConfirm = skip
+            anyChanged = true
+        }
+        for st in lazySessionsStorage.values where st.skipInPlaceHideConfirm != skip {
+            st.skipInPlaceHideConfirm = skip
+            anyChanged = true
+        }
+        if anyChanged && !activeChanged {
+            objectWillChange.send()
+        }
+    }
+
     private func syncKeepMenuBarResidentToSecondarySessions(_ enabled: Bool) {
         for st in sessions.values where st !== primaryAppState {
             if st.keepMenuBarResident != enabled {
@@ -394,6 +427,7 @@ final class WorkspaceWindowManager: ObservableObject {
         }
         let created = AppState(windowSessionId: sessionId, isPrimaryWindowSession: false)
         created.keepMenuBarResident = primaryAppState.keepMenuBarResident
+        created.skipInPlaceHideConfirm = primaryAppState.skipInPlaceHideConfirm
         if created.recentLibraries != activeAppState.recentLibraries {
             created.recentLibraries = activeAppState.recentLibraries
         }
@@ -415,10 +449,14 @@ final class WorkspaceWindowManager: ObservableObject {
 
     /// Allocates a new independent `AppState` window session without opening port 8770 on it.
     @discardableResult
-    func createSession(initialLibraryPath: String? = nil) -> (id: UUID, appState: AppState) {
+    func createSession(
+        initialLibraryPath: String? = nil,
+        initialScope: SidebarScope? = nil
+    ) -> (id: UUID, appState: AppState) {
         let newId = UUID()
         let state = AppState(windowSessionId: newId, isPrimaryWindowSession: false)
         state.keepMenuBarResident = primaryAppState.keepMenuBarResident
+        state.skipInPlaceHideConfirm = primaryAppState.skipInPlaceHideConfirm
         if state.recentLibraries != activeAppState.recentLibraries {
             state.recentLibraries = activeAppState.recentLibraries
         }
@@ -429,13 +467,16 @@ final class WorkspaceWindowManager: ObservableObject {
         if let path = initialLibraryPath, !path.isEmpty {
             pendingInitialLibraryBySession[newId] = path
         }
+        if let initialScope {
+            pendingInitialScopeBySession[newId] = initialScope
+        }
         return (newId, state)
     }
 
     /// Opens a new interactive window (duplicate view of `libraryPath` or welcome view if nil).
     @discardableResult
-    func openNewWindow(libraryPath: String? = nil) -> UUID {
-        let (newId, state) = createSession(initialLibraryPath: libraryPath)
+    func openNewWindow(libraryPath: String? = nil, initialScope: SidebarScope? = nil) -> UUID {
+        let (newId, state) = createSession(initialLibraryPath: libraryPath, initialScope: initialScope)
         if let openWindowInvoker {
             openWindowInvoker(newId)
         } else {
@@ -586,13 +627,19 @@ final class WorkspaceWindowManager: ObservableObject {
     /// Called when a session's `ContentView` appears; opens any queued initial library path.
     func consumePendingInitialLibraryIfNeeded(for sessionId: UUID) {
         let resolvedId = resolvedSessionId(for: sessionId)
+        let pendingScope = pendingInitialScopeBySession.removeValue(forKey: resolvedId)
+            ?? pendingInitialScopeBySession.removeValue(forKey: sessionId)
         guard let pending = pendingInitialLibraryBySession.removeValue(forKey: resolvedId)
                 ?? pendingInitialLibraryBySession.removeValue(forKey: sessionId),
               let st = sessions[resolvedId] ?? lazySessionsStorage[resolvedId],
               st.libHandle == nil,
               !st.isLoadingLibrary
         else { return }
-        st.openLibrary(path: pending)
+        st.openLibrary(path: pending) { opened in
+            if opened, let targetScope = pendingScope {
+                st.setScope(targetScope, pushHistory: false)
+            }
+        }
     }
 
     /// Returns the attached live `NSWindow` for a given session ID, if still alive.
@@ -700,6 +747,9 @@ final class WorkspaceWindowManager: ObservableObject {
     /// Seeds the detached Lightbox stage from the current selection/lightbox WITHOUT blocking the main canvas.
     func prepareDetachedLightbox(for appState: AppState) {
         let targetIdx = appState.lightboxItemIdx ?? appState.primarySelectedIndex
+        if appState.lightboxItemIdx == nil, appState.selectedItemIndices.count > 1 {
+            appState.review.lightboxIDs = appState.selectedItemIds()
+        }
         isExplicitDetachedStageWrite = true
         detachedLightboxItemIdx = targetIdx
         isExplicitDetachedStageWrite = false
@@ -714,19 +764,11 @@ final class WorkspaceWindowManager: ObservableObject {
         defer { isExplicitDetachedStageWrite = false }
         if let existing = appState.compareItemIndices, !existing.isEmpty {
             detachedCompareIndices = existing
+            appState.review.detached = true
             appState.compareItemIndices = nil
             return
         }
-        let ordered = appState.orderedSelectedIndices()
-        if ordered.count >= 2 {
-            detachedCompareIndices = Array(ordered.prefix(4))
-        } else if let p = appState.primarySelectedIndex {
-            var list = [p]
-            if let nxt = appState.neighborItemIndices(around: p).first {
-                list.append(nxt)
-            }
-            detachedCompareIndices = list
-        }
+        appState.startReview(.compare, detached: true)
     }
 
     // MARK: - Single-Instance Library Manager Window
@@ -998,6 +1040,8 @@ final class WorkspaceWindowManager: ObservableObject {
         let resolvedId = resolvedSessionId(for: sessionId)
         windowBoxes.removeValue(forKey: resolvedId)
         pendingInitialLibraryBySession.removeValue(forKey: resolvedId)
+        pendingInitialScopeBySession.removeValue(forKey: resolvedId)
+        pendingInitialScopeBySession.removeValue(forKey: sessionId)
         pendingSecondaryWindowIds.remove(sessionId)
         pendingSecondaryWindowIds.remove(resolvedId)
         restoredSessionAliases = restoredSessionAliases.filter { $0.key != sessionId && $0.value != resolvedId }
@@ -1023,9 +1067,9 @@ final class WorkspaceWindowManager: ObservableObject {
         if remainingIds.isEmpty && (keepMenuBarResident || keepForBackgroundTasks) {
             // Preserve `libHandle`, `ingestManager`, and all active background jobs (AI indexing,
             // import, migration, library creation/mount, export) when closing the last window.
-            // Use asynchronous checkpoint when tasks are running so we never deadlock `writeQueue`.
+            // Always use asynchronous checkpoint on ordinary window close so `@MainActor` never blocks on `writeQueue.sync`.
             closingState.shutdownSession(
-                synchronousCheckpoint: !keepForBackgroundTasks,
+                synchronousCheckpoint: false,
                 keepIngestAlive: true
             )
             return
@@ -1040,7 +1084,7 @@ final class WorkspaceWindowManager: ObservableObject {
             detachedBackgroundSessions[resolvedId] = closingState
             ensureDetachedSessionDrainObserver()
         } else {
-            closingState.shutdownSession(synchronousCheckpoint: true, keepIngestAlive: false)
+            closingState.shutdownSession(synchronousCheckpoint: false, keepIngestAlive: false)
         }
 
         if !remainingIds.isEmpty {
@@ -1279,6 +1323,8 @@ final class WorkspaceWindowManager: ObservableObject {
     private func bindActiveStateForwarding(to state: AppState) {
         activeStateForwardCancellable?.cancel()
         activeSelectionForwardCancellable?.cancel()
+        activeCloudSyncForwardCancellable?.cancel()
+        activeToastHudForwardCancellable?.cancel()
         activePrimaryFollowCancellable?.cancel()
         lastCommandMenuSnapshot = CommandMenuSnapshot(from: state)
         activeStateForwardCancellable = state.objectWillChange
@@ -1289,12 +1335,20 @@ final class WorkspaceWindowManager: ObservableObject {
             .sink { [weak self] _ in
                 self?.scheduleCommandMenuSnapshotCheck()
             }
+        activeCloudSyncForwardCancellable = state.cloudSync.objectWillChange
+            .sink { [weak self] _ in
+                self?.scheduleCommandMenuSnapshotCheck()
+            }
+        activeToastHudForwardCancellable = state.toastHud.objectWillChange
+            .sink { [weak self] _ in
+                self?.scheduleCommandMenuSnapshotCheck()
+            }
         activePrimaryFollowCancellable = state.selectionState.$primarySelectedIndex
             .removeDuplicates()
             .sink { [weak self] nextPrimary in
                 guard let self,
                       self.detachedStageFollowsSelection,
-                      self.isDetachedLightboxOpen,
+                      self.isDetachedLightboxOpen, self.activeAppState.review.lightboxIDs == nil,
                       !PrivacyVaultController.shared.isPrivacyShieldActive,
                       let nextPrimary,
                       !self.activeAppState.isItemHiddenInLockedVault(itemIdx: nextPrimary)
@@ -1391,8 +1445,8 @@ struct WindowSessionLifecycleBridge: NSViewRepresentable {
             detach()
             observedWindow = win
             self.sessionId = sessionId
-            DispatchQueue.main.async { [weak win] in
-                guard let win else { return }
+            DispatchQueue.main.async { [weak self, weak win] in
+                guard let win, self?.observedWindow === win, self?.sessionId == sessionId else { return }
                 WorkspaceWindowManager.shared.attachWindow(win, for: sessionId)
             }
 
@@ -1415,18 +1469,15 @@ struct WindowSessionLifecycleBridge: NSViewRepresentable {
                     WorkspaceWindowManager.shared.noteWindowActivated(sessionId: sessionId, window: win)
                 }
             }
-            let willClose = nc.addObserver(
-                forName: NSWindow.willCloseNotification,
-                object: win,
-                queue: .main
-            ) { _ in
-                MainActor.assumeIsolated {
-                    WorkspaceWindowManager.shared.closeSession(sessionId)
-                }
-            }
             tokenLock.withLock {
-                tokens = [becomeKey, becomeMain, willClose]
+                tokens = [becomeKey, becomeMain]
             }
+        }
+
+        func windowWillClose() {
+            guard let sessionId else { return }
+            detach()
+            WorkspaceWindowManager.shared.closeSession(sessionId)
         }
 
         func detach() {
@@ -1456,39 +1507,36 @@ struct WindowSessionLifecycleBridge: NSViewRepresentable {
         }
     }
 
-    private final class AttachView: NSView {
-        var onWindowChanged: ((NSWindow?) -> Void)?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            onWindowChanged?(window)
-        }
-    }
-
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let v = AttachView()
-        let sid = appState.windowSessionId
-        v.onWindowChanged = { win in
-            if let win {
-                context.coordinator.attach(to: win, sessionId: sid)
-            } else {
-                context.coordinator.detach()
-            }
+    func makeNSView(context: Context) -> TroveSafeWindowObserverView {
+        let v = TroveSafeWindowObserverView(frame: .zero)
+        v.onWindowWillClose = { [weak coordinator = context.coordinator] in
+            coordinator?.windowWillClose()
         }
         return v
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if let win = nsView.window {
-            context.coordinator.attach(to: win, sessionId: appState.windowSessionId)
+    func updateNSView(_ nsView: TroveSafeWindowObserverView, context: Context) {
+        let sid = appState.windowSessionId
+        nsView.onWindowChanged = { [weak coordinator = context.coordinator] win in
+            if let win {
+                coordinator?.attach(to: win, sessionId: sid)
+            } else {
+                coordinator?.detach()
+            }
+        }
+        if let win = nsView.liveWindow {
+            context.coordinator.attach(to: win, sessionId: sid)
+        } else {
+            context.coordinator.detach()
         }
     }
 
-    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+    static func dismantleNSView(_ nsView: TroveSafeWindowObserverView, coordinator: Coordinator) {
+        nsView.teardownObserver()
         coordinator.detach()
     }
 }

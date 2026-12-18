@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Trove Terminology">
+    <suite name="Standard Suite" code="????" description="Common classes and commands for Trove automation.">
+        <class name="application" code="capp" description="The Trove application.">
+            <cocoa class="NSApplication"/>
+            <element type="asset" access="r" description="Visible non-private assets in the active library.">
+                <cocoa key="troveScriptableAssets"/>
+            </element>
+            <property name="name" code="pnam" type="text" access="r" description="The name of the application."/>
+            <property name="frontmost" code="pisf" type="boolean" access="r" description="Is this the frontmost (active) application?">
+                <cocoa key="isActive"/>
+            </property>
+            <property name="version" code="vers" type="text" access="r" description="The version of the application."/>
+            <property name="active library name" code="TrLN" type="text" access="r" description="Display name of the active Trove library.">
+                <cocoa key="troveActiveLibraryName"/>
+            </property>
+            <property name="active library path" code="TrLP" type="text" access="r" description="Filesystem path of the active Trove library.">
+                <cocoa key="troveActiveLibraryPath"/>
+            </property>
+            <property name="active library id" code="TrLI" type="text" access="r" description="Immutable identifier of the active Trove library.">
+                <cocoa key="troveActiveLibraryId"/>
+            </property>
+            <property name="asset count" code="TrAC" type="integer" access="r" description="Count of visible non-private assets in the active library.">
+                <cocoa key="troveVisibleAssetCount"/>
+            </property>
+            <property name="selected asset ids" code="TrSI" access="r" description="Identifiers of currently selected non-private assets.">
+                <type type="text" list="yes"/>
+                <cocoa key="troveSelectedAssetIds"/>
+            </property>
+            <property name="selected canonical uris" code="TrSU" access="r" description="Canonical Trove URIs of currently selected non-private assets.">
+                <type type="text" list="yes"/>
+                <cocoa key="troveSelectedCanonicalURIs"/>
+            </property>
+            <property name="privacy shield active" code="TrPS" type="boolean" access="r" description="Whether the Privacy Shield is currently active.">
+                <cocoa key="troveIsPrivacyShieldActive"/>
+            </property>
+        </class>
+    </suite>
+
+    <suite name="Trove Suite" code="TrvS" description="Safe read-only queries, canonical URI navigation, and controlled ingest commands for Trove. Private Vault and NO_MCP assets are strictly excluded.">
+        <class name="asset" code="TrAs" plural="assets" description="A read-only snapshot of a non-private asset in Trove.">
+            <cocoa class="TroveScriptableAsset"/>
+            <property name="id" code="ID  " type="text" access="r" description="The unique identifier of the asset.">
+                <cocoa key="assetId"/>
+            </property>
+            <property name="name" code="pnam" type="text" access="r" description="The display name of the asset.">
+                <cocoa key="name"/>
+            </property>
+            <property name="extension name" code="TrEx" type="text" access="r" description="Lowercase file extension of the asset.">
+                <cocoa key="ext"/>
+            </property>
+            <property name="canonical uri" code="TrCU" type="text" access="r" description="Permanent Canonical URI (trove://a/&lt;lib&gt;/&lt;id&gt;?sha256=...).">
+                <cocoa key="canonicalURI"/>
+            </property>
+            <property name="file path" code="TrFP" type="text" access="r" description="Local filesystem path when materialized on disk.">
+                <cocoa key="filePath"/>
+            </property>
+            <property name="tags" code="TrTg" access="r" description="Tag names attached to the asset.">
+                <type type="text" list="yes"/>
+                <cocoa key="tags"/>
+            </property>
+            <property name="rating" code="TrRt" type="integer" access="r" description="Star rating (0 to 5).">
+                <cocoa key="rating"/>
+            </property>
+            <property name="annotation" code="TrAn" type="text" access="r" description="User annotation text.">
+                <cocoa key="annotation"/>
+            </property>
+            <property name="source url" code="TrUr" type="text" access="r" description="Original web source URL, if any.">
+                <cocoa key="sourceURL"/>
+            </property>
+            <property name="sha256" code="TrSh" type="text" access="r" description="Content SHA-256 hex digest, if computed.">
+                <cocoa key="sha256Hex"/>
+            </property>
+            <property name="width" code="TrWd" type="integer" access="r" description="Pixel width of the asset, if applicable.">
+                <cocoa key="width"/>
+            </property>
+            <property name="height" code="TrHt" type="integer" access="r" description="Pixel height of the asset, if applicable.">
+                <cocoa key="height"/>
+            </property>
+        </class>
+
+        <command name="search assets" code="TrvSSrch" description="Search visible non-private assets in the active Trove library using keywords or DSL.">
+            <cocoa class="TroveSearchAssetsScriptCommand"/>
+            <direct-parameter type="text" optional="yes" description="Search query or DSL expression. Empty returns recent assets."/>
+            <parameter name="limit" code="TrLm" type="integer" optional="yes" description="Maximum number of assets to return (1 to 200, default 50).">
+                <cocoa key="limit"/>
+            </parameter>
+            <parameter name="tagged" code="TrTg" type="text" optional="yes" description="Filter by a single tag name.">
+                <cocoa key="tag"/>
+            </parameter>
+            <parameter name="extension name" code="TrEx" type="text" optional="yes" description="Filter by lowercase file extension.">
+                <cocoa key="ext"/>
+            </parameter>
+            <result description="Matching visible assets (Private Vault and NO_MCP assets strictly excluded).">
+                <type type="asset" list="yes"/>
+            </result>
+        </command>
+
+        <command name="query assets json" code="TrvSQryJ" description="Search visible non-private assets and return a structured JSON envelope (schemaVersion 1).">
+            <cocoa class="TroveQueryAssetsJSONScriptCommand"/>
+            <direct-parameter type="text" optional="yes" description="Search query or DSL expression."/>
+            <parameter name="limit" code="TrLm" type="integer" optional="yes" description="Maximum number of items (1 to 200, default 50).">
+                <cocoa key="limit"/>
+            </parameter>
+            <parameter name="tagged" code="TrTg" type="text" optional="yes" description="Filter by a single tag name.">
+                <cocoa key="tag"/>
+            </parameter>
+            <parameter name="extension name" code="TrEx" type="text" optional="yes" description="Filter by lowercase file extension.">
+                <cocoa key="ext"/>
+            </parameter>
+            <result type="text" description="JSON string containing matching non-private asset records and canonical URIs."/>
+        </command>
+
+        <command name="reveal asset" code="TrvSRvel" description="Reveal and select a non-private asset by asset ID or Canonical URI (trove://a/...).">
+            <cocoa class="TroveRevealAssetScriptCommand"/>
+            <direct-parameter type="text" description="Asset ID or Canonical URI."/>
+            <parameter name="opening lightbox" code="TrLb" type="boolean" optional="yes" description="Whether to open the Lightbox viewer (default true).">
+                <cocoa key="openLightbox"/>
+            </parameter>
+            <result type="boolean" description="True if the asset was revealed; false if hidden, blocked, or not found."/>
+        </command>
+
+        <command name="canonical uri" code="TrvSCUri" description="Build the Canonical URI (trove://a/&lt;lib&gt;/&lt;id&gt;?sha256=...) for an asset ID or the active selection.">
+            <cocoa class="TroveCanonicalURIScriptCommand"/>
+            <direct-parameter type="text" optional="yes" description="Optional asset ID. Omit to use the primary selected non-private asset."/>
+            <result type="text" description="Canonical URI string, or empty string if unavailable or private."/>
+        </command>
+
+        <command name="collect url" code="TrvSClct" description="Collect a validated http:// or https:// URL into the active writable Trove library.">
+            <cocoa class="TroveCollectURLScriptCommand"/>
+            <direct-parameter type="text" description="Remote http:// or https:// URL to collect."/>
+            <parameter name="tags" code="TrTg" optional="yes" description="Optional tag names to apply.">
+                <type type="text" list="yes"/>
+                <cocoa key="tags"/>
+            </parameter>
+            <parameter name="folder id" code="TrFd" type="text" optional="yes" description="Optional non-vault destination folder ID.">
+                <cocoa key="folderId"/>
+            </parameter>
+            <result type="boolean" description="True if the collection request was accepted."/>
+        </command>
+
+        <command name="clip text" code="TrvSClip" description="Save a text snippet, prompt, palette, or code note into the active writable Trove library.">
+            <cocoa class="TroveClipTextScriptCommand"/>
+            <direct-parameter type="text" description="Text content to clip (maximum 256 KB)."/>
+            <parameter name="titled" code="TrTt" type="text" optional="yes" description="Optional title override.">
+                <cocoa key="title"/>
+            </parameter>
+            <parameter name="tags" code="TrTg" optional="yes" description="Optional tag names to apply.">
+                <type type="text" list="yes"/>
+                <cocoa key="tags"/>
+            </parameter>
+            <parameter name="source url" code="TrSr" type="text" optional="yes" description="Optional http:// or https:// source URL.">
+                <cocoa key="sourceUrl"/>
+            </parameter>
+            <parameter name="folder id" code="TrFd" type="text" optional="yes" description="Optional non-vault destination folder ID.">
+                <cocoa key="folderId"/>
+            </parameter>
+            <result type="boolean" description="True if the clip request was accepted."/>
+        </command>
+    </suite>
+</dictionary>

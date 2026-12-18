@@ -89,6 +89,10 @@ pub struct TrovePackOptions {
     pub compress_media: bool,
     #[serde(default)]
     pub dry_run: bool,
+    /// When `true`, exclude all Private Vault folders, descendant assets, and `attachments/vault/`
+    /// (enforced by default in CLI `--privacy-safe` fail-closed mode).
+    #[serde(default)]
+    pub exclude_vault: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -645,10 +649,18 @@ fn prune_snapshot_to_subset(
         "saved_filters",
         "auto_triage_rules",
         "bundle_suppressions",
+        "sync_tombstones",
     ] {
         if sqlite_table_exists(&tx, clear_tbl)? {
             tx.execute(&format!("DELETE FROM {clear_tbl}"), [])?;
         }
+    }
+    if sqlite_table_exists(&tx, "visual_trails")? && sqlite_table_exists(&tx, "trail_steps")? {
+        tx.execute(
+            "DELETE FROM visual_trails
+             WHERE id NOT IN (SELECT DISTINCT trail_id FROM trail_steps)",
+            [],
+        )?;
     }
     if sqlite_table_exists(&tx, "workflow_kv")? {
         let mut all_kv: Vec<(String, String)> = Vec::new();
@@ -692,6 +704,56 @@ pub(crate) fn is_ephemeral_sync_lease_rel(rel: &str) -> bool {
     trimmed == "attachments/sync-leases" || trimmed.starts_with("attachments/sync-leases/")
 }
 
+/// Returns `true` for reserved Private Vault attachments under `attachments/vault/`
+/// that must never be leaked into subset or privacy-safe `.trovepack` archives.
+pub(crate) fn is_vault_attachment_rel(rel: &str) -> bool {
+    let norm = rel.replace('\\', "/");
+    let trimmed = norm.trim_start_matches('/');
+    trimmed == "attachments/vault" || trimmed.starts_with("attachments/vault/")
+}
+
+/// Read `workflow_kv(section='vault_folders', key IN ('default', 'list'))` and expand all descendant folder IDs.
+fn collect_effective_vault_folder_ids(conn: &Connection) -> HashSet<String> {
+    let mut roots: Vec<String> = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT value_json FROM workflow_kv WHERE section = 'vault_folders' AND key IN ('default', 'list')",
+    ) {
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+            for raw in rows.flatten() {
+                if let Ok(parsed) = serde_json::from_str::<Vec<String>>(&raw) {
+                    roots.extend(parsed);
+                }
+            }
+        }
+    }
+    if roots.is_empty() {
+        return HashSet::new();
+    }
+    let mut children: HashMap<String, Vec<String>> = HashMap::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT id, parent_id FROM folders") {
+        if let Ok(rows) =
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))
+        {
+            for r in rows.flatten() {
+                if let Some(pid) = r.1 {
+                    children.entry(pid).or_default().push(r.0);
+                }
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    let mut stack = roots;
+    while let Some(cur) = stack.pop() {
+        if cur.is_empty() || !out.insert(cur.clone()) {
+            continue;
+        }
+        if let Some(ch) = children.get(&cur) {
+            stack.extend(ch.iter().cloned());
+        }
+    }
+    out
+}
+
 /// Stream-pack a `.trovelib` library (or filtered subset) into a `.trovepack` archive.
 pub fn pack_trovelib_to_trovepack(
     src_trovelib: &Path,
@@ -730,9 +792,19 @@ pub fn pack_trovelib_to_trovepack(
     let library_id = store.library_id().to_string();
     let library_name = store.name().to_string();
 
-    // Resolve optional subset filter
+    // Resolve optional subset filter (and Private Vault isolation when `opts.exclude_vault`)
+    let vault_fids: HashSet<String> = if opts.exclude_vault {
+        collect_effective_vault_folder_ids(store.conn())
+    } else {
+        HashSet::new()
+    };
     let mut keep_ids: Option<HashSet<String>> = None;
     if let Some(ref fid) = opts.folder_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if vault_fids.contains(*fid) {
+            return Err(MigrationError::InvalidSource(format!(
+                "folder is protected by Private Vault: {fid}"
+            )));
+        }
         let fset = collect_folder_subtree(store.conn(), fid)?;
         let mut s = HashSet::new();
         let mut stmt = store.conn().prepare("SELECT asset_id, folder_id FROM asset_folders")?;
@@ -751,6 +823,31 @@ pub fn pack_trovelib_to_trovepack(
         keep_ids = Some(match keep_ids {
             Some(prev) => prev.intersection(&req).cloned().collect(),
             None => req,
+        });
+    }
+    if !vault_fids.is_empty() {
+        let mut vault_assets: HashSet<String> = HashSet::new();
+        let mut stmt = store.conn().prepare("SELECT asset_id, folder_id FROM asset_folders")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let aid: String = r.get(0)?;
+            let f: String = r.get(1)?;
+            if vault_fids.contains(&f) {
+                vault_assets.insert(aid);
+            }
+        }
+        let mut non_vault_ids: HashSet<String> = HashSet::new();
+        let mut astmt = store.conn().prepare("SELECT id FROM assets")?;
+        let mut arows = astmt.query([])?;
+        while let Some(r) = arows.next()? {
+            let aid: String = r.get(0)?;
+            if !vault_assets.contains(&aid) {
+                non_vault_ids.insert(aid);
+            }
+        }
+        keep_ids = Some(match keep_ids {
+            Some(prev) => prev.intersection(&non_vault_ids).cloned().collect(),
+            None => non_vault_ids,
         });
     }
     let is_subset = keep_ids.is_some();
@@ -791,7 +888,9 @@ pub fn pack_trovelib_to_trovepack(
             let thumb_rel: Option<String> = r.get(3)?;
             if let Some(tr) = thumb_rel.filter(|s| !s.is_empty()) {
                 let norm_tr = tr.replace('\\', "/");
-                if !is_ephemeral_sync_lease_rel(&norm_tr) {
+                if !is_ephemeral_sync_lease_rel(&norm_tr)
+                    && !((is_subset || opts.exclude_vault) && is_vault_attachment_rel(&norm_tr))
+                {
                     let thumb_abs = if norm_tr.starts_with(trove_store::STATE_ATTACHMENTS_PREFIX) {
                         trove_store::resolve_state_attachment_path(store.db_path(), &norm_tr)
                     } else {

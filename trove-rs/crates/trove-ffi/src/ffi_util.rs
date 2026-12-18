@@ -56,6 +56,17 @@ pub(crate) fn json_ok_str(data: Value) -> *mut c_char {
     into_c_string(json!({"status": "success", "data": data}).to_string())
 }
 
+pub(crate) fn json_refresh_err(err: impl std::fmt::Display) -> *mut c_char {
+    let message = trove_core::library::committed_refresh_message(err);
+    json_committed_err(&message)
+}
+
+pub(crate) fn json_committed_err(message: &str) -> *mut c_char {
+    let code = trove_write::response::COMMITTED_REFRESH_FAILED;
+    set_last_error(code, message, None);
+    into_c_string(trove_write::response::error_payload(code, message).to_string())
+}
+
 pub(crate) fn json_err_str(msg: &str) -> *mut c_char {
     set_last_error("error", msg, None);
     let body = serde_json::to_string(&json!({"status": "error", "message": msg}))
@@ -159,7 +170,7 @@ pub(crate) fn reconcile_inplace_two_phase(
     full_scan: bool,
     skip_if_not_inplace: bool,
     invalidate_writable: bool,
-) -> Result<Option<(ReconcileReport, u64)>, String> {
+) -> Result<Option<(ReconcileReport, u64)>, trove_core::library::ReconcileError> {
     let (db_path, root_dir, lib_name) = {
         let r = inner.read_lib();
         if skip_if_not_inplace && r.mode != LibraryMode::InPlace {
@@ -181,12 +192,15 @@ pub(crate) fn reconcile_inplace_two_phase(
             return Ok(None);
         }
         inner.mark_self_write();
-        let rep = w.commit_reconcile_inplace_plan(plan)?;
+        let rep = w.commit_reconcile_inplace_plan(plan);
         inner.mark_self_write();
         (rep, w.rev)
     };
     if invalidate_writable {
         inner.invalidate_writable_cache();
     }
-    Ok(Some((rep, rev)))
+    Ok(Some((rep?, rev)))
 }
+
+#[cfg(test)]
+mod tests;

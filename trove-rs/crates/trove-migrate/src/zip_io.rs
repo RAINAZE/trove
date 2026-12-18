@@ -185,11 +185,21 @@ pub(crate) fn read_zip_central_directory(
     let mut cd_buf = vec![0u8; cd_size as usize];
     f.read_exact(&mut cd_buf)?;
 
-    let mut entries = Vec::with_capacity(total_entries as usize);
+    let mut entries = Vec::with_capacity(
+        (total_entries as usize)
+            .min(cd_buf.len() / 46)
+            .min(max_entries)
+            .min(4096),
+    );
     let mut cur = 0usize;
     while cur + 46 <= cd_buf.len() {
         if u32_le(&cd_buf, cur) != ZIP_CD_SIG {
             break;
+        }
+        if entries.len() >= max_entries {
+            return Err(MigrationError::InvalidSource(format!(
+                "{archive_label} central directory exceeds max ZIP entries ({max_entries})"
+            )));
         }
         let ver_made_by = u16_le(&cd_buf, cur + 4);
         let flags = u16_le(&cd_buf, cur + 8);
@@ -265,6 +275,12 @@ pub(crate) fn read_zip_central_directory(
             is_symlink,
         });
         cur = next;
+    }
+    if total_entries > 0 && (entries.is_empty() || (total_entries == 0xFFFF && entries.len() < 0xFFFF)) {
+        return Err(MigrationError::InvalidSource(format!(
+            "invalid {archive_label}: central directory truncated or entry count mismatch (declared {total_entries}, parsed {})",
+            entries.len()
+        )));
     }
     Ok(entries)
 }

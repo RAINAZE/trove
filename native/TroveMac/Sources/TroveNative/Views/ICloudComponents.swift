@@ -70,11 +70,18 @@ extension CloudItemResidency {
 
 struct ICloudStatusCompactPill: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var cloudSync: CloudSyncStore
     @ViewState private var showPopover: Bool = false
+
+    init(appState: AppState) {
+        self.appState = appState
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
+    }
 
     private var shouldShow: Bool {
         appState.libHandle != nil
-            && (appState.isICloudLibrary
+            && (appState.isFileProviderCloudLibrary
+                || appState.isICloudLibrary
                 || appState.isCloudSyncedPath
                 || appState.hasSyncConflict
                 || !appState.cloudConflictVersions.isEmpty
@@ -92,7 +99,7 @@ struct ICloudStatusCompactPill: View {
         if let peer = appState.cloudSoftLeasePeer {
             return .leaseContended(peer)
         }
-        if appState.isICloudLibrary {
+        if appState.supportsCloudHydration {
             return appState.cloudSyncState
         }
         if appState.isCloudSyncedPath {
@@ -160,12 +167,20 @@ struct ICloudStatusCompactPill: View {
 struct ICloudSidebarStatusStrip: View {
     @ObservedObject var appState: AppState
     @ObservedObject var hydration: ICloudHydrationManager
+    @ObservedObject private var cloudSync: CloudSyncStore
     @ViewState private var showPopover: Bool = false
     @ViewState private var isHovered: Bool = false
 
+    init(appState: AppState, hydration: ICloudHydrationManager) {
+        self.appState = appState
+        self.hydration = hydration
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
+    }
+
     private var shouldShow: Bool {
         appState.libHandle != nil
-            && (appState.isICloudLibrary
+            && (appState.isFileProviderCloudLibrary
+                || appState.isICloudLibrary
                 || appState.isCloudSyncedPath
                 || appState.hasSyncConflict
                 || !appState.cloudConflictVersions.isEmpty
@@ -205,7 +220,9 @@ struct ICloudSidebarStatusStrip: View {
             return TroveL10n.f("icloud.ui.s2.strip.downloading", fallback: "正在下载 %lld 项…", hydration.activeItemIds.count)
         }
         if appState.isCloudSyncPaused {
-            return TroveL10n.t("icloud.ui.s2.strip.paused", fallback: "iCloud 同步已暂停")
+            return appState.isICloudLibrary
+                ? TroveL10n.t("icloud.ui.s2.strip.paused", fallback: "iCloud 同步已暂停")
+                : TroveL10n.f("icloud.ui.s2.strip.provider_paused", fallback: "%@ 同步已暂停", appState.cloudProviderName)
         }
         if appState.isICloudLibrary {
             if appState.cloudOnlyCount > 0 {
@@ -214,6 +231,9 @@ struct ICloudSidebarStatusStrip: View {
             return appState.syncSafeMode
                 ? TroveL10n.t("icloud.ui.s2.strip.icloud_synced_safe", fallback: "iCloud 已同步 · 安全模式")
                 : TroveL10n.t("icloud.ui.s2.strip.icloud_synced", fallback: "iCloud 已同步")
+        }
+        if appState.supportsCloudHydration && appState.cloudOnlyCount > 0 {
+            return TroveL10n.f("icloud.ui.s2.strip.provider_cloud_only", fallback: "%@ · %@ 项仅云端", appState.cloudProviderName, TroveFormat.count(appState.cloudOnlyCount))
         }
         return appState.syncSafeMode
             ? TroveL10n.f("icloud.ui.s2.strip.provider_safe", fallback: "%@ · 安全模式", appState.cloudProviderName)
@@ -277,11 +297,13 @@ struct ICloudSidebarStatusStrip: View {
 
 struct ICloudStatusPopover: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var cloudSync: CloudSyncStore
     @ObservedObject private var hydration: ICloudHydrationManager
     let onDismiss: () -> Void
 
     init(appState: AppState, onDismiss: @escaping () -> Void) {
         self.appState = appState
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
         self._hydration = ObservedObject(wrappedValue: appState.cloudHydration)
         self.onDismiss = onDismiss
     }
@@ -289,12 +311,14 @@ struct ICloudStatusPopover: View {
     var body: some View {
         let sum = appState.cloudStorageSummary
         let hasConflict = appState.hasSyncConflict || !appState.cloudConflictVersions.isEmpty
-        let isThirdPartyCloud = appState.isCloudSyncedPath && !appState.isICloudLibrary
+        // Only non-File-Provider sync folders (e.g. Syncthing / Resilio) use the advisory-only view;
+        // every macOS File Provider (iCloud Drive + ~/Library/CloudStorage/*) gets full parity.
+        let isUnmanagedSyncFolder = appState.isCloudSyncedPath && !appState.supportsCloudHydration
         let headerIcon: String = {
             if appState.needsApplePhotosAuthorization {
                 return "photo.on.rectangle.angled"
             }
-            if isThirdPartyCloud {
+            if isUnmanagedSyncFolder {
                 if hasConflict { return "exclamationmark.icloud.fill" }
                 if appState.libraryKind == .troveManaged && !appState.syncSafeMode { return "exclamationmark.shield.fill" }
                 return "checkmark.shield.fill"
@@ -305,7 +329,7 @@ struct ICloudStatusPopover: View {
             if appState.needsApplePhotosAuthorization {
                 return .orange
             }
-            if isThirdPartyCloud {
+            if isUnmanagedSyncFolder {
                 if hasConflict { return .red }
                 if appState.libraryKind == .troveManaged && !appState.syncSafeMode { return .orange }
                 return .green
@@ -321,7 +345,7 @@ struct ICloudStatusPopover: View {
                 : TroveL10n.f("icloud.ui.s2.popover.title_provider", fallback: "%@ 云盘状态", appState.cloudProviderName)
         }()
         let headerSubtitle: String = {
-            if isThirdPartyCloud {
+            if isUnmanagedSyncFolder {
                 if hasConflict {
                     return TroveL10n.f("icloud.ui.s2.popover.sub_conflict", fallback: "检测到 %lld 处云同步冲突（已只读保护）", max(1, appState.syncConflictFiles.count))
                 }
@@ -449,7 +473,7 @@ struct ICloudStatusPopover: View {
                 .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            if isThirdPartyCloud {
+            if isUnmanagedSyncFolder {
                 thirdPartyCloudSection(hasConflict: hasConflict)
             } else {
                 if hydration.isHydrating {
@@ -518,13 +542,13 @@ struct ICloudStatusPopover: View {
                         }
                     } else {
                         appState.refreshCloudStatus(silent: false)
-                        if isThirdPartyCloud {
+                        if isUnmanagedSyncFolder {
                             appState.refreshWritableStatus(silent: true)
                         }
                     }
                 } label: {
                     Label(
-                        (isThirdPartyCloud || appState.needsApplePhotosAuthorization)
+                        (isUnmanagedSyncFolder || appState.needsApplePhotosAuthorization)
                             ? TroveL10n.t("icloud.ui.s2.btn.recheck", fallback: "重新检测")
                             : TroveL10n.t("icloud.ui.s2.btn.sync_now", fallback: "立即同步"),
                         systemImage: "arrow.clockwise"
@@ -533,7 +557,7 @@ struct ICloudStatusPopover: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                if !isThirdPartyCloud && !appState.isApplePhotosLibrary {
+                if !isUnmanagedSyncFolder && !appState.isApplePhotosLibrary {
                     Button(
                         appState.isCloudSyncPaused
                             ? TroveL10n.t("icloud.ui.s2.btn.resume", fallback: "继续")
@@ -710,12 +734,22 @@ struct ICloudStorageUsageBar: View {
 
 struct ICloudItemResidencyCard: View {
     @ObservedObject var appState: AppState
+    @ObservedObject private var cloudSync: CloudSyncStore
+    @ObservedObject private var cloudHydration: ICloudHydrationManager
     let itemId: String
     let itemIdx: UInt32
 
+    init(appState: AppState, itemId: String, itemIdx: UInt32) {
+        self.appState = appState
+        self._cloudSync = ObservedObject(wrappedValue: appState.cloudSync)
+        self._cloudHydration = ObservedObject(wrappedValue: appState.cloudHydration)
+        self.itemId = itemId
+        self.itemIdx = itemIdx
+    }
+
     var body: some View {
         let res = appState.cloudResidency(forItemId: itemId)
-        if appState.isICloudLibrary || res.isCloudOnly || res.isDownloading || res == .conflicted {
+        if appState.supportsCloudHydration || res.isCloudOnly || res.isDownloading || res == .conflicted {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 7) {
                     Image(systemName: res.sfSymbol)
@@ -745,7 +779,7 @@ struct ICloudItemResidencyCard: View {
                         .controlSize(.mini)
 
                     case .downloadedSynced:
-                        if appState.libraryKind == .inPlaceFolder && !appState.isApplePhotosLibrary {
+                        if appState.libraryKind == .inPlaceFolder && appState.supportsCloudEviction {
                             Button(TroveL10n.t("icloud.ui.s2.btn.free_space", fallback: "释放空间")) {
                                 Task { @MainActor in
                                     _ = await appState.evictItems(ids: [itemId])
@@ -806,7 +840,7 @@ enum ICloudContextMenuBuilder {
         evictAction: Selector,
         resolveConflictAction: Selector
     ) {
-        guard appState.isICloudLibrary || !appState.cloudConflictVersions.isEmpty || appState.hasSyncConflict else {
+        guard appState.supportsCloudHydration || !appState.cloudConflictVersions.isEmpty || appState.hasSyncConflict else {
             return
         }
         guard !itemIds.isEmpty else { return }
@@ -858,7 +892,7 @@ enum ICloudContextMenuBuilder {
             dlItem.toolTip = TroveL10n.t("icloud.ui.s2.menu.all_local_tip", fallback: "所选素材均已保留在本地磁盘")
         }
 
-        if appState.libraryKind == .inPlaceFolder && !appState.isApplePhotosLibrary {
+        if appState.libraryKind == .inPlaceFolder && appState.supportsCloudEviction {
             let evictTitle = downloadedCount > 0
                 ? TroveL10n.f("icloud.ui.s2.menu.remove_download_count", fallback: "移除本地下载（释放空间）（%lld 项）", downloadedCount)
                 : TroveL10n.t("icloud.action.remove_download", fallback: "移除本地下载（释放空间）")

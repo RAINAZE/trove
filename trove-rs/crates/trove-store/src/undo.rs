@@ -1519,6 +1519,10 @@ fn execute_undo_op(
         }
         UndoOp::DeleteAsset { asset_id } => {
             tx.execute("DELETE FROM assets WHERE id = ?1", params![asset_id])?;
+            crate::tx::assets::cleanup_workflow_kv_for_deleted_assets_in_tx(
+                tx,
+                std::slice::from_ref(asset_id),
+            )?;
             touched_assets.insert(asset_id.clone());
         }
         UndoOp::UpdateAssetFields {
@@ -2227,6 +2231,7 @@ fn execute_fs_moves_reversible(
     allowed_roots: &[PathBuf],
     op_name: &str,
     is_undo: bool,
+    is_pending: bool,
 ) -> StoreResult<()> {
     let allow_external_import_side = matches!(op_name, "import.files" | "import.tree");
     // Pass 1: fail-closed path boundary validation on EVERY move before touching disk.
@@ -2284,6 +2289,8 @@ fn execute_fs_moves_reversible(
     }
 
     // Pass 2: execute moves refusing distinct-inode overwrites + EXDEV copy+fsync+remove fallback.
+    // For crash-interrupted `fs_state = 'pending'` undo entries, a move whose source never arrived
+    // while the original destination is still intact on disk is treated as already rolled back.
     let mut completed: Vec<(String, String)> = Vec::with_capacity(moves.len());
     for (from_s, to_s) in moves {
         if from_s == to_s {
@@ -2291,6 +2298,13 @@ fn execute_fs_moves_reversible(
         }
         let from = Path::new(from_s);
         let to = Path::new(to_s);
+        if is_undo
+            && is_pending
+            && std::fs::symlink_metadata(from).is_err()
+            && std::fs::symlink_metadata(to).is_ok()
+        {
+            continue;
+        }
         if let Err(e) = move_path_no_overwrite_exdev(from, to) {
             rollback_fs_moves(&completed);
             return Err(e);
@@ -2326,25 +2340,25 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         let cursor = get_undo_cursor(&tx)?;
-        let entry: Option<(i64, String, String, String)> = if is_undo {
+        let entry: Option<(i64, String, String, String, String)> = if is_undo {
             tx.query_row(
-                "SELECT seq, op, label, undo_ops_json
+                "SELECT seq, op, label, undo_ops_json, fs_state
                  FROM undo_log WHERE seq <= ?1 ORDER BY seq DESC LIMIT 1",
                 params![cursor],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?
         } else {
             tx.query_row(
-                "SELECT seq, op, label, redo_ops_json
+                "SELECT seq, op, label, redo_ops_json, fs_state
                  FROM undo_log WHERE seq > ?1 ORDER BY seq ASC LIMIT 1",
                 params![cursor],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?
         };
 
-        let Some((seq, op_name, label, ops_json)) = entry else {
+        let Some((seq, op_name, label, ops_json, fs_state)) = entry else {
             let history = query_history_state(&tx)?;
             tx.commit()?;
             return Ok(UndoRedoResult {
@@ -2359,6 +2373,7 @@ impl Store {
                 history,
             });
         };
+        let is_pending = fs_state == "pending";
 
         let ops: Vec<UndoOp> = serde_json::from_str(&ops_json)?;
         let mut touched_assets = HashSet::new();
@@ -2415,11 +2430,11 @@ impl Store {
                 allowed_roots.push(parent.join(format!("{fname}.trash")));
             }
             allowed_roots.extend(self.quarantine_roots.iter().cloned());
-            execute_fs_moves_reversible(&fs_moves, &allowed_roots, &op_name, is_undo)?;
+            execute_fs_moves_reversible(&fs_moves, &allowed_roots, &op_name, is_undo, is_pending)?;
         }
 
         let post_fs_res = (|| -> StoreResult<(Vec<String>, HistoryState)> {
-            if !fs_moves.is_empty() {
+            if !fs_moves.is_empty() || is_pending {
                 tx.execute(
                     "UPDATE undo_log SET fs_state = 'committed' WHERE seq = ?1",
                     params![seq],
@@ -2435,8 +2450,10 @@ impl Store {
                         url,
                         annotation,
                         tags,
+                        shadow_tags,
                         ..
-                    } => name.is_some() || url.is_some() || annotation.is_some() || tags.is_some(),
+                    } => name.is_some() || url.is_some() || annotation.is_some()
+                        || tags.is_some() || shadow_tags.is_some(),
                     _ => true,
                 });
                 if needs_fts_sync {

@@ -1,173 +1,9 @@
-import Combine
-import Foundation
 import SwiftUI
-
-enum FontCJKFilter: String, CaseIterable, Identifiable, Sendable {
-    case all = ""
-    case any = "any"
-    case sc = "sc"
-    case tc = "tc"
-    case jp = "jp"
-    case kr = "kr"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("font.filter.cjk_all", fallback: "全部字库")
-        case .any: return TroveL10n.t("font.filter.cjk_any", fallback: "含中日韩")
-        case .sc: return TroveL10n.t("font.filter.cjk_sc", fallback: "简体中文")
-        case .tc: return TroveL10n.t("font.filter.cjk_tc", fallback: "繁体中文")
-        case .jp: return TroveL10n.t("font.filter.cjk_jp", fallback: "日文")
-        case .kr: return TroveL10n.t("font.filter.cjk_kr", fallback: "韩文")
-        }
-    }
-}
-
-enum FontStyleFilter: String, CaseIterable, Identifiable, Sendable {
-    case all = ""
-    case sans = "sans"
-    case serif = "serif"
-    case mono = "mono"
-    case display = "display"
-    case handwriting = "handwriting"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .all: return TroveL10n.t("font.filter.style_all", fallback: "全部风格")
-        case .sans: return TroveL10n.t("font.filter.style_sans", fallback: "无衬线")
-        case .serif: return TroveL10n.t("font.filter.style_serif", fallback: "衬线")
-        case .mono: return TroveL10n.t("font.filter.style_mono", fallback: "等宽")
-        case .display: return TroveL10n.t("font.filter.style_display", fallback: "展示")
-        case .handwriting: return TroveL10n.t("font.filter.style_handwriting", fallback: "手写")
-        }
-    }
-}
-
-/// Dedicated `ObservableObject` state driving the Phase 1 Live Font Tryout Wall
-/// (32ms debounced global tryout input, point size, CJK/License/Style quick filters, family expand toggle).
-/// Strictly uses `ObservableObject` + `@Published` (zero `@Observable` macro per AGENTS.md).
-@MainActor
-final class FontLensState: ObservableObject {
-    static let sampleTextDefaultsKey = "trove.v09.fontLens.sampleText"
-    static let pointSizeDefaultsKey = "trove.v09.fontLens.pointSize"
-    static let expandFamiliesDefaultsKey = "trove.v09.fontLens.expandFamilies"
-
-    @Published var draftText: String {
-        didSet {
-            guard oldValue != draftText else { return }
-            scheduleDebounce()
-        }
-    }
-    @Published private(set) var liveText: String
-    @Published var pointSize: Double = 28.0 {
-        didSet {
-            guard abs(oldValue - pointSize) >= 0.25 else { return }
-            if shouldPersistPreferences {
-                UserDefaults.standard.set(pointSize, forKey: Self.pointSizeDefaultsKey)
-            }
-            generation &+= 1
-            onRenderParamsChanged?()
-        }
-    }
-    @Published var cjkFilter: FontCJKFilter = .all
-    @Published var commercialOnly: Bool = false
-    @Published var styleFilter: FontStyleFilter = .all
-    @Published var expandFamilies: Bool = false {
-        didSet {
-            guard oldValue != expandFamilies else { return }
-            if linkedLensState?.expandFontFamilies != expandFamilies {
-                linkedLensState?.expandFontFamilies = expandFamilies
-            }
-            if shouldPersistPreferences {
-                UserDefaults.standard.set(expandFamilies, forKey: Self.expandFamiliesDefaultsKey)
-            }
-        }
-    }
-    @Published private(set) var generation: UInt64 = 1
-
-    var shouldPersistPreferences: Bool = true
-    weak var linkedLensState: WorkspaceLensState? = nil
-    var onRenderParamsChanged: (() -> Void)?
-    private var debounceWork: DispatchWorkItem?
-
-    init() {
-        let ud = UserDefaults.standard
-        let defaultSample = TroveL10n.t("font.tryout.default_sample", fallback: "永和九年，岁在癸丑 · The quick brown fox 0123456789")
-        let savedSample = ud.string(forKey: Self.sampleTextDefaultsKey)
-        let initial = (savedSample != nil && !(savedSample ?? "").isEmpty) ? (savedSample ?? defaultSample) : defaultSample
-        self.draftText = initial
-        self.liveText = initial
-
-        if ud.object(forKey: Self.pointSizeDefaultsKey) != nil {
-            let savedPt = ud.double(forKey: Self.pointSizeDefaultsKey)
-            if savedPt >= 14.0 && savedPt <= 144.0 {
-                self.pointSize = savedPt
-            }
-        }
-        self.expandFamilies = ud.bool(forKey: Self.expandFamiliesDefaultsKey)
-    }
-
-    func applySampleTextImmediately(_ text: String) {
-        debounceWork?.cancel()
-        debounceWork = nil
-        draftText = text
-        liveText = text
-        if shouldPersistPreferences {
-            UserDefaults.standard.set(text, forKey: Self.sampleTextDefaultsKey)
-        }
-        generation &+= 1
-        onRenderParamsChanged?()
-    }
-
-    private func scheduleDebounce() {
-        debounceWork?.cancel()
-        let nextText = draftText
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.liveText = nextText
-            if self.shouldPersistPreferences {
-                UserDefaults.standard.set(nextText, forKey: Self.sampleTextDefaultsKey)
-            }
-            self.generation &+= 1
-            self.onRenderParamsChanged?()
-        }
-        debounceWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.032, execute: work)
-    }
-
-    func resetFilters() {
-        cjkFilter = .all
-        commercialOnly = false
-        styleFilter = .all
-    }
-
-    var hasActiveFontFilters: Bool {
-        cjkFilter != .all || commercialOnly || styleFilter != .all
-    }
-
-    /// Emits Phase 1 Rust DSL v3 font filter tokens (`cjk:`, `license:`, `fontstyle:`) cleanly.
-    func buildQueryFilterTokens() -> String {
-        var parts: [String] = []
-        if cjkFilter != .all {
-            parts.append("cjk:\(cjkFilter.rawValue)")
-        }
-        if commercialOnly {
-            parts.append("license:commercial")
-        }
-        if styleFilter != .all {
-            parts.append("fontstyle:\(styleFilter.rawValue)")
-        }
-        return parts.joined(separator: " ")
-    }
-}
 
 /// Layer-2 contextual Font Tryout Wall top bar embedded inside `ContentView.unifiedTopContextBand`
 /// (strictly upholding the `<= 2` top floating glass layer red line).
 struct FontLensTopBarView: View {
-    @ObservedObject var appState: AppState
+    let appState: AppState
     @ObservedObject var fontLens: FontLensState
     @ObservedObject var lensState: WorkspaceLensState
     let maxWidth: CGFloat
@@ -238,12 +74,12 @@ struct FontLensTopBarView: View {
                     Menu {
                         ForEach(FontCJKFilter.allCases) { opt in
                             Button {
-                                fontLens.cjkFilter = opt
+                                fontLens.filters.cjk = opt
                                 appState.runQueryAndLayout()
                             } label: {
                                 HStack {
                                     Text(opt.label)
-                                    if fontLens.cjkFilter == opt {
+                                    if fontLens.filters.cjk == opt {
                                         Spacer()
                                         Image(systemName: "checkmark")
                                     }
@@ -252,8 +88,8 @@ struct FontLensTopBarView: View {
                         }
                     } label: {
                         compactChip(
-                            title: fontLens.cjkFilter == .all ? TroveL10n.t("font.badge.cjk", fallback: "中日韩") : fontLens.cjkFilter.label,
-                            isActive: fontLens.cjkFilter != .all
+                            title: fontLens.filters.cjk == .all ? TroveL10n.t("font.badge.cjk", fallback: "中日韩") : fontLens.filters.cjk.label,
+                            isActive: fontLens.filters.cjk != .all
                         )
                     }
                     .menuStyle(.borderlessButton)
@@ -262,28 +98,27 @@ struct FontLensTopBarView: View {
 
                     // Commercial license toggle pill
                     Button {
-                        fontLens.commercialOnly.toggle()
+                        fontLens.filters.commercial.toggle()
                         appState.runQueryAndLayout()
                     } label: {
                         compactChip(
                             title: TroveL10n.t("font.badge.commercial_ok", fallback: "可商用"),
-                            isActive: fontLens.commercialOnly
+                            isActive: fontLens.filters.commercial
                         )
                     }
                     .buttonStyle(.plain)
-                    .troveNoFocusRing()
                     .fixedSize()
 
                     // Font style classification menu
                     Menu {
                         ForEach(FontStyleFilter.allCases) { st in
                             Button {
-                                fontLens.styleFilter = st
+                                fontLens.filters.style = st
                                 appState.runQueryAndLayout()
                             } label: {
                                 HStack {
                                     Text(st.label)
-                                    if fontLens.styleFilter == st {
+                                    if fontLens.filters.style == st {
                                         Spacer()
                                         Image(systemName: "checkmark")
                                     }
@@ -292,8 +127,8 @@ struct FontLensTopBarView: View {
                         }
                     } label: {
                         compactChip(
-                            title: fontLens.styleFilter == .all ? TroveL10n.t("font.filter.style_short", fallback: "风格") : fontLens.styleFilter.label,
-                            isActive: fontLens.styleFilter != .all
+                            title: fontLens.filters.style == .all ? TroveL10n.t("font.filter.style_short", fallback: "风格") : fontLens.filters.style.label,
+                            isActive: fontLens.filters.style != .all
                         )
                     }
                     .menuStyle(.borderlessButton)
@@ -311,7 +146,6 @@ struct FontLensTopBarView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
-                        .troveNoFocusRing()
                         .help(TroveL10n.t("font.filter.reset", fallback: "重置字体筛选条件"))
                         .accessibilityLabel(TroveL10n.t("font.filter.reset", fallback: "重置字体筛选条件"))
                     }
@@ -328,7 +162,6 @@ struct FontLensTopBarView: View {
                     .controlSize(.small)
                     .font(.caption)
                     .fixedSize()
-                    .troveNoFocusRing()
                 }
                 .padding(.vertical, 1)
             }

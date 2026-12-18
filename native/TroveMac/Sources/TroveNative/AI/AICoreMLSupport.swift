@@ -445,10 +445,42 @@ enum AICoreMLSupport {
     }
 
     static func loadCGImageAndRGBA(path: String, maxSide: Int) -> (cgImage: CGImage, rgba: [UInt8], width: Int, height: Int)? {
-        guard let cg = loadCGImage(path: path, maxSide: maxSide) else { return nil }
+        guard let res = loadCGImageAndRGBAWithMeta(path: path, maxSide: maxSide) else { return nil }
+        return (res.cgImage, res.rgba, res.width, res.height)
+    }
+
+    static func loadCGImageAndRGBAWithMeta(
+        path: String,
+        maxSide: Int
+    ) -> (cgImage: CGImage, rgba: [UInt8], width: Int, height: Int, isDegraded: Bool)? {
+        guard let loaded = loadCGImageWithMeta(path: path, maxSide: maxSide),
+              let rgba = rgbaPixels(loaded.cgImage) else { return nil }
+        return (loaded.cgImage, rgba, loaded.cgImage.width, loaded.cgImage.height, loaded.isDegraded)
+    }
+
+    static func loadCGImageWithMeta(path: String, maxSide: Int) -> (cgImage: CGImage, isDegraded: Bool)? {
+        let cg: CGImage?
+        let isDegraded: Bool
+        if let apLocalId = ApplePhotosURI.localIdentifier(from: path) {
+            let res = ApplePhotosBridge.shared.requestCGImageSync(
+                localIdentifier: apLocalId,
+                maxPixelSize: max(256, maxSide),
+                version: .edited,
+                allowNetwork: false
+            )
+            cg = res.image
+            isDegraded = res.isDegraded
+        } else {
+            cg = loadCGImage(path: path, maxSide: maxSide)
+            isDegraded = false
+        }
+        guard let cg, cg.width > 16, cg.height > 16 else { return nil }
+        return (cg, isDegraded)
+    }
+
+    static func rgbaPixels(_ cg: CGImage) -> [UInt8]? {
         let w = cg.width
         let h = cg.height
-        guard w > 16, h > 16 else { return nil }
 
         var rgba = [UInt8](repeating: 255, count: w * h * 4)
         let cs = CGColorSpaceCreateDeviceRGB()
@@ -467,7 +499,7 @@ enum AICoreMLSupport {
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
-        return ok ? (cg, rgba, w, h) : nil
+        return ok ? rgba : nil
     }
 
     static func makeBGRA32PixelBuffer(from cg: CGImage, size: Int, letterbox: Bool = true) -> CVPixelBuffer? {

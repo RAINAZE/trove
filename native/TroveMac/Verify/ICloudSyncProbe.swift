@@ -12,6 +12,7 @@ final class SimulatedICloudDriveProvider: CloudStorageProvider, @unchecked Senda
     let simulatedHomeRoot: URL
     let simulatedCloudDocsRoot: URL
     let simulatedTroveFolder: URL
+    let simulatedCloudStorageRoot: URL
     private let backingStoreRoot: URL
 
     private let lock = NSLock()
@@ -44,6 +45,10 @@ final class SimulatedICloudDriveProvider: CloudStorageProvider, @unchecked Senda
         self.simulatedTroveFolder = simulatedCloudDocsRoot
             .appendingPathComponent("Trove", isDirectory: true)
             .standardizedFileURL
+        self.simulatedCloudStorageRoot = stdRoot
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("CloudStorage", isDirectory: true)
+            .standardizedFileURL
         self.backingStoreRoot = stdRoot
             .appendingPathComponent(".sim_icloud_backing", isDirectory: true)
             .standardizedFileURL
@@ -51,6 +56,15 @@ final class SimulatedICloudDriveProvider: CloudStorageProvider, @unchecked Senda
         let fm = FileManager.default
         try fm.createDirectory(at: simulatedTroveFolder, withIntermediateDirectories: true)
         try fm.createDirectory(at: backingStoreRoot, withIntermediateDirectories: true)
+    }
+
+    @discardableResult
+    func createSimulatedCloudStorageRoot(domainName: String) throws -> URL {
+        let dir = simulatedCloudStorageRoot
+            .appendingPathComponent(domainName, isDirectory: true)
+            .standardizedFileURL
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
     }
 
     // MARK: - Canonical Key Helper (Bridges /var vs /private/var on macOS)
@@ -266,6 +280,51 @@ final class SimulatedICloudDriveProvider: CloudStorageProvider, @unchecked Senda
         return low.contains("/library/mobile documents/com~apple~clouddocs")
     }
 
+    func detectProvider(for url: URL) -> (kind: CloudStorageProviderKind, displayName: String, capabilities: CloudProviderCapabilities) {
+        let key = Self.canonicalKey(for: url)
+        let csRootKey = Self.canonicalKey(for: simulatedCloudStorageRoot)
+        if key.hasPrefix(csRootKey + "/") {
+            let rest = key.dropFirst(csRootKey.count + 1)
+            if let domain = rest.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true).first {
+                let (kind, displayName) = FileProviderStorageAdapter.classifyCloudStorageDomain(String(domain))
+                return (kind, displayName, .thirdPartyFileProviderDefaults)
+            }
+        }
+        if isUbiquitousPath(url) {
+            return (.iCloudDrive, "iCloud Drive", .iCloudDriveDefaults)
+        }
+        return (.local, "Local", [])
+    }
+
+    func isCloudManagedPath(_ url: URL) -> Bool {
+        detectProvider(for: url).kind.isFileProvider
+    }
+
+    func discoveredCloudRoots() -> [(kind: CloudStorageProviderKind, name: String, rootURL: URL)] {
+        var roots: [(kind: CloudStorageProviderKind, name: String, rootURL: URL)] = [
+            (.iCloudDrive, "iCloud Drive", simulatedCloudDocsRoot)
+        ]
+        let fm = FileManager.default
+        if fm.fileExists(atPath: simulatedCloudStorageRoot.path),
+           let children = try? fm.contentsOfDirectory(
+            at: simulatedCloudStorageRoot,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+           )
+        {
+            let thirdParty = children.compactMap { child -> (kind: CloudStorageProviderKind, name: String, rootURL: URL)? in
+                let vals = try? child.resourceValues(forKeys: [.isDirectoryKey])
+                guard vals?.isDirectory == true else { return nil }
+                let std = child.standardizedFileURL
+                let (kind, name) = FileProviderStorageAdapter.classifyCloudStorageDomain(std.lastPathComponent)
+                return (kind, name, std)
+            }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            roots.append(contentsOf: thirdParty)
+        }
+        return roots
+    }
+
     func discoverCloudLibraries() -> [URL] {
         let fm = FileManager.default
         var found: [URL] = []
@@ -302,6 +361,13 @@ final class SimulatedICloudDriveProvider: CloudStorageProvider, @unchecked Senda
         }
         if fm.fileExists(atPath: simulatedCloudDocsRoot.path) {
             scan(simulatedCloudDocsRoot, depth: 1)
+        }
+        for root in discoveredCloudRoots() where root.kind != .iCloudDrive {
+            let troveSub = root.rootURL.appendingPathComponent("Trove", isDirectory: true)
+            if fm.fileExists(atPath: troveSub.path) {
+                scan(troveSub, depth: 0)
+            }
+            scan(root.rootURL, depth: 1)
         }
         return found.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
@@ -353,7 +419,7 @@ final class SimulatedICloudDriveProvider: CloudStorageProvider, @unchecked Senda
         if SystemICloudDriveProvider.fastIsDataless(path: path) {
             return .cloudOnly(bytes: Int64(snapshot.backedCount ?? 0))
         }
-        if !isUbiquitousPath(url) {
+        if !isCloudManagedPath(url) {
             return .localOnly
         }
         if snapshot.isUploading || !snapshot.isUploaded {
@@ -382,7 +448,8 @@ final class SimulatedICloudDriveProvider: CloudStorageProvider, @unchecked Senda
             return (_isAccountAvailable, delay, false)
         }
 
-        guard accountOk else {
+        let isICloudTarget = (detectProvider(for: std).kind == .iCloudDrive)
+        guard !isICloudTarget || accountOk else {
             lock.withLock { _ = downloadProgressByPath.removeValue(forKey: key) }
             throw ICloudPlatformError.cloudUnavailable("模拟 iCloud 账号未登录")
         }
@@ -472,8 +539,8 @@ final class SimulatedICloudDriveProvider: CloudStorageProvider, @unchecked Senda
         if SystemICloudDriveProvider.isProtectedCatalogPath(std) {
             throw ICloudPlatformError.catalogEvictionForbidden(name)
         }
-        guard isUbiquitousPath(std) else {
-            throw ICloudPlatformError.cloudUnavailable("「\(name)」不在模拟 iCloud Drive 目录中")
+        guard isCloudManagedPath(std) else {
+            throw ICloudPlatformError.cloudUnavailable("「\(name)」不在模拟云盘目录中")
         }
 
         let key = Self.canonicalKey(for: std)
@@ -545,6 +612,7 @@ func runICloudSyncProbeSuite(tempRoot: URL) async -> [E2ECaseResult] {
         await runICloud08FilePresenterRelinquishAndDeltaReload(tempRoot: tempRoot),
         await runICloud09Tier2EntitlementProbeNoCrash(tempRoot: tempRoot),
         await runICloud10InPlaceRootGuardAndZeroPollution(tempRoot: tempRoot),
+        await runICloud11CloudStorageFileProviderParity(tempRoot: tempRoot),
     ]
 }
 
@@ -842,10 +910,12 @@ private func runICloud03OnDemandHydrationLightboxAndExport(tempRoot: URL) async 
         _ = await E2EProbeUtil.waitUntil(timeout: 3.0) { st.cloudOnlyCount == 3 }
         let initialCloudOnlyOk = (st.cloudOnlyCount == 3) && st.cloudResidency(forItemId: eA.id).isCloudOnly
 
-        // A) Single-item on-demand hydration (Lightbox/Inspector flow) with observable progress -> .downloadedSynced
+        // A) The inspector and lightbox await the same transfer and both receive its result.
         sim.setDownloadDelay(ms: 140, for: eA.url)
         var sawDownloadingState = false
+        let priorHydrationLogs = st.cloudSyncLogs.filter { $0.category == "hydrate" }.count
         let alphaTask = Task { @MainActor in await st.hydrateItem(id: eA.id) }
+        let inspectorTask = Task { @MainActor in await st.hydrateItem(id: eA.id) }
         _ = await E2EProbeUtil.waitUntil(timeout: 1.0, pollInterval: 0.01) {
             if st.cloudResidency(forItemId: eA.id).isDownloading {
                 sawDownloadingState = true
@@ -854,6 +924,12 @@ private func runICloud03OnDemandHydrationLightboxAndExport(tempRoot: URL) async 
             return !sim.isDataless(path: eA.url.path)
         }
         let alphaHydrated = await alphaTask.value
+        let inspectorHydrated = await inspectorTask.value
+        let emitted = st.cloudSyncLogs.filter { $0.category == "hydrate" }.dropFirst(priorHydrationLogs)
+        try E2EProbeUtil.expect(
+            alphaHydrated && inspectorHydrated && emitted.count == 2 && st.cloudOnlyCount == 2,
+            "Shared download results=\(alphaHydrated)/\(inspectorHydrated), events=\(emitted.count), remaining=\(st.cloudOnlyCount)"
+        )
         let alphaResidencySynced = (st.cloudResidency(forItemId: eA.id) == .downloadedSynced)
         let alphaBytesMatch = ((try? Data(contentsOf: eA.url)) == eA.bytes)
         let alphaReqCount = sim.downloadRequestCount(forPath: eA.url.path)
@@ -901,6 +977,44 @@ private func runICloud03OnDemandHydrationLightboxAndExport(tempRoot: URL) async 
                 exportByteExact = (outB == eB.bytes) && (outC == eC.bytes)
             }
         }
+
+        // D) Reuse the same item ID and URL with a different library handle while the
+        // first provider request is in flight. The old completion cannot retire the new one.
+        let otherURL = sim.simulatedTroveFolder.appendingPathComponent("NextVault.trovelib", isDirectory: true)
+        let (other, otherLib) = try await E2EProbeUtil.openManagedAppState(
+            at: otherURL, name: "NextVault", cloudProvider: sim
+        )
+        defer { other.shutdownSession(synchronousCheckpoint: true) }
+        let sharedURL = sim.simulatedTroveFolder.appendingPathComponent("shared.png")
+        try sim.plantLegacyPlaceholder(forLogicalURL: sharedURL, backingData: dataA)
+        sim.setDownloadDelay(ms: 30_000, for: sharedURL)
+        let old = ICloudHydrationManager.Target(library: ObjectIdentifier(lib), itemId: eA.id, path: sharedURL.path)
+        let current = ICloudHydrationManager.Target(library: ObjectIdentifier(otherLib), itemId: eA.id, path: sharedURL.path)
+        let manager = st.cloudHydration
+        var deliveries: [ICloudHydrationManager.Target] = []
+        let oldTask = Task { @MainActor in
+            await manager.hydrate(
+                target: old, provider: sim,
+                onFinish: { target, _ in deliveries.append(target) },
+                onResidencyUpdate: { _, _ in }
+            )
+        }
+        let oldStarted = await E2EProbeUtil.waitUntil(timeout: 2) {
+            sim.downloadRequestCount(forPath: sharedURL.path) > 0
+        }
+        try E2EProbeUtil.expect(oldStarted, "first library download did not start")
+        sim.setDownloadDelay(ms: 80, for: sharedURL)
+        let currentResult = await manager.hydrate(
+            target: current, provider: sim,
+            onFinish: { target, _ in deliveries.append(target) },
+            onResidencyUpdate: { _, _ in }
+        )
+        let staleResult = await oldTask.value
+        try E2EProbeUtil.expect(
+            !staleResult && currentResult && deliveries == [current] && !manager.isHydrating
+                && (try? Data(contentsOf: sharedURL)) == dataA,
+            "a stale transfer completed for another library sharing an item ID and source path"
+        )
 
         let passed = initialCloudOnlyOk
             && alphaHydrated && alphaResidencySynced && alphaBytesMatch && alphaReqCount == 1
@@ -1769,6 +1883,235 @@ private func runICloud10InPlaceRootGuardAndZeroPollution(tempRoot: URL) async ->
                 "private_files_after": privateAfter.count,
                 "inplace_conflicts_found": inspectRep?.conflictFiles.count ?? 0,
                 "user_conflict_untouched": userConflictUntouched ? 1 : 0,
+            ]
+        )
+    }
+}
+
+// MARK: - Case 11: Generalized ~/Library/CloudStorage/* File Provider Parity (Dropbox, OneDrive, Google Drive, Box, Nextcloud, pCloud)
+
+@MainActor
+private func runICloud11CloudStorageFileProviderParity(tempRoot: URL) async -> E2ECaseResult {
+    await E2EProbeUtil.runCase(suite: "icloud", name: "icloud_11_cloudstorage_fileprovider_parity") {
+        let caseDir = tempRoot.appendingPathComponent("icloud_11_cloudstorage_fp_parity", isDirectory: true)
+        let fm = FileManager.default
+        let sim = try SimulatedICloudDriveProvider(rootDir: caseDir)
+
+        // 1. Create simulated ~/Library/CloudStorage/* roots and verify FileProviderStorageAdapter directly
+        let dropboxRoot = try sim.createSimulatedCloudStorageRoot(domainName: "Dropbox")
+        let oneDriveRoot = try sim.createSimulatedCloudStorageRoot(domainName: "OneDrive-Personal")
+        let googleDriveRoot = try sim.createSimulatedCloudStorageRoot(domainName: "GoogleDrive-studio@example.com")
+        let boxRoot = try sim.createSimulatedCloudStorageRoot(domainName: "Box-Box")
+        let nextcloudRoot = try sim.createSimulatedCloudStorageRoot(domainName: "Nextcloud")
+        let pCloudRoot = try sim.createSimulatedCloudStorageRoot(domainName: "pCloud Drive")
+        let genericRoot = try sim.createSimulatedCloudStorageRoot(domainName: "AcmeCloudSync")
+
+        let prodAdapter = FileProviderStorageAdapter(
+            cloudDocsRootURL: sim.simulatedCloudDocsRoot,
+            cloudStorageParentURL: sim.simulatedCloudStorageRoot
+        )
+        let detectedKindsOk =
+            prodAdapter.detectProvider(for: dropboxRoot.appendingPathComponent("A.trovelib")).kind == .dropbox
+            && prodAdapter.detectProvider(for: oneDriveRoot.appendingPathComponent("B.trovelib")).kind == .oneDrive
+            && prodAdapter.detectProvider(for: googleDriveRoot.appendingPathComponent("C.trovelib")).kind == .googleDrive
+            && prodAdapter.detectProvider(for: boxRoot.appendingPathComponent("D.trovelib")).kind == .box
+            && prodAdapter.detectProvider(for: nextcloudRoot.appendingPathComponent("E.trovelib")).kind == .nextcloud
+            && prodAdapter.detectProvider(for: pCloudRoot.appendingPathComponent("F.trovelib")).kind == .pCloud
+            && prodAdapter.detectProvider(for: genericRoot.appendingPathComponent("G.trovelib")).kind == .genericFileProvider
+            && prodAdapter.detectProvider(for: sim.simulatedTroveFolder.appendingPathComponent("H.trovelib")).kind == .iCloudDrive
+            && prodAdapter.detectProvider(for: caseDir.appendingPathComponent("Local.trovelib")).kind == .local
+        let rootsCount = prodAdapter.discoveredCloudRoots().count
+        let canAutoCreateDropboxTrove = prodAdapter.canAutoCreateCloudParentDirectory(
+            dropboxRoot.appendingPathComponent("Trove", isDirectory: true)
+        )
+
+        // 2. Create `.trovelib` inside Dropbox/Trove and open with iCloud account SIGNED OUT
+        //    Proves third-party File Providers work with zero Apple ID coupling!
+        sim.isAccountAvailable = false
+        let dropboxTroveDir = dropboxRoot.appendingPathComponent("Trove", isDirectory: true)
+        try fm.createDirectory(at: dropboxTroveDir, withIntermediateDirectories: true)
+        let dropboxLibURL = dropboxTroveDir.appendingPathComponent("DropboxStudio.trovelib", isDirectory: true)
+        let createDropboxRes = TroveLibraryHandle.createManagedLibrary(path: dropboxLibURL.path, name: "DropboxStudio")
+        let createDropboxOk = (createDropboxRes?["status"] as? String) == "success"
+
+        let discoveredByProd = prodAdapter.discoverCloudLibraries()
+        let discoveredDropbox = discoveredByProd.contains {
+            SimulatedICloudDriveProvider.canonicalKey(for: $0) == SimulatedICloudDriveProvider.canonicalKey(for: dropboxLibURL)
+        }
+
+        let st = icloudMakeDeterministicAppState(provider: sim)
+        defer { st.shutdownSession(synchronousCheckpoint: true) }
+
+        st.openLibrary(path: dropboxLibURL.path)
+        let dropboxOpened = await E2EProbeUtil.waitUntil(timeout: 5.0) { st.libHandle != nil && !st.isLoadingLibrary }
+        _ = await E2EProbeUtil.waitUntil(timeout: 2.5) { st.isFileProviderCloudLibrary && st.syncSafeMode }
+
+        let dropboxCatalogPath = dropboxLibURL.appendingPathComponent("catalog.sqlite").path
+        let dropboxJournal = (E2EProbeUtil.sqliteScalarString(dbPath: dropboxCatalogPath, sql: "PRAGMA journal_mode;") ?? "").lowercased()
+        let dropboxCapsOk = dropboxOpened
+            && st.cloudStorageKind == .dropbox
+            && st.cloudProviderName == "Dropbox"
+            && st.isFileProviderCloudLibrary
+            && !st.isICloudLibrary
+            && st.supportsCloudHydration
+            && st.supportsCloudEviction
+            && st.supportsCloudSoftLease
+            && st.supportsCloudFilePresenter
+            && !st.supportsNSFileVersionConflicts
+            && st.syncSafeMode
+            && dropboxJournal == "delete"
+            && st.cloudSyncState == .idleSynced
+            && ICloudFilePresenterRegistry.shared.activePresenterCount >= 1
+
+        // 3. Soft-lease contention & takeover on Dropbox `.trovelib`
+        let leasesDir = dropboxLibURL.appendingPathComponent("attachments/sync-leases", isDirectory: true)
+        try fm.createDirectory(at: leasesDir, withIntermediateDirectories: true)
+        let peerLease = CloudSoftLeaseInfo(
+            deviceId: "peer_dropbox_mac_01",
+            hostName: "Remote-Dropbox-Mac",
+            appVersion: "1.0.0",
+            pid: 4242,
+            updatedAtMs: Int64(Date().timeIntervalSince1970 * 1000.0) + 5_000
+        )
+        let peerLeaseData = try JSONEncoder().encode(peerLease)
+        try peerLeaseData.write(to: leasesDir.appendingPathComponent("peer_dropbox_mac_01.json"), options: .atomic)
+        st.refreshCloudStatus(silent: true)
+        let leaseDetected = await E2EProbeUtil.waitUntil(timeout: 3.0) {
+            st.cloudSoftLeasePeer?.hostName == "Remote-Dropbox-Mac" && !st.isWritable
+        }
+        st.takeOverCloudSoftLease()
+        let leaseTakenOver = await E2EProbeUtil.waitUntil(timeout: 3.0) {
+            st.cloudSoftLeasePeer == nil && st.isWritable
+        }
+
+        // 4. Lightweight preview write/read inside Dropbox `.trovelib/attachments/previews/`
+        st.updateCloudSyncPolicy { $0.syncLightweightPreviews = true }
+        let previewImgData = try E2EProbeUtil.unwrap(
+            E2EProbeUtil.encodeImageData(width: 96, height: 64, r: 90, g: 165, b: 230, type: .png),
+            "preview png encode failed"
+        )
+        let previewCG: CGImage? = {
+            guard let src = CGImageSourceCreateWithData(previewImgData as CFData, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(src, 0, nil)
+        }()
+        let previewWritten = previewCG.map {
+            ICloudPlatformService.writeLightweightPreview(cgImage: $0, libraryPath: dropboxLibURL.path, itemId: "fp_item_01")
+        } ?? false
+        let previewReadBack = ICloudPlatformService.existingLightweightPreviewPath(libraryPath: dropboxLibURL.path, itemId: "fp_item_01") != nil
+        st.updateCloudSyncPolicy { $0.syncLightweightPreviews = false }
+
+        // 5. Catalog eviction guard on FileProviderStorageAdapter (always fail-closed)
+        var prodCatalogBlocked = false
+        do {
+            try prodAdapter.evictLocalCopy(url: URL(fileURLWithPath: dropboxCatalogPath))
+        } catch ICloudPlatformError.catalogEvictionForbidden {
+            prodCatalogBlocked = true
+        } catch {
+            prodCatalogBlocked = false
+        }
+
+        // 6. OneDrive In-Place mount -> fail-closed eviction (upload guard) + eviction + on-demand hydration
+        let oneDriveRefs = oneDriveRoot.appendingPathComponent("Refs", isDirectory: true)
+        try fm.createDirectory(at: oneDriveRefs, withIntermediateDirectories: true)
+        let ref1URL = oneDriveRefs.appendingPathComponent("od_01.png")
+        let ref2URL = oneDriveRefs.appendingPathComponent("od_02.png")
+        let ref1Data = try E2EProbeUtil.unwrap(
+            E2EProbeUtil.encodeImageData(width: 88, height: 64, r: 220, g: 90, b: 70, type: .png),
+            "od_01 encode failed"
+        )
+        try ref1Data.write(to: ref1URL, options: .atomic)
+        _ = E2EProbeUtil.writeSyntheticImage(to: ref2URL, width: 80, height: 80, r: 70, g: 195, b: 120, type: .png)
+
+        let mountRes = await st.mountInPlaceFolder(path: oneDriveRefs.path, name: "OneDriveRefs")
+        let oneDriveMounted: Bool = {
+            if case .success = mountRes { return true }
+            return false
+        }()
+        let oneDriveCapsOk = oneDriveMounted
+            && st.libraryKind == .inPlaceFolder
+            && st.cloudStorageKind == .oneDrive
+            && st.cloudProviderName == "OneDrive"
+            && st.isFileProviderCloudLibrary
+            && !st.isICloudLibrary
+            && st.supportsCloudHydration
+            && st.supportsCloudEviction
+            && !st.supportsCloudSoftLease
+            && st.totalItems == 2
+
+        let id1: String = {
+            guard let lib = st.libHandle else { return "" }
+            for i in 0..<UInt32(lib.itemCount) {
+                if let p = lib.originalPath(itemIdx: i), p.hasSuffix("od_01.png"), let iid = lib.itemId(itemIdx: i) {
+                    return iid
+                }
+            }
+            return ""
+        }()
+
+        sim.setUploadState(for: ref1URL, isUploaded: false, isUploading: true)
+        let blockedEvict = await st.evictItems(ids: [id1])
+        let evictBlockedWhileUploading = !id1.isEmpty && blockedEvict.evicted == 0 && blockedEvict.skipped == 1
+
+        sim.setUploadState(for: ref1URL, isUploaded: true, isUploading: false)
+        let okEvict = await st.evictItems(ids: [id1])
+        let evictedNow = okEvict.evicted == 1
+            && sim.isDataless(path: ref1URL.path)
+            && st.cloudResidency(forItemId: id1).isCloudOnly
+
+        let hydratedNow = await st.hydrateItem(id: id1)
+        let hydratedBytesMatch = hydratedNow
+            && !sim.isDataless(path: ref1URL.path)
+            && ((try? Data(contentsOf: ref1URL)) == ref1Data)
+
+        // 7. Guided migration from local `.trovelib` -> simulated Google Drive root
+        let localLibURL = caseDir.appendingPathComponent("LocalSeed.trovelib", isDirectory: true)
+        _ = TroveLibraryHandle.createManagedLibrary(path: localLibURL.path, name: "LocalSeed")
+        st.openLibrary(path: localLibURL.path)
+        let localOpened = await E2EProbeUtil.waitUntil(timeout: 5.0) { st.libHandle != nil && !st.isLoadingLibrary && !st.isFileProviderCloudLibrary }
+        let gdriveDestParent = googleDriveRoot.appendingPathComponent("Trove", isDirectory: true)
+        let migrateRes = await st.migrateActiveLibrary(
+            toICloud: true,
+            destinationDir: gdriveDestParent,
+            keepSourceBackup: true
+        )
+        let migratedToGDrive: Bool = {
+            if case .success = migrateRes {
+                return localOpened
+                    && st.cloudStorageKind == .googleDrive
+                    && st.cloudProviderName == "Google Drive"
+                    && st.isFileProviderCloudLibrary
+                    && !st.isICloudLibrary
+                    && st.syncSafeMode
+            }
+            return false
+        }()
+
+        let passed = detectedKindsOk
+            && rootsCount >= 8
+            && canAutoCreateDropboxTrove
+            && createDropboxOk
+            && discoveredDropbox
+            && dropboxCapsOk
+            && leaseDetected
+            && leaseTakenOver
+            && previewWritten && previewReadBack
+            && prodCatalogBlocked
+            && oneDriveCapsOk
+            && evictBlockedWhileUploading
+            && evictedNow
+            && hydratedBytesMatch
+            && migratedToGDrive
+
+        return ProbeCaseOutcome(
+            passed: passed,
+            detail: passed
+                ? "Detected \(rootsCount) File Provider roots (iCloud+7 CloudStorage); Dropbox .trovelib full parity w/ iCloud signed out (Sync-Safe DELETE, soft-lease contention+takeover, NSFilePresenter, previews, catalog evict guard); OneDrive In-Place upload-guarded evict+hydrate; Local->GoogleDrive guided move OK"
+                : "kinds=\(detectedKindsOk) roots=\(rootsCount) autoCreate=\(canAutoCreateDropboxTrove) createDB=\(createDropboxOk) discDB=\(discoveredDropbox) dbCaps=\(dropboxCapsOk)(kind=\(st.cloudStorageKind),sync=\(st.cloudSyncState)) lease=\(leaseDetected)/\(leaseTakenOver) prev=\(previewWritten)/\(previewReadBack) catBlock=\(prodCatalogBlocked) odCaps=\(oneDriveCapsOk) evictBlk=\(evictBlockedWhileUploading) evict=\(evictedNow) hyd=\(hydratedBytesMatch) gdrive=\(migratedToGDrive) localOpened=\(localOpened) migrate=\(migrateRes) syncSafe=\(st.syncSafeMode)",
+            metrics: [
+                "discovered_cloud_roots": rootsCount,
+                "dropbox_lease_takeover": leaseTakenOver ? 1 : 0,
+                "onedrive_hydrated": hydratedBytesMatch ? 1 : 0,
+                "gdrive_migrated": migratedToGDrive ? 1 : 0,
             ]
         )
     }

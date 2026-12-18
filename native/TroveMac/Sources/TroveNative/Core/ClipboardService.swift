@@ -595,7 +595,8 @@ enum ClipboardService {
                         source: .localFiles,
                         importedCount: summary.imported,
                         skippedCount: summary.skippedDuplicates + summary.skippedUnsupported,
-                        message: ImportPipelineController.formatSummaryToast(summary)
+                        message: ImportPipelineController.formatSummaryToast(summary),
+                        importedIds: summary.importedIds
                     )
                 }
                 if allowSelfDuplicate {
@@ -629,7 +630,8 @@ enum ClipboardService {
                         source: .localFiles,
                         importedCount: summary.imported,
                         skippedCount: summary.skippedDuplicates + summary.skippedUnsupported,
-                        message: ImportPipelineController.formatSummaryToast(summary)
+                        message: ImportPipelineController.formatSummaryToast(summary),
+                        importedIds: summary.importedIds
                     )
                 } else {
                     let summary = await appState.importController.importURLs(
@@ -645,7 +647,8 @@ enum ClipboardService {
                         source: .localFiles,
                         importedCount: summary.imported,
                         skippedCount: summary.skippedDuplicates + summary.skippedUnsupported,
-                        message: ImportPipelineController.formatSummaryToast(summary)
+                        message: ImportPipelineController.formatSummaryToast(summary),
+                        importedIds: summary.importedIds
                     )
                 }
             }
@@ -681,7 +684,8 @@ enum ClipboardService {
                     source: .bitmapImage,
                     importedCount: summary.imported,
                     skippedCount: summary.skippedDuplicates + summary.skippedUnsupported,
-                    message: ImportPipelineController.formatSummaryToast(summary)
+                    message: ImportPipelineController.formatSummaryToast(summary),
+                    importedIds: summary.importedIds
                 )
             }
         }
@@ -714,7 +718,8 @@ enum ClipboardService {
                     source: .svg,
                     importedCount: summary.imported,
                     skippedCount: summary.skippedDuplicates + summary.skippedUnsupported,
-                    message: ImportPipelineController.formatSummaryToast(summary)
+                    message: ImportPipelineController.formatSummaryToast(summary),
+                    importedIds: summary.importedIds
                 )
             }
         }
@@ -746,7 +751,8 @@ enum ClipboardService {
                     source: .pdf,
                     importedCount: summary.imported,
                     skippedCount: summary.skippedDuplicates + summary.skippedUnsupported,
-                    message: ImportPipelineController.formatSummaryToast(summary)
+                    message: ImportPipelineController.formatSummaryToast(summary),
+                    importedIds: summary.importedIds
                 )
             }
         }
@@ -780,7 +786,7 @@ enum ClipboardService {
             let skippedArr = (data?["skipped"] as? [Any]) ?? []
             if ok && imported > 0 && appState.libHandle === lib {
                 await appState.applyPostImportRefresh(lib: lib, importedIds: importedIds)
-                if !importedIds.isEmpty {
+                if appState.libHandle === lib, !importedIds.isEmpty {
                     appState.applyEnabledAutoRules(trigger: .ingest, itemIds: importedIds)
                 }
             }
@@ -798,7 +804,8 @@ enum ClipboardService {
                 source: .remoteURL,
                 importedCount: imported,
                 skippedCount: skippedArr.count,
-                message: msg
+                message: msg,
+                importedIds: importedIds
             )
         }
 
@@ -845,6 +852,9 @@ enum ClipboardService {
                         journalDir: jdir
                     )
                 }.value
+                guard appState.libHandle === lib else {
+                    return ClipboardPasteResult(handled: true, source: nil, importedCount: 0, skippedCount: 0, message: nil)
+                }
                 appState.libraryWatcher?.markSelfWrite()
 
                 let ok = FFIJSON.isSuccess(res)
@@ -865,7 +875,8 @@ enum ClipboardService {
                         source: nil,
                         importedCount: 1,
                         skippedCount: 0,
-                        message: msg
+                        message: msg,
+                        importedIds: importedIds
                     )
                 } else {
                     let errMsg = res.flatMap { FFIJSON.nonEmptyStr($0, "message") }

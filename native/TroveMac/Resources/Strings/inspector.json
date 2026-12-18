@@ -1,0 +1,3570 @@
+{
+  "compound.dissolve": {
+    "en": "Split into Standalone Files",
+    "zh-Hans": "拆散为独立文件"
+  },
+  "compound.dissolve.tooltip": {
+    "en": "Dissolve compound bundle and suppress auto-regrouping (0 disk edits, ⌘Z undoable)",
+    "zh-Hans": "拆散复合包并永久豁免自动重合并（不改动磁盘文件，支持 ⌘Z 撤销）"
+  },
+  "compound.kind.archive": {
+    "en": "Archive Container",
+    "zh-Hans": "归档包"
+  },
+  "compound.kind.audio_stems": {
+    "en": "Audio Stems",
+    "zh-Hans": "多轨 Stem"
+  },
+  "compound.kind.custom": {
+    "en": "Compound Bundle",
+    "zh-Hans": "复合资产包"
+  },
+  "compound.kind.font_family": {
+    "en": "Font Family",
+    "zh-Hans": "字体家族"
+  },
+  "compound.kind.icon_pack": {
+    "en": "Icon Pack",
+    "zh-Hans": "图标集"
+  },
+  "compound.kind.live_photo": {
+    "en": "Live Photo",
+    "zh-Hans": "实况照片"
+  },
+  "compound.kind.mockup_pack": {
+    "en": "Mockup Pack",
+    "zh-Hans": "样机套装"
+  },
+  "compound.kind.model_3d": {
+    "en": "3D Model Bundle",
+    "zh-Hans": "3D 模型包"
+  },
+  "compound.kind.pbr": {
+    "en": "PBR Material Set",
+    "zh-Hans": "PBR 材质套装"
+  },
+  "compound.kind.project_pair": {
+    "en": "Project + Preview",
+    "zh-Hans": "工程+预览"
+  },
+  "compound.kind.raw_jpg": {
+    "en": "RAW+JPG Pair",
+    "zh-Hans": "RAW+JPG 成对"
+  },
+  "compound.kind.rig_2d": {
+    "en": "2D Rig Bundle",
+    "zh-Hans": "2D 骨骼包"
+  },
+  "compound.kind.sequence": {
+    "en": "Image Sequence",
+    "zh-Hans": "图像序列"
+  },
+  "compound.kind.sprite_sheet": {
+    "en": "Sprite Sheet",
+    "zh-Hans": "精灵图集"
+  },
+  "compound.kind.web_archive": {
+    "en": "Web Archive Pair",
+    "zh-Hans": "网页离线包"
+  },
+  "compound.label": {
+    "en": "Compound Kind",
+    "zh-Hans": "复合资产类型"
+  },
+  "compound.member_count": {
+    "en": "Member Count",
+    "zh-Hans": "成员数量"
+  },
+  "compound.more_members": {
+    "en": "And %d more member files…",
+    "zh-Hans": "以及其余 %d 个成员文件…"
+  },
+  "compound.primary_badge": {
+    "en": "Primary",
+    "zh-Hans": "主文件"
+  },
+  "compound.section.title": {
+    "en": "Compound Members",
+    "zh-Hans": "复合资产成员"
+  },
+  "compound.set_primary": {
+    "en": "Set Primary",
+    "zh-Hans": "设为主"
+  },
+  "compound.set_primary.tooltip": {
+    "en": "Promote this member as the cover and default inspection file",
+    "zh-Hans": "将此成员设为复合资产主封面与默认检视文件"
+  },
+  "compound.toast.dissolve_failed": {
+    "en": "Failed to dissolve compound asset",
+    "zh-Hans": "拆散复合资产失败"
+  },
+  "compound.toast.dissolved": {
+    "en": "Compound dissolved into standalone assets",
+    "zh-Hans": "已拆散复合资产，成员已还原为独立文件"
+  },
+  "compound.toast.primary_failed": {
+    "en": "Failed to switch primary member",
+    "zh-Hans": "切换主成员失败"
+  },
+  "compound.toast.primary_updated": {
+    "en": "Primary member updated",
+    "zh-Hans": "已切换主成员文件"
+  },
+  "domain.audio_sound": {
+    "en": "Audio & Sound",
+    "zh-Hans": "声音音乐"
+  },
+  "domain.creative_ai": {
+    "en": "Tools & AI",
+    "zh-Hans": "工具与 AI"
+  },
+  "domain.motion_video": {
+    "en": "Motion & Video",
+    "zh-Hans": "动态视频"
+  },
+  "domain.spatial_3d": {
+    "en": "3D & Materials",
+    "zh-Hans": "3D 与材质"
+  },
+  "domain.text_code": {
+    "en": "Text & Code",
+    "zh-Hans": "文字与代码"
+  },
+  "domain.typography": {
+    "en": "Typography",
+    "zh-Hans": "字体排印"
+  },
+  "domain.unknown": {
+    "en": "Other",
+    "zh-Hans": "其他"
+  },
+  "domain.visual_2d": {
+    "en": "2D Visuals",
+    "zh-Hans": "平面视觉"
+  },
+  "domain.web_archive": {
+    "en": "Web & Archives",
+    "zh-Hans": "网页与归档"
+  },
+  "inspector.ai.filter_generator_tip": {
+    "en": "Click to filter all %@ works",
+    "zh-Hans": "点按筛选全部 %@ 作品"
+  },
+  "inspector.ai.filter_model_tip": {
+    "en": "Click to filter by model \"%@\"",
+    "zh-Hans": "点按按模型「%@」快筛"
+  },
+  "inspector.ai.generator": {
+    "en": "Generator",
+    "zh-Hans": "生成器"
+  },
+  "inspector.ai.model": {
+    "en": "Model",
+    "zh-Hans": "模型"
+  },
+  "inspector.ai.params": {
+    "en": "Parameters",
+    "zh-Hans": "参数"
+  },
+  "inspector.ai.sampler": {
+    "en": "Sampler",
+    "zh-Hans": "采样器"
+  },
+  "inspector.ai.search_seed_tip": {
+    "en": "Click to search matching seed %@",
+    "zh-Hans": "点按搜索相同种子 %@"
+  },
+  "inspector.ai.title": {
+    "en": "AI Generation Recipe",
+    "zh-Hans": "AI 生成配方"
+  },
+  "inspector.audio.audition": {
+    "en": "Audition Dock",
+    "zh-Hans": "底部试听"
+  },
+  "inspector.audio.key": {
+    "en": "Camelot Key",
+    "zh-Hans": "Camelot 调性"
+  },
+  "inspector.audio.loop": {
+    "en": "Seamless Loop",
+    "zh-Hans": "无缝循环"
+  },
+  "inspector.audio.open_studio": {
+    "en": "Audio Studio",
+    "zh-Hans": "声音舞台"
+  },
+  "inspector.audio.stems": {
+    "en": "Multi-Track Stems",
+    "zh-Hans": "多轨 Stem"
+  },
+  "inspector.audio.title": {
+    "en": "Audio & Acoustic Metadata",
+    "zh-Hans": "音频与声学属性"
+  },
+  "inspector.audio.transcript": {
+    "en": "Transcribed",
+    "zh-Hans": "已转写"
+  },
+  "inspector.audio.ucs": {
+    "en": "UCS Category",
+    "zh-Hans": "UCS 分类"
+  },
+  "inspector.color.a11y": {
+    "en": "Dominant color %@",
+    "zh-Hans": "主色调 %@"
+  },
+  "inspector.color.a11y_hint": {
+    "en": "Click to copy HEX; right-click for more formats or similar colors",
+    "zh-Hans": "点按复制十六进制色值，右键选择更多格式或搜相似色"
+  },
+  "inspector.color.copy_fmt": {
+    "en": "Copy %@",
+    "zh-Hans": "复制 %@"
+  },
+  "inspector.color.css_var": {
+    "en": "Var",
+    "zh-Hans": "变量"
+  },
+  "inspector.color.filter_similar": {
+    "en": "Filter Similar Color",
+    "zh-Hans": "在筛选栏过滤相近色"
+  },
+  "inspector.color.find_similar": {
+    "en": "Find Similar Colors",
+    "zh-Hans": "查找相近色调"
+  },
+  "inspector.color.help": {
+    "en": "%@ · Click to copy HEX, right-click for RGB/HSL/OKLCH/CSS/SwiftUI",
+    "zh-Hans": "%@ · 点按复制 HEX，右键复制 RGB/HSL/OKLCH/CSS/SwiftUI"
+  },
+  "inspector.copied": {
+    "en": "Copied",
+    "zh-Hans": "已复制"
+  },
+  "inspector.copy_row_help": {
+    "en": "Copy %@",
+    "zh-Hans": "复制%@"
+  },
+  "inspector.design.color_mode": {
+    "en": "Color Mode",
+    "zh-Hans": "色彩模式"
+  },
+  "inspector.design.exr_channels": {
+    "en": "EXR Channels",
+    "zh-Hans": "EXR 通道"
+  },
+  "inspector.design.multi_artboard": {
+    "en": "Multi-Artboard",
+    "zh-Hans": "多画板"
+  },
+  "inspector.design.open_artboards": {
+    "en": "Browse All Artboards in Stage",
+    "zh-Hans": "在灯箱中浏览全部画板"
+  },
+  "inspector.design.psd_layers": {
+    "en": "Layers",
+    "zh-Hans": "图层数"
+  },
+  "inspector.design.title": {
+    "en": "Design Source & Print",
+    "zh-Hans": "平面与设计源文件属性"
+  },
+  "inspector.face.filter_person": {
+    "en": "Filter by \"%@\"",
+    "zh-Hans": "按「%@」筛选"
+  },
+  "inspector.face.ignore": {
+    "en": "Ignore False Detection",
+    "zh-Hans": "忽略此误检人脸"
+  },
+  "inspector.face.ignore_multi": {
+    "en": "Ignore %d False Detections",
+    "zh-Hans": "忽略这 %d 张误检人脸"
+  },
+  "inspector.face.view_all_people": {
+    "en": "View All People",
+    "zh-Hans": "查看全部人物"
+  },
+  "inspector.focus.all": {
+    "en": "Full",
+    "zh-Hans": "完整"
+  },
+  "inspector.focus.color_tech": {
+    "en": "Color & Tech",
+    "zh-Hans": "色彩技术"
+  },
+  "inspector.focus.essential": {
+    "en": "Essential",
+    "zh-Hans": "精简"
+  },
+  "inspector.focus.help": {
+    "en": "Switch Inspector density: Essential / Color & Tech / Full",
+    "zh-Hans": "切换检查器信息密度：精简 / 色彩技术 / 完整"
+  },
+  "inspector.focus.label": {
+    "en": "Inspector Mode",
+    "zh-Hans": "检查器模式"
+  },
+  "inspector.font.active_badge": {
+    "en": "Session Active",
+    "zh-Hans": "会话已激活"
+  },
+  "inspector.font.family": {
+    "en": "Family",
+    "zh-Hans": "字族"
+  },
+  "inspector.font.glyphs_upm": {
+    "en": "Glyphs / UPM",
+    "zh-Hans": "字形 / UPM"
+  },
+  "inspector.font.license": {
+    "en": "License",
+    "zh-Hans": "授权协议"
+  },
+  "inspector.font.style_class": {
+    "en": "Classification",
+    "zh-Hans": "风格分类"
+  },
+  "inspector.font.styles_count": {
+    "en": "Family Members",
+    "zh-Hans": "家族成员"
+  },
+  "inspector.font.subfamily": {
+    "en": "Style / Weight",
+    "zh-Hans": "字重样式"
+  },
+  "inspector.font.title": {
+    "en": "Typography & License",
+    "zh-Hans": "字体与排版属性"
+  },
+  "inspector.histogram.luma": {
+    "en": "Luma",
+    "zh-Hans": "亮度"
+  },
+  "inspector.histogram.luma_a11y": {
+    "en": "Luminance Histogram",
+    "zh-Hans": "亮度直方图"
+  },
+  "inspector.histogram.rgb_a11y": {
+    "en": "RGB & Luminance Histogram",
+    "zh-Hans": "RGB 与亮度直方图"
+  },
+  "inspector.histogram.title": {
+    "en": "Histogram",
+    "zh-Hans": "直方图"
+  },
+  "inspector.histogram.toggle_a11y": {
+    "en": "Toggle RGB or Luminance Histogram",
+    "zh-Hans": "切换 RGB 或亮度直方图"
+  },
+  "inspector.intelligence.analyzing": {
+    "en": "Analyzing…",
+    "zh-Hans": "分析中…"
+  },
+  "inspector.intelligence.apply_rec_tip": {
+    "en": "Click to apply recommendation",
+    "zh-Hans": "点按应用推荐分类"
+  },
+  "inspector.intelligence.image_plus_text": {
+    "en": "Image + Text",
+    "zh-Hans": "图文组合"
+  },
+  "inspector.intelligence.knn_empty_indexed": {
+    "en": "No new tag or folder recommendations.",
+    "zh-Hans": "暂无新的标签或文件夹推荐。"
+  },
+  "inspector.intelligence.knn_empty_unindexed": {
+    "en": "No new recommendations yet; build a semantic index to improve accuracy.",
+    "zh-Hans": "暂无新推荐，建立语义索引可提升准确度。"
+  },
+  "inspector.intelligence.knn_loading": {
+    "en": "Analyzing similar assets for recommendations…",
+    "zh-Hans": "正在分析相似素材并生成推荐…"
+  },
+  "inspector.intelligence.ocr_copied": {
+    "en": "Copied recognized text",
+    "zh-Hans": "已复制识别文字"
+  },
+  "inspector.intelligence.ocr_text": {
+    "en": "Recognized Text",
+    "zh-Hans": "识别文字"
+  },
+  "inspector.intelligence.people": {
+    "en": "People",
+    "zh-Hans": "人物"
+  },
+  "inspector.intelligence.recognizing_ocr": {
+    "en": "Recognizing text…",
+    "zh-Hans": "正在识别文字…"
+  },
+  "inspector.intelligence.recommend": {
+    "en": "Recommend",
+    "zh-Hans": "推荐分类"
+  },
+  "inspector.intelligence.run_ocr": {
+    "en": "Recognize Text",
+    "zh-Hans": "识别此图文字"
+  },
+  "inspector.intelligence.similar_color": {
+    "en": "Similar Color",
+    "zh-Hans": "相近色调"
+  },
+  "inspector.intelligence.similar_visual": {
+    "en": "Visually Similar",
+    "zh-Hans": "相似画面"
+  },
+  "inspector.intelligence.title": {
+    "en": "Intelligence",
+    "zh-Hans": "智能"
+  },
+  "inspector.intelligence.view_all": {
+    "en": "View All",
+    "zh-Hans": "查看全部"
+  },
+  "inspector.meta_copy.a11y": {
+    "en": "Copy Metadata",
+    "zh-Hans": "复制元数据"
+  },
+  "inspector.meta_copy.done_toast": {
+    "en": "Copied metadata (tags, rating, flag, folders, and notes)",
+    "zh-Hans": "已复制元数据（标签、评分、审片、文件夹与注释）"
+  },
+  "inspector.meta_copy.help": {
+    "en": "Copy this asset's metadata to selectively paste onto other assets",
+    "zh-Hans": "复制当前素材元数据，可选择性粘贴到其他素材"
+  },
+  "inspector.meta_paste.a11y": {
+    "en": "Paste Metadata",
+    "zh-Hans": "粘贴元数据"
+  },
+  "inspector.meta_paste.annotation": {
+    "en": "Notes",
+    "zh-Hans": "注释内容"
+  },
+  "inspector.meta_paste.apply_btn": {
+    "en": "Apply Paste",
+    "zh-Hans": "应用粘贴"
+  },
+  "inspector.meta_paste.done_toast": {
+    "en": "Applied metadata to %lld items",
+    "zh-Hans": "已将元数据应用到 %lld 项素材"
+  },
+  "inspector.meta_paste.folders": {
+    "en": "Folders / Collections (%lld)",
+    "zh-Hans": "文件夹 / 合集（%lld 个）"
+  },
+  "inspector.meta_paste.help": {
+    "en": "Paste metadata from \"%@\"…",
+    "zh-Hans": "粘贴来自「%@」的元数据…"
+  },
+  "inspector.meta_paste.replace_tags": {
+    "en": "Replace existing tags (appends by default)",
+    "zh-Hans": "覆盖原有标签（默认追加）"
+  },
+  "inspector.meta_paste.star": {
+    "en": "Rating (%lld stars)",
+    "zh-Hans": "评分（%lld 星）"
+  },
+  "inspector.meta_paste.subtitle": {
+    "en": "From \"%1$@\" -> Apply to %2$lld selected items",
+    "zh-Hans": "来源「%1$@」→ 应用到 %2$lld 项所选素材"
+  },
+  "inspector.meta_paste.tags": {
+    "en": "Tags (%lld)",
+    "zh-Hans": "标签（%lld 个）"
+  },
+  "inspector.meta_paste.title": {
+    "en": "Selective Paste Metadata",
+    "zh-Hans": "选择性粘贴元数据"
+  },
+  "inspector.meta_paste.triage": {
+    "en": "Culling Flag (Pick / Reject)",
+    "zh-Hans": "审片标记（精选 / 淘汰）"
+  },
+  "inspector.meta_paste.url": {
+    "en": "Source URL",
+    "zh-Hans": "来源链接"
+  },
+  "inspector.moodboard.actions_title": {
+    "en": "Quick Actions",
+    "zh-Hans": "快捷操作"
+  },
+  "inspector.moodboard.annotation_nodes": {
+    "en": "Notes / Frames / Swatches",
+    "zh-Hans": "便签 / 分区 / 色卡"
+  },
+  "inspector.moodboard.asset_nodes": {
+    "en": "Asset Nodes",
+    "zh-Hans": "素材节点"
+  },
+  "inspector.moodboard.boards_title": {
+    "en": "Switch Board",
+    "zh-Hans": "切换画板"
+  },
+  "inspector.moodboard.connectors": {
+    "en": "Connectors",
+    "zh-Hans": "关系连线"
+  },
+  "inspector.moodboard.empty_hint": {
+    "en": "Drag assets from the library, paste images onto the canvas, or secondary-click to add notes, frames, and swatches.",
+    "zh-Hans": "可从主画布拖入素材，或在画板内粘贴图片、右键添加便签、分区与色卡。"
+  },
+  "inspector.moodboard.empty_subtitle": {
+    "en": "No moodboards yet",
+    "zh-Hans": "尚未创建情绪板"
+  },
+  "inspector.moodboard.locked_nodes": {
+    "en": "Locked Nodes",
+    "zh-Hans": "已锁定节点"
+  },
+  "inspector.moodboard.open_floating": {
+    "en": "Floating Reference Board (⌥⌘P)",
+    "zh-Hans": "悬浮置顶参考板 (⌥⌘P)"
+  },
+  "inspector.moodboard.overview_title": {
+    "en": "Board Summary",
+    "zh-Hans": "画板概览"
+  },
+  "inspector.moodboard.shortcuts_hint": {
+    "en": "Moodboard Undo/Redo (⌘Z / ⇧⌘Z) is isolated from catalog edits. Supports ⌘V paste, ⌘D duplicate, and arrow-key nudge.",
+    "zh-Hans": "画板撤销独立于素材库（⌘Z / ⇧⌘Z），支持 ⌘V 粘贴、⌘D 复制节点与方向键微调。"
+  },
+  "inspector.moodboard.subtitle_fmt": {
+    "en": "%lld boards · %lld items on current board",
+    "zh-Hans": "共 %lld 个画板 · 当前 %lld 项元素"
+  },
+  "inspector.motion.audio_present": {
+    "en": "Audio Track Present",
+    "zh-Hans": "含音轨"
+  },
+  "inspector.motion.audio_silent": {
+    "en": "Silent (No Audio Track)",
+    "zh-Hans": "静音（无音轨）"
+  },
+  "inspector.motion.audio_track": {
+    "en": "Audio",
+    "zh-Hans": "音轨"
+  },
+  "inspector.motion.bitrate": {
+    "en": "Bitrate",
+    "zh-Hans": "码率"
+  },
+  "inspector.motion.codec": {
+    "en": "Video Codec",
+    "zh-Hans": "视频编码"
+  },
+  "inspector.motion.color_depth": {
+    "en": "Bit Depth / Color",
+    "zh-Hans": "位深 / 色彩"
+  },
+  "inspector.motion.frame_count": {
+    "en": "Sequence Frames",
+    "zh-Hans": "序列帧数"
+  },
+  "inspector.motion.frames_badge": {
+    "en": "%d Frames",
+    "zh-Hans": "%d 帧"
+  },
+  "inspector.motion.log_color": {
+    "en": "Log Color Space",
+    "zh-Hans": "Log 色彩"
+  },
+  "inspector.motion.lottie_layers": {
+    "en": "Lottie Layers",
+    "zh-Hans": "Lottie 图层"
+  },
+  "inspector.motion.marker_seek_tip": {
+    "en": "Click to jump to %@ in Lightbox",
+    "zh-Hans": "点按在灯箱跳转到 %@"
+  },
+  "inspector.motion.marker_untitled": {
+    "en": "Marker",
+    "zh-Hans": "标记点"
+  },
+  "inspector.motion.open_stage": {
+    "en": "Inspect in Motion Stage",
+    "zh-Hans": "在动态舞台中检视"
+  },
+  "inspector.motion.reel": {
+    "en": "Reel",
+    "zh-Hans": "卷号 / Reel"
+  },
+  "inspector.motion.resolution": {
+    "en": "Resolution",
+    "zh-Hans": "分辨率"
+  },
+  "inspector.motion.rotation": {
+    "en": "Rotation",
+    "zh-Hans": "画面旋转"
+  },
+  "inspector.motion.shot_markers": {
+    "en": "Shot Markers (%d)",
+    "zh-Hans": "镜头标记 (%d)"
+  },
+  "inspector.motion.silent_badge": {
+    "en": "Silent",
+    "zh-Hans": "静音"
+  },
+  "inspector.motion.start_tc": {
+    "en": "Start TC",
+    "zh-Hans": "起始时码"
+  },
+  "inspector.motion.title": {
+    "en": "Motion & VFX Metadata",
+    "zh-Hans": "动态与特效属性"
+  },
+  "inspector.motion.vfx_overlay": {
+    "en": "VFX Overlay",
+    "zh-Hans": "VFX 叠加"
+  },
+  "inspector.nfo.actors": {
+    "en": "Cast",
+    "zh-Hans": "出镜人"
+  },
+  "inspector.nfo.collapse": {
+    "en": "Show Less",
+    "zh-Hans": "收起"
+  },
+  "inspector.nfo.director": {
+    "en": "Director",
+    "zh-Hans": "导演"
+  },
+  "inspector.nfo.expand": {
+    "en": "Show More",
+    "zh-Hans": "展开全部"
+  },
+  "inspector.nfo.genres": {
+    "en": "Genres",
+    "zh-Hans": "类型"
+  },
+  "inspector.nfo.plot": {
+    "en": "Synopsis",
+    "zh-Hans": "简介"
+  },
+  "inspector.nfo.search_chip_hint": {
+    "en": "Search for \"%@\"",
+    "zh-Hans": "点按搜索「%@」"
+  },
+  "inspector.nfo.series": {
+    "en": "Series",
+    "zh-Hans": "系列"
+  },
+  "inspector.nfo.studio": {
+    "en": "Studio",
+    "zh-Hans": "厂牌"
+  },
+  "inspector.nfo.title": {
+    "en": ".nfo Film Info",
+    "zh-Hans": ".nfo 影片档案"
+  },
+  "inspector.nfo.year": {
+    "en": "Year",
+    "zh-Hans": "年份"
+  },
+  "inspector.outbound.raw_compare": {
+    "en": "Compare RAW & Companion JPG in Stage",
+    "zh-Hans": "在灯箱中对照 RAW 与伴生 JPG"
+  },
+  "inspector.outbound.title": {
+    "en": "Outbound Actions",
+    "zh-Hans": "快捷消费出口"
+  },
+  "inspector.people.hide_short": {
+    "en": "Hide",
+    "zh-Hans": "隐藏"
+  },
+  "inspector.people.ignored_btn_fmt": {
+    "en": "Ignored (%d)",
+    "zh-Hans": "回收站 (%d)"
+  },
+  "inspector.people.ignored_faces": {
+    "en": "Ignored Faces",
+    "zh-Hans": "已忽略人脸"
+  },
+  "inspector.people.merge_short": {
+    "en": "Merge…",
+    "zh-Hans": "合并…"
+  },
+  "inspector.people.model_mismatch_badge": {
+    "en": "Rescan Needed",
+    "zh-Hans": "待重扫"
+  },
+  "inspector.people.options_short": {
+    "en": "Options…",
+    "zh-Hans": "聚类选项…"
+  },
+  "inspector.people.recognition_title": {
+    "en": "Recognition & Management",
+    "zh-Hans": "识别与管理"
+  },
+  "inspector.people.scanned_summary": {
+    "en": "Scanned %@ assets",
+    "zh-Hans": "已扫描 %@ 项素材"
+  },
+  "inspector.people.stats_title": {
+    "en": "People Summary",
+    "zh-Hans": "人物统计"
+  },
+  "inspector.people.total_faces": {
+    "en": "Active Faces",
+    "zh-Hans": "有效人脸"
+  },
+  "inspector.provenance.c2pa_badge_help": {
+    "en": "Includes C2PA Content Credentials provenance manifest",
+    "zh-Hans": "包含 C2PA Content Credentials 内容来源凭证"
+  },
+  "inspector.provenance.c2pa_desc": {
+    "en": "Detected C2PA Content Credentials manifest containing origin and edit history.",
+    "zh-Hans": "检测到 C2PA Content Credentials 签名清单，包含来源与编辑历史凭证。"
+  },
+  "inspector.provenance.title": {
+    "en": "Content Credentials (C2PA)",
+    "zh-Hans": "内容凭证 (C2PA)"
+  },
+  "inspector.quick_copy.path_btn": {
+    "en": "Path",
+    "zh-Hans": "路径"
+  },
+  "inspector.quick_copy.path_toast": {
+    "en": "Copied file path",
+    "zh-Hans": "已复制文件路径"
+  },
+  "inspector.quick_copy.specs_btn": {
+    "en": "Specs",
+    "zh-Hans": "规格"
+  },
+  "inspector.quick_copy.specs_toast": {
+    "en": "Copied asset specifications",
+    "zh-Hans": "已复制规格摘要"
+  },
+  "inspector.quick_copy.uri_toast": {
+    "en": "Copied permanent link (trove://)",
+    "zh-Hans": "已复制永久链接 (trove://)"
+  },
+  "inspector.rating.clear": {
+    "en": "Clear Rating",
+    "zh-Hans": "清除评分"
+  },
+  "inspector.rating.star_n": {
+    "en": "%d Star(s)",
+    "zh-Hans": "%d 星"
+  },
+  "inspector.s2.action.move_to_trash": {
+    "en": "Move to Trash",
+    "zh-Hans": "移到废纸篓"
+  },
+  "inspector.s2.action.remove_or_hide": {
+    "en": "Remove / Hide…",
+    "zh-Hans": "移除 / 隐藏…"
+  },
+  "inspector.s2.action.restore_trash": {
+    "en": "Restore from Trash",
+    "zh-Hans": "从废纸篓还原"
+  },
+  "inspector.s2.action.unhide": {
+    "en": "Unhide",
+    "zh-Hans": "取消隐藏"
+  },
+  "inspector.s2.ai.copied_neg_prompt": {
+    "en": "Copied Negative Prompt",
+    "zh-Hans": "已复制 Negative Prompt"
+  },
+  "inspector.s2.ai.copied_prompt": {
+    "en": "Copied Prompt",
+    "zh-Hans": "已复制 Prompt"
+  },
+  "inspector.s2.ai.copied_workflow": {
+    "en": "Copied ComfyUI workflow.json",
+    "zh-Hans": "已复制 ComfyUI workflow.json"
+  },
+  "inspector.s2.ai.copy_workflow": {
+    "en": "Copy workflow.json",
+    "zh-Hans": "复制 workflow.json"
+  },
+  "inspector.s2.ai.expand_full": {
+    "en": "Expand",
+    "zh-Hans": "展开全文"
+  },
+  "inspector.s2.ai.export_failed_toast": {
+    "en": "Export failed: %@",
+    "zh-Hans": "导出失败：%@"
+  },
+  "inspector.s2.ai.export_workflow_title": {
+    "en": "Export ComfyUI workflow.json",
+    "zh-Hans": "导出 ComfyUI workflow.json"
+  },
+  "inspector.s2.ai.exported_toast": {
+    "en": "Exported %@",
+    "zh-Hans": "已导出 %@"
+  },
+  "inspector.s2.ai.filter_lora_tip": {
+    "en": "Click to filter by LoRA \"%@\"",
+    "zh-Hans": "点按按 LoRA「%@」筛选"
+  },
+  "inspector.s2.ai.filter_lora_toast": {
+    "en": "Filtered by LoRA \"%@\"",
+    "zh-Hans": "已按 LoRA「%@」快筛"
+  },
+  "inspector.s2.ai.view_raw_params": {
+    "en": "View Full Generation Parameters",
+    "zh-Hans": "查看完整生成参数"
+  },
+  "inspector.s2.aigc_sheet.copied_full_prompt": {
+    "en": "Copied Full Prompt",
+    "zh-Hans": "已复制完整 Prompt"
+  },
+  "inspector.s2.aigc_sheet.copied_raw": {
+    "en": "Copied Raw Generation Parameters",
+    "zh-Hans": "已复制原始生成参数"
+  },
+  "inspector.s2.aigc_sheet.copied_token": {
+    "en": "Copied token: %@",
+    "zh-Hans": "已复制词元：%@"
+  },
+  "inspector.s2.aigc_sheet.copy_full_prompt": {
+    "en": "Copy Full Prompt",
+    "zh-Hans": "复制完整 Prompt"
+  },
+  "inspector.s2.aigc_sheet.copy_raw": {
+    "en": "Copy Raw",
+    "zh-Hans": "复制原文"
+  },
+  "inspector.s2.aigc_sheet.positive_prompt": {
+    "en": "Positive Prompt (click token to copy)",
+    "zh-Hans": "Positive Prompt（点按词元单条复制）"
+  },
+  "inspector.s2.aigc_sheet.raw_params": {
+    "en": "Raw Generation Parameters",
+    "zh-Hans": "原始生成参数"
+  },
+  "inspector.s2.aigc_sheet.title": {
+    "en": "Full AI Generation Recipe",
+    "zh-Hans": "AI 生成配方全文"
+  },
+  "inspector.s2.batch.act.compare": {
+    "en": "Compare",
+    "zh-Hans": "对比"
+  },
+  "inspector.s2.batch.act.deselect": {
+    "en": "Deselect",
+    "zh-Hans": "取消选择"
+  },
+  "inspector.s2.batch.act.export": {
+    "en": "Export…",
+    "zh-Hans": "导出…"
+  },
+  "inspector.s2.batch.act.export_tip": {
+    "en": "Export or transcode selected assets (⇧⌘E)",
+    "zh-Hans": "导出或转码缩放所选素材 (⇧⌘E)"
+  },
+  "inspector.s2.batch.act.hide": {
+    "en": "Hide",
+    "zh-Hans": "隐藏"
+  },
+  "inspector.s2.batch.act.hide_remove": {
+    "en": "Hide / Remove",
+    "zh-Hans": "隐藏/移除"
+  },
+  "inspector.s2.batch.act.moodboard_tip": {
+    "en": "Add to current moodboard",
+    "zh-Hans": "加入当前情绪板"
+  },
+  "inspector.s2.batch.act.rename": {
+    "en": "Rename…",
+    "zh-Hans": "批量重命名…"
+  },
+  "inspector.s2.batch.act.rename_tip": {
+    "en": "Batch rename with affixes, regex replace, and sequence templates",
+    "zh-Hans": "前后缀、正则替换与序号模板批量重命名"
+  },
+  "inspector.s2.batch.act.restore_all": {
+    "en": "Restore All",
+    "zh-Hans": "全部还原"
+  },
+  "inspector.s2.batch.act.shelf": {
+    "en": "Shelf",
+    "zh-Hans": "暂存"
+  },
+  "inspector.s2.batch.act.shelf_tip": {
+    "en": "Add to Shelf (B)",
+    "zh-Hans": "加入暂存架 (B)"
+  },
+  "inspector.s2.batch.act.stack": {
+    "en": "Stack",
+    "zh-Hans": "成叠"
+  },
+  "inspector.s2.batch.act.stack_tip": {
+    "en": "Group into stack (⌘G)",
+    "zh-Hans": "合并为叠放组 (⌘G)"
+  },
+  "inspector.s2.batch.act.survey": {
+    "en": "Survey",
+    "zh-Hans": "集中审视"
+  },
+  "inspector.s2.batch.actions_section": {
+    "en": "Batch Actions",
+    "zh-Hans": "批量操作"
+  },
+  "inspector.s2.batch.add_tags_help": {
+    "en": "Type tags and press Return to batch add (with autocomplete)",
+    "zh-Hans": "输入标签后按回车批量添加（支持自动补全）"
+  },
+  "inspector.s2.batch.add_tags_placeholder": {
+    "en": "Batch add tags (Return to confirm)…",
+    "zh-Hans": "批量添加标签（回车确认）…"
+  },
+  "inspector.s2.batch.apply_folder_all_tip": {
+    "en": "Partially assigned (%1$lld/%2$lld) · Click to add all selected items, × to remove from all",
+    "zh-Hans": "部分选中（%1$lld/%2$lld）· 点按归档全部所选素材，点按 × 从全部移除"
+  },
+  "inspector.s2.batch.archive_folder": {
+    "en": "Add to Folder…",
+    "zh-Hans": "归档到文件夹…"
+  },
+  "inspector.s2.batch.archive_tip": {
+    "en": "Batch file selected assets",
+    "zh-Hans": "批量归档所选素材"
+  },
+  "inspector.s2.batch.archive_virtual": {
+    "en": "Add to Virtual Collection…",
+    "zh-Hans": "归档到虚拟合集…"
+  },
+  "inspector.s2.batch.common_folders": {
+    "en": "Shared Folders (%lld)",
+    "zh-Hans": "共同文件夹 (%lld)"
+  },
+  "inspector.s2.batch.expand_tags_fmt": {
+    "en": "Show All (%lld)",
+    "zh-Hans": "展开全部 (%lld)"
+  },
+  "inspector.s2.batch.icloud_counts": {
+    "en": "Local %lld · Cloud %lld",
+    "zh-Hans": "本地 %lld · 云端 %lld"
+  },
+  "inspector.s2.batch.icloud_download": {
+    "en": "Download (%lld)",
+    "zh-Hans": "下载本地 (%lld)"
+  },
+  "inspector.s2.batch.icloud_evict": {
+    "en": "Free Space (%lld)",
+    "zh-Hans": "释放空间 (%lld)"
+  },
+  "inspector.s2.batch.icloud_residency": {
+    "en": "iCloud Residency",
+    "zh-Hans": "iCloud 驻留状态"
+  },
+  "inspector.s2.batch.mixed_badge": {
+    "en": "Mixed",
+    "zh-Hans": "混合"
+  },
+  "inspector.s2.batch.no_tags": {
+    "en": "No tags on selected assets",
+    "zh-Hans": "所选素材暂无标签"
+  },
+  "inspector.s2.batch.rating_tip": {
+    "en": "Batch set or clear rating for selected assets",
+    "zh-Hans": "批量设置或清零所选素材评分"
+  },
+  "inspector.s2.batch.selected_count": {
+    "en": "%@ Selected",
+    "zh-Hans": "已选中 %@ 项"
+  },
+  "inspector.s2.batch.tag_filter_tip": {
+    "en": "Click to filter by this tag",
+    "zh-Hans": "点按按此标签筛选"
+  },
+  "inspector.s2.batch.tag_full_tip": {
+    "en": "Click to filter by this tag; click × to batch remove",
+    "zh-Hans": "点按按此标签筛选，点 × 批量移除"
+  },
+  "inspector.s2.batch.tag_partial_tip": {
+    "en": "Click to apply to all selected; click × to remove from all",
+    "zh-Hans": "点按补全给全部选中项，点 × 从全部选中项移除"
+  },
+  "inspector.s2.batch.tags_folders_section": {
+    "en": "Batch Tags & Folders",
+    "zh-Hans": "批量标签与文件夹"
+  },
+  "inspector.s2.batch.total_bytes": {
+    "en": "Total Size %@",
+    "zh-Hans": "总体积 %@"
+  },
+  "inspector.s2.batch.total_bytes_sampled": {
+    "en": "Total Size %@ (first 400 items)",
+    "zh-Hans": "总体积 %@（前 400 项）"
+  },
+  "inspector.s2.batch.triage_tip": {
+    "en": "Batch set triage flag",
+    "zh-Hans": "批量设置审片标记"
+  },
+  "inspector.s2.batch.union_folders": {
+    "en": "Folders (%lld · %lld shared)",
+    "zh-Hans": "所选文件夹 (%lld · 共同 %lld)"
+  },
+  "inspector.s2.batch.union_tags_hint": {
+    "en": "Combined tags (partial counts shown)",
+    "zh-Hans": "并集标签（部分共有显示计数）"
+  },
+  "inspector.s2.batch_note.a11y": {
+    "en": "Batch note input",
+    "zh-Hans": "批量注释输入"
+  },
+  "inspector.s2.batch_note.append_btn": {
+    "en": "Append Note",
+    "zh-Hans": "追加注释"
+  },
+  "inspector.s2.batch_note.append_failed_toast": {
+    "en": "Failed to append notes",
+    "zh-Hans": "追加注释失败"
+  },
+  "inspector.s2.batch_note.append_placeholder": {
+    "en": "Enter note to append…",
+    "zh-Hans": "输入要追加到末尾的注释…"
+  },
+  "inspector.s2.batch_note.append_tip": {
+    "en": "Safely append new note to the end of each existing note",
+    "zh-Hans": "将新注释安全追加到每项现有注释末尾"
+  },
+  "inspector.s2.batch_note.appended_toast": {
+    "en": "Appended note to %lld items",
+    "zh-Hans": "已为 %lld 项素材追加注释"
+  },
+  "inspector.s2.batch_note.clear_alert.confirm": {
+    "en": "Clear Notes",
+    "zh-Hans": "确认清空"
+  },
+  "inspector.s2.batch_note.clear_alert.message": {
+    "en": "This will remove existing notes from all %lld selected items (undoable with ⌘Z).",
+    "zh-Hans": "此操作将移除这 %lld 项现有的注释文本（可用 ⌘Z 撤销）。"
+  },
+  "inspector.s2.batch_note.clear_alert.title": {
+    "en": "Clear notes for %lld selected items?",
+    "zh-Hans": "确认清空已选 %lld 项素材的全部注释？"
+  },
+  "inspector.s2.batch_note.clear_btn": {
+    "en": "Clear Notes…",
+    "zh-Hans": "清空注释…"
+  },
+  "inspector.s2.batch_note.mode_append": {
+    "en": "Append",
+    "zh-Hans": "追加"
+  },
+  "inspector.s2.batch_note.mode_overwrite": {
+    "en": "Overwrite",
+    "zh-Hans": "覆盖"
+  },
+  "inspector.s2.batch_note.overwrite_btn": {
+    "en": "Overwrite Note",
+    "zh-Hans": "覆盖注释"
+  },
+  "inspector.s2.batch_note.overwrite_placeholder": {
+    "en": "Enter note to overwrite selected items…",
+    "zh-Hans": "输入要批量覆盖所选素材的注释…"
+  },
+  "inspector.s2.batch_note.overwrite_tip": {
+    "en": "Overwrite existing notes on all selected items",
+    "zh-Hans": "覆盖全部选中项的原有注释"
+  },
+  "inspector.s2.batch_note.section": {
+    "en": "Batch Notes",
+    "zh-Hans": "批量注释"
+  },
+  "inspector.s2.common.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "inspector.s2.common.copy": {
+    "en": "Copy",
+    "zh-Hans": "复制"
+  },
+  "inspector.s2.common.done": {
+    "en": "Done",
+    "zh-Hans": "完成"
+  },
+  "inspector.s2.common.export": {
+    "en": "Export",
+    "zh-Hans": "导出"
+  },
+  "inspector.s2.common.reveal": {
+    "en": "Reveal",
+    "zh-Hans": "定位"
+  },
+  "inspector.s2.common.save": {
+    "en": "Save",
+    "zh-Hans": "保存"
+  },
+  "inspector.s2.culling.aesthetics": {
+    "en": "Aesthetics",
+    "zh-Hans": "美学评分"
+  },
+  "inspector.s2.culling.badge_blurry": {
+    "en": "Blurry",
+    "zh-Hans": "模糊"
+  },
+  "inspector.s2.culling.badge_eyes_closed": {
+    "en": "Eyes Closed",
+    "zh-Hans": "闭眼"
+  },
+  "inspector.s2.culling.badge_utility": {
+    "en": "Screenshot / Utility",
+    "zh-Hans": "截图/实用图"
+  },
+  "inspector.s2.culling.composite": {
+    "en": "Overall",
+    "zh-Hans": "综合"
+  },
+  "inspector.s2.culling.evaluate_btn": {
+    "en": "Evaluate",
+    "zh-Hans": "评估"
+  },
+  "inspector.s2.culling.not_analyzed": {
+    "en": "Aesthetics and sharpness not analyzed yet",
+    "zh-Hans": "尚未分析美学与清晰度"
+  },
+  "inspector.s2.culling.quality_label": {
+    "en": "AI Culling Quality",
+    "zh-Hans": "AI 审片质量"
+  },
+  "inspector.s2.culling.section": {
+    "en": "AI Culling & Vision",
+    "zh-Hans": "AI 审片与画面理解"
+  },
+  "inspector.s2.culling.sharpness": {
+    "en": "Sharpness",
+    "zh-Hans": "清晰度"
+  },
+  "inspector.s2.empty_lib.desc": {
+    "en": "Open a library to view stats and edit asset properties.",
+    "zh-Hans": "打开资源库后可在此查看统计与编辑素材属性。"
+  },
+  "inspector.s2.empty_lib.title": {
+    "en": "No Library Open",
+    "zh-Hans": "无打开的资源库"
+  },
+  "inspector.s2.exif.aperture": {
+    "en": "Aperture",
+    "zh-Hans": "光圈"
+  },
+  "inspector.s2.exif.camera": {
+    "en": "Camera",
+    "zh-Hans": "相机"
+  },
+  "inspector.s2.exif.color_space": {
+    "en": "Color Space",
+    "zh-Hans": "色彩空间"
+  },
+  "inspector.s2.exif.filter_camera_tip": {
+    "en": "Click to filter by camera \"%@\"",
+    "zh-Hans": "点按按相机「%@」快速筛选"
+  },
+  "inspector.s2.exif.filter_camera_toast": {
+    "en": "Filtered by camera \"%@\"",
+    "zh-Hans": "已按相机「%@」筛选"
+  },
+  "inspector.s2.exif.filter_lens_tip": {
+    "en": "Click to filter by lens \"%@\"",
+    "zh-Hans": "点按按镜头「%@」快速筛选"
+  },
+  "inspector.s2.exif.filter_lens_toast": {
+    "en": "Filtered by lens \"%@\"",
+    "zh-Hans": "已按镜头「%@」筛选"
+  },
+  "inspector.s2.exif.focal_length": {
+    "en": "Focal Length",
+    "zh-Hans": "焦距"
+  },
+  "inspector.s2.exif.gps_tip": {
+    "en": "Click to view capture location in Apple Maps",
+    "zh-Hans": "点按在 Apple Maps 中查看拍摄位置"
+  },
+  "inspector.s2.exif.lens": {
+    "en": "Lens",
+    "zh-Hans": "镜头"
+  },
+  "inspector.s2.exif.section": {
+    "en": "Camera & EXIF",
+    "zh-Hans": "相机与拍摄参数"
+  },
+  "inspector.s2.exif.shutter": {
+    "en": "Shutter",
+    "zh-Hans": "快门"
+  },
+  "inspector.s2.exif.taken_at": {
+    "en": "Captured",
+    "zh-Hans": "拍摄"
+  },
+  "inspector.s2.folders.add_a11y": {
+    "en": "Add to Folder",
+    "zh-Hans": "归档到文件夹"
+  },
+  "inspector.s2.folders.label": {
+    "en": "Folders",
+    "zh-Hans": "文件夹"
+  },
+  "inspector.s2.folders.toggle_folder_tip": {
+    "en": "Add to or remove from folder",
+    "zh-Hans": "归档到或移出文件夹"
+  },
+  "inspector.s2.folders.toggle_virtual_tip": {
+    "en": "Add to or remove from virtual collection",
+    "zh-Hans": "归档到或移出虚拟合集"
+  },
+  "inspector.s2.folders.uncategorized": {
+    "en": "Uncategorized",
+    "zh-Hans": "未归类"
+  },
+  "inspector.s2.folders.virtual_and_dirs": {
+    "en": "Virtual Collections & Folders",
+    "zh-Hans": "虚拟合集与目录"
+  },
+  "inspector.s2.hero.lightbox": {
+    "en": "Lightbox",
+    "zh-Hans": "大图"
+  },
+  "inspector.s2.hero.quicklook": {
+    "en": "Preview",
+    "zh-Hans": "预览"
+  },
+  "inspector.s2.info.dimensions": {
+    "en": "Dimensions",
+    "zh-Hans": "尺寸"
+  },
+  "inspector.s2.info.duration": {
+    "en": "Duration",
+    "zh-Hans": "时长"
+  },
+  "inspector.s2.info.format": {
+    "en": "Format",
+    "zh-Hans": "格式"
+  },
+  "inspector.s2.info.imported": {
+    "en": "Imported",
+    "zh-Hans": "导入"
+  },
+  "inspector.s2.info.modified": {
+    "en": "Modified",
+    "zh-Hans": "修改"
+  },
+  "inspector.s2.info.open_url_a11y": {
+    "en": "Open source URL in default browser",
+    "zh-Hans": "在默认浏览器中打开来源链接"
+  },
+  "inspector.s2.info.open_url_invalid_tip": {
+    "en": "Enter a valid http(s) URL to open directly",
+    "zh-Hans": "输入有效的 http(s) 链接后可直接打开"
+  },
+  "inspector.s2.info.open_url_tip": {
+    "en": "Open %@ in default browser",
+    "zh-Hans": "在默认浏览器中打开 %@"
+  },
+  "inspector.s2.info.path": {
+    "en": "Path",
+    "zh-Hans": "路径"
+  },
+  "inspector.s2.info.save_url": {
+    "en": "Save URL",
+    "zh-Hans": "保存链接"
+  },
+  "inspector.s2.info.section": {
+    "en": "Info",
+    "zh-Hans": "信息"
+  },
+  "inspector.s2.info.size": {
+    "en": "Size",
+    "zh-Hans": "大小"
+  },
+  "inspector.s2.info.source": {
+    "en": "Source",
+    "zh-Hans": "来源"
+  },
+  "inspector.s2.info.url_a11y": {
+    "en": "Source URL",
+    "zh-Hans": "来源链接"
+  },
+  "inspector.s2.info.url_help": {
+    "en": "Enter source URL; press Return or blur to save",
+    "zh-Hans": "输入来源 URL，按回车或失焦保存"
+  },
+  "inspector.s2.info.url_placeholder": {
+    "en": "Add source URL…",
+    "zh-Hans": "添加来源链接…"
+  },
+  "inspector.s2.inline_edit_hint": {
+    "en": "Unsaved · ⌘↩ Save · Esc Revert",
+    "zh-Hans": "未保存 · ⌘↩ 保存 · Esc 还原"
+  },
+  "inspector.s2.menu.add_moodboard": {
+    "en": "Add to Moodboard",
+    "zh-Hans": "加入情绪板"
+  },
+  "inspector.s2.menu.add_shelf": {
+    "en": "Add to Shelf",
+    "zh-Hans": "加入暂存架"
+  },
+  "inspector.s2.menu.cancel_painter": {
+    "en": "Clear Format Painter Source",
+    "zh-Hans": "取消格式刷源"
+  },
+  "inspector.s2.menu.export": {
+    "en": "Export Asset…",
+    "zh-Hans": "导出素材…"
+  },
+  "inspector.s2.menu.find_visual_similar": {
+    "en": "Find Visually Similar",
+    "zh-Hans": "查找相似画面"
+  },
+  "inspector.s2.menu.more_actions": {
+    "en": "More Actions",
+    "zh-Hans": "更多操作"
+  },
+  "inspector.s2.menu.remove_shelf": {
+    "en": "Remove from Shelf",
+    "zh-Hans": "移出暂存架"
+  },
+  "inspector.s2.menu.set_painter": {
+    "en": "Set as Format Painter Source",
+    "zh-Hans": "设为格式刷源"
+  },
+  "inspector.s2.menu.visual_radar": {
+    "en": "Visual Radar…",
+    "zh-Hans": "多维视觉雷达…"
+  },
+  "inspector.s2.note.a11y": {
+    "en": "Asset note",
+    "zh-Hans": "素材注释"
+  },
+  "inspector.s2.note.help": {
+    "en": "Edit asset note; blur or click Save to write",
+    "zh-Hans": "编辑素材注释，失焦或点按保存按钮写入"
+  },
+  "inspector.s2.note.placeholder": {
+    "en": "Add note…",
+    "zh-Hans": "添加注释…"
+  },
+  "inspector.s2.note.saved_toast": {
+    "en": "Note saved",
+    "zh-Hans": "已保存注释"
+  },
+  "inspector.s2.note.section": {
+    "en": "Notes",
+    "zh-Hans": "注释"
+  },
+  "inspector.s2.ocr.no_text": {
+    "en": "No text detected in image",
+    "zh-Hans": "未检测到图片文字"
+  },
+  "inspector.s2.ocr.failed": {
+    "en": "The system couldn’t recognize text. Try again later.",
+    "zh-Hans": "系统文字识别失败，请稍后重试。"
+  },
+  "inspector.s2.ocr.unavailable": {
+    "en": "No readable image is available for text recognition. Check the original and try again.",
+    "zh-Hans": "无法读取用于识别文字的图像，请检查原件后重试。"
+  },
+  "inspector.s2.ocr.private": {
+    "en": "Privacy settings prevent AI indexing for this asset.",
+    "zh-Hans": "隐私设置已禁止对此素材进行 AI 索引。"
+  },
+  "inspector.s2.palette.copied_format": {
+    "en": "Copied %@",
+    "zh-Hans": "已复制 %@"
+  },
+  "inspector.s2.palette.copied_hex": {
+    "en": "Copied color %@",
+    "zh-Hans": "已复制色值 %@"
+  },
+  "inspector.s2.palette.section": {
+    "en": "Dominant Colors",
+    "zh-Hans": "主色调"
+  },
+  "inspector.s2.preview.a11y_hint": {
+    "en": "Double-click to open asset using configured action",
+    "zh-Hans": "双击按设定方式打开素材"
+  },
+  "inspector.s2.preview.a11y_label": {
+    "en": "Preview %@",
+    "zh-Hans": "预览图 %@"
+  },
+  "inspector.s2.privacy.help": {
+    "en": "Protected by folder privacy rules. Adjust via folder context menu → Privacy Boundaries.",
+    "zh-Hans": "受所属文件夹隐私边界保护，可在侧栏文件夹右键「隐私边界」中调整"
+  },
+  "inspector.s2.privacy.no_ai": {
+    "en": "No AI Indexing",
+    "zh-Hans": "禁止 AI 索引"
+  },
+  "inspector.s2.privacy.no_cloud_ai": {
+    "en": "No Cloud AI",
+    "zh-Hans": "禁止云端 AI"
+  },
+  "inspector.s2.privacy.no_mcp": {
+    "en": "Hidden from MCP",
+    "zh-Hans": "对 MCP 隐藏"
+  },
+  "inspector.s2.rating.label": {
+    "en": "Rating",
+    "zh-Hans": "评分"
+  },
+  "inspector.s2.rating.tip": {
+    "en": "Click to set or clear rating",
+    "zh-Hans": "点按设置或清除评分"
+  },
+  "inspector.s2.rename_inline_placeholder": {
+    "en": "Enter new name…",
+    "zh-Hans": "输入新名称…"
+  },
+  "inspector.s2.rename_item_a11y": {
+    "en": "Rename Asset",
+    "zh-Hans": "重命名素材"
+  },
+  "inspector.s2.rename_item_tip": {
+    "en": "Rename item",
+    "zh-Hans": "重命名条目"
+  },
+  "inspector.s2.stack.label": {
+    "en": "Stack · %@ (%lld)",
+    "zh-Hans": "叠放 · %@ (%lld)"
+  },
+  "inspector.s2.stack.ungroup": {
+    "en": "Ungroup",
+    "zh-Hans": "拆散"
+  },
+  "inspector.s2.stack.ungroup_tip": {
+    "en": "Ungroup this stack",
+    "zh-Hans": "拆散此叠放组"
+  },
+  "inspector.s2.tags.clear_input_a11y": {
+    "en": "Clear tag input",
+    "zh-Hans": "清空标签输入"
+  },
+  "inspector.s2.tags.help": {
+    "en": "Type tags and press Return to add (supports autocomplete and comma separation)",
+    "zh-Hans": "输入标签后按回车添加（支持自动补全与逗号分隔）"
+  },
+  "inspector.s2.tags.placeholder": {
+    "en": "Add tag (Return to confirm)…",
+    "zh-Hans": "添加标签（回车确认）…"
+  },
+  "inspector.s2.tags.section": {
+    "en": "Tags & Folders",
+    "zh-Hans": "标签与分类"
+  },
+  "inspector.s2.tags.shadow_help": {
+    "en": "Private tag stored only in Trove",
+    "zh-Hans": "仅在 Trove 中生效的私有标签"
+  },
+  "inspector.s2.triage.label": {
+    "en": "Triage",
+    "zh-Hans": "审片"
+  },
+  "inspector.s2.triage.tip": {
+    "en": "Set triage flag (P Pick / X Reject / U Clear)",
+    "zh-Hans": "设置审片状态 (P 精选 / X 淘汰 / U 清除)"
+  },
+  "inspector.s2.untitled": {
+    "en": "Untitled",
+    "zh-Hans": "未命名"
+  },
+  "inspector.s2.vlm.analyze_btn": {
+    "en": "Analyze Scene",
+    "zh-Hans": "分析画面"
+  },
+  "inspector.s2.vlm.analyze_tip": {
+    "en": "Run local %@ to generate caption, style, and lighting summary (100%% on-device)",
+    "zh-Hans": "调用本机 %@ 生成画面描述、风格与光影摘要（零外传）"
+  },
+  "inspector.s2.vlm.analyzing": {
+    "en": "Analyzing…",
+    "zh-Hans": "分析中…"
+  },
+  "inspector.s2.vlm.chip_kv": {
+    "en": "%@: %@",
+    "zh-Hans": "%@：%@"
+  },
+  "inspector.s2.vlm.chip_lighting": {
+    "en": "Lighting",
+    "zh-Hans": "光影"
+  },
+  "inspector.s2.vlm.chip_mood": {
+    "en": "Mood",
+    "zh-Hans": "氛围"
+  },
+  "inspector.s2.vlm.chip_style": {
+    "en": "Style",
+    "zh-Hans": "风格"
+  },
+  "inspector.s2.vlm.done_toast": {
+    "en": "Local scene analysis complete",
+    "zh-Hans": "已完成本地画面理解"
+  },
+  "inspector.s2.vlm.empty_hint": {
+    "en": "Click \"Analyze Scene\" to run a local model for non-intrusive captions, style, and lighting tags.",
+    "zh-Hans": "点按「分析画面」调用本机模型生成非侵入式画面描述与风格/光影标签。"
+  },
+  "inspector.s2.vlm.failed_toast": {
+    "en": "Scene analysis failed: %@",
+    "zh-Hans": "画面分析失败：%@"
+  },
+  "inspector.s2.vlm.filter_chip_help": {
+    "en": "Click to filter similar scenes by \"%@\"",
+    "zh-Hans": "点按按「%@」筛选相似画面"
+  },
+  "inspector.s2.vlm.privacy_blocked_tip": {
+    "en": "AI analysis disabled by folder privacy boundaries",
+    "zh-Hans": "受文件夹隐私边界限制，已禁止 AI 分析"
+  },
+  "inspector.s2.vlm.reanalyze_btn": {
+    "en": "Re-analyze",
+    "zh-Hans": "重新分析"
+  },
+  "inspector.s2.vlm.title": {
+    "en": "AI Scene Summary",
+    "zh-Hans": "本地画面理解"
+  },
+  "inspector.scope.color": {
+    "en": "Colors",
+    "zh-Hans": "色彩"
+  },
+  "inspector.scope.disk_root": {
+    "en": "Root Folder Path",
+    "zh-Hans": "磁盘根路径"
+  },
+  "inspector.scope.duplicates": {
+    "en": "Duplicates…",
+    "zh-Hans": "查重…"
+  },
+  "inspector.scope.eagle_migrate_btn": {
+    "en": "Upgrade to Native Library…",
+    "zh-Hans": "一键迁移为原生库…"
+  },
+  "inspector.scope.eagle_migrate_desc": {
+    "en": "Upgrade losslessly to a native Trove library (.trovelib) with zero APFS disk overhead while keeping all reviews and AI indexes.",
+    "zh-Hans": "可一键无损升级为 Trove 原生库（.trovelib），同卷 APFS 零占盘且保留全部审片与 AI 索引。"
+  },
+  "inspector.scope.format": {
+    "en": "Formats",
+    "zh-Hans": "格式"
+  },
+  "inspector.scope.inplace_desc": {
+    "en": "In-Place Folder Mode (Zero-copy · Zero private files · Live watch)",
+    "zh-Hans": "原位文件夹模式（零拷贝 · 零私有文件污染 · 实时监听）"
+  },
+  "inspector.scope.inplace_offline": {
+    "en": "Folder is currently offline (read-only preview)",
+    "zh-Hans": "磁盘目录当前离线（只读预览）"
+  },
+  "inspector.scope.library": {
+    "en": "Library",
+    "zh-Hans": "资源库"
+  },
+  "inspector.scope.library_mode": {
+    "en": "Library Mode",
+    "zh-Hans": "库模式"
+  },
+  "inspector.scope.maintenance": {
+    "en": "Maintenance…",
+    "zh-Hans": "快照维护…"
+  },
+  "inspector.scope.manage_sync": {
+    "en": "Manage Sync…",
+    "zh-Hans": "管理同步…"
+  },
+  "inspector.scope.manage_tags_fmt": {
+    "en": "Manage All %@ Tags & Groups…",
+    "zh-Hans": "管理全部 %@ 个标签与分组…"
+  },
+  "inspector.scope.managed_sync_safe": {
+    "en": "Trove Native Library · Cloud Sync-Safe",
+    "zh-Hans": "Trove 原生资源库 · 云同步安全模式"
+  },
+  "inspector.scope.managed_wal": {
+    "en": "Trove Native Library · High-Performance Journal",
+    "zh-Hans": "Trove 原生资源库 · 高性能日志模式"
+  },
+  "inspector.scope.missing_files_fmt": {
+    "en": "%@ missing original files detected",
+    "zh-Hans": "检测到 %@ 个缺失原文件"
+  },
+  "inspector.scope.move_icloud": {
+    "en": "Move to iCloud…",
+    "zh-Hans": "移至 iCloud…"
+  },
+  "inspector.scope.move_local": {
+    "en": "Move to Local…",
+    "zh-Hans": "移回本地…"
+  },
+  "inspector.scope.offline.a11y": {
+    "en": "Linked folder offline read-only notice",
+    "zh-Hans": "原位目录离线只读提示"
+  },
+  "inspector.scope.offline.desc": {
+    "en": "The original drive or folder is offline. Your cached index stays intact for read-only browsing.",
+    "zh-Hans": "原始磁盘卷未挂载或路径离线，已完整保留本地缓存索引供只读浏览，绝不清空记录。"
+  },
+  "inspector.scope.offline.rescan": {
+    "en": "Rescan",
+    "zh-Hans": "重新扫描"
+  },
+  "inspector.scope.offline.scanning": {
+    "en": "Scanning…",
+    "zh-Hans": "扫描中…"
+  },
+  "inspector.scope.offline.title": {
+    "en": "Offline Read-Only Mode",
+    "zh-Hans": "离线只读模式"
+  },
+  "inspector.scope.rating": {
+    "en": "Rating",
+    "zh-Hans": "评分"
+  },
+  "inspector.scope.readonly.a11y": {
+    "en": "Read-only mode notice",
+    "zh-Hans": "只读模式提示"
+  },
+  "inspector.scope.readonly.recheck": {
+    "en": "Recheck",
+    "zh-Hans": "重新检测"
+  },
+  "inspector.scope.reconcile": {
+    "en": "Reconcile",
+    "zh-Hans": "扫描对账"
+  },
+  "inspector.scope.reconciling": {
+    "en": "Reconciling…",
+    "zh-Hans": "对账中…"
+  },
+  "inspector.scope.reload_index": {
+    "en": "Refresh Index",
+    "zh-Hans": "刷新索引"
+  },
+  "inspector.scope.repair": {
+    "en": "Repair…",
+    "zh-Hans": "修复…"
+  },
+  "inspector.scope.reveal_finder": {
+    "en": "Show in Finder",
+    "zh-Hans": "Finder 显示"
+  },
+  "inspector.scope.safe_mode_badge": {
+    "en": "Safe Mode",
+    "zh-Hans": "安全模式"
+  },
+  "inspector.scope.sync_conflict.a11y": {
+    "en": "Cloud sync conflict warning: %lld conflict copies detected",
+    "zh-Hans": "云同步冲突警告：检测到 %lld 个冲突副本"
+  },
+  "inspector.scope.sync_conflict.count": {
+    "en": "%lld conflicts",
+    "zh-Hans": "%lld 处冲突"
+  },
+  "inspector.scope.sync_conflict.desc": {
+    "en": "Cloud conflict copies were detected. Editing is paused to prevent accidental overwrites until resolved.",
+    "zh-Hans": "检测到云盘冲突副本，已自动暂停写入以防止覆盖。请检视并合并后恢复编辑。"
+  },
+  "inspector.scope.sync_conflict.recheck": {
+    "en": "Recheck",
+    "zh-Hans": "重检"
+  },
+  "inspector.scope.sync_conflict.reveal_finder": {
+    "en": "Show in Finder",
+    "zh-Hans": "Finder 定位"
+  },
+  "inspector.scope.sync_conflict.title": {
+    "en": "Cloud Sync Conflict · Read-Only",
+    "zh-Hans": "云同步冲突 · 只读保护"
+  },
+  "inspector.scope.top_tags": {
+    "en": "Top Tags",
+    "zh-Hans": "热门标签"
+  },
+  "inspector.scope.unrated": {
+    "en": "Unrated",
+    "zh-Hans": "未评分"
+  },
+  "inspector.spatial3d.materials": {
+    "en": "Materials",
+    "zh-Hans": "材质数量"
+  },
+  "inspector.spatial3d.open_stage": {
+    "en": "Inspect in 3D / Material Stage",
+    "zh-Hans": "在 3D / 材质舞台中检视"
+  },
+  "inspector.spatial3d.pbr_slots": {
+    "en": "PBR Texture Slots",
+    "zh-Hans": "PBR 贴图槽位"
+  },
+  "inspector.spatial3d.title": {
+    "en": "3D, Material & Spatial",
+    "zh-Hans": "3D、材质与空间属性"
+  },
+  "inspector.spatial3d.triangles": {
+    "en": "Triangles",
+    "zh-Hans": "三角面数"
+  },
+  "inspector.textdoc.code_lang": {
+    "en": "Code Language",
+    "zh-Hans": "代码语言"
+  },
+  "inspector.textdoc.links_only_title": {
+    "en": "Related Assets",
+    "zh-Hans": "双向关联"
+  },
+  "inspector.textdoc.page_count": {
+    "en": "Pages",
+    "zh-Hans": "页数"
+  },
+  "inspector.textdoc.prompt_vars": {
+    "en": "Prompt Variables",
+    "zh-Hans": "Prompt 变量槽位"
+  },
+  "inspector.textdoc.section_title": {
+    "en": "Document & Code",
+    "zh-Hans": "文档与代码"
+  },
+  "inspector.textdoc.title": {
+    "en": "Documents, Code & Backlinks",
+    "zh-Hans": "文档、代码与双向关联"
+  },
+  "inspector.token.remove": {
+    "en": "Remove %@",
+    "zh-Hans": "移除 %@"
+  },
+  "inspector.tools.aigc_arch": {
+    "en": "Base Architecture",
+    "zh-Hans": "基模架构"
+  },
+  "inspector.tools.brush_pack": {
+    "en": "Brush Pack",
+    "zh-Hans": "笔刷库"
+  },
+  "inspector.tools.lut_spec": {
+    "en": "3D LUT Spec",
+    "zh-Hans": "3D LUT 规格"
+  },
+  "inspector.tools.open_stage": {
+    "en": "Open Creative Tool Stage",
+    "zh-Hans": "打开创作工具舞台"
+  },
+  "inspector.tools.precision": {
+    "en": "Weight Precision",
+    "zh-Hans": "权重精度"
+  },
+  "inspector.tools.title": {
+    "en": "Creative Tools, LUT & AI Models",
+    "zh-Hans": "创作工具、LUT 与 AI 模型"
+  },
+  "inspector.triage.label": {
+    "en": "Triage Flag",
+    "zh-Hans": "审片状态"
+  },
+  "inspector.triage.none": {
+    "en": "Unflagged",
+    "zh-Hans": "未标"
+  },
+  "inspector.triage.pick": {
+    "en": "Pick",
+    "zh-Hans": "精选"
+  },
+  "inspector.triage.reject": {
+    "en": "Reject",
+    "zh-Hans": "淘汰"
+  },
+  "inspector.v095.c2pa.actions": {
+    "en": "Declared Actions",
+    "zh-Hans": "声明编辑操作"
+  },
+  "inspector.v095.c2pa.badge_issuer_help": {
+    "en": "C2PA Content Credentials (%@) · Issuer: %@",
+    "zh-Hans": "C2PA 内容凭证（%@） · 签发方：%@"
+  },
+  "inspector.v095.c2pa.generator": {
+    "en": "Claim Generator",
+    "zh-Hans": "生成工具"
+  },
+  "inspector.v095.c2pa.issuer": {
+    "en": "Issuer",
+    "zh-Hans": "签发方"
+  },
+  "inspector.v095.c2pa.signed_at": {
+    "en": "Signed At",
+    "zh-Hans": "签发时间"
+  },
+  "inspector.v095.c2pa.source_label": {
+    "en": "Digital Source",
+    "zh-Hans": "数字来源"
+  },
+  "inspector.v095.c2pa.src.ai": {
+    "en": "C2PA AI Generated",
+    "zh-Hans": "C2PA AI 生成"
+  },
+  "inspector.v095.c2pa.src.camera": {
+    "en": "C2PA Camera Original",
+    "zh-Hans": "C2PA 相机实拍"
+  },
+  "inspector.v095.c2pa.src.edited": {
+    "en": "C2PA Edited",
+    "zh-Hans": "C2PA 已编辑"
+  },
+  "inspector.v095.c2pa.src.unknown": {
+    "en": "C2PA Credentials",
+    "zh-Hans": "C2PA 内容凭证"
+  },
+  "inspector.v095.c2pa.title": {
+    "en": "C2PA Content Credentials",
+    "zh-Hans": "C2PA 内容凭证"
+  },
+  "inspector.v095.extmeta.title": {
+    "en": "Quality & VLM Semantics",
+    "zh-Hans": "画质评估与 VLM 语义"
+  },
+  "inspector.v095.lineage.empty": {
+    "en": "No lineage or LUT reference links yet",
+    "zh-Hans": "尚未建立血缘或 LUT 参考关联"
+  },
+  "inspector.v095.lineage.kind_derived": {
+    "en": "Derived",
+    "zh-Hans": "衍生"
+  },
+  "inspector.v095.lineage.kind_excerpt": {
+    "en": "Book Excerpt",
+    "zh-Hans": "书页摘录"
+  },
+  "inspector.v095.lineage.kind_lut": {
+    "en": "LUT Reference",
+    "zh-Hans": "LUT 参考"
+  },
+  "inspector.v095.lineage.kind_ref": {
+    "en": "Reference",
+    "zh-Hans": "参考"
+  },
+  "inspector.v095.lineage.kind_related": {
+    "en": "Related",
+    "zh-Hans": "相关联"
+  },
+  "inspector.v095.lineage.link_lut_btn": {
+    "en": "Link LUT",
+    "zh-Hans": "关联 LUT"
+  },
+  "inspector.v095.lineage.link_lut_help": {
+    "en": "Attach a lut_reference grading preset to this asset",
+    "zh-Hans": "为当前素材一键建立 lut_reference 调色预设关联"
+  },
+  "inspector.v095.lineage.lut_empty": {
+    "en": "No .cube / .3dl / .look LUT files found in this library",
+    "zh-Hans": "当前资源库中未找到 .cube / .3dl / .look 调色文件"
+  },
+  "inspector.v095.lineage.lut_picker_title": {
+    "en": "Choose LUT Preset (lut_reference)",
+    "zh-Hans": "选择 LUT 调色预设 (lut_reference)"
+  },
+  "inspector.v095.lineage.lut_search_ph": {
+    "en": "Filter .cube / .3dl / .look name…",
+    "zh-Hans": "筛选 .cube / .3dl / .look 名称…"
+  },
+  "inspector.v095.lineage.reconcile_btn": {
+    "en": "Reconcile AIGC Lineage",
+    "zh-Hans": "对齐 AIGC 血缘"
+  },
+  "inspector.v095.lineage.reconcile_done": {
+    "en": "Created %d AIGC lineage links",
+    "zh-Hans": "已自动建立 %d 条 AIGC 血缘关联"
+  },
+  "inspector.v095.lineage.reconcile_failed": {
+    "en": "Failed to reconcile AIGC lineage",
+    "zh-Hans": "对齐 AIGC 血缘失败"
+  },
+  "inspector.v095.lineage.reconcile_help": {
+    "en": "Resolve and link prompt, workflow, and model lineage for this asset",
+    "zh-Hans": "自动解析并关联本素材的 Prompt、工作流与模型血缘"
+  },
+  "inspector.v095.lineage.reconcile_none": {
+    "en": "No new AIGC lineage links found (already reconciled)",
+    "zh-Hans": "未发现可新增的 AIGC 血缘关联（或已全部对齐）"
+  },
+  "inspector.v095.lineage.title": {
+    "en": "Lineage & LUT References",
+    "zh-Hans": "血缘关联与 LUT 参考"
+  },
+  "inspector.v095.lineage.vault_hidden": {
+    "en": "Private Vault Item (Locked)",
+    "zh-Hans": "私密空间关联项（已锁定）"
+  },
+  "inspector.v095.links.legacy_unsupported": {
+    "en": "Eagle Legacy libraries do not support asset links; migrate to a .trovelib library",
+    "zh-Hans": "Eagle 经典库不支持双向血缘关联，请迁移至 .trovelib 资源库"
+  },
+  "inspector.v095.qual.aesthetic_fmt": {
+    "en": "Aesthetic %.2f",
+    "zh-Hans": "美学 %.2f"
+  },
+  "inspector.v095.qual.blur_fmt": {
+    "en": "Blur %.2f",
+    "zh-Hans": "模糊 %.2f"
+  },
+  "inspector.v095.qual.eyes_closed": {
+    "en": "Closed Eyes",
+    "zh-Hans": "检测到闭眼"
+  },
+  "inspector.v095.qual.sharp_fmt": {
+    "en": "Sharp %.2f",
+    "zh-Hans": "锐度 %.2f"
+  },
+  "inspector.v095.qual.utility": {
+    "en": "Utility Shot",
+    "zh-Hans": "功能杂图"
+  },
+  "inspector.v095.rev.compare_a11y": {
+    "en": "Compare version v%lld with current file",
+    "zh-Hans": "对比版本 v%lld 与当前文件"
+  },
+  "inspector.v095.rev.compare_badge_current": {
+    "en": "Current Master · %@",
+    "zh-Hans": "当前主文件 · %@"
+  },
+  "inspector.v095.rev.compare_badge_rev": {
+    "en": "Version v%lld · %@",
+    "zh-Hans": "历史版本 v%lld · %@"
+  },
+  "inspector.v095.rev.compare_help": {
+    "en": "Compare snapshot against current master (Split-Wipe / ΔE00)",
+    "zh-Hans": "与当前主文件进行分屏卷帘 / ΔE00 对比预览"
+  },
+  "inspector.v095.rev.compare_hint": {
+    "en": "Drag divider to compare current master vs historical snapshot; scroll to zoom",
+    "zh-Hans": "拖动中线对比当前主文件与历史快照，支持滚轮缩放查看像素细节"
+  },
+  "inspector.v095.rev.compare_missing": {
+    "en": "This revision snapshot file could not be found inside the library boundary.",
+    "zh-Hans": "无法定位此历史版本快照文件，或快照位于库目录边界之外。"
+  },
+  "inspector.v095.rev.confirm_create": {
+    "en": "Save Snapshot",
+    "zh-Hans": "保存快照"
+  },
+  "inspector.v095.rev.create_btn": {
+    "en": "New Snapshot",
+    "zh-Hans": "新建版本快照"
+  },
+  "inspector.v095.rev.create_failed": {
+    "en": "Failed to create revision snapshot",
+    "zh-Hans": "创建版本快照失败"
+  },
+  "inspector.v095.rev.create_help": {
+    "en": "Save an immutable revision snapshot of this asset",
+    "zh-Hans": "为当前素材保存不可变历史版本快照"
+  },
+  "inspector.v095.rev.create_popover_title": {
+    "en": "Save New Revision Snapshot",
+    "zh-Hans": "保存新版本快照"
+  },
+  "inspector.v095.rev.created_toast": {
+    "en": "Created revision snapshot v%lld",
+    "zh-Hans": "已创建版本快照 v%lld"
+  },
+  "inspector.v095.rev.current_short": {
+    "en": "Current",
+    "zh-Hans": "当前"
+  },
+  "inspector.v095.rev.delete_a11y": {
+    "en": "Delete revision v%lld",
+    "zh-Hans": "删除版本 v%lld"
+  },
+  "inspector.v095.rev.delete_alert_msg": {
+    "en": "Revision v%lld (%@) will be removed. The current primary file is unaffected.",
+    "zh-Hans": "将移除版本 v%lld（%@），当前主文件不受影响。"
+  },
+  "inspector.v095.rev.delete_alert_title": {
+    "en": "Delete Revision Snapshot?",
+    "zh-Hans": "删除历史版本快照？"
+  },
+  "inspector.v095.rev.delete_confirm_btn": {
+    "en": "Delete Snapshot",
+    "zh-Hans": "删除快照"
+  },
+  "inspector.v095.rev.delete_failed": {
+    "en": "Failed to delete revision snapshot",
+    "zh-Hans": "删除版本快照失败"
+  },
+  "inspector.v095.rev.delete_help": {
+    "en": "Delete this revision snapshot",
+    "zh-Hans": "删除此历史快照"
+  },
+  "inspector.v095.rev.deleted_toast": {
+    "en": "Deleted revision snapshot v%lld",
+    "zh-Hans": "已删除版本快照 v%lld"
+  },
+  "inspector.v095.rev.empty": {
+    "en": "No revision snapshots yet",
+    "zh-Hans": "暂无历史版本快照"
+  },
+  "inspector.v095.rev.inplace_readonly": {
+    "en": "Revision history is read-only in In-Place mode to keep disk files untouched. Use a managed .trovelib library for snapshots and restores.",
+    "zh-Hans": "原位挂载库模式下版本链仅只读查看，绝不覆写磁盘原文件；托管库 (.trovelib) 支持新建快照与一键回滚。"
+  },
+  "inspector.v095.rev.label_ph": {
+    "en": "Snapshot label (e.g., “Before grading”)…",
+    "zh-Hans": "版本备注（如「定稿前调色」…）"
+  },
+  "inspector.v095.rev.managed_only": {
+    "en": "Asset revision chains are available only in managed .trovelib libraries.",
+    "zh-Hans": "资产版本链仅在 Trove 托管库 (.trovelib) 中可用。"
+  },
+  "inspector.v095.rev.mode_peek": {
+    "en": "Snapshot Only",
+    "zh-Hans": "仅看快照"
+  },
+  "inspector.v095.rev.restore_a11y": {
+    "en": "Restore revision v%lld",
+    "zh-Hans": "恢复到版本 v%lld"
+  },
+  "inspector.v095.rev.restore_cta": {
+    "en": "Restore v%lld",
+    "zh-Hans": "恢复到 v%lld"
+  },
+  "inspector.v095.rev.restore_failed": {
+    "en": "Failed to restore revision",
+    "zh-Hans": "恢复版本失败"
+  },
+  "inspector.v095.rev.restore_help": {
+    "en": "Restore this revision (automatically backs up current file)",
+    "zh-Hans": "恢复到此版本（自动备份当前主文件）"
+  },
+  "inspector.v095.rev.restored_toast": {
+    "en": "Restored revision v%lld (current file backed up)",
+    "zh-Hans": "已恢复到版本 v%lld（当前原件已自动备份）"
+  },
+  "inspector.v095.rev.src.external": {
+    "en": "Pre-External Edit",
+    "zh-Hans": "外部编辑前备份"
+  },
+  "inspector.v095.rev.src.manual": {
+    "en": "Manual Snapshot",
+    "zh-Hans": "手动快照"
+  },
+  "inspector.v095.rev.src.prerestore": {
+    "en": "Pre-Restore Backup",
+    "zh-Hans": "回滚前自动备份"
+  },
+  "inspector.v095.rev.title": {
+    "en": "Revision History",
+    "zh-Hans": "资产版本链"
+  },
+  "inspector.v095.vlm.filter_help": {
+    "en": "Click to filter by %@",
+    "zh-Hans": "点按筛选 %@"
+  },
+  "inspector.v095.vlm.lighting_fmt": {
+    "en": "Lighting: %@",
+    "zh-Hans": "布光：%@"
+  },
+  "inspector.v095.vlm.mood_fmt": {
+    "en": "Mood: %@",
+    "zh-Hans": "情绪：%@"
+  },
+  "inspector.v095.vlm.style_fmt": {
+    "en": "Style: %@",
+    "zh-Hans": "风格：%@"
+  },
+  "inspector.v100.appearances.add_ref": {
+    "en": "Add Backlink",
+    "zh-Hans": "添加反链"
+  },
+  "inspector.v100.appearances.add_ref_help": {
+    "en": "Record external reference from Obsidian, Figma, Blender, etc.",
+    "zh-Hans": "记录 Obsidian、Figma、Blender 等外部文档引用"
+  },
+  "inspector.v100.appearances.add_trail": {
+    "en": "Add to Trail",
+    "zh-Hans": "加入轨迹"
+  },
+  "inspector.v100.appearances.add_trail_help": {
+    "en": "Append this asset to the active visual trail",
+    "zh-Hans": "将此素材追加到当前活跃视觉轨迹"
+  },
+  "inspector.v100.appearances.boards": {
+    "en": "Moodboards",
+    "zh-Hans": "所在情绪板"
+  },
+  "inspector.v100.appearances.boards_empty": {
+    "en": "Not placed on any moodboard yet",
+    "zh-Hans": "尚未加入任何情绪板"
+  },
+  "inspector.v100.appearances.copied_uri": {
+    "en": "Copied reference URI",
+    "zh-Hans": "已复制引用地址"
+  },
+  "inspector.v100.appearances.copy_uri_help": {
+    "en": "Copy reference URI",
+    "zh-Hans": "复制引用 URI"
+  },
+  "inspector.v100.appearances.delete_ref_help": {
+    "en": "Remove backlink",
+    "zh-Hans": "移除此反链"
+  },
+  "inspector.v100.appearances.ext_refs": {
+    "en": "External Backlinks",
+    "zh-Hans": "外部工程反链"
+  },
+  "inspector.v100.appearances.ext_refs_empty": {
+    "en": "No external project or document references",
+    "zh-Hans": "暂无外部工程或文档引用记录"
+  },
+  "inspector.v100.appearances.open_board_help": {
+    "en": "Open moodboard \"%@\"",
+    "zh-Hans": "前往情绪板「%@」"
+  },
+  "inspector.v100.appearances.open_trail_help": {
+    "en": "View visual trail \"%@\"",
+    "zh-Hans": "查看视觉轨迹「%@」"
+  },
+  "inspector.v100.appearances.open_uri_help": {
+    "en": "Open external link",
+    "zh-Hans": "打开外部引用"
+  },
+  "inspector.v100.appearances.ref_saved": {
+    "en": "Saved external backlink",
+    "zh-Hans": "已记录外部工程反链"
+  },
+  "inspector.v100.appearances.ref_title_ph": {
+    "en": "Title or project name (optional)",
+    "zh-Hans": "标题或工程名（可选）"
+  },
+  "inspector.v100.appearances.ref_uri_ph": {
+    "en": "Target URI (e.g. obsidian://… or figma://…)",
+    "zh-Hans": "目标 URI（如 obsidian://… 或 figma://…）"
+  },
+  "inspector.v100.appearances.title": {
+    "en": "Lineage & Appearances",
+    "zh-Hans": "谱系与出现位置"
+  },
+  "inspector.v100.appearances.trails": {
+    "en": "Visual Trails",
+    "zh-Hans": "视觉轨迹"
+  },
+  "inspector.v100.appearances.trails_empty": {
+    "en": "Not recorded in any visual trail",
+    "zh-Hans": "尚未收录于视觉轨迹"
+  },
+  "inspector.v100.c2pa.hard_binding": {
+    "en": "Hard Binding",
+    "zh-Hans": "像素硬绑定"
+  },
+  "inspector.v100.c2pa.tampered_pill": {
+    "en": "C2PA Tampered",
+    "zh-Hans": "C2PA 已篡改"
+  },
+  "inspector.v100.c2pa.trust.none": {
+    "en": "No Credentials",
+    "zh-Hans": "无凭证"
+  },
+  "inspector.v100.c2pa.trust.none_detail": {
+    "en": "No C2PA Content Credentials detected",
+    "zh-Hans": "未检测到 C2PA 内容凭证"
+  },
+  "inspector.v100.c2pa.trust.tampered": {
+    "en": "Tampered",
+    "zh-Hans": "已篡改"
+  },
+  "inspector.v100.c2pa.trust.tampered_detail": {
+    "en": "Hard-binding hash or signature mismatch; asset may be altered or transplanted",
+    "zh-Hans": "像素硬绑定哈希或签名不匹配，内容可能已被篡改或移植"
+  },
+  "inspector.v100.c2pa.trust.untrusted_detail": {
+    "en": "Signature and hash intact, but issuer root is not in official trust list",
+    "zh-Hans": "签名与哈希完整，但签发根证书不在官方信任列表"
+  },
+  "inspector.v100.c2pa.trust.untrusted_root": {
+    "en": "Untrusted Root",
+    "zh-Hans": "未受信根证书"
+  },
+  "inspector.v100.c2pa.trust.unverified": {
+    "en": "Claimed · Unverified",
+    "zh-Hans": "已声明 · 未验签"
+  },
+  "inspector.v100.c2pa.trust.unverified_detail": {
+    "en": "C2PA manifest detected; cryptographic chain not yet verified",
+    "zh-Hans": "检测到 C2PA 声明清单，尚未完成密码学链式验签"
+  },
+  "inspector.v100.c2pa.trust.verified": {
+    "en": "Cryptographically Verified",
+    "zh-Hans": "已密码学验签"
+  },
+  "inspector.v100.c2pa.trust.verified_detail": {
+    "en": "Verified cryptographic signature and official trust chain",
+    "zh-Hans": "已验证密码学签名与官方信任链"
+  },
+  "inspector.v100.c2pa.trust_label": {
+    "en": "Trust Verdict",
+    "zh-Hans": "信任裁决"
+  },
+  "inspector.v100.pres.format_aging": {
+    "en": "Format Longevity",
+    "zh-Hans": "格式老化评级"
+  },
+  "inspector.v100.pres.risk_high": {
+    "en": "Proprietary Risk",
+    "zh-Hans": "专有格式风险"
+  },
+  "inspector.v100.pres.risk_legacy": {
+    "en": "Legacy High Risk",
+    "zh-Hans": "高危老旧格式"
+  },
+  "inspector.v100.pres.risk_low": {
+    "en": "Archival Safe",
+    "zh-Hans": "长期开放安全"
+  },
+  "inspector.v100.pres.risk_moderate": {
+    "en": "Moderate Risk",
+    "zh-Hans": "中度演进风险"
+  },
+  "inspector.v100.pres.scrub_corrupt": {
+    "en": "Corruption Detected",
+    "zh-Hans": "检测到异常"
+  },
+  "inspector.v100.pres.scrub_ok": {
+    "en": "Verified Intact",
+    "zh-Hans": "校验完好"
+  },
+  "inspector.v100.pres.scrub_pending": {
+    "en": "Pending Scrub",
+    "zh-Hans": "待巡检"
+  },
+  "inspector.v100.pres.title": {
+    "en": "Provenance & Preservation",
+    "zh-Hans": "信任凭证与档案保存"
+  },
+  "inspector.watch.last_viewed": {
+    "en": "Last watched: %@",
+    "zh-Hans": "最近观看：%@"
+  },
+  "inspector.watch.menu_hint": {
+    "en": "Watch history options",
+    "zh-Hans": "观看足迹操作"
+  },
+  "inspector.watch.reset": {
+    "en": "Reset Watch History",
+    "zh-Hans": "清除观看记录"
+  },
+  "inspector.watch.summary": {
+    "en": "Watched %d× · Total %@",
+    "zh-Hans": "已观看 %d 次 · 累计 %@"
+  },
+  "inspector.webarchive.archive": {
+    "en": "Inspectable Archive",
+    "zh-Hans": "可透视归档"
+  },
+  "inspector.webarchive.entry_count": {
+    "en": "Archive Entries",
+    "zh-Hans": "归档内文件数"
+  },
+  "inspector.webarchive.open_stage": {
+    "en": "Open Archive / Sandbox Stage",
+    "zh-Hans": "打开归档透视 / 沙箱预览"
+  },
+  "inspector.webarchive.sandbox": {
+    "en": "Offline Sandbox",
+    "zh-Hans": "禁网沙箱"
+  },
+  "inspector.webarchive.source_site": {
+    "en": "Source Domain",
+    "zh-Hans": "来源域名"
+  },
+  "inspector.webarchive.title": {
+    "en": "Web, Reference & Archive",
+    "zh-Hans": "网页、引用与归档属性"
+  },
+  "model.ai_tab.models": {
+    "en": "Local Models",
+    "zh-Hans": "本地模型"
+  },
+  "model.ai_tab.overview": {
+    "en": "Overview",
+    "zh-Hans": "概览"
+  },
+  "model.ai_tab.settings": {
+    "en": "Settings & Storage",
+    "zh-Hans": "设置与存储"
+  },
+  "model.appearance.dark": {
+    "en": "Dark",
+    "zh-Hans": "深色"
+  },
+  "model.appearance.light": {
+    "en": "Light",
+    "zh-Hans": "浅色"
+  },
+  "model.appearance.system": {
+    "en": "System",
+    "zh-Hans": "跟随系统"
+  },
+  "model.case.lower": {
+    "en": "lowercase",
+    "zh-Hans": "全部小写"
+  },
+  "model.case.none": {
+    "en": "Keep Original",
+    "zh-Hans": "保持原样"
+  },
+  "model.case.title": {
+    "en": "Title Case",
+    "zh-Hans": "首字母大写"
+  },
+  "model.case.upper": {
+    "en": "UPPERCASE",
+    "zh-Hans": "全部大写"
+  },
+  "model.color.blue": {
+    "en": "Blue",
+    "zh-Hans": "蓝"
+  },
+  "model.color.cyan": {
+    "en": "Cyan",
+    "zh-Hans": "青"
+  },
+  "model.color.gray": {
+    "en": "Grayscale",
+    "zh-Hans": "黑白灰"
+  },
+  "model.color.green": {
+    "en": "Green",
+    "zh-Hans": "绿"
+  },
+  "model.color.orange": {
+    "en": "Orange",
+    "zh-Hans": "橙"
+  },
+  "model.color.pink": {
+    "en": "Pink",
+    "zh-Hans": "粉"
+  },
+  "model.color.purple": {
+    "en": "Purple",
+    "zh-Hans": "紫"
+  },
+  "model.color.red": {
+    "en": "Red",
+    "zh-Hans": "红"
+  },
+  "model.color.yellow": {
+    "en": "Yellow",
+    "zh-Hans": "黄"
+  },
+  "model.cond.link.book_excerpt": {
+    "en": "Book Excerpt",
+    "zh-Hans": "画册摘页"
+  },
+  "model.cond.link.derived_from": {
+    "en": "Derived From",
+    "zh-Hans": "衍生来源"
+  },
+  "model.cond.link.lut_reference": {
+    "en": "LUT Reference",
+    "zh-Hans": "LUT 参考"
+  },
+  "model.cond.link.model_sample": {
+    "en": "Model Sample",
+    "zh-Hans": "模型示例"
+  },
+  "model.cond.link.prompt_output": {
+    "en": "Prompt Output",
+    "zh-Hans": "Prompt 产出"
+  },
+  "model.cond.link.related": {
+    "en": "Related",
+    "zh-Hans": "一般关联"
+  },
+  "model.cond.link.workflow_output": {
+    "en": "Workflow Output",
+    "zh-Hans": "工作流产出"
+  },
+  "model.cond.op.accuracy": {
+    "en": "exact color match",
+    "zh-Hans": "精确相近色"
+  },
+  "model.cond.op.after": {
+    "en": "is after",
+    "zh-Hans": "晚于"
+  },
+  "model.cond.op.before": {
+    "en": "is before",
+    "zh-Hans": "早于"
+  },
+  "model.cond.op.between": {
+    "en": "is between",
+    "zh-Hans": "介于"
+  },
+  "model.cond.op.contain": {
+    "en": "contains / ≥",
+    "zh-Hans": "包含 / ≥"
+  },
+  "model.cond.op.empty": {
+    "en": "is empty",
+    "zh-Hans": "为空"
+  },
+  "model.cond.op.end_with": {
+    "en": "ends with",
+    "zh-Hans": "结尾是"
+  },
+  "model.cond.op.equal": {
+    "en": "is",
+    "zh-Hans": "等于"
+  },
+  "model.cond.op.identity": {
+    "en": "contains none of",
+    "zh-Hans": "完全不含"
+  },
+  "model.cond.op.intersection": {
+    "en": "contains all of",
+    "zh-Hans": "全部包含"
+  },
+  "model.cond.op.not_empty": {
+    "en": "is not empty",
+    "zh-Hans": "不为空"
+  },
+  "model.cond.op.on": {
+    "en": "is on",
+    "zh-Hans": "当天"
+  },
+  "model.cond.op.regex": {
+    "en": "matches regex",
+    "zh-Hans": "正则匹配"
+  },
+  "model.cond.op.similar": {
+    "en": "similar color",
+    "zh-Hans": "相近色"
+  },
+  "model.cond.op.start_with": {
+    "en": "starts with",
+    "zh-Hans": "开头是"
+  },
+  "model.cond.op.uncontain": {
+    "en": "does not contain",
+    "zh-Hans": "不包含"
+  },
+  "model.cond.op.unequal": {
+    "en": "is not",
+    "zh-Hans": "不等于"
+  },
+  "model.cond.op.union": {
+    "en": "contains any of",
+    "zh-Hans": "包含任一"
+  },
+  "model.cond.op.within": {
+    "en": "in the last (days)",
+    "zh-Hans": "最近(天)"
+  },
+  "model.cond.prop.annotation": {
+    "en": "Notes",
+    "zh-Hans": "注释"
+  },
+  "model.cond.prop.aperture": {
+    "en": "Aperture",
+    "zh-Hans": "光圈"
+  },
+  "model.cond.prop.btime": {
+    "en": "Date Added",
+    "zh-Hans": "导入日期"
+  },
+  "model.cond.prop.camera": {
+    "en": "Camera",
+    "zh-Hans": "相机"
+  },
+  "model.cond.prop.color": {
+    "en": "Color",
+    "zh-Hans": "色彩"
+  },
+  "model.cond.prop.focal": {
+    "en": "Focal Length",
+    "zh-Hans": "焦距"
+  },
+  "model.cond.prop.folder_name": {
+    "en": "Folder Name",
+    "zh-Hans": "文件夹名"
+  },
+  "model.cond.prop.folders": {
+    "en": "Folders",
+    "zh-Hans": "文件夹"
+  },
+  "model.cond.prop.height": {
+    "en": "Height",
+    "zh-Hans": "高度"
+  },
+  "model.cond.prop.mtime": {
+    "en": "Date Modified",
+    "zh-Hans": "修改日期"
+  },
+  "model.cond.prop.shape": {
+    "en": "Aspect / Shape",
+    "zh-Hans": "比例版式"
+  },
+  "model.cond.prop.shutter": {
+    "en": "Shutter Speed",
+    "zh-Hans": "快门"
+  },
+  "model.cond.prop.tags": {
+    "en": "Tags",
+    "zh-Hans": "标签"
+  },
+  "model.cond.prop.type": {
+    "en": "Type / Extension",
+    "zh-Hans": "类型 / 扩展名"
+  },
+  "model.cond.prop.url": {
+    "en": "Source URL",
+    "zh-Hans": "来源链接"
+  },
+  "model.cond.prop.width": {
+    "en": "Width",
+    "zh-Hans": "宽度"
+  },
+  "model.date.month30": {
+    "en": "Last 30 Days",
+    "zh-Hans": "近 30 天"
+  },
+  "model.date.today": {
+    "en": "Today",
+    "zh-Hans": "今天"
+  },
+  "model.date.week7": {
+    "en": "Last 7 Days",
+    "zh-Hans": "近 7 天"
+  },
+  "model.date.year": {
+    "en": "This Year",
+    "zh-Hans": "今年"
+  },
+  "model.err.dest_exists": {
+    "en": "A library with this name already exists here: %@",
+    "zh-Hans": "目标位置已存在同名资源库：%@"
+  },
+  "model.export.original": {
+    "en": "Original (Lossless Copy)",
+    "zh-Hans": "原图（无损复制）"
+  },
+  "model.export.original_short": {
+    "en": "Original",
+    "zh-Hans": "原图"
+  },
+  "model.folder_sort.global": {
+    "en": "Follow Global Sort",
+    "zh-Hans": "跟随全局排序"
+  },
+  "model.folder_sort.manual": {
+    "en": "Manual Order",
+    "zh-Hans": "手动排序"
+  },
+  "model.grid_fit.fill": {
+    "en": "Fill",
+    "zh-Hans": "铺满裁切"
+  },
+  "model.grid_fit.fit": {
+    "en": "Fit",
+    "zh-Hans": "完整显示"
+  },
+  "model.layout.grid": {
+    "en": "Grid",
+    "zh-Hans": "网格"
+  },
+  "model.layout.justified": {
+    "en": "Justified",
+    "zh-Hans": "等高"
+  },
+  "model.layout.list": {
+    "en": "List",
+    "zh-Hans": "列表"
+  },
+  "model.layout.masonry": {
+    "en": "Masonry",
+    "zh-Hans": "瀑布流"
+  },
+  "model.lib_kind.eagle_name": {
+    "en": "Eagle Library (.library)",
+    "zh-Hans": "Eagle 兼容库 (.library)"
+  },
+  "model.lib_kind.inplace_badge": {
+    "en": "In-Place",
+    "zh-Hans": "原位"
+  },
+  "model.lib_kind.inplace_name": {
+    "en": "Local Folder (In-Place)",
+    "zh-Hans": "本地文件夹 (原位)"
+  },
+  "model.lib_kind.managed_badge": {
+    "en": "Native",
+    "zh-Hans": "原生库"
+  },
+  "model.lib_kind.managed_name": {
+    "en": "Trove Native Library (.trovelib)",
+    "zh-Hans": "Trove 原生库 (.trovelib)"
+  },
+  "model.mcp.allow_write_desc": {
+    "en": "Enables controlled write tools (item_update, notes, tags, folder filing) with dry_run preview by default and full SQLite undo.",
+    "zh-Hans": "开放受控写工具（含 item_update / 批注 / 标签 / 文件夹归档），默认 dry_run 预览并支持 SQLite 真撤销。"
+  },
+  "model.mcp.allow_write_full": {
+    "en": "Allow Writes (dry_run preview + undoable)",
+    "zh-Hans": "允许写入（默认 dry_run 预览 + 可撤销）"
+  },
+  "model.mcp.allow_write_short": {
+    "en": "Allow Writes",
+    "zh-Hans": "允许写入"
+  },
+  "model.mcp.note.antigravity": {
+    "en": "Writes to mcpServers in ~/.gemini/antigravity/mcp_config.json. Restart or refresh the MCP server list to apply.",
+    "zh-Hans": "写入 ~/.gemini/antigravity/mcp_config.json 的 mcpServers，重启或刷新 MCP 服务列表即可生效。"
+  },
+  "model.mcp.note.claude_code": {
+    "en": "Writes to user-level mcpServers in ~/.claude.json, preserving all existing projects and never overwriting the initial .bak backup.",
+    "zh-Hans": "写入用户级 ~/.claude.json 的 mcpServers（保留所有已有项目与 MCP 配置，且永不覆盖首次生成的原始 .bak 备份）。"
+  },
+  "model.mcp.note.claude_desktop": {
+    "en": "Restart Claude Desktop after saving to see Trove MCP 2.0 tools in the toolbar.",
+    "zh-Hans": "写入后重启 Claude Desktop 即可在工具栏看到 Trove MCP 2.0 工具集。"
+  },
+  "model.mcp.note.cursor": {
+    "en": "Writes to ~/.cursor/mcp.json. Restart Cursor or refresh under Cursor Settings → MCP.",
+    "zh-Hans": "写入全局 ~/.cursor/mcp.json，重启或在 Cursor Settings → MCP 中刷新即可生效。"
+  },
+  "model.mcp.note.raycast": {
+    "en": "Writes Raycast MCP config and supports one-click JSON copy for pasting into Raycast “Install Server”.",
+    "zh-Hans": "写入 Raycast MCP 配置并支持一键复制 JSON，也可在 Raycast「Install Server」中直接粘贴导入。"
+  },
+  "model.mcp.readonly_desc": {
+    "en": "AI clients can search and read metadata, OCR, people, colors, and semantic vectors, with all edits and deletions strictly blocked.",
+    "zh-Hans": "AI 客户端仅可检索、阅读元数据/OCR/人物/色彩/语义，彻底禁止任何修改或删除。"
+  },
+  "model.mcp.readonly_full": {
+    "en": "Read-Only Safe Mode",
+    "zh-Hans": "只读安全模式"
+  },
+  "model.mcp.readonly_short": {
+    "en": "Read-Only",
+    "zh-Hans": "只读安全"
+  },
+  "model.mcp.warn.downloads": {
+    "en": "Trove is running directly from the Downloads folder (~/Downloads/)",
+    "zh-Hans": "当前正从「下载」文件夹（~/Downloads/）直接运行"
+  },
+  "model.mcp.warn.move_app": {
+    "en": "%@. Writing this path may break after ejecting or restarting. Move Trove to Applications (/Applications), reopen it, and try again.",
+    "zh-Hans": "%@，直接写入配置会在卸载镜像或重启后失效。请先将 Trove 移至「应用程序（/Applications）」并重新打开，再执行写入。"
+  },
+  "model.mcp.warn.substituted": {
+    "en": "%@. Using the stable installation in /Applications (%@) automatically; launch Trove from Applications when possible.",
+    "zh-Hans": "%@。已自动优先使用 /Applications 中已安装的稳定入口（%@）；建议始终从「应用程序」启动 Trove。"
+  },
+  "model.mcp.warn.translocation": {
+    "en": "Trove is running from a temporary App Translocation path",
+    "zh-Hans": "当前正从系统临时隔离路径（App Translocation）运行"
+  },
+  "model.mcp.warn.volume": {
+    "en": "Trove is running from a mounted disk image or external volume (/Volumes/…)",
+    "zh-Hans": "当前正从挂载的磁盘映像或外置卷（/Volumes/…）运行"
+  },
+  "model.media.audio": {
+    "en": "Audio",
+    "zh-Hans": "音频"
+  },
+  "model.media.design": {
+    "en": "Design",
+    "zh-Hans": "设计"
+  },
+  "model.media.doc": {
+    "en": "Documents",
+    "zh-Hans": "文档"
+  },
+  "model.media.font": {
+    "en": "Fonts",
+    "zh-Hans": "字体"
+  },
+  "model.media.image": {
+    "en": "Images",
+    "zh-Hans": "图片"
+  },
+  "model.media.other": {
+    "en": "Other",
+    "zh-Hans": "其他"
+  },
+  "model.media.video": {
+    "en": "Video",
+    "zh-Hans": "视频"
+  },
+  "model.migrate.clonefile": {
+    "en": "APFS Copy-on-Write Clone",
+    "zh-Hans": "APFS 写时复制克隆"
+  },
+  "model.migrate.copy": {
+    "en": "Full Copy",
+    "zh-Hans": "安全完整复制"
+  },
+  "model.migrate.hardlink": {
+    "en": "Hard Link",
+    "zh-Hans": "硬链接"
+  },
+  "model.rename.affix": {
+    "en": "Affix & Find/Replace",
+    "zh-Hans": "前后缀与查找替换"
+  },
+  "model.rename.seq": {
+    "en": "Sequence Template",
+    "zh-Hans": "序号模板编号"
+  },
+  "model.res.small": {
+    "en": "Small (<1280)",
+    "zh-Hans": "小图 (<1280)"
+  },
+  "model.shape.landscape": {
+    "en": "Landscape",
+    "zh-Hans": "横图"
+  },
+  "model.shape.pano_land": {
+    "en": "Wide Panorama",
+    "zh-Hans": "全景横"
+  },
+  "model.shape.pano_port": {
+    "en": "Tall Panorama",
+    "zh-Hans": "全景竖"
+  },
+  "model.shape.portrait": {
+    "en": "Portrait",
+    "zh-Hans": "竖图"
+  },
+  "model.shape.square": {
+    "en": "Square",
+    "zh-Hans": "方图"
+  },
+  "model.sort.asc": {
+    "en": "Ascending",
+    "zh-Hans": "升序"
+  },
+  "model.sort.btime": {
+    "en": "Date Added",
+    "zh-Hans": "导入时间"
+  },
+  "model.sort.color": {
+    "en": "Color (OKLCH)",
+    "zh-Hans": "色彩 (OKLCH)"
+  },
+  "model.sort.desc": {
+    "en": "Descending",
+    "zh-Hans": "降序"
+  },
+  "model.sort.duration": {
+    "en": "Duration",
+    "zh-Hans": "时长"
+  },
+  "model.sort.ext": {
+    "en": "File Type",
+    "zh-Hans": "格式类型"
+  },
+  "model.sort.mtime": {
+    "en": "Date Modified",
+    "zh-Hans": "修改时间"
+  },
+  "model.sort.name": {
+    "en": "Name",
+    "zh-Hans": "名称"
+  },
+  "model.sort.px": {
+    "en": "Resolution",
+    "zh-Hans": "分辨率"
+  },
+  "model.sort.random": {
+    "en": "Shuffle",
+    "zh-Hans": "随机漫游"
+  },
+  "model.sort.relevance": {
+    "en": "Relevance",
+    "zh-Hans": "语义相关度"
+  },
+  "model.sort.size": {
+    "en": "File Size",
+    "zh-Hans": "文件大小"
+  },
+  "model.sort.star": {
+    "en": "Rating",
+    "zh-Hans": "评分"
+  },
+  "model.tag_match.and": {
+    "en": "Match All (AND)",
+    "zh-Hans": "同时满足 (AND)"
+  },
+  "model.tag_match.or": {
+    "en": "Match Any (OR)",
+    "zh-Hans": "任一满足 (OR)"
+  },
+  "model.watch.copy": {
+    "en": "Copy into Library",
+    "zh-Hans": "复制入库"
+  },
+  "model.watch.move": {
+    "en": "Move into Library",
+    "zh-Hans": "移动入库"
+  },
+  "model.watch.no_dir": {
+    "en": "No Folder Selected",
+    "zh-Hans": "未选择目录"
+  },
+  "model.xmp.off": {
+    "en": "Off",
+    "zh-Hans": "关闭"
+  },
+  "model.xmp.off_desc": {
+    "en": "Never reads or writes .xmp sidecars, keeping your In-Place folder completely untouched.",
+    "zh-Hans": "不读写 .xmp 旁车文件，保持原位文件夹绝对零新增文件。"
+  },
+  "model.xmp.read": {
+    "en": "Read Only",
+    "zh-Hans": "仅读取"
+  },
+  "model.xmp.read_desc": {
+    "en": "Reads ratings, tags, and notes from Lightroom Classic and Adobe Bridge .xmp sidecars during reconcile.",
+    "zh-Hans": "扫描对账时自动读取 Lightroom Classic / Adobe Bridge 生成的 .xmp 评分、标签与注释。"
+  },
+  "model.xmp.readwrite": {
+    "en": "Read & Write",
+    "zh-Hans": "读写同步"
+  },
+  "model.xmp.readwrite_desc": {
+    "en": "Reads external .xmp sidecars and atomically writes back rating, tag, and note edits for two-way sync with Lightroom Classic and Adobe Bridge.",
+    "zh-Hans": "读取外部 .xmp 并在修改评分、标签或注释时原子同步写出 .xmp，与 Lightroom Classic / Adobe Bridge 双向互通。"
+  },
+  "models.s2.cond.group.3d_code_docs": {
+    "en": "3D, Code & Documents",
+    "zh-Hans": "3D、代码与文档"
+  },
+  "models.s2.cond.group.aigc": {
+    "en": "AIGC Generation",
+    "zh-Hans": "AIGC 生成参数"
+  },
+  "models.s2.cond.group.audio": {
+    "en": "Audio & SFX",
+    "zh-Hans": "音频与音效"
+  },
+  "models.s2.cond.group.basic": {
+    "en": "Basics & Classification",
+    "zh-Hans": "基础与分类"
+  },
+  "models.s2.cond.group.dimensions": {
+    "en": "Size, Color & Dates",
+    "zh-Hans": "尺寸、色彩与日期"
+  },
+  "models.s2.cond.group.exif": {
+    "en": "Photography & EXIF",
+    "zh-Hans": "摄影与 EXIF"
+  },
+  "models.s2.cond.group.typography": {
+    "en": "Typography",
+    "zh-Hans": "字体排版"
+  },
+  "models.s2.cond.group.video": {
+    "en": "Video & Watch History",
+    "zh-Hans": "视频与观看足迹"
+  },
+  "models.s2.enum.ai_privacy.allowed": {
+    "en": "Allow AI Indexing",
+    "zh-Hans": "允许 AI 索引"
+  },
+  "models.s2.enum.ai_privacy.blocked": {
+    "en": "Block AI Indexing",
+    "zh-Hans": "禁止 AI 索引"
+  },
+  "models.s2.enum.aspect.16_9": {
+    "en": "16:9 Landscape",
+    "zh-Hans": "16:9 横屏"
+  },
+  "models.s2.enum.aspect.1_1": {
+    "en": "1:1 Square",
+    "zh-Hans": "1:1 方形"
+  },
+  "models.s2.enum.aspect.21_9": {
+    "en": "21:9 Ultrawide",
+    "zh-Hans": "21:9 超宽"
+  },
+  "models.s2.enum.aspect.239_1": {
+    "en": "2.39:1 Cinemascope",
+    "zh-Hans": "2.39:1 宽银幕"
+  },
+  "models.s2.enum.aspect.3_4": {
+    "en": "3:4 Portrait",
+    "zh-Hans": "3:4 竖版"
+  },
+  "models.s2.enum.aspect.4_3": {
+    "en": "4:3 Classic",
+    "zh-Hans": "4:3 传统"
+  },
+  "models.s2.enum.aspect.4_5": {
+    "en": "4:5 Social Portrait",
+    "zh-Hans": "4:5 社媒竖版"
+  },
+  "models.s2.enum.aspect.9_16": {
+    "en": "9:16 Vertical",
+    "zh-Hans": "9:16 竖屏"
+  },
+  "models.s2.enum.aspect.other": {
+    "en": "Other Aspect Ratio",
+    "zh-Hans": "其他比例"
+  },
+  "models.s2.enum.audio.false": {
+    "en": "No Audio Track",
+    "zh-Hans": "无音轨"
+  },
+  "models.s2.enum.audio.true": {
+    "en": "Has Audio Track",
+    "zh-Hans": "包含音轨"
+  },
+  "models.s2.enum.font_cjk.any": {
+    "en": "Any CJK",
+    "zh-Hans": "任意 CJK"
+  },
+  "models.s2.enum.font_cjk.jp": {
+    "en": "Japanese (JP)",
+    "zh-Hans": "日文 (JP)"
+  },
+  "models.s2.enum.font_cjk.kr": {
+    "en": "Korean (KR)",
+    "zh-Hans": "韩文 (KR)"
+  },
+  "models.s2.enum.font_cjk.none": {
+    "en": "No CJK",
+    "zh-Hans": "不含 CJK"
+  },
+  "models.s2.enum.font_cjk.sc": {
+    "en": "Simplified Chinese (SC)",
+    "zh-Hans": "简体中文 (SC)"
+  },
+  "models.s2.enum.font_cjk.tc": {
+    "en": "Traditional Chinese (TC)",
+    "zh-Hans": "繁体中文 (TC)"
+  },
+  "models.s2.enum.font_style.display": {
+    "en": "Display / Headline",
+    "zh-Hans": "展示 / 标题 (Display)"
+  },
+  "models.s2.enum.font_style.handwriting": {
+    "en": "Handwriting / Calligraphy",
+    "zh-Hans": "手写 / 书法"
+  },
+  "models.s2.enum.font_style.mono": {
+    "en": "Monospace",
+    "zh-Hans": "等宽 (Mono)"
+  },
+  "models.s2.enum.font_style.sans": {
+    "en": "Sans-Serif",
+    "zh-Hans": "无衬线 (Sans)"
+  },
+  "models.s2.enum.font_style.serif": {
+    "en": "Serif",
+    "zh-Hans": "衬线 (Serif)"
+  },
+  "models.s2.enum.gps.false": {
+    "en": "No GPS",
+    "zh-Hans": "不含 GPS"
+  },
+  "models.s2.enum.gps.true": {
+    "en": "Has GPS",
+    "zh-Hans": "包含 GPS"
+  },
+  "models.s2.enum.missing.false": {
+    "en": "Original Present",
+    "zh-Hans": "原文件正常"
+  },
+  "models.s2.enum.missing.true": {
+    "en": "Original Missing",
+    "zh-Hans": "原文件缺失"
+  },
+  "models.s2.enum.res.sd": {
+    "en": "Standard Definition (SD)",
+    "zh-Hans": "标清 (SD)"
+  },
+  "models.s2.enum.triage.none": {
+    "en": "Unflagged",
+    "zh-Hans": "未标记"
+  },
+  "models.s2.enum.triage.pick": {
+    "en": "Pick",
+    "zh-Hans": "精选 (Pick)"
+  },
+  "models.s2.enum.triage.reject": {
+    "en": "Reject",
+    "zh-Hans": "淘汰 (Reject)"
+  },
+  "models.s2.mcp.note.codex": {
+    "en": "Writes the [mcp_servers.trove] section to ~/.codex/config.toml (preserving other settings and creating a .bak backup). You can also copy the TOML snippet or command below.",
+    "zh-Hans": "写入 ~/.codex/config.toml 的 [mcp_servers.trove] 配置段（保留其余配置并生成 .bak 备份），也可直接复制下方 TOML 片段或入口命令。"
+  },
+  "models.s2.mcp.note.vscode": {
+    "en": "Writes to VS Code user mcp.json (using the servers root with type: stdio). Restart or reload the window to enable Trove MCP tools in Copilot Chat.",
+    "zh-Hans": "写入 VS Code 用户级 mcp.json（使用 servers 根节点与 type: stdio），重启或重载窗口即可在 Copilot Chat 中启用 Trove MCP 工具集。"
+  },
+  "models.s2.mcp.note.windsurf": {
+    "en": "Writes to mcpServers in ~/.codeium/windsurf/mcp_config.json. Restart Windsurf or refresh the Cascade MCP panel to activate.",
+    "zh-Hans": "写入全局 ~/.codeium/windsurf/mcp_config.json 的 mcpServers，重启 Windsurf 或在 Cascade MCP 面板刷新即可生效。"
+  },
+  "models.s2.op.activate": {
+    "en": "Activated",
+    "zh-Hans": "已激活"
+  },
+  "models.s2.op.deactivate": {
+    "en": "Deactivated",
+    "zh-Hans": "未激活"
+  },
+  "models.s2.prop.ai_privacy": {
+    "en": "AI Indexing",
+    "zh-Hans": "AI 索引权限"
+  },
+  "models.s2.prop.aigc_arch": {
+    "en": "AI Architecture",
+    "zh-Hans": "AI 模型架构"
+  },
+  "models.s2.prop.aspect_ratio": {
+    "en": "Aspect Ratio",
+    "zh-Hans": "画面比例"
+  },
+  "models.s2.prop.audio_key": {
+    "en": "Musical Key",
+    "zh-Hans": "音乐调性"
+  },
+  "models.s2.prop.audio_lufs": {
+    "en": "Loudness (LUFS)",
+    "zh-Hans": "响度 (LUFS)"
+  },
+  "models.s2.prop.audio_ucs": {
+    "en": "UCS Category",
+    "zh-Hans": "UCS 音效分类"
+  },
+  "models.s2.prop.bpm": {
+    "en": "Tempo (BPM)",
+    "zh-Hans": "BPM 速度"
+  },
+  "models.s2.prop.cfg_scale": {
+    "en": "CFG Scale",
+    "zh-Hans": "CFG 强度"
+  },
+  "models.s2.prop.code_lang": {
+    "en": "Programming Language",
+    "zh-Hans": "编程语言"
+  },
+  "models.s2.prop.color_space": {
+    "en": "Color Space",
+    "zh-Hans": "色彩空间"
+  },
+  "models.s2.prop.font_activated": {
+    "en": "Font Activation",
+    "zh-Hans": "字体激活状态"
+  },
+  "models.s2.prop.font_cjk": {
+    "en": "CJK Coverage",
+    "zh-Hans": "CJK 覆盖"
+  },
+  "models.s2.prop.font_family": {
+    "en": "Font Family",
+    "zh-Hans": "字体家族"
+  },
+  "models.s2.prop.font_license": {
+    "en": "Font License",
+    "zh-Hans": "字体授权"
+  },
+  "models.s2.prop.font_style": {
+    "en": "Font Style",
+    "zh-Hans": "字体风格"
+  },
+  "models.s2.prop.fps": {
+    "en": "Frame Rate (FPS)",
+    "zh-Hans": "帧率 (FPS)"
+  },
+  "models.s2.prop.generator": {
+    "en": "AI Generator",
+    "zh-Hans": "AI 生成器"
+  },
+  "models.s2.prop.has_audio": {
+    "en": "Has Audio Track",
+    "zh-Hans": "包含音轨"
+  },
+  "models.s2.prop.has_gps": {
+    "en": "Has GPS Location",
+    "zh-Hans": "含 GPS 定位"
+  },
+  "models.s2.prop.is_missing": {
+    "en": "Original Missing",
+    "zh-Hans": "原文件缺失"
+  },
+  "models.s2.prop.last_viewed_days": {
+    "en": "Days Since Last Viewed",
+    "zh-Hans": "距上次观看天数"
+  },
+  "models.s2.prop.lens": {
+    "en": "Lens",
+    "zh-Hans": "镜头"
+  },
+  "models.s2.prop.log_profile": {
+    "en": "Log Color Profile",
+    "zh-Hans": "Log 色彩曲线"
+  },
+  "models.s2.prop.mesh_triangles": {
+    "en": "Triangle Count",
+    "zh-Hans": "三角面数"
+  },
+  "models.s2.prop.model": {
+    "en": "AI Model",
+    "zh-Hans": "AI 模型"
+  },
+  "models.s2.prop.page_count": {
+    "en": "Page Count",
+    "zh-Hans": "文档页数"
+  },
+  "models.s2.prop.pbr_slots": {
+    "en": "PBR Channels",
+    "zh-Hans": "PBR 通道"
+  },
+  "models.s2.prop.play_count": {
+    "en": "Play Count",
+    "zh-Hans": "观看次数"
+  },
+  "models.s2.prop.prompt": {
+    "en": "AI Prompt",
+    "zh-Hans": "AI 提示词"
+  },
+  "models.s2.prop.resolution_tier": {
+    "en": "Resolution Tier",
+    "zh-Hans": "分辨率档位"
+  },
+  "models.s2.prop.sampler": {
+    "en": "Sampler",
+    "zh-Hans": "采样器"
+  },
+  "models.s2.prop.seed": {
+    "en": "Seed",
+    "zh-Hans": "随机种子"
+  },
+  "models.s2.prop.steps": {
+    "en": "AI Steps",
+    "zh-Hans": "AI 步数"
+  },
+  "models.s2.prop.subtype": {
+    "en": "Asset Subtype",
+    "zh-Hans": "资产子类"
+  },
+  "models.s2.prop.taken_at": {
+    "en": "Date Taken",
+    "zh-Hans": "拍摄日期"
+  },
+  "models.s2.prop.triage": {
+    "en": "Culling Flag",
+    "zh-Hans": "审片状态"
+  },
+  "models.s2.prop.video_bitrate": {
+    "en": "Video Bitrate",
+    "zh-Hans": "视频码率"
+  },
+  "models.s2.prop.video_bookmarks": {
+    "en": "Video Markers",
+    "zh-Hans": "视频标记数"
+  },
+  "models.s2.prop.video_codec": {
+    "en": "Video Codec",
+    "zh-Hans": "视频编码"
+  },
+  "models.s2.trait.animated": {
+    "en": "Animated",
+    "zh-Hans": "动图 / 动画"
+  },
+  "models.s2.trait.archive_inspectable": {
+    "en": "Inspectable Archive",
+    "zh-Hans": "可透视归档"
+  },
+  "models.s2.trait.audio_stems": {
+    "en": "Audio Stems",
+    "zh-Hans": "音频分轨"
+  },
+  "models.s2.trait.audio_waveform": {
+    "en": "Audio Waveform",
+    "zh-Hans": "音频波形"
+  },
+  "models.s2.trait.camera_raw": {
+    "en": "Camera RAW",
+    "zh-Hans": "相机 RAW"
+  },
+  "models.s2.trait.code_snippet": {
+    "en": "Code Snippet",
+    "zh-Hans": "代码片段"
+  },
+  "models.s2.trait.ebook_spread": {
+    "en": "eBook / Comic",
+    "zh-Hans": "电子书 / 漫画"
+  },
+  "models.s2.trait.font_cjk": {
+    "en": "CJK Character Support",
+    "zh-Hans": "支持 CJK 字符"
+  },
+  "models.s2.trait.has_ai_meta": {
+    "en": "Has AIGC Metadata",
+    "zh-Hans": "含 AIGC 元数据"
+  },
+  "models.s2.trait.has_alpha": {
+    "en": "Has Alpha Channel",
+    "zh-Hans": "含透明通道"
+  },
+  "models.s2.trait.has_gps": {
+    "en": "Has GPS Location",
+    "zh-Hans": "含 GPS 定位"
+  },
+  "models.s2.trait.has_transcript": {
+    "en": "Has Subtitles / Transcript",
+    "zh-Hans": "含字幕/转写"
+  },
+  "models.s2.trait.hdr": {
+    "en": "HDR",
+    "zh-Hans": "HDR 高动态"
+  },
+  "models.s2.trait.image_sequence": {
+    "en": "Image Sequence",
+    "zh-Hans": "序列帧"
+  },
+  "models.s2.trait.interactive_motion": {
+    "en": "Interactive Motion (Lottie/Rive)",
+    "zh-Hans": "交互动效 (Lottie/Rive)"
+  },
+  "models.s2.trait.is_compound": {
+    "en": "Compound Asset",
+    "zh-Hans": "复合资产"
+  },
+  "models.s2.trait.is_virtual": {
+    "en": "Virtual Asset",
+    "zh-Hans": "虚拟资产"
+  },
+  "models.s2.trait.live_photo": {
+    "en": "Live Photo",
+    "zh-Hans": "实况照片"
+  },
+  "models.s2.trait.log_color_space": {
+    "en": "Log Color Space",
+    "zh-Hans": "Log 色彩曲线"
+  },
+  "models.s2.trait.multi_artboard": {
+    "en": "Multi-Artboard",
+    "zh-Hans": "多画板"
+  },
+  "models.s2.trait.pbr_material": {
+    "en": "PBR Material Set",
+    "zh-Hans": "PBR 材质套组"
+  },
+  "models.s2.trait.pixel_art": {
+    "en": "Pixel Art",
+    "zh-Hans": "像素画"
+  },
+  "models.s2.trait.prompt_template": {
+    "en": "Prompt Template",
+    "zh-Hans": "提示词模板"
+  },
+  "models.s2.trait.raw_jpg_pair": {
+    "en": "RAW+JPG Pair",
+    "zh-Hans": "RAW+JPG 成对"
+  },
+  "models.s2.trait.scene_3d": {
+    "en": "3D Scene / Model",
+    "zh-Hans": "3D 场景/模型"
+  },
+  "models.s2.trait.tileable": {
+    "en": "Tileable Texture",
+    "zh-Hans": "无缝贴图"
+  },
+  "models.s2.trait.variable_font": {
+    "en": "Variable Font",
+    "zh-Hans": "可变字体"
+  },
+  "models.s2.trait.vector": {
+    "en": "Vector Graphic",
+    "zh-Hans": "矢量图形"
+  },
+  "models.s2.trait.vfx_overlay": {
+    "en": "VFX Overlay",
+    "zh-Hans": "VFX 叠加层"
+  },
+  "models.s2.trait.web_bookmark": {
+    "en": "Web Bookmark",
+    "zh-Hans": "网页书签"
+  },
+  "models.s2.trait.wide_gamut": {
+    "en": "Wide Gamut",
+    "zh-Hans": "广色域"
+  },
+  "models.v095.cond.group.ai_quality_vlm": {
+    "en": "AI Quality & VLM Semantics",
+    "zh-Hans": "AI 画质与 VLM 语义"
+  },
+  "models.v095.cond.group.provenance": {
+    "en": "Revisions, Lineage & C2PA",
+    "zh-Hans": "版本链、血缘与凭证 (C2PA)"
+  },
+  "models.v095.enum.c2pa.ai_generated": {
+    "en": "AI Generated",
+    "zh-Hans": "AI 生成 (AI Generated)"
+  },
+  "models.v095.enum.c2pa.camera": {
+    "en": "Camera Original",
+    "zh-Hans": "相机实拍 (Camera)"
+  },
+  "models.v095.enum.c2pa.edited": {
+    "en": "Edited",
+    "zh-Hans": "后期编辑 (Edited)"
+  },
+  "models.v095.enum.c2pa.none": {
+    "en": "No C2PA Credentials",
+    "zh-Hans": "无 C2PA 凭证"
+  },
+  "models.v095.enum.c2pa.unknown": {
+    "en": "Other Signed Source (Unknown)",
+    "zh-Hans": "其他签名来源 (Unknown)"
+  },
+  "models.v095.enum.eyes_closed.false": {
+    "en": "Eyes Open / Normal",
+    "zh-Hans": "睁眼 / 正常"
+  },
+  "models.v095.enum.eyes_closed.true": {
+    "en": "Closed Eyes",
+    "zh-Hans": "闭眼"
+  },
+  "models.v095.enum.is_utility.false": {
+    "en": "Creative Asset",
+    "zh-Hans": "非杂图 / 创作素材"
+  },
+  "models.v095.enum.is_utility.true": {
+    "en": "Utility / Screenshot",
+    "zh-Hans": "功能性杂图 / 截屏"
+  },
+  "models.v095.link.book_excerpt": {
+    "en": "Book Excerpt (book_excerpt)",
+    "zh-Hans": "画册摘页 (book_excerpt)"
+  },
+  "models.v095.link.derived_from": {
+    "en": "Derived From (derived_from)",
+    "zh-Hans": "衍生来源 (derived_from)"
+  },
+  "models.v095.link.lut_reference": {
+    "en": "LUT Reference (lut_reference)",
+    "zh-Hans": "LUT 调色参考 (lut_reference)"
+  },
+  "models.v095.link.model_sample": {
+    "en": "Model Sample (model_sample)",
+    "zh-Hans": "模型示例图 (model_sample)"
+  },
+  "models.v095.link.prompt_output": {
+    "en": "Prompt Output (prompt_output)",
+    "zh-Hans": "提示词产出 (prompt_output)"
+  },
+  "models.v095.link.related": {
+    "en": "Related (related)",
+    "zh-Hans": "关联参考 (related)"
+  },
+  "models.v095.link.workflow_output": {
+    "en": "Workflow Output (workflow_output)",
+    "zh-Hans": "工作流产出 (workflow_output)"
+  },
+  "models.v095.prop.aesthetic_score": {
+    "en": "Aesthetic Score",
+    "zh-Hans": "美学评分"
+  },
+  "models.v095.prop.blur_score": {
+    "en": "Blur Score",
+    "zh-Hans": "模糊度"
+  },
+  "models.v095.prop.c2pa_source": {
+    "en": "C2PA Digital Source",
+    "zh-Hans": "C2PA 内容来源"
+  },
+  "models.v095.prop.comments": {
+    "en": "Comments & Timestamps",
+    "zh-Hans": "评论与时间标记"
+  },
+  "models.v095.prop.eyes_closed": {
+    "en": "Closed Eyes",
+    "zh-Hans": "闭眼检测"
+  },
+  "models.v095.prop.is_utility": {
+    "en": "Utility Shot",
+    "zh-Hans": "功能性杂图"
+  },
+  "models.v095.prop.link_kind": {
+    "en": "Asset Link Kind",
+    "zh-Hans": "关联血缘类型"
+  },
+  "models.v095.prop.revision_count": {
+    "en": "Revision Count",
+    "zh-Hans": "历史版本数"
+  },
+  "models.v095.prop.sharp_score": {
+    "en": "Sharpness Score",
+    "zh-Hans": "锐度评分"
+  },
+  "models.v095.prop.vlm_caption": {
+    "en": "VLM Caption",
+    "zh-Hans": "VLM 画面描述"
+  },
+  "models.v095.prop.vlm_lighting": {
+    "en": "VLM Lighting",
+    "zh-Hans": "VLM 布光方式"
+  },
+  "models.v095.prop.vlm_mood": {
+    "en": "VLM Mood",
+    "zh-Hans": "VLM 氛围情绪"
+  },
+  "models.v095.prop.vlm_style": {
+    "en": "VLM Style",
+    "zh-Hans": "VLM 视觉风格"
+  },
+  "representation.atomic": {
+    "en": "Single File",
+    "zh-Hans": "单文件"
+  },
+  "representation.compound": {
+    "en": "Compound Bundle",
+    "zh-Hans": "复合包"
+  },
+  "representation.reference": {
+    "en": "External Ref",
+    "zh-Hans": "外部引用"
+  },
+  "representation.virtual": {
+    "en": "Lightweight Inline",
+    "zh-Hans": "轻量内联"
+  },
+  "virtual.field.bezier": {
+    "en": "Cubic-Bezier Control Points (x1, y1, x2, y2)",
+    "zh-Hans": "Cubic-Bezier 控制点 (x1, y1, x2, y2)"
+  },
+  "virtual.field.colors": {
+    "en": "Hex Colors (comma-separated, e.g. #0A84FF, #FF375F)",
+    "zh-Hans": "色值（逗号分隔 HEX，如 #0A84FF, #FF375F）"
+  },
+  "virtual.field.content": {
+    "en": "Content",
+    "zh-Hans": "正文内容"
+  },
+  "virtual.field.language": {
+    "en": "Language",
+    "zh-Hans": "语言"
+  },
+  "virtual.field.name": {
+    "en": "Title",
+    "zh-Hans": "标题"
+  },
+  "virtual.field.note": {
+    "en": "Summary Note (Optional)",
+    "zh-Hans": "摘要备注（可选）"
+  },
+  "virtual.field.prompt_hint": {
+    "en": "Prompt Body (supports {{variable}} placeholders)",
+    "zh-Hans": "内容（支持 {{变量名}} 模板占位符）"
+  },
+  "virtual.field.tags": {
+    "en": "Tags (Optional, comma-separated)",
+    "zh-Hans": "标签（可选，逗号分隔）"
+  },
+  "virtual.field.url": {
+    "en": "URL",
+    "zh-Hans": "网址 URL"
+  },
+  "virtual.inplace_readonly_note": {
+    "en": "Currently viewing a read-only disk folder. New inline assets are stored in Domains without writing to disk.",
+    "zh-Hans": "当前位于只读原位磁盘目录，新轻量资产将归入资产域而不写入物理文件夹。"
+  },
+  "virtual.kind.archive": {
+    "en": "Archive Manifest",
+    "zh-Hans": "归档清单"
+  },
+  "virtual.kind.bookmark": {
+    "en": "Web Bookmark",
+    "zh-Hans": "网页书签"
+  },
+  "virtual.kind.cloud_ref": {
+    "en": "External Reference",
+    "zh-Hans": "外部引用"
+  },
+  "virtual.kind.code": {
+    "en": "Code Snippet",
+    "zh-Hans": "代码片段"
+  },
+  "virtual.kind.comfy": {
+    "en": "ComfyUI Workflow",
+    "zh-Hans": "ComfyUI 工作流"
+  },
+  "virtual.kind.easing": {
+    "en": "Easing Curve",
+    "zh-Hans": "缓动曲线"
+  },
+  "virtual.kind.gradient": {
+    "en": "Gradient",
+    "zh-Hans": "渐变"
+  },
+  "virtual.kind.note": {
+    "en": "Text / Note Card",
+    "zh-Hans": "文字 / 文案卡片"
+  },
+  "virtual.kind.palette": {
+    "en": "Color Palette",
+    "zh-Hans": "色板"
+  },
+  "virtual.kind.prompt": {
+    "en": "Prompt Template",
+    "zh-Hans": "Prompt 模板"
+  },
+  "virtual.kind.tokens": {
+    "en": "Design Tokens",
+    "zh-Hans": "Design Tokens"
+  },
+  "virtual.materialize.help": {
+    "en": "Materialize this inline virtual asset into a standalone file on disk",
+    "zh-Hans": "将此内联虚拟资产实体化输出为磁盘文件"
+  },
+  "virtual.materialize.panel_prompt": {
+    "en": "Export Here",
+    "zh-Hans": "导出到此目录"
+  },
+  "virtual.materialize.panel_title": {
+    "en": "Choose a Destination Folder to Materialize Virtual Asset",
+    "zh-Hans": "选择将虚拟资产导出为实体文件的目标目录"
+  },
+  "virtual.materialize_btn": {
+    "en": "Materialize to File…",
+    "zh-Hans": "导出为文件…"
+  },
+  "virtual.new.title": {
+    "en": "New Lightweight Asset",
+    "zh-Hans": "新建轻量资产"
+  },
+  "virtual.new.tooltip": {
+    "en": "Create lightweight inline asset (Prompt / Palette / Easing / Code / Bookmark)",
+    "zh-Hans": "新建轻量内联资产（Prompt / 色板 / 曲线 / 代码 / 书签）"
+  },
+  "virtual.section.title": {
+    "en": "Lightweight Inline Asset",
+    "zh-Hans": "轻量内联资产"
+  },
+  "virtual.sheet.subtitle": {
+    "en": "Stored inline in catalog with ⌘Z undo and lossless open-file export",
+    "zh-Hans": "存为库内轻量内联资产，支持 ⌘Z 撤销与开放文件无损导出"
+  },
+  "virtual.sheet.title": {
+    "en": "New %@",
+    "zh-Hans": "新建%@"
+  },
+  "virtual.toast.create_failed": {
+    "en": "Failed to create lightweight asset",
+    "zh-Hans": "创建轻量资产失败"
+  },
+  "virtual.toast.created": {
+    "en": "Created \"%@\"",
+    "zh-Hans": "已创建「%@」"
+  },
+  "virtual.toast.update_failed": {
+    "en": "Failed to update inline asset",
+    "zh-Hans": "更新内联资产失败"
+  },
+  "virtual.toast.updated": {
+    "en": "Inline asset updated",
+    "zh-Hans": "已更新内联资产"
+  }
+}

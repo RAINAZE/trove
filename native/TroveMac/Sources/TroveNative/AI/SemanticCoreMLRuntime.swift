@@ -46,6 +46,7 @@ final class SemanticCoreMLRuntime: @unchecked Sendable {
     private static let tagEmbeddingLimit = 2048
 
     func reset() {
+        WeMMRuntime.shared.reset()
         lock.withLock {
             loadedPackId = nil
             imageModel = nil
@@ -255,34 +256,42 @@ final class SemanticCoreMLRuntime: @unchecked Sendable {
     }
 
     func calibrationParams(packId: String) -> (dim: Int, scale: Double, bias: Double) {
+        if let spec = AIModelManager.spec(for: packId), spec.isWeMM {
+            return (spec.dim, 0, 0)
+        }
         try? ensureConfigLoaded(packId: packId)
         return lock.withLock { (dim, logitScale, logitBias) }
     }
 
-    func encodeImage(path: String, packId: String) throws -> [Float] {
-        let info = try getImageModel(packId: packId)
-        guard let cg = AICoreMLSupport.loadCGImage(path: path, maxSide: max(384, info.size * 2)) else {
+    func encodeImage(path: String, packId: String, quickFill: Bool) throws -> (vector: [Float], quick: Bool) {
+        let isWeMM = AIModelManager.spec(for: packId)?.isWeMM == true
+        let maxSide = isWeMM ? WeMMRuntime.ImageDetail.standard.rawValue : max(384, try getImageModel(packId: packId).size * 2)
+        guard let cg = AICoreMLSupport.loadCGImage(path: path, maxSide: maxSide) else {
             throw NSError(domain: "SemanticSearchEngine", code: 12, userInfo: [NSLocalizedDescriptionKey: "无法解码图片"])
         }
-        return try encodeImage(cgImage: cg, info: info)
+        if isWeMM && quickFill && max(cg.width, cg.height) > WeMMRuntime.ImageDetail.quick.rawValue {
+            return (try WeMMRuntime.shared.image(cg, packId: packId, detail: .quick), true)
+        }
+        return (try encodeImage(cgImage: cg, packId: packId), false)
     }
 
     /// Encodes a pre-decoded `CGImage` (used by video keyframe extraction and RoI region search)
     /// using aspect-ratio preserving Letterbox preprocessing.
     func encodeImage(cgImage: CGImage, packId: String) throws -> [Float] {
-        let info = try getImageModel(packId: packId)
-        return try encodeImage(cgImage: cgImage, info: info)
+        if AIModelManager.spec(for: packId)?.isWeMM == true {
+            return try WeMMRuntime.shared.image(cgImage, packId: packId)
+        }
+        return try encodeImage(cgImage: cgImage, info: getImageModel(packId: packId))
     }
 
     /// Crops a top-left normalized `[0, 1]` region of interest from `path` and encodes it via SigLIP 2.
     func encodeImageRegion(path: String, normalizedRect: CGRect, packId: String) throws -> [Float] {
-        let info = try getImageModel(packId: packId)
         guard let cg = AICoreMLSupport.loadCGImage(path: path, maxSide: 2048),
               let cropped = AICoreMLSupport.cropNormalizedTopLeft(cg, normalizedRect: normalizedRect)
         else {
             throw NSError(domain: "SemanticSearchEngine", code: 12, userInfo: [NSLocalizedDescriptionKey: "无法裁剪局部区域图像"])
         }
-        return try encodeImage(cgImage: cropped, info: info)
+        return try encodeImage(cgImage: cropped, packId: packId)
     }
 
     private func encodeImage(cgImage cg: CGImage, info: ImageModelSnapshot) throws -> [Float] {
@@ -323,28 +332,34 @@ final class SemanticCoreMLRuntime: @unchecked Sendable {
             return hit
         }
 
-        let info = try getTextModel(packId: packId)
-        let ids = info.tok.encode(cleaned, lowercase: info.lowercase, maxLength: info.maxLen)
-        let arr = try MLMultiArray(
-            shape: [1, NSNumber(value: info.maxLen)],
-            dataType: info.isInt32 ? .int32 : .float32
-        )
-        if info.isInt32 {
-            let ptr = arr.dataPointer.assumingMemoryBound(to: Int32.self)
-            for i in 0..<info.maxLen {
-                ptr[i] = i < ids.count ? ids[i] : 0
-            }
+        let vec: [Float]
+        if AIModelManager.spec(for: packId)?.isWeMM == true {
+            vec = try WeMMRuntime.shared.text(cleaned, packId: packId)
         } else {
-            let ptr = arr.dataPointer.assumingMemoryBound(to: Float.self)
-            for i in 0..<info.maxLen {
-                ptr[i] = Float(i < ids.count ? ids[i] : 0)
+            let info = try getTextModel(packId: packId)
+            let ids = info.tok.encode(cleaned, lowercase: info.lowercase, maxLength: info.maxLen)
+            let arr = try MLMultiArray(
+                shape: [1, NSNumber(value: info.maxLen)],
+                dataType: info.isInt32 ? .int32 : .float32
+            )
+            if info.isInt32 {
+                let ptr = arr.dataPointer.assumingMemoryBound(to: Int32.self)
+                for i in 0..<info.maxLen {
+                    ptr[i] = i < ids.count ? ids[i] : 0
+                }
+            } else {
+                let ptr = arr.dataPointer.assumingMemoryBound(to: Float.self)
+                for i in 0..<info.maxLen {
+                    ptr[i] = Float(i < ids.count ? ids[i] : 0)
+                }
             }
-        }
 
-        let provider = try MLDictionaryFeatureProvider(dictionary: [info.inputName: MLFeatureValue(multiArray: arr)])
-        let out = try info.model.prediction(from: provider)
-        guard let vec = AICoreMLSupport.extractNormalizedVector(from: out, preferredKey: info.outputName, expectedDim: info.dim) else {
-            throw NSError(domain: "SemanticSearchEngine", code: 16, userInfo: [NSLocalizedDescriptionKey: "未输出有效文本向量"])
+            let provider = try MLDictionaryFeatureProvider(dictionary: [info.inputName: MLFeatureValue(multiArray: arr)])
+            let out = try info.model.prediction(from: provider)
+            guard let result = AICoreMLSupport.extractNormalizedVector(from: out, preferredKey: info.outputName, expectedDim: info.dim) else {
+                throw NSError(domain: "SemanticSearchEngine", code: 16, userInfo: [NSLocalizedDescriptionKey: "未输出有效文本向量"])
+            }
+            vec = result
         }
 
         lock.withLock {
@@ -366,6 +381,9 @@ final class SemanticCoreMLRuntime: @unchecked Sendable {
         let cleaned = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return [] }
 
+        if AIModelManager.spec(for: packId)?.isWeMM == true {
+            return try encodeText(cleaned, packId: packId)
+        }
         let tokenCount = cleaned.split(whereSeparator: \.isWhitespace).count
         let isShortConcept = cleaned.count <= 14 && tokenCount <= 2
         guard isShortConcept else {
@@ -426,6 +444,7 @@ final class SemanticCoreMLRuntime: @unchecked Sendable {
     func encodeTagEnsembled(_ rawTag: String, packId: String) throws -> [Float] {
         let clean = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return [] }
+        if AIModelManager.spec(for: packId)?.isWeMM == true { return try encodeText(clean, packId: packId) }
         let tagKey = "\(packId)|\(clean.lowercased())"
 
         if let hit = lock.withLock({ () -> [Float]? in
@@ -481,6 +500,13 @@ final class SemanticCoreMLRuntime: @unchecked Sendable {
         return norm
     }
 
+    /// WeMM publishes normalized embeddings without a learned SigLIP logit scale.
+    /// A zero scale in index metadata denotes a cosine score.
+    static func relevance(_ cosine: Float, scale: Double, bias: Double) -> Float {
+        if scale == 0 { return max(0, min(1, cosine)) }
+        return Float(1 / (1 + exp(-(scale * Double(cosine) + bias))))
+    }
+
     func scoreTagCandidates(imageVec: [Float], candidates: [String], packId: String) throws -> [TagSuggestion] {
         guard !imageVec.isEmpty, !candidates.isEmpty else { return [] }
         let d = imageVec.count
@@ -513,7 +539,7 @@ final class SemanticCoreMLRuntime: @unchecked Sendable {
         var out: [TagSuggestion] = []
         out.reserveCapacity(n)
         for i in 0..<n {
-            let prob = Float(1.0 / (1.0 + exp(-(cal.scale * Double(cosines[i]) + cal.bias))))
+            let prob = Self.relevance(cosines[i], scale: cal.scale, bias: cal.bias)
             out.append(TagSuggestion(tag: labels[i], confidence: prob))
         }
         out.sort { $0.confidence > $1.confidence }

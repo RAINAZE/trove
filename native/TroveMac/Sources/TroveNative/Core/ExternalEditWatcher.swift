@@ -126,7 +126,10 @@ private final class ManagedMediaFSEventStream: @unchecked Sendable {
 final class ExternalEditWatcher: ObservableObject {
     static let shared = ExternalEditWatcher()
 
-    private static let enabledDefaultsKey = "trove.v095.externalEditAutoRevisionEnabled"
+    private static let enabledDefaultsKey = "trove.externalEdit.autoRevisionEnabled"
+    private static let legacyEnabledDefaultsKey = "trove.v095.externalEditAutoRevisionEnabled"
+    nonisolated private static let preEditSourceWire = "external_edit_pre"
+    private static let preEditSyncTimeoutMs: Int = 450
     private static let registrationTTLSeconds: TimeInterval = 12 * 3600
     private static let selfWriteSuppressionMs: UInt64 = 2_800
     private static let selfRevisionCooldownSec: TimeInterval = 4.5
@@ -164,6 +167,8 @@ final class ExternalEditWatcher: ObservableObject {
     private var watchedByCanonicalPath: [String: WatchedAssetRecord] = [:]
     private var pendingDebounceTasks: [String: Task<Void, Never>] = [:]
     private var lastSelfRevisionUptimeByAssetId: [String: TimeInterval] = [:]
+    private var preEditCapturedBaselineByKey: [String: FileSnapshot] = [:]
+    private var preEditInFlightKeys: Set<String> = []
     private var recentExternalAppName: String? = nil
     private var workspaceObservers: [NSObjectProtocol] = []
 
@@ -171,6 +176,8 @@ final class ExternalEditWatcher: ObservableObject {
         let ud = UserDefaults.standard
         if ud.object(forKey: Self.enabledDefaultsKey) != nil {
             self.isEnabled = ud.bool(forKey: Self.enabledDefaultsKey)
+        } else if ud.object(forKey: Self.legacyEnabledDefaultsKey) != nil {
+            self.isEnabled = ud.bool(forKey: Self.legacyEnabledDefaultsKey)
         } else {
             self.isEnabled = true
         }
@@ -222,8 +229,18 @@ final class ExternalEditWatcher: ObservableObject {
         guard let revRange = filename.range(of: "__rev") else { return false }
         let after = filename[revRange.upperBound...]
         guard let endRange = after.range(of: "__") else { return false }
-        let digits = after[..<endRange.lowerBound]
-        return !digits.isEmpty && digits.allSatisfy(\.isASCII) && digits.allSatisfy(\.isNumber)
+        let token = after[..<endRange.lowerBound]
+        guard !token.isEmpty else { return false }
+        // Legacy sequential naming: `<id>__rev<N>__<stem>.<ext>`
+        if token.allSatisfy({ $0.isASCII && $0.isNumber }) {
+            return true
+        }
+        // v1.0 HLC collision-free naming: `<id>__rev_<hlc_b32>__<stem>.<ext>`
+        if token.hasPrefix("_") {
+            let hlc = token.dropFirst()
+            return !hlc.isEmpty && hlc.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        }
+        return false
     }
 
     nonisolated static func sampleFileSnapshot(atPath path: String) -> FileSnapshot? {
@@ -292,6 +309,8 @@ final class ExternalEditWatcher: ObservableObject {
         }
         mediaStreamsBySessionId.removeAll()
         watchedByCanonicalPath.removeAll()
+        preEditCapturedBaselineByKey.removeAll()
+        preEditInFlightKeys.removeAll()
         watchedAssetCount = 0
         sessionCancellables.removeAll()
         cancellables.removeAll()
@@ -360,6 +379,238 @@ final class ExternalEditWatcher: ObservableObject {
         )
         watchedAssetCount = watchedByCanonicalPath.count
         reconcileStream(for: appState)
+
+        // P0-01: Capture an APFS CoW baseline revision (`source: "external_edit_pre"`) BEFORE the
+        // external editor opens the managed file so an in-place overwrite never destroys v0.
+        ensurePreEditCoWSnapshotBeforeOpen(
+            appState: appState,
+            itemIdx: itemIdx,
+            assetId: assetId,
+            baseline: snap,
+            lib: handle,
+            editorAppName: editorAppName
+        )
+    }
+
+    /// Async entry point for creating a pre-edit APFS CoW snapshot (`source: "external_edit_pre"`)
+    /// on a writable managed `.trovelib` asset. Strictly fail-closed (0 disk writes) for In-Place / EagleLegacy / Read-Only libraries.
+    @discardableResult
+    func capturePreEditSnapshotIfNeeded(
+        appState: AppState,
+        itemIdx: UInt32,
+        lib: TroveLibraryHandle? = nil,
+        editorAppName: String? = nil
+    ) async -> AssetRevisionCreateResult? {
+        guard isEnabled,
+              Self.isEligibleManagedLibrary(appState),
+              let handle = lib ?? appState.libHandle,
+              !appState.isItemHiddenInLockedVault(itemIdx: itemIdx),
+              let assetId = handle.itemId(itemIdx: itemIdx),
+              !assetId.isEmpty,
+              let origPath = handle.originalPath(itemIdx: itemIdx),
+              !origPath.isEmpty,
+              !ApplePhotosURI.isApplePhotosPath(origPath),
+              !ICloudPlatformService.isDataless(path: origPath),
+              let snap = Self.sampleFileSnapshot(atPath: origPath)
+        else { return nil }
+
+        let fileURL = URL(fileURLWithPath: origPath)
+        guard !Self.isIgnoredMediaFilename(fileURL.lastPathComponent) else { return nil }
+        let canonFile = ImportPipelineController.canonicalNormalizedPath(fileURL)
+        let mediaDir = URL(fileURLWithPath: appState.libraryPath).appendingPathComponent("media", isDirectory: true)
+        let canonMedia = ImportPipelineController.canonicalNormalizedPath(mediaDir)
+        guard canonFile.hasPrefix(canonMedia + "/") else { return nil }
+
+        let dedupKey = Self.preEditDedupKey(libraryPath: appState.libraryPath, assetId: assetId)
+        if preEditCapturedBaselineByKey[dedupKey] == snap || preEditInFlightKeys.contains(dedupKey) {
+            return nil
+        }
+        preEditInFlightKeys.insert(dedupKey)
+        let label = Self.preEditRevisionLabel(editorAppName: editorAppName)
+        let wq = appState.writeQueue
+        let result: (created: AssetRevisionCreateResult?, alreadyBackedUp: Bool) = await withCheckedContinuation { cont in
+            wq.async {
+                let outcome = Self.createPreEditRevisionIfNeededSync(
+                    lib: handle,
+                    itemIdx: itemIdx,
+                    assetId: assetId,
+                    baseline: snap,
+                    label: label
+                )
+                cont.resume(returning: outcome)
+            }
+        }
+        preEditInFlightKeys.remove(dedupKey)
+        if result.created != nil || result.alreadyBackedUp {
+            preEditCapturedBaselineByKey[dedupKey] = snap
+        }
+        if let created = result.created {
+            TroveDiagnostics.shared.log(
+                "ExternalEditWatcher captured pre-edit CoW snapshot v\(created.revNum) for asset \(assetId) (source=\(Self.preEditSourceWire))",
+                level: .info,
+                category: .library
+            )
+        }
+        return result.created
+    }
+
+    private func ensurePreEditCoWSnapshotBeforeOpen(
+        appState: AppState,
+        itemIdx: UInt32,
+        assetId: String,
+        baseline: FileSnapshot,
+        lib: TroveLibraryHandle,
+        editorAppName: String?
+    ) {
+        let dedupKey = Self.preEditDedupKey(libraryPath: appState.libraryPath, assetId: assetId)
+        guard preEditCapturedBaselineByKey[dedupKey] != baseline,
+              !preEditInFlightKeys.contains(dedupKey)
+        else { return }
+
+        preEditInFlightKeys.insert(dedupKey)
+        let label = Self.preEditRevisionLabel(editorAppName: editorAppName)
+        let wq = appState.writeQueue
+        let sem = DispatchSemaphore(value: 0)
+
+        final class Box: @unchecked Sendable {
+            let lock = NSLock()
+            var created: AssetRevisionCreateResult? = nil
+            var alreadyBackedUp: Bool = false
+            var completed: Bool = false
+        }
+        let box = Box()
+
+        wq.async { [weak self] in
+            let outcome = Self.createPreEditRevisionIfNeededSync(
+                lib: lib,
+                itemIdx: itemIdx,
+                assetId: assetId,
+                baseline: baseline,
+                label: label
+            )
+            box.lock.withLock {
+                box.created = outcome.created
+                box.alreadyBackedUp = outcome.alreadyBackedUp
+                box.completed = true
+            }
+            sem.signal()
+
+            if let created = outcome.created {
+                TroveDiagnostics.shared.log(
+                    "ExternalEditWatcher captured pre-edit CoW snapshot v\(created.revNum) for asset \(assetId) (source=\(Self.preEditSourceWire))",
+                    level: .info,
+                    category: .library
+                )
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.preEditInFlightKeys.remove(dedupKey)
+                if outcome.created != nil || outcome.alreadyBackedUp {
+                    self.preEditCapturedBaselineByKey[dedupKey] = baseline
+                }
+            }
+        }
+
+        // Wait briefly so APFS clonefile(2) finishes strictly BEFORE NSWorkspace launches the external editor,
+        // without risking a main-thread stall on multi-GB files or busy write queues.
+        _ = sem.wait(timeout: .now() + .milliseconds(Self.preEditSyncTimeoutMs))
+        let doneNow = box.lock.withLock { (box.completed, box.created, box.alreadyBackedUp) }
+        if doneNow.0 {
+            preEditInFlightKeys.remove(dedupKey)
+            if doneNow.1 != nil || doneNow.2 {
+                preEditCapturedBaselineByKey[dedupKey] = baseline
+            }
+        }
+    }
+
+    private nonisolated static func preEditDedupKey(libraryPath: String, assetId: String) -> String {
+        "\(libraryPath)|\(assetId)"
+    }
+
+    private nonisolated static func preEditRevisionLabel(editorAppName: String?) -> String {
+        if let editor = editorAppName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !editor.isEmpty
+        {
+            return TroveL10n.f("sysops.ext_edit.pre_edit_label_app", fallback: "外部编辑前原版快照 · %@", editor)
+        }
+        return TroveL10n.t("sysops.ext_edit.pre_edit_label", fallback: "外部编辑前原版快照")
+    }
+
+    private nonisolated static func createPreEditRevisionIfNeededSync(
+        lib: TroveLibraryHandle,
+        itemIdx: UInt32,
+        assetId: String,
+        baseline: FileSnapshot,
+        label: String
+    ) -> (created: AssetRevisionCreateResult?, alreadyBackedUp: Bool) {
+        guard lib.isWritable else { return (nil, false) }
+
+        // If the newest archived revision already matches the active file's SHA-256 and byte length,
+        // v0 is already safely preserved and we avoid redundant duplicate snapshots.
+        if let existingRevs = lib.listRevisions(assetId: assetId),
+           let latest = existingRevs.first,
+           latest.sizeBytes == Int64(baseline.sizeBytes),
+           let latestSha = latest.sha256Hex?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           !latestSha.isEmpty
+        {
+            let detail = lib.itemDetailDict(itemIdx: itemIdx)
+            let activeSha = (
+                (detail?["contentSha256"] as? String)
+                ?? (detail?["content_sha256"] as? String)
+                ?? (detail?["sha256"] as? String)
+            )?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if let activeSha, !activeSha.isEmpty, activeSha == latestSha {
+                return (nil, true)
+            }
+        }
+
+        let payload: [String: Any] = [
+            "assetId": assetId,
+            "label": label,
+            "source": preEditSourceWire,
+        ]
+        if let res = lib.workflowMutate(op: "revision.create", payload: payload),
+           let created = parseRevisionCreateResult(from: res)
+        {
+            return (created, false)
+        }
+
+        // Graceful fallback ONLY if paired with a pre-v1.0 Rust binary whose VALID_SOURCES does not yet
+        // list `"external_edit_pre"`. Never bypasses read-only / In-Place / dataless rejections.
+        if let errText = TroveLibraryHandle.lastError()?.displayText.lowercased(),
+           errText.contains("invalid revision source")
+        {
+            let fallback = lib.createRevision(assetId: assetId, label: label, source: .preRestore)
+            return (fallback, false)
+        }
+        return (nil, false)
+    }
+
+    private nonisolated static func parseRevisionCreateResult(from response: [String: Any]) -> AssetRevisionCreateResult? {
+        if let status = response["status"] as? String, status == "error" {
+            return nil
+        }
+        let d = (response["data"] as? [String: Any]) ?? response
+        if let ok = d["ok"] as? Bool, !ok {
+            return nil
+        }
+        guard let memberId = ((d["memberId"] as? String) ?? (d["member_id"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !memberId.isEmpty
+        else { return nil }
+        func int64Val(_ v: Any?) -> Int64? {
+            if let n = v as? NSNumber { return n.int64Value }
+            if let i = v as? Int64 { return i }
+            if let i = v as? Int { return Int64(i) }
+            return nil
+        }
+        let shaRaw = ((d["sha256Hex"] as? String) ?? (d["sha256_hex"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return AssetRevisionCreateResult(
+            memberId: memberId,
+            revNum: int64Val(d["revNum"] ?? d["rev_num"]) ?? 0,
+            relPath: (d["relPath"] as? String) ?? (d["rel_path"] as? String) ?? "",
+            sizeBytes: int64Val(d["sizeBytes"] ?? d["size_bytes"]) ?? 0,
+            sha256Hex: (shaRaw?.isEmpty == false) ? shaRaw : nil
+        )
     }
 
     // MARK: - Stream Management Per Session
@@ -450,6 +701,9 @@ final class ExternalEditWatcher: ObservableObject {
             if keepLibPath == nil || rec.libraryPath != keepLibPath {
                 watchedByCanonicalPath.removeValue(forKey: key)
                 pendingDebounceTasks.removeValue(forKey: key)?.cancel()
+                let dedupKey = Self.preEditDedupKey(libraryPath: rec.libraryPath, assetId: rec.assetId)
+                preEditCapturedBaselineByKey.removeValue(forKey: dedupKey)
+                preEditInFlightKeys.remove(dedupKey)
                 changed = true
             }
         }
@@ -631,6 +885,13 @@ final class ExternalEditWatcher: ObservableObject {
         lastSelfRevisionUptimeByAssetId[assetId] = ProcessInfo.processInfo.systemUptime
 
         guard appState.libHandle === lib else { return }
+
+        let dedupKey = Self.preEditDedupKey(libraryPath: expectedLibraryPath, assetId: assetId)
+        if outcome.rev != nil {
+            preEditCapturedBaselineByKey[dedupKey] = snapshot
+        } else {
+            preEditCapturedBaselineByKey.removeValue(forKey: dedupKey)
+        }
 
         // Always refresh thumbnail & metadata caches when an external edit lands on a managed asset.
         appState.mediaPipeline?.invalidateItem(itemId: assetId)

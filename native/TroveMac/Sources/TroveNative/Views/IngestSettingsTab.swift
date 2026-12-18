@@ -6,14 +6,25 @@ import SwiftUI
 struct IngestSettingsTab: View {
     @ObservedObject var appState: AppState
     @ObservedObject private var ingest: IngestManager
+    @ObservedObject private var cliInstaller = TroveCLIInstaller.shared
+    @Environment(\.settingsSearchQuery) private var settingsSearchQuery
 
     @ViewState private var portDraft: String = "8770"
     @ViewState private var defaultTagsDraft: String = ""
     @ViewState private var defaultTagsCommitTask: Task<Void, Never>? = nil
     @ViewState private var showPairingPopover: Bool = false
+    @ViewState private var showManualToken: Bool = false
     @ViewState private var revealToken: Bool = false
     @ViewState private var copiedTokenFeedback: Bool = false
+    @ViewState private var copiedExtURLFeedback: Bool = false
     @ViewState private var localPortWarning: String? = nil
+    @ViewState private var showAutomationRoutes: Bool = false
+    @ViewState private var unavailableRuleIds: Set<String> = []
+
+    // On-demand 6-digit PIN request feedback (live PIN & countdown live on `IngestManager`)
+    @ViewState private var isRequestingPairingPIN: Bool = false
+    @ViewState private var pairingPINError: String? = nil
+    @ViewState private var copiedPINFeedback: Bool = false
 
     init(appState: AppState) {
         self.appState = appState
@@ -21,24 +32,52 @@ struct IngestSettingsTab: View {
         self._ingest = ObservedObject(wrappedValue: activeIngest)
     }
 
+    private var watchRulesPathSignature: String {
+        ingest.watchRules.map { "\($0.id)|\($0.dir)" }.joined(separator: ";")
+    }
+
+    private static let searchSections: [(id: String, keywords: String)] = [
+        ("ext", "采集 ingest 浏览器扩展 extension chrome arc edge 端口 port 8770 127.0.0.1 配对码 pin 配对 pair token 令牌 归档 文件夹 folder 自动标签"),
+        ("watch", "监控 watch 文件夹 folder 复制 移动 目录 自动导入 缺失 missing relocate 重新定位"),
+        ("automation", "raycast 快捷指令 shortcuts 自动化 automation url trove:// services 服务 菜单 共享"),
+    ]
+
     var body: some View {
-        TroveSettingsPaneShell(tab: .ingest, headerTrailing: {
-            serverStatusBadge
-        }) {
-            browserExtensionSection
-            watchFolderSection
-            systemServicesAndAutomationSection
+        ScrollViewReader { proxy in
+            Form {
+                browserExtensionSection
+                    .id("ext")
+                watchFolderSection
+                    .id("watch")
+                systemServicesAndAutomationSection
+                    .id("automation")
+            }
+            .formStyle(.grouped)
+            .troveSettingsFormBottomInset(24)
+            .onAppear {
+                portDraft = "\(ingest.preferredPort)"
+                defaultTagsDraft = ingest.defaultTags.joined(separator: ", ")
+                localPortWarning = nil
+                ingest.syncActivePairingPINFromRuntime()
+                cliInstaller.refreshStatus()
+                if let target = SettingsSearchMatcher.firstMatchingSectionId(query: settingsSearchQuery, sections: Self.searchSections) {
+                    proxy.scrollTo(target, anchor: .top)
+                }
+            }
+            .troveOnChange(of: settingsSearchQuery) { _, next in
+                if let target = SettingsSearchMatcher.firstMatchingSectionId(query: next, sections: Self.searchSections) {
+                    troveWithAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(target, anchor: .top)
+                    }
+                }
+            }
         }
-        .onAppear {
-            portDraft = "\(ingest.preferredPort)"
-            defaultTagsDraft = ingest.defaultTags.joined(separator: ", ")
-            localPortWarning = nil
+        .task(id: watchRulesPathSignature) {
+            await probeWatchRuleAvailability()
         }
         .troveOnChange(of: ingest.preferredPort) { _, newPort in
             let s = "\(newPort)"
-            if portDraft != s {
-                portDraft = s
-            }
+            if portDraft != s { portDraft = s }
         }
         .troveOnChange(of: ingest.defaultTags) { _, newTags in
             let joined = newTags.joined(separator: ", ")
@@ -56,7 +95,7 @@ struct IngestSettingsTab: View {
         }
     }
 
-    // MARK: - Section 1: Browser Extension Local Ingest Server
+    // MARK: - Section 1: Browser Extension Capture & 6-Digit Pairing PIN
 
     private var serverStatusBadge: some View {
         Group {
@@ -64,12 +103,12 @@ struct IngestSettingsTab: View {
             case .running(let port, let isFallback):
                 if isFallback {
                     AIStatusBadge(
-                        TroveL10n.f("ingest.badge.fallback", fallback: "端口冲突已回落 · 127.0.0.1:%d", Int(port)),
+                        TroveL10n.f("ingest.badge.fallback", fallback: "端口已回落 · 127.0.0.1:%@", String(port)),
                         style: .warning
                     )
                 } else {
                     AIStatusBadge(
-                        TroveL10n.f("ingest.badge.running", fallback: "运行中 · 127.0.0.1:%d", Int(port)),
+                        TroveL10n.f("ingest.badge.running", fallback: "运行中 · 127.0.0.1:%@", String(port)),
                         style: .active
                     )
                 }
@@ -84,90 +123,66 @@ struct IngestSettingsTab: View {
     private var browserExtensionSection: some View {
         let portSubtitle: String = {
             if ingest.isFallbackPort, let active = ingest.serverState.activePort {
-                return TroveL10n.f(
-                    "ingest.port.fallback",
-                    fallback: "首选端口 %d 被占用，已自动回落至 %d",
-                    Int(ingest.preferredPort),
-                    Int(active)
-                )
+                return TroveL10n.f("ingest.port.fallback", fallback: "首选端口 %@ 被占用，已自动回落至 %@", String(ingest.preferredPort), String(active))
             }
-            if let warn = localPortWarning {
-                return warn
-            }
+            if let warn = localPortWarning { return warn }
             return TroveL10n.t("ingest.port.sub", fallback: "默认 8770，冲突时自动顺延尝试相邻端口")
         }()
         let portSubtitleColor: Color = (ingest.isFallbackPort || localPortWarning != nil) ? .orange : .secondary
+        let portDraftMatches = portDraft.trimmingCharacters(in: .whitespacesAndNewlines) == "\(ingest.preferredPort)"
+        let canRetryServer = ingest.httpEnabled && !ingest.serverState.isRunning
 
-        return TroveSettingsSection(
-            TroveL10n.t("ingest.ext.sec", fallback: "浏览器扩展采集服务"),
-            footer: TroveL10n.t(
-                "ingest.ext.footer",
-                fallback: "仅绑定 127.0.0.1 本机回环接口，强制 Host / Origin 白名单与零 CORS 防护。"
-            )
-        ) {
+        return Section {
             if case .failed(let err) = ingest.serverState, !err.isEmpty {
-                TroveSettingsInlineNotice(
-                    icon: "exclamationmark.triangle.fill",
-                    tint: .orange,
-                    message: err
-                )
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
+                SettingsGroupedNotice(icon: "exclamationmark.triangle.fill", tint: .orange, message: err)
             }
 
-            SettingsToggleRow(
-                title: TroveL10n.t("ingest.ext.enable_title", fallback: "启用本地采集服务"),
-                subtitle: TroveL10n.t(
-                    "ingest.ext.enable_sub",
-                    fallback: "零 Python 内嵌服务，供 Chrome / Arc / Edge 扩展直连入库，同时为 MCP 提供语义检索桥接"
-                ),
-                isOn: Binding(
-                    get: { ingest.httpEnabled },
-                    set: { ingest.setHTTPEnabled($0) }
-                )
-            )
+            Toggle(isOn: Binding(
+                get: { ingest.httpEnabled },
+                set: { ingest.setHTTPEnabled($0) }
+            )) {
+                HStack(spacing: 8) {
+                    SettingsRowLabel(
+                        TroveL10n.t("ingest.ext.enable_title", fallback: "启用本地采集服务"),
+                        subtitle: TroveL10n.t("ingest.ext.enable_sub", fallback: "供浏览器扩展直连入库，同时为 MCP 提供语义检索桥接")
+                    )
+                    Spacer(minLength: 8)
+                    serverStatusBadge
+                }
+            }
 
-            TroveSettingsRowDivider()
-
-            TroveSettingsRow(
-                TroveL10n.t("ingest.port.title", fallback: "首选监听端口"),
-                subtitle: portSubtitle,
-                subtitleColor: portSubtitleColor
-            ) {
-                let portDraftMatches = portDraft.trimmingCharacters(in: .whitespacesAndNewlines) == "\(ingest.preferredPort)"
-                let canRetryServer = ingest.httpEnabled && !ingest.serverState.isRunning
+            LabeledContent {
                 HStack(spacing: 6) {
                     Text("127.0.0.1 :")
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
-                    TroveGlassTextField(
-                        placeholder: "8770",
-                        text: $portDraft,
-                        font: .caption.monospacedDigit(),
-                        paddingH: 8,
-                        paddingV: 4.5,
-                        onSubmit: { commitPortDraft() }
-                    )
-                    .frame(width: 72)
-                    TroveGlassPillButton(
-                        title: (portDraftMatches && canRetryServer)
+                    TextField("8770", text: $portDraft)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .font(.caption.monospacedDigit())
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 72)
+                        .onSubmit { commitPortDraft() }
+                    Button(
+                        (portDraftMatches && canRetryServer)
                             ? TroveL10n.t("ingest.retry", fallback: "重试")
-                            : TroveL10n.t("common.apply", fallback: "应用"),
-                        style: .subtle,
-                        isDisabled: portDraftMatches && !canRetryServer,
-                        compact: true
+                            : TroveL10n.t("common.apply", fallback: "应用")
                     ) {
                         commitPortDraft()
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(portDraftMatches && !canRetryServer)
                 }
+            } label: {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.port.title", fallback: "首选监听端口"),
+                    subtitle: portSubtitle,
+                    subtitleColor: portSubtitleColor
+                )
             }
 
-            TroveSettingsRowDivider()
-
-            TroveSettingsRow(
-                TroveL10n.t("ingest.folder.title", fallback: "默认归档文件夹"),
-                subtitle: TroveL10n.t("ingest.folder.sub", fallback: "扩展未指定目标文件夹时自动归入该目录")
-            ) {
+            LabeledContent {
                 SearchableFolderPicker(
                     folders: appState.writableFolders,
                     checkedFolderIds: ingest.defaultFolderId.map { [$0] },
@@ -179,45 +194,39 @@ struct IngestSettingsTab: View {
                 ) { folder in
                     ingest.setDefaultFolderId(folder.id)
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         Image(systemName: ingest.defaultFolderId == nil ? "tray" : "folder.fill")
                             .font(.caption)
                             .foregroundStyle(ingest.defaultFolderId == nil ? Color.secondary : Color.accentColor)
                         Text(folderTitle(for: ingest.defaultFolderId))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.callout)
                             .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4.5)
-                    .background(TroveGlassTokens.controlSurfaceFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(TroveGlassTokens.specularBorder, lineWidth: 0.5)
-                    )
                 }
-                .buttonStyle(.plain)
-                .troveNoFocusRing()
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            } label: {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.folder.title", fallback: "默认归档文件夹"),
+                    subtitle: TroveL10n.t("ingest.folder.sub", fallback: "扩展未指定目标文件夹时自动归入该目录")
+                )
             }
 
-            TroveSettingsRowDivider()
-
-            TroveSettingsRow(
-                TroveL10n.t("ingest.tags.title", fallback: "默认采集标签"),
-                subtitle: TroveL10n.t("ingest.tags.sub", fallback: "逗号分隔，每次扩展采集自动追加")
-            ) {
-                TroveGlassTextField(
-                    placeholder: TroveL10n.t("ingest.tags.ph", fallback: "如：灵感, 网页采集"),
+            LabeledContent {
+                TextField(
+                    "",
                     text: $defaultTagsDraft,
-                    font: .caption,
-                    showsClearButton: true,
-                    paddingH: 9,
-                    paddingV: 5,
-                    onSubmit: { commitDefaultTags() }
+                    prompt: Text(TroveL10n.t("ingest.tags.ph", fallback: "如：参考, 灵感"))
                 )
-                .frame(width: 210)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.leading)
+                .frame(width: 220)
+                .accessibilityLabel(TroveL10n.t("ingest.tags.title", fallback: "默认采集标签"))
+                .onSubmit { commitDefaultTags() }
                 .troveOnChange(of: defaultTagsDraft) { _, newVal in
                     defaultTagsCommitTask?.cancel()
                     let parsed = TroveFormat.parseTags(newVal)
@@ -230,119 +239,96 @@ struct IngestSettingsTab: View {
                         }
                     }
                 }
+            } label: {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.tags.title", fallback: "默认采集标签"),
+                    subtitle: TroveL10n.t("ingest.tags.sub", fallback: "逗号分隔，每次扩展采集自动追加")
+                )
             }
 
-            TroveSettingsRowDivider()
-
-            SettingsToggleRow(
-                title: TroveL10n.t("ingest.token.title", fallback: "要求本地配对码（X-Trove-Token）"),
-                subtitle: TroveL10n.t(
-                    "ingest.token.sub",
-                    fallback: "默认关闭以便零配置即用；开启后需在浏览器扩展弹窗填入配对码"
-                ),
-                isOn: Binding(
-                    get: { ingest.tokenRequired },
-                    set: { ingest.setTokenRequired($0) }
+            Toggle(isOn: Binding(
+                get: { ingest.tokenRequired },
+                set: { ingest.setTokenRequired($0) }
+            )) {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.token.title", fallback: "要求本地配对令牌"),
+                    subtitle: TroveL10n.t("ingest.token.sub", fallback: "开启后仅已配对的本机扩展可写入素材；默认关闭，免配置即用")
                 )
-            )
+            }
+
+            // Contextual 6-Digit Pairing PIN Card: shown when pairing protection is enabled or a live PIN was requested
+            if ingest.tokenRequired || ingest.activePairingPIN != nil {
+                pairingPINCardRow
+            }
 
             if ingest.tokenRequired {
-                HStack(spacing: 8) {
-                    Image(systemName: "key.fill")
-                        .font(.caption)
-                        .foregroundStyle(Color.accentColor)
-                    Text(displayedToken)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                    Spacer(minLength: 6)
-                    TroveGlassIconButton(
-                        systemImage: revealToken ? "eye.slash" : "eye",
-                        size: 22,
-                        iconSize: 11
-                    ) {
-                        revealToken.toggle()
-                    }
-                    .help(
-                        revealToken
-                            ? TroveL10n.t("ingest.token.hide_help", fallback: "隐藏配对码")
-                            : TroveL10n.t("ingest.token.show_help", fallback: "显示配对码")
-                    )
-
-                    TroveGlassPillButton(
-                        title: copiedTokenFeedback
-                            ? TroveL10n.t("ingest.copied", fallback: "已复制")
-                            : TroveL10n.t("common.copy", fallback: "复制"),
-                        style: .subtle,
-                        compact: true
-                    ) {
-                        ingest.copyAuthTokenToPasteboard()
-                        copiedTokenFeedback = true
-                        Task {
-                            try? await Task.sleep(nanoseconds: 1_500_000_000)
-                            copiedTokenFeedback = false
+                DisclosureGroup(
+                    TroveL10n.t("ingest.token.manual_disclosure", fallback: "手动配对令牌（备用）"),
+                    isExpanded: $showManualToken
+                ) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "key.fill")
+                            .font(.caption)
+                            .foregroundStyle(Color.accentColor)
+                        Text(displayedToken)
+                            .font(.caption.monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 6)
+                        Button {
+                            revealToken.toggle()
+                        } label: {
+                            Image(systemName: revealToken ? "eye.slash" : "eye")
                         }
-                    }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(revealToken ? TroveL10n.t("ingest.token.hide_help", fallback: "隐藏配对码") : TroveL10n.t("ingest.token.show_help", fallback: "显示配对码"))
+                        .help(revealToken ? TroveL10n.t("ingest.token.hide_help", fallback: "隐藏配对码") : TroveL10n.t("ingest.token.show_help", fallback: "显示配对码"))
 
-                    TroveGlassPillButton(
-                        title: TroveL10n.t("action.reset", fallback: "重置"),
-                        style: .subtle,
-                        compact: true
-                    ) {
-                        ingest.regenerateAuthToken()
-                    }
-                    .help(TroveL10n.t("ingest.token.reset_help", fallback: "生成新的 32 字节随机配对码"))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .troveRecessedWell(cornerRadius: 8)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 10)
-            }
+                        Button(copiedTokenFeedback ? TroveL10n.t("ingest.copied", fallback: "已复制") : TroveL10n.t("common.copy", fallback: "复制")) {
+                            ingest.copyAuthTokenToPasteboard()
+                            copiedTokenFeedback = true
+                            Task {
+                                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                                copiedTokenFeedback = false
+                            }
+                        }
+                        .controlSize(.small)
 
-            TroveSettingsRowDivider()
-
-            TroveSettingsRow(
-                TroveL10n.t("ingest.ui.s2.rules.title", fallback: "原图放大规则 (collect-rules.json)"),
-                subtitle: TroveL10n.t("ingest.ui.s2.rules.subtitle", fallback: "内置已支持 Pinterest / 小红书，自定义站点正则保存后热重载生效")
-            ) {
-                HStack(spacing: 6) {
-                    TroveGlassPillButton(
-                        title: TroveL10n.t("ingest.ui.s2.rules.edit_btn", fallback: "编辑规则…"),
-                        systemImage: "doc.text",
-                        style: .subtle,
-                        compact: true
-                    ) {
-                        openOrCreateCollectRulesFile()
+                        Button(TroveL10n.t("action.reset", fallback: "重置")) {
+                            ingest.regenerateAuthToken()
+                        }
+                        .controlSize(.small)
+                        .help(TroveL10n.t("ingest.token.reset_help", fallback: "生成新的 32 字节随机配对码"))
                     }
-                    .help(TroveL10n.f("ingest.ui.s2.rules.edit_help", fallback: "创建（如不存在）并打开 %@", TroveSettingsHelpers.abbreviatedPath(TrovePaths.collectRulesFile().path)))
+                    .padding(.vertical, 4)
                 }
             }
 
-            TroveSettingsRowDivider()
+            LabeledContent {
+                Button(TroveL10n.t("ingest.ui.s2.rules.edit_btn", fallback: "编辑规则…")) {
+                    openOrCreateCollectRulesFile()
+                }
+                .controlSize(.small)
+                .help(TroveL10n.f("ingest.ui.s2.rules.edit_help", fallback: "创建（如不存在）并打开 %@", TroveSettingsHelpers.abbreviatedPath(TrovePaths.collectRulesFile().path)))
+            } label: {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.ui.s2.rules.title", fallback: "原图放大规则 (collect-rules.json)"),
+                    subtitle: TroveL10n.t("ingest.ui.s2.rules.subtitle", fallback: "内置支持常见站点，保存自定义规则后自动生效")
+                )
+            }
 
             HStack(spacing: 8) {
-                TroveGlassPillButton(
-                    title: ingest.isTestingConnection
+                Button(
+                    ingest.isTestingConnection
                         ? TroveL10n.t("ingest.testing", fallback: "测试中…")
-                        : TroveL10n.t("ingest.test_conn", fallback: "测试连接"),
-                    systemImage: "antenna.radiowaves.left.and.right",
-                    style: .subtle,
-                    isDisabled: ingest.isTestingConnection || !ingest.serverState.isRunning,
-                    compact: true
+                        : TroveL10n.t("ingest.test_conn", fallback: "测试连接")
                 ) {
-                    Task {
-                        _ = await ingest.testConnection()
-                    }
+                    Task { _ = await ingest.testConnection() }
                 }
+                .disabled(ingest.isTestingConnection || !ingest.serverState.isRunning)
 
-                TroveGlassPillButton(
-                    title: TroveL10n.t("ingest.pair.btn", fallback: "配对说明…"),
-                    style: .subtle,
-                    compact: true
-                ) {
+                Button(TroveL10n.t("ingest.pair.btn", fallback: "配对说明…")) {
                     showPairingPopover.toggle()
                 }
                 .popover(isPresented: $showPairingPopover, arrowEdge: .bottom) {
@@ -376,17 +362,147 @@ struct IngestSettingsTab: View {
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+        } header: {
+            Text(TroveL10n.t("ingest.ext.sec", fallback: "浏览器扩展与本地采集"))
+        } footer: {
+            Text(TroveL10n.t("ingest.ext.footer", fallback: "仅绑定本机回环接口，强制来源校验与零跨域暴露。"))
         }
+    }
+
+    // MARK: - 6-Digit Pairing PIN Card
+
+    private var pairingPINCardRow: some View {
+        let livePIN = ingest.activePairingPIN
+        let remaining = ingest.pairingPINSecondsRemaining
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.pin.title", fallback: "6 位快捷配对 PIN 码"),
+                    subtitle: TroveL10n.t("ingest.pin.subtitle", fallback: "在浏览器扩展弹窗输入 6 位一次性 PIN 码即可完成安全配对，无需手动复制长令牌")
+                )
+                Spacer(minLength: 8)
+                Button(
+                    livePIN == nil
+                        ? TroveL10n.t("ingest.pin.generate", fallback: "生成 PIN 码")
+                        : TroveL10n.t("ingest.pin.refresh", fallback: "刷新")
+                ) {
+                    requestNewPairingPIN()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!ingest.httpEnabled || !ingest.serverState.isRunning || isRequestingPairingPIN)
+            }
+
+            if let pin = livePIN, remaining > 0 {
+                HStack(spacing: 12) {
+                    Text(IngestManager.formatPairingPIN(pin))
+                        .font(.title3.weight(.semibold).monospaced())
+                        .tracking(2)
+                        .foregroundStyle(Color.accentColor)
+                        .textSelection(.enabled)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(TroveL10n.f("ingest.pin.expires", fallback: "%d 秒后失效", remaining))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        if let client = ingest.pairingPINClient, !client.isEmpty, client != "TroveMacSettings" {
+                            Text(TroveL10n.t("ingest.pin.requested_by_ext", fallback: "已响应浏览器扩展配对请求"))
+                                .font(.caption2)
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Button(copiedPINFeedback ? TroveL10n.t("ingest.copied", fallback: "已复制") : TroveL10n.t("common.copy", fallback: "复制")) {
+                        TrovePasteboard.copy(pin)
+                        copiedPINFeedback = true
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            copiedPINFeedback = false
+                        }
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else if let errMsg = pairingPINError, !errMsg.isEmpty {
+                SettingsGroupedNotice(
+                    icon: "exclamationmark.triangle.fill",
+                    tint: .orange,
+                    message: errMsg
+                ) {
+                    Button(TroveL10n.t("common.retry", fallback: "重试")) {
+                        requestNewPairingPIN()
+                    }
+                    .controlSize(.small)
+                    .disabled(!ingest.httpEnabled || !ingest.serverState.isRunning || isRequestingPairingPIN)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func requestNewPairingPIN() {
+        guard !isRequestingPairingPIN else { return }
+        guard ingest.httpEnabled, let activePort = ingest.serverState.activePort else {
+            ingest.clearPairingPIN()
+            pairingPINError = TroveL10n.t("ingest.pin.err_server_stopped", fallback: "本地采集服务未运行，请先启用服务后再生成 PIN 码。")
+            return
+        }
+        isRequestingPairingPIN = true
+        pairingPINError = nil
+        Task { @MainActor in
+            defer { isRequestingPairingPIN = false }
+            // Align with Rust contract: POST /api/pair/request issues the 6-digit PIN in-memory
+            // without echoing it over HTTP; Rust emits EVENT_PAIRING_PIN_ISSUED and status snapshot exposes it.
+            let requestedTTL = await Self.requestServerPairingPIN(port: activePort)
+            ingest.syncActivePairingPINFromRuntime()
+            if ingest.activePairingPIN != nil {
+                pairingPINError = nil
+                return
+            }
+            if let snap = ingest.statusSnapshot() {
+                let root = (snap["data"] as? [String: Any]) ?? snap
+                if var pairing = root["pairing"] as? [String: Any],
+                   let pin = pairing["pin"] as? String,
+                   pin.count == 6
+                {
+                    if pairing["ttlSeconds"] == nil, let ttl = requestedTTL {
+                        pairing["ttlSeconds"] = ttl
+                    }
+                    ingest.applyPairingStatusDict(pairing, notifyExternal: false)
+                    pairingPINError = nil
+                    return
+                }
+            }
+            // Never fabricate a fake local PIN that the HTTP server will reject; surface an actionable retry error.
+            ingest.clearPairingPIN()
+            pairingPINError = TroveL10n.t("ingest.pin.err_unavailable", fallback: "未能从本地采集服务获取有效 PIN 码，请确认服务在线后重试。")
+        }
+    }
+
+    private nonisolated static func requestServerPairingPIN(port: UInt16) async -> Int? {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/api/pair/request") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 1.2
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data("{\"client\":\"TroveMacSettings\"}".utf8)
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return nil }
+        let d = (json["data"] as? [String: Any]) ?? json
+        return (d["ttlSeconds"] as? NSNumber)?.intValue ?? (d["ttl_seconds"] as? NSNumber)?.intValue
     }
 
     private var displayedToken: String {
         let tok = ingest.authToken
         guard !tok.isEmpty else { return TroveL10n.t("ingest.token.empty", fallback: "（尚未生成）") }
-        if revealToken || tok.count <= 10 {
-            return tok
-        }
+        if revealToken || tok.count <= 10 { return tok }
         return "\(tok.prefix(4))••••••••\(tok.suffix(4))"
     }
 
@@ -403,174 +519,140 @@ struct IngestSettingsTab: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(TroveL10n.t(
-                    "ingest.pair.step1",
-                    fallback: "1. 打开 chrome://extensions（或 Arc / Edge 扩展页）并启用右上角「开发者模式」。"
-                ))
-                Text(TroveL10n.t(
-                    "ingest.pair.step2",
-                    fallback: "2. 点击下方按钮打开内置扩展目录，在浏览器中点击「加载已解压的扩展程序」并选择该 extension 文件夹。"
-                ))
-                Text(TroveL10n.f(
-                    "ingest.pair.step3",
-                    fallback: "3. 扩展将自动发现本机 127.0.0.1:%d 上的 Trove Native 服务；若已开启配对码，在扩展弹窗粘贴 Token 即可。",
-                    Int(displayPort)
-                ))
+                Text(TroveL10n.t("ingest.pair.step1", fallback: "1. 打开 chrome://extensions（或 Arc / Edge 扩展页）并开启右上角「开发者模式」。"))
+                Text(TroveL10n.t("ingest.pair.step2", fallback: "2. 点按下方按钮打开内置扩展目录，在浏览器中点按「加载已解压的扩展程序」并选择该文件夹。"))
+                Text(TroveL10n.f("ingest.pair.step3", fallback: "3. 扩展将自动发现本机 127.0.0.1:%@ 上的 Trove 服务；如需配对，输入上方 6 位 PIN 码即可。", String(displayPort)))
             }
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
-            TroveGlassDivider()
+            Divider()
 
             HStack(spacing: 8) {
-                TroveGlassPillButton(
-                    title: TroveL10n.t("ingest.pair.reveal_ext", fallback: "打开浏览器扩展目录"),
-                    systemImage: "folder",
-                    style: .accent,
-                    isDisabled: !hasExtDir,
-                    compact: true
-                ) {
+                Button(TroveL10n.t("ingest.pair.reveal_ext", fallback: "打开浏览器扩展目录")) {
                     ingest.revealExtensionDirectory()
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(!hasExtDir)
 
-                if ingest.tokenRequired {
-                    TroveGlassPillButton(
-                        title: TroveL10n.t("ingest.pair.copy_token", fallback: "复制配对码"),
-                        style: .subtle,
-                        compact: true
-                    ) {
-                        ingest.copyAuthTokenToPasteboard()
+                Button(
+                    copiedExtURLFeedback
+                        ? TroveL10n.t("ingest.copied", fallback: "已复制")
+                        : TroveL10n.t("ingest.pair.copy_ext_url", fallback: "复制扩展页地址")
+                ) {
+                    TrovePasteboard.copy("chrome://extensions")
+                    copiedExtURLFeedback = true
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        copiedExtURLFeedback = false
                     }
                 }
+                .controlSize(.small)
+                .help("chrome://extensions")
+
                 Spacer()
             }
 
             if !hasExtDir {
-                Text(TroveL10n.t(
-                    "ingest.pair.no_ext",
-                    fallback: "当前安装包未包含内置浏览器扩展，请重新安装或更新官方 Trove 安装包。"
-                ))
+                Text(TroveL10n.t("ingest.pair.no_ext", fallback: "当前安装包未包含内置浏览器扩展，请更新官方安装包。"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: 360)
     }
 
     // MARK: - Section 2: Watch Folders
 
     private var watchFolderSection: some View {
-        TroveSettingsSection(
-            TroveL10n.t("ingest.watch.sec", fallback: "监控文件夹"),
-            footer: TroveL10n.t(
-                "ingest.watch.footer",
-                fallback: "目录监控仅在新文件写入静默后触发入库；如需将资产开放给外部 AI 客户端，请前往侧边栏「MCP 服务」。"
-            ),
-            headerTrailing: {
-                HStack(spacing: 6) {
-                    if ingest.watchEnabled && !ingest.watchRules.isEmpty {
-                        TroveGlassPillButton(
-                            title: TroveL10n.t("ingest.watch.scan_all", fallback: "全部扫描"),
-                            systemImage: "arrow.clockwise",
-                            style: .subtle,
-                            isDisabled: ingest.isScanningWatch || appState.libHandle == nil || !appState.isWritable,
-                            compact: true
-                        ) {
-                            _ = ingest.scanWatchFoldersNow()
-                        }
-                        .help(
-                            appState.isWritable
-                                ? TroveL10n.t("ingest.watch.scan_all_help", fallback: "立即扫描全部已启用的监控文件夹")
-                                : appState.readOnlyReasonMessage
-                        )
-                    }
+        let latestWatch = ingest.recentIngests.first(where: { $0.source == "watch" }) ?? ingest.recentIngests.first
 
-                    TroveGlassPillButton(
-                        title: TroveL10n.t("ingest.watch.add", fallback: "添加监控文件夹…"),
-                        systemImage: "plus",
-                        style: .subtle,
-                        isDisabled: appState.libHandle == nil,
-                        compact: true
-                    ) {
-                        ingest.promptAddWatchFolderPanel()
-                    }
-                }
-            }
-        ) {
+        return Section {
             if let err = ingest.lastErrorMessage, !err.isEmpty {
-                TroveSettingsInlineNotice(
-                    icon: "exclamationmark.triangle.fill",
-                    tint: .orange,
-                    message: err
-                )
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
+                SettingsGroupedNotice(icon: "exclamationmark.triangle.fill", tint: .orange, message: err)
             }
 
-            SettingsToggleRow(
-                title: TroveL10n.t("ingest.watch.enable_title", fallback: "启用本地目录监控"),
-                subtitle: TroveL10n.t(
-                    "ingest.watch.enable_sub",
-                    fallback: "自动导入新落盘素材（跳过 .crdownload / .part 临时文件，不回溯历史旧文件）"
-                ),
-                isOn: Binding(
-                    get: { ingest.watchEnabled },
-                    set: { ingest.setWatchEnabled($0) }
-                ),
-                disabled: appState.libHandle == nil
-            )
+            Toggle(isOn: Binding(
+                get: { ingest.watchEnabled },
+                set: { ingest.setWatchEnabled($0) }
+            )) {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.watch.enable_title", fallback: "启用本地目录监控"),
+                    subtitle: TroveL10n.t("ingest.watch.enable_sub", fallback: "自动导入新落盘素材，跳过未完成临时文件，不回溯历史旧文件")
+                )
+            }
+            .disabled(appState.libHandle == nil)
 
             if !ingest.watchEnabled && !ingest.watchRules.isEmpty {
-                TroveSettingsInlineNotice(
+                SettingsGroupedNotice(
                     icon: "pause.circle.fill",
                     tint: .orange,
-                    message: TroveL10n.f(
-                        "ingest.watch.disabled_notice",
-                        fallback: "目录监控总开关当前已关闭，以下 %d 条规则暂不生效。打开上方开关即可恢复自动监控。",
-                        ingest.watchRules.count
-                    )
+                    message: TroveL10n.f("ingest.watch.disabled_notice", fallback: "目录监控总开关已关闭，以下 %d 条规则暂不生效。", ingest.watchRules.count)
                 )
-                .padding(.horizontal, 14)
-                .padding(.bottom, 10)
             }
 
-            TroveSettingsRowDivider()
+            if ingest.sessionIngestedCount > 0 || latestWatch != nil {
+                let activityMsg: String = {
+                    if let latest = latestWatch {
+                        return TroveL10n.f(
+                            "ingest.watch.session_activity_latest",
+                            fallback: "本次会话已自动入库 %d 项 · 最近：%@",
+                            max(1, ingest.sessionIngestedCount),
+                            latest.name
+                        )
+                    }
+                    return TroveL10n.f(
+                        "ingest.watch.session_activity_count",
+                        fallback: "本次会话已自动入库 %d 项",
+                        ingest.sessionIngestedCount
+                    )
+                }()
+                SettingsGroupedNotice(
+                    icon: "checkmark.circle.fill",
+                    tint: .green,
+                    message: activityMsg
+                )
+            }
 
             if ingest.watchRules.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder.badge.gearshape")
-                        .font(.callout)
-                        .foregroundStyle(.tertiary)
-                    Text(TroveL10n.t(
-                        "ingest.watch.empty",
-                        fallback: "尚未添加监控文件夹。点击右上角「添加监控文件夹…」选择下载或导出目录。"
-                    ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                Text(TroveL10n.t("ingest.watch.empty", fallback: "尚未添加监控文件夹。点按下方「添加监控文件夹…」选择下载或导出目录。"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else {
-                ForEach(Array(ingest.watchRules.enumerated()), id: \.element.id) { idx, rule in
-                    if idx > 0 {
-                        TroveSettingsRowDivider()
-                    }
+                ForEach(ingest.watchRules) { rule in
                     WatchFolderRuleRow(
                         rule: rule,
+                        isDirectoryUnavailable: unavailableRuleIds.contains(rule.id),
                         appState: appState,
                         ingest: ingest
                     )
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                 }
             }
+
+            HStack(spacing: 8) {
+                Button(TroveL10n.t("ingest.watch.add", fallback: "添加监控文件夹…")) {
+                    ingest.promptAddWatchFolderPanel()
+                }
+                .disabled(appState.libHandle == nil)
+
+                if ingest.watchEnabled && !ingest.watchRules.isEmpty {
+                    Button(TroveL10n.t("ingest.watch.scan_all", fallback: "立即扫描全部")) {
+                        _ = ingest.scanWatchFoldersNow()
+                    }
+                    .disabled(ingest.isScanningWatch || appState.libHandle == nil || !appState.isWritable)
+                }
+            }
+        } header: {
+            Text(TroveL10n.t("ingest.watch.sec", fallback: "监控文件夹"))
+        } footer: {
+            Text(TroveL10n.t("ingest.watch.footer", fallback: "目录监控仅在新文件写入完成后触发入库；外部 AI 客户端接入请在「MCP 服务」配置。"))
         }
     }
 
-    // MARK: - Section 3: macOS System Services & `trove://` Automation Routes
+    // MARK: - Section 3: System Services & `trove://` Automation Routes
 
     private var systemServicesAndAutomationSection: some View {
         let routeTemplates: [(title: String, uri: String)] = [
@@ -579,68 +661,98 @@ struct IngestSettingsTab: View {
             (TroveL10n.t("ingest.auto.route_clip", fallback: "剪藏文本 / Prompt"), "trove://clip?text="),
             (TroveL10n.t("ingest.auto.route_capture", fallback: "截屏入库"), "trove://capture?mode=selection"),
         ]
+        let cliReady = cliInstaller.status.isInstalledForTrove
+        let hasRaycastDir = IngestManager.hasBundledOrLocalRaycastExtension()
 
-        return TroveSettingsSection(
-            TroveL10n.t("ingest.auto.section", fallback: "macOS 系统服务与 trove:// 自动化"),
-            footer: TroveL10n.t(
-                "ingest.auto.footer",
-                fallback: "所有系统服务与 URL 自动化路由均受老板键隐私遮罩（⌘⇧H）、私密空间锁与只读资源库守卫保护。"
-            )
-        ) {
-            TroveSettingsRow(
-                TroveL10n.t("ingest.auto.services_title", fallback: "系统右键「服务 → 采集到 Trove」"),
-                subtitle: TroveL10n.t(
-                    "ingest.auto.services_sub",
-                    fallback: "已在 Finder、Safari 与任意文本应用中注册系统服务，可直接采集文件列表、网页链接与选定文本 / Prompt"
-                )
-            ) {
+        return Section {
+            LabeledContent {
                 AIStatusBadge(TroveL10n.t("ingest.auto.services_ready", fallback: "已注册"), style: .active)
+            } label: {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.auto.services_title", fallback: "系统右键「服务 → 采集到 Trove」"),
+                    subtitle: TroveL10n.t("ingest.auto.services_sub", fallback: "在 Finder、Safari 与文本应用中直接采集文件、链接或文本")
+                )
             }
 
-            TroveSettingsRowDivider()
+            LabeledContent {
+                HStack(spacing: 8) {
+                    if cliReady {
+                        AIStatusBadge(TroveL10n.t("ingest.raycast.cli_ready", fallback: "CLI 就绪"), style: .active)
+                    } else {
+                        Button(TroveL10n.t("ingest.raycast.install_cli", fallback: "前往安装 CLI…")) {
+                            appState.selectedSettingsTab = .general
+                        }
+                        .controlSize(.small)
+                    }
+                    if hasRaycastDir {
+                        Button(TroveL10n.t("ingest.raycast.reveal", fallback: "打开扩展目录")) {
+                            ingest.revealRaycastExtensionDirectory()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            } label: {
+                SettingsRowLabel(
+                    TroveL10n.t("ingest.raycast.title", fallback: "Raycast 快捷扩展"),
+                    subtitle: TroveL10n.t("ingest.raycast.sub", fallback: "通过 Raycast 检索素材、采集链接或触发截屏；需要本机 trove 命令行工具支持")
+                )
+            }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text(TroveL10n.t("ingest.auto.routes_title", fallback: "常用自动化 URL 路由（适用于 Raycast / 快捷指令 / 脚本）"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                VStack(spacing: 6) {
+            DisclosureGroup(
+                TroveL10n.t("ingest.auto.routes_title", fallback: "自动化 URL 路由（Raycast / 快捷指令 / 脚本）"),
+                isExpanded: $showAutomationRoutes
+            ) {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     ForEach(routeTemplates, id: \.uri) { item in
-                        HStack(spacing: 8) {
+                        GridRow {
                             Text(item.title)
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(.primary)
-                                .frame(width: 112, alignment: .leading)
+                                .frame(minWidth: 112, alignment: .leading)
                             Text(item.uri)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                                 .textSelection(.enabled)
-                            Spacer(minLength: 6)
-                            TroveGlassPillButton(
-                                title: TroveL10n.t("common.copy", fallback: "复制"),
-                                style: .subtle,
-                                compact: true
-                            ) {
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button(TroveL10n.t("common.copy", fallback: "复制")) {
                                 TrovePasteboard.copy(item.uri)
-                                appState.showToast(
-                                    TroveL10n.f("ingest.auto.copied_uri", fallback: "已复制 %@", item.uri)
-                                )
+                                appState.showToast(TroveL10n.f("ingest.auto.copied_uri", fallback: "已复制 %@", item.uri))
                             }
+                            .controlSize(.small)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .troveRecessedWell(cornerRadius: 8)
                     }
                 }
+                .padding(.vertical, 2)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+        } header: {
+            Text(TroveL10n.t("ingest.auto.section", fallback: "macOS 系统服务与自动化"))
+        } footer: {
+            Text(TroveL10n.t("ingest.auto.footer", fallback: "所有系统服务与 URL 路由均受隐私遮罩、私密空间锁与只读库守卫保护。"))
         }
     }
 
     // MARK: - Helpers
+
+    private func probeWatchRuleAvailability() async {
+        let pairs = ingest.watchRules.map { ($0.id, $0.dir) }
+        guard !pairs.isEmpty else {
+            unavailableRuleIds = []
+            return
+        }
+        let missing = await Task.detached(priority: .utility) {
+            var bad = Set<String>()
+            let fm = FileManager.default
+            for (id, dir) in pairs {
+                var isDir: ObjCBool = false
+                if !fm.fileExists(atPath: dir, isDirectory: &isDir) || !isDir.boolValue {
+                    bad.insert(id)
+                }
+            }
+            return bad
+        }.value
+        unavailableRuleIds = missing
+    }
 
     private func folderTitle(for folderId: String?) -> String {
         guard let fid = folderId, !fid.isEmpty else {
@@ -672,7 +784,7 @@ struct IngestSettingsTab: View {
         if !fm.fileExists(atPath: rulesURL.path) {
             let rulesNote = TroveL10n.t(
                 "ingest.ui.s2.rules.template_note",
-                fallback: "Trove 原图放大规则（内置已支持 Pinterest / 小红书，保存后热重载生效）。在 rules 数组中添加自定义站点规则：match 为 URL 正则，sub 为 [查找正则, 替换模板]，strip 可选截断分隔符，referer 可选请求头。"
+                fallback: "Trove 原图放大规则（保存后热重载生效）。在 rules 数组中添加自定义站点规则。"
             )
             let template = """
             {
@@ -688,10 +800,7 @@ struct IngestSettingsTab: View {
             }
             """
             do {
-                try fm.createDirectory(
-                    at: rulesURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
+                try fm.createDirectory(at: rulesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Data((template + "\n").utf8).write(to: rulesURL, options: .atomic)
             } catch {
                 appState.showToast(
@@ -707,10 +816,11 @@ struct IngestSettingsTab: View {
     }
 }
 
-// MARK: - Compact Two-Tier Watch Folder Rule Row
+// MARK: - Compact Watch Folder Rule Row
 
 private struct WatchFolderRuleRow: View {
     let rule: WatchFolderRule
+    let isDirectoryUnavailable: Bool
     @ObservedObject var appState: AppState
     @ObservedObject var ingest: IngestManager
 
@@ -729,31 +839,30 @@ private struct WatchFolderRuleRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Tier 1: Enable switch + directory + Scan Now + Delete
             HStack(spacing: 8) {
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { rule.enabled },
-                        set: { next in
-                            var updated = rule
-                            updated.enabled = next
-                            ingest.updateWatchRule(updated)
-                        }
-                    )
-                )
+                Toggle("", isOn: Binding(
+                    get: { rule.enabled },
+                    set: { next in
+                        var updated = rule
+                        updated.enabled = next
+                        ingest.updateWatchRule(updated)
+                    }
+                ))
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
 
-                Image(systemName: "folder.fill")
+                Image(systemName: isDirectoryUnavailable ? "folder.badge.questionmark" : "folder.fill")
                     .font(.caption)
-                    .foregroundStyle(rule.enabled && ingest.watchEnabled ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(isDirectoryUnavailable ? Color.orange : (rule.enabled && ingest.watchEnabled ? Color.accentColor : Color.secondary))
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(rule.displayName)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(rule.displayName).font(.callout.weight(.medium)).lineLimit(1)
+                        if isDirectoryUnavailable {
+                            AIStatusBadge(TroveL10n.t("ingest.watch.folder_missing", fallback: "目录不可用"), style: .warning)
+                        }
+                    }
                     Text(TroveSettingsHelpers.abbreviatedPath(rule.dir))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.tertiary)
@@ -764,54 +873,62 @@ private struct WatchFolderRuleRow: View {
 
                 Spacer(minLength: 6)
 
+                if isDirectoryUnavailable {
+                    Button(TroveL10n.t("ingest.watch.relocate", fallback: "重新定位…")) {
+                        relocateWatchDirectory()
+                    }
+                    .controlSize(.mini)
+                } else {
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: rule.dir)])
+                    } label: {
+                        Image(systemName: "arrow.up.forward.square").font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(TroveL10n.t("action.reveal_finder", fallback: "在 Finder 中显示"))
+                    .help(TroveL10n.t("action.reveal_finder", fallback: "在 Finder 中显示"))
+                }
+
                 Button {
                     _ = ingest.scanWatchFoldersNow()
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.caption)
+                    Image(systemName: "arrow.clockwise").font(.caption)
                 }
                 .buttonStyle(.borderless)
-                .disabled(!ingest.watchEnabled || !rule.enabled || ingest.isScanningWatch || !appState.isWritable)
-                .accessibilityLabel(TroveL10n.t("ingest.ui.s2.rule.scan_a11y", fallback: "立即扫描所有已启用的监控文件夹"))
-                .help(
-                    appState.isWritable
-                        ? TroveL10n.t("ingest.ui.s2.rule.scan_help", fallback: "立即扫描监控文件夹（将同步检查全部已启用规则的新文件）")
-                        : appState.readOnlyReasonMessage
-                )
+                .disabled(isDirectoryUnavailable || !ingest.watchEnabled || !rule.enabled || ingest.isScanningWatch || !appState.isWritable)
+                .accessibilityLabel(TroveL10n.t("ingest.ui.s2.rule.scan_a11y", fallback: "立即扫描监控文件夹"))
+                .help(appState.isWritable ? TroveL10n.t("ingest.ui.s2.rule.scan_help", fallback: "立即扫描监控文件夹") : appState.readOnlyReasonMessage)
 
                 Button(role: .destructive) {
                     showDeleteConfirm = true
                 } label: {
-                    Image(systemName: "trash")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Image(systemName: "trash").font(.caption).foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(TroveL10n.t("ingest.rule.del_help", fallback: "删除此监控规则"))
                 .help(TroveL10n.t("ingest.rule.del_help", fallback: "删除此监控规则"))
             }
 
-            // Tier 2: Mode (Copy/Move) + Target Folder + Preserve Subdirs + Auto Tags
             HStack(spacing: 8) {
-                TroveGlassSegmentedControl(
-                    options: WatchImportMode.allCases,
-                    selection: Binding(
-                        get: { rule.mode },
-                        set: { next in
-                            guard next != rule.mode else { return }
-                            if next == .move {
-                                showMoveModeConfirm = true
-                            } else {
-                                var updated = rule
-                                updated.mode = next
-                                ingest.updateWatchRule(updated)
-                            }
+                Picker("", selection: Binding(
+                    get: { rule.mode },
+                    set: { next in
+                        guard next != rule.mode else { return }
+                        if next == .move {
+                            showMoveModeConfirm = true
+                        } else {
+                            var updated = rule
+                            updated.mode = next
+                            ingest.updateWatchRule(updated)
                         }
-                    ),
-                    title: { $0.label },
-                    compact: true,
-                    animationsEnabled: appState.displayOptions.enableAnimations
-                )
+                    }
+                )) {
+                    ForEach(WatchImportMode.allCases) { m in Text(m.label).tag(m) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: 112)
 
                 SearchableFolderPicker(
                     folders: appState.writableFolders,
@@ -830,69 +947,45 @@ private struct WatchFolderRuleRow: View {
                     ingest.updateWatchRule(updated)
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: rule.folderId == nil ? "tray" : "folder")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(targetFolderName)
-                            .font(.caption)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(.tertiary)
+                        Image(systemName: rule.folderId == nil ? "tray" : "folder").font(.caption2)
+                        Text(targetFolderName).font(.caption).lineLimit(1)
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(TroveGlassTokens.controlSurfaceFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(TroveGlassTokens.specularBorder, lineWidth: 0.5)
-                    )
                 }
-                .buttonStyle(.plain)
-                .troveNoFocusRing()
-                .frame(maxWidth: 120, alignment: .leading)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
 
-                TroveSettingsCheckChip(
-                    title: TroveL10n.t("ingest.rule.keep_subdirs", fallback: "保留子目录"),
-                    isOn: Binding(
-                        get: { rule.preserveSubdirs },
-                        set: { next in
-                            var updated = rule
-                            updated.preserveSubdirs = next
-                            ingest.updateWatchRule(updated)
+                Toggle(TroveL10n.t("ingest.rule.keep_subdirs", fallback: "保留子目录"), isOn: Binding(
+                    get: { rule.preserveSubdirs },
+                    set: { next in
+                        var updated = rule
+                        updated.preserveSubdirs = next
+                        ingest.updateWatchRule(updated)
+                    }
+                ))
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+
+                TextField(TroveL10n.t("ingest.rule.auto_tags", fallback: "自动标签"), text: $tagsDraft)
+                    .font(.caption)
+                    .frame(minWidth: 84, maxWidth: .infinity)
+                    .onSubmit { commitRuleTagsImmediately() }
+                    .troveOnChange(of: tagsDraft) { _, newVal in
+                        tagCommitTask?.cancel()
+                        let parsed = TroveFormat.parseTags(newVal)
+                        guard parsed != rule.autoTags else { return }
+                        let ruleId = rule.id
+                        tagCommitTask = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 400_000_000)
+                            guard !Task.isCancelled else { return }
+                            commitRuleTags(parsed, ruleId: ruleId)
                         }
-                    )
-                )
-
-                TroveGlassTextField(
-                    placeholder: TroveL10n.t("ingest.rule.auto_tags", fallback: "自动标签"),
-                    text: $tagsDraft,
-                    font: .caption,
-                    cornerRadius: 6,
-                    paddingH: 7,
-                    paddingV: 4,
-                    onSubmit: { commitRuleTagsImmediately() }
-                )
-                .frame(minWidth: 88, maxWidth: .infinity)
-                .troveOnChange(of: tagsDraft) { _, newVal in
-                    tagCommitTask?.cancel()
-                    let parsed = TroveFormat.parseTags(newVal)
-                    guard parsed != rule.autoTags else { return }
-                    let ruleId = rule.id
-                    tagCommitTask = Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 400_000_000)
-                        guard !Task.isCancelled else { return }
-                        commitRuleTags(parsed, ruleId: ruleId)
                     }
-                }
             }
             .padding(.leading, 30)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
         .opacity(ingest.watchEnabled ? (rule.enabled ? 1.0 : 0.65) : 0.55)
-        .onAppear {
-            tagsDraft = rule.autoTags.joined(separator: ", ")
-        }
+        .onAppear { tagsDraft = rule.autoTags.joined(separator: ", ") }
         .troveOnChange(of: rule.autoTags) { _, next in
             if TroveFormat.parseTags(tagsDraft) != next {
                 tagsDraft = next.joined(separator: ", ")
@@ -902,9 +995,7 @@ private struct WatchFolderRuleRow: View {
             tagCommitTask?.cancel()
             tagCommitTask = nil
             let parsed = TroveFormat.parseTags(tagsDraft)
-            if parsed != rule.autoTags {
-                commitRuleTags(parsed, ruleId: rule.id)
-            }
+            if parsed != rule.autoTags { commitRuleTags(parsed, ruleId: rule.id) }
         }
         .alert(TroveL10n.t("ingest.rule.move_title", fallback: "切换为「移动入库」模式？"), isPresented: $showMoveModeConfirm) {
             Button(TroveL10n.t("ingest.rule.move_confirm", fallback: "确认移动入库"), role: .destructive) {
@@ -915,16 +1006,9 @@ private struct WatchFolderRuleRow: View {
             }
             Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {}
         } message: {
-            Text(TroveL10n.f(
-                "ingest.rule.move_msg",
-                fallback: "「移动入库」会在素材导入资源库后移除原目录「%@」中的源文件。请确认该目录无需保留原始文件副本。",
-                rule.displayName
-            ))
+            Text(TroveL10n.f("ingest.rule.move_msg", fallback: "「移动入库」会在素材导入后移除原目录「%@」中的源文件。", rule.displayName))
         }
-        .alert(
-            TroveL10n.f("ingest.rule.del_title", fallback: "删除监控规则「%@」？", rule.displayName),
-            isPresented: $showDeleteConfirm
-        ) {
+        .alert(TroveL10n.f("ingest.rule.del_title", fallback: "删除监控规则「%@」？", rule.displayName), isPresented: $showDeleteConfirm) {
             Button(TroveL10n.t("ingest.rule.del_confirm", fallback: "删除规则"), role: .destructive) {
                 tagCommitTask?.cancel()
                 tagCommitTask = nil
@@ -948,311 +1032,17 @@ private struct WatchFolderRuleRow: View {
         latest.autoTags = parsed
         ingest.updateWatchRule(latest)
     }
-}
 
-// MARK: - Sidebar 26pt Non-Intrusive Ingest Status Micro-Strip
-
-struct SidebarIngestStatusStrip: View {
-    @ObservedObject var appState: AppState
-    @ObservedObject var ingest: IngestManager
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var isHovered: Bool = false
-    @ViewState private var showPopover: Bool = false
-    @ViewState private var isPulsing: Bool = false
-    @ViewState private var pulseResetTask: Task<Void, Never>? = nil
-
-    private var activeWatchCount: Int {
-        guard ingest.watchEnabled else { return 0 }
-        return ingest.watchRules.filter(\.enabled).count
-    }
-
-    private var dotColor: Color {
-        switch ingest.serverState {
-        case .running(_, let isFallback):
-            return isFallback ? .orange : .green
-        case .failed:
-            return .orange
-        case .stopped:
-            return activeWatchCount > 0 ? .green : Color.secondary.opacity(0.45)
-        }
-    }
-
-    private var statusSummaryText: String {
-        switch ingest.serverState {
-        case .running(let port, _):
-            if activeWatchCount > 0 {
-                return TroveL10n.f(
-                    "ingest.strip.run_watch",
-                    fallback: "采集 :%d · 监控 %d",
-                    Int(port),
-                    activeWatchCount
-                )
-            }
-            return TroveL10n.f("ingest.strip.run", fallback: "采集 :%d", Int(port))
-        case .failed:
-            return TroveL10n.t("ingest.strip.failed", fallback: "采集服务异常")
-        case .stopped:
-            if activeWatchCount > 0 {
-                return TroveL10n.f("ingest.strip.watch_only", fallback: "监控 %d 个目录", activeWatchCount)
-            }
-            return TroveL10n.t("ingest.strip.stopped", fallback: "采集已停用")
-        }
-    }
-
-    var body: some View {
-        Button {
-            showPopover.toggle()
-        } label: {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 6, height: 6)
-                    .scaleEffect(isPulsing ? 1.45 : 1.0)
-                    .opacity(isPulsing ? 0.7 : 1.0)
-
-                Text(statusSummaryText)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 4)
-
-                if ingest.sessionIngestedCount > 0 {
-                    Text("+\(ingest.sessionIngestedCount)")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 26)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isHovered ? Color.primary.opacity(0.06) : Color.clear)
-                    .padding(.horizontal, 6)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .troveOnChange(of: ingest.lastIngestPulseAt) { _, newPulse in
-            guard newPulse != nil else { return }
-            pulseResetTask?.cancel()
-            pulseResetTask = nil
-            let animationsOn = appState.displayOptions.enableAnimations && !reduceMotion
-            guard animationsOn else {
-                if isPulsing { isPulsing = false }
-                return
-            }
-            troveWithAnimation(
-                enabled: appState.displayOptions.enableAnimations,
-                reduceMotion: reduceMotion,
-                .easeInOut(duration: 0.25)
-            ) {
-                isPulsing = true
-            }
-            pulseResetTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 550_000_000)
-                guard !Task.isCancelled else { return }
-                troveWithAnimation(
-                    enabled: appState.displayOptions.enableAnimations,
-                    reduceMotion: reduceMotion,
-                    .easeOut(duration: 0.25)
-                ) {
-                    isPulsing = false
-                }
-            }
-        }
-        .onDisappear {
-            pulseResetTask?.cancel()
-            pulseResetTask = nil
-        }
-        .help(TroveL10n.t("ingest.strip.help", fallback: "查看本地采集服务与监控目录状态"))
-        .popover(isPresented: $showPopover, arrowEdge: .trailing) {
-            statusPopoverContent
-        }
-    }
-
-    private var statusPopoverContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(TroveL10n.t("ingest.pop.title", fallback: "本地采集与监控"))
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                switch ingest.serverState {
-                case .running(let port, let isFallback):
-                    AIStatusBadge("127.0.0.1:\(port)", style: isFallback ? .warning : .active)
-                case .stopped:
-                    AIStatusBadge(TroveL10n.t("ingest.badge.stopped", fallback: "已停用"), style: .neutral)
-                case .failed:
-                    AIStatusBadge(TroveL10n.t("ingest.badge.err", fallback: "异常"), style: .warning)
-                }
-            }
-
-            HStack(spacing: 8) {
-                Image(systemName: "folder.badge.gearshape")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(
-                    ingest.watchEnabled
-                        ? TroveL10n.f(
-                            "ingest.pop.watch_on",
-                            fallback: "目录监控已开启（%d / %d 条生效）",
-                            activeWatchCount,
-                            ingest.watchRules.count
-                        )
-                        : TroveL10n.t("ingest.pop.watch_off", fallback: "目录监控未开启")
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                Spacer()
-            }
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(TroveL10n.t("ingest.pop.recent", fallback: "最近自动入库"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if ingest.sessionIngestedCount > 0 {
-                        Text(TroveL10n.f(
-                            "ingest.pop.session_cnt",
-                            fallback: "本次会话共 %d 项",
-                            ingest.sessionIngestedCount
-                        ))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-
-                let recent = Array(ingest.recentIngests.prefix(5))
-                if recent.isEmpty {
-                    Text(TroveL10n.t("ingest.pop.recent_empty", fallback: "暂无最近自动入库记录"))
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .padding(.vertical, 6)
-                } else {
-                    VStack(spacing: 3) {
-                        ForEach(recent) { rec in
-                            let inCurrentLib = ingest.isRecentIngest(rec, matchingLibraryPath: appState.libraryPath)
-                            let otherLibName = inCurrentLib ? nil : ingest.libraryDisplayName(forRecentIngest: rec)
-                            Button {
-                                if ingest.revealRecentIngest(rec, in: appState) {
-                                    showPopover = false
-                                }
-                            } label: {
-                                HStack(spacing: 7) {
-                                    Image(systemName: sourceSymbol(for: rec.source))
-                                        .font(.caption)
-                                        .foregroundStyle(inCurrentLib ? Color.accentColor : Color.secondary)
-                                        .frame(width: 14)
-
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(rec.name)
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(inCurrentLib ? .primary : .secondary)
-                                            .lineLimit(1)
-                                        HStack(spacing: 4) {
-                                            Text(sourceLabel(for: rec.source))
-                                            if let otherLibName, !otherLibName.isEmpty {
-                                                Text("· \(otherLibName)")
-                                            } else if let fname = rec.folderName, !fname.isEmpty {
-                                                Text("· \(fname)")
-                                            }
-                                        }
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                        .lineLimit(1)
-                                    }
-
-                                    Spacer(minLength: 4)
-
-                                    Text(relativeTime(rec.timestamp))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 4)
-                                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(rec.itemId == nil)
-                            .help(
-                                inCurrentLib
-                                    ? TroveL10n.t("ingest.pop.reveal_cur", fallback: "在当前资源库中定位该素材")
-                                    : TroveL10n.f(
-                                        "ingest.pop.reveal_other",
-                                        fallback: "该素材位于「%@」，点击尝试切换或提示",
-                                        otherLibName ?? TroveL10n.t("ingest.pop.other_lib", fallback: "其他资源库")
-                                    )
-                            )
-                        }
-                    }
-                }
-            }
-
-            Divider()
-
-            HStack(spacing: 8) {
-                Button(TroveL10n.t("ingest.test_conn", fallback: "测试连接")) {
-                    Task { _ = await ingest.testConnection() }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!ingest.serverState.isRunning || ingest.isTestingConnection)
-
-                if let health = ingest.lastHealthResult {
-                    Text(
-                        health.ok
-                            ? String(format: "%.0f ms", health.latencyMs)
-                            : TroveL10n.t("ingest.pop.test_fail", fallback: "失败")
-                    )
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(health.ok ? .green : .orange)
-                }
-
-                Spacer()
-
-                Button(TroveL10n.t("ingest.pop.settings", fallback: "采集设置…")) {
-                    showPopover = false
-                    appState.openSettings(tab: .ingest)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-            }
-        }
-        .padding(14)
-        .frame(width: 300)
-    }
-
-    private func sourceSymbol(for source: String) -> String {
-        switch source.lowercased() {
-        case "watch": return "folder.badge.plus"
-        case "clipboard": return "doc.on.clipboard"
-        default: return "globe"
-        }
-    }
-
-    private func sourceLabel(for source: String) -> String {
-        switch source.lowercased() {
-        case "watch": return TroveL10n.t("ingest.src.watch", fallback: "监控目录")
-        case "clipboard": return TroveL10n.t("ingest.src.clip", fallback: "剪贴板")
-        default: return TroveL10n.t("ingest.src.ext", fallback: "浏览器扩展")
-        }
-    }
-
-    private func relativeTime(_ date: Date) -> String {
-        let sec = max(0, Int(Date().timeIntervalSince(date)))
-        if sec < 60 { return TroveL10n.t("ingest.time.now", fallback: "刚刚") }
-        if sec < 3600 { return TroveL10n.f("ingest.time.mins", fallback: "%d分钟前", sec / 60) }
-        return TroveL10n.f("ingest.time.hrs", fallback: "%d小时前", sec / 3600)
+    private func relocateWatchDirectory() {
+        let panel = NSOpenPanel()
+        panel.title = TroveL10n.t("ingest.watch.relocate_title", fallback: "重新定位监控文件夹")
+        panel.prompt = TroveL10n.t("ingest.watch.relocate_prompt", fallback: "选择")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        var updated = rule
+        updated.dir = url.standardizedFileURL.path
+        ingest.updateWatchRule(updated)
     }
 }

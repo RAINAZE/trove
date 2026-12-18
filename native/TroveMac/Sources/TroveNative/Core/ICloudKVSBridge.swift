@@ -21,7 +21,7 @@ final class ICloudKVSBridge: ObservableObject {
     @Published private(set) var lastSyncedAt: Date? = nil
     @Published private(set) var statusDescription: String
 
-    private static let kvsBlobKey = "trove.v08.portablePreferences"
+    private static let kvsBlobKey = LegacyDefaultsMigrator.portablePreferencesKVSKey
     private var observerToken: NSObjectProtocol?
     private weak var boundAppState: AppState?
 
@@ -82,7 +82,9 @@ final class ICloudKVSBridge: ObservableObject {
         }
         let store = NSUbiquitousKeyValueStore.default
         _ = store.synchronize()
-        guard let data = store.data(forKey: Self.kvsBlobKey) else { return false }
+        guard let data = store.data(forKey: Self.kvsBlobKey)
+            ?? store.data(forKey: LegacyDefaultsMigrator.legacyPortablePreferencesKVSKey)
+        else { return false }
         let applied = applyPortablePreferences(data, to: appState)
         if applied {
             lastSyncedAt = Date()

@@ -77,33 +77,6 @@ typedef struct TroveCardRect {
     uint8_t traits_lo8;       /* low 8 bits of AssetTraits */
 } TroveCardRect;
 
-typedef struct TroveSectionHeader {
-    const char *key_ptr;
-    const char *label_ptr;
-    float y;
-    float h;
-    uint32_t item_count;
-    uint32_t first_rect_idx;
-    uint8_t collapsed;
-    uint8_t _pad[7];
-} TroveSectionHeader;
-
-typedef struct TroveLayoutResult {
-    const TroveCardRect *rects;
-    size_t len;
-    float total_height;
-    uint32_t cols;
-    float bucket_h;
-    const uint32_t *bucket_offsets;
-    const uint32_t *bucket_indices;
-    uint32_t bucket_count;
-    size_t bucket_indices_len;
-    const TroveSectionHeader *sections;
-    size_t section_count;
-    const uint32_t *item_to_rect_pos;
-    size_t item_to_rect_len;
-} TroveLayoutResult;
-
 typedef struct TroveLayoutParamsV3 {
     float viewport_w;
     float card_w;
@@ -116,7 +89,8 @@ typedef struct TroveLayoutParamsV3 {
     float section_header_h;
     uint8_t mode;          /* 0=masonry, 1=grid, 2=justified, 3=list, 4=typoGrid, 5=fontWall, 6=swatchGrid, 7=videoFilmstrip */
     uint8_t group_by_code; /* TroveGroupBy (0..=13) */
-    uint8_t _pad[2];       /* _pad[0] = lens_flags (bit 0=collapse_compounds, bit 1=expand_font_family), _pad[1] = 0 */
+    uint8_t _pad[2];       /* _pad[0] = lens_flags (bit 0=collapse_compounds, bit 1=expand_font_family),
+                              _pad[1] = fitted columns for masonry / grid (0 = automatic) */
 } TroveLayoutParamsV3;
 
 typedef struct TroveIdBlob {
@@ -135,6 +109,8 @@ bool trove_lib_is_writable(const TroveLib *lib);
 bool trove_lib_reload(TroveLib *lib);
 char *trove_lib_summary_json(const TroveLib *lib);
 int32_t trove_lib_set_ocr_json(TroveLib *lib, const char *json_utf8);
+/* A plain item -> names map replaces the entire overlay. {"changes": map}
+   replaces only the given items, with [] clearing an item's names. */
 int32_t trove_lib_replace_people_json(TroveLib *lib, const char *json_utf8);
 char *trove_lib_oklab_similar_json(const TroveLib *lib, uint32_t item_idx, uint32_t limit);
 
@@ -177,19 +153,6 @@ uint64_t trove_lib_set_view_meta_json(
     const char *stacks_json_utf8,
     const char *triage_json_utf8
 );
-TroveLayoutResult *trove_layout_compute_v3(
-    const TroveLib *lib,
-    const TroveQuery *q,
-    const TroveLayoutParamsV3 *params
-);
-size_t trove_layout_compute_rungs_v3(
-    const TroveLib *lib,
-    const TroveQuery *q,
-    const TroveLayoutParamsV3 *params_array,
-    size_t count,
-    TroveLayoutResult **out_results
-);
-void trove_layout_free(TroveLayoutResult *layout);
 
 TroveIdBlob *trove_lib_all_item_ids_blob(const TroveLib *lib);
 void trove_id_blob_free(TroveIdBlob *blob);
@@ -199,13 +162,6 @@ bool trove_item_media_info(
     uint16_t *out_thumb_max_dim,
     uint32_t *out_orig_max_dim,
     int64_t *out_mtime_ns
-);
-char *trove_item_caption_utf8(
-    const TroveLib *lib,
-    uint32_t item_idx,
-    bool include_name,
-    bool include_dims,
-    bool include_size
 );
 
 char *trove_item_thumb_path(const TroveLib *lib, uint32_t item_idx);
@@ -399,14 +355,105 @@ bool trove_ingest_set_semantic_bridge(
     void *user_data
 );
 
-/* === v0.9.0 (+1 -> 78/78): Viewport batched heterogeneous card metadata slab === */
-/* fields_mask bits: 0=compound, 1=textSnippet, 2=swatchCurve, 3=audioSummary, 4=fontSummary, 5=archiveDoc, 6=videoSummary */
+/* === v0.9.0 (74 active after retiring 4 dead V3 slots): Viewport batched heterogeneous card metadata slab === */
+/* fields_mask bits: 0=compound, 1=textSnippet, 2=swatchCurve, 3=audioSummary, 4=fontSummary, 5=archiveDoc, 6=videoSummary, 7=quality, 8=aiEnrichment, 9=revLinkCounts, 10=c2paSummary */
 TroveIdBlob *trove_items_card_meta_slab(
     const TroveLib *lib,
     const uint32_t *item_indices,
     size_t count,
     uint32_t fields_mask
 );
+
+/* === v1.0.0 Internal C-ABI v1 (+4 -> 78/78): ABI handshake, TLS-free V4 layout_ex + terrain, binary VecIndex, shared CLI runner === */
+#define TROVE_TERRAIN_BUCKETS_MAX 256
+
+typedef struct TroveAbiInfo {
+    uint32_t struct_size;
+    uint32_t abi_major;
+    uint32_t abi_minor;
+    uint32_t schema_version;
+    uint64_t feature_flags;
+    uint32_t rect_v4_size;
+    uint32_t params_v3_size;
+    uint32_t summary_v4_size;
+    uint32_t _reserved;
+} TroveAbiInfo;
+
+typedef struct TroveTerrainBucketV4 {
+    uint32_t count;
+    uint8_t avg_r;
+    uint8_t avg_g;
+    uint8_t avg_b;
+    uint8_t flags; /* bit 0=video, bit 1=HDR, bit 2=star4+, bit 3=audio, bit 4=3D */
+} TroveTerrainBucketV4;
+
+typedef struct TroveLayoutExOutV4 {
+    TroveLayoutSummaryV4 summary;
+    char *sections_json_utf8;     /* caller frees via trove_string_free; NULL if empty */
+    uint32_t section_count;
+    uint32_t terrain_bucket_count; /* in: capacity (0..=256); out: written count */
+    TroveTerrainBucketV4 *terrain_buckets;
+} TroveLayoutExOutV4;
+
+typedef enum TroveVecBinaryOp {
+    TROVE_VEC_BIN_GET_F32_BATCH = 1,
+    TROVE_VEC_BIN_SEARCH_SCOPED_BITMAP = 2,
+    TROVE_VEC_BIN_CLUSTER_GRAPH = 3,
+    TROVE_VEC_BIN_SEARCH_DPP = 4,
+    TROVE_VEC_BIN_SET_CENTROID_EXCLUDED = 5,
+    /* Pure fusion, idx may be NULL. uids_ptr and query_vec_f32 contain
+       uids_len semantic IDs and cosines (dim == uids_len). lexical_uids_ptr
+       carries the keyword ranking. out_hits_cap limits the output. */
+    TROVE_VEC_BIN_FUSE_RANKED = 6,
+} TroveVecBinaryOp;
+
+typedef struct TroveVecBinaryHit {
+    uint64_t item_uid;
+    float score;
+    float cosine;
+    uint32_t vec_rank; /* 0 = none, else 1-based */
+    uint32_t fts_rank; /* 0 = none, else 1-based */
+} TroveVecBinaryHit;
+
+typedef struct TroveVecBinaryReq {
+    uint32_t op;
+    uint32_t dim;
+    const uint64_t *uids_ptr;
+    size_t uids_len;
+    float *out_f32_ptr;
+    uint8_t *out_found_mask;
+    const float *query_vec_f32;
+    const TroveLib *lib;
+    const uint8_t *scope_bitmap_ptr;
+    size_t scope_bitmap_bits;
+    const uint64_t *scope_uids_ptr;
+    size_t scope_uids_len;
+    const uint64_t *lexical_uids_ptr;
+    size_t lexical_uids_len;
+    uint32_t top_k;
+    uint32_t coarse_k;
+    float min_score;
+    float rrf_k;
+    float vec_weight;
+    float lex_weight;
+    TroveVecBinaryHit *out_hits_ptr;
+    size_t out_hits_cap;
+} TroveVecBinaryReq;
+
+bool trove_abi_info(TroveAbiInfo *out_info);
+size_t trove_layout_compute_v4_ex(
+    const TroveLib *lib,
+    const TroveQuery *q,
+    const TroveLayoutParamsV3 *params,
+    TroveCardRectV4 *out_rects,
+    size_t rects_cap,
+    TroveLayoutExOutV4 *out_ex
+);
+int32_t trove_vec_transfer_binary(
+    const TroveVecIndex *idx,
+    const TroveVecBinaryReq *req
+);
+int32_t trove_cli_run(int32_t argc, const char *const *argv);
 
 #ifdef __cplusplus
 }

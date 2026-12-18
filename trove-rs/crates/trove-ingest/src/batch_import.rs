@@ -128,6 +128,9 @@ pub struct ImportJobSnapshot {
     #[serde(rename = "currentFile")]
     pub current_file: String,
     pub ids: Vec<String>,
+    /// Final event only, aligned with committed asset ids (including mixed directory imports).
+    #[serde(default, rename = "importedSources", skip_serializing_if = "Vec::is_empty")]
+    pub imported_sources: Vec<String>,
     #[serde(rename = "createdFolders")]
     pub created_folders: Vec<Value>,
     pub skipped: Vec<Value>,
@@ -593,6 +596,7 @@ impl BatchImportJob {
             failed: 0,
             current_file: String::new(),
             ids: Vec::new(),
+            imported_sources: Vec::new(),
             created_folders: Vec::new(),
             skipped: Vec::new(),
             notes: Vec::new(),
@@ -661,6 +665,36 @@ struct DiscoveredEntry {
     rel_folder: Option<Vec<String>>,
     is_package_dir: bool,
     size_bytes: u64,
+}
+
+fn append_unfinished(
+    entries: &[DiscoveredEntry],
+    sources: &[String],
+    skipped: &mut Vec<Value>,
+    error: Option<&str>,
+) {
+    let done: HashSet<_> = sources
+        .iter()
+        .map(String::as_str)
+        .chain(
+            skipped
+                .iter()
+                .filter(|v| v["kind"] == "failed")
+                .filter_map(|v| v["path"].as_str()),
+        )
+        .collect();
+    let mut remaining = Vec::new();
+    for entry in entries {
+        let path = entry.src_path.to_string_lossy();
+        if !done.contains(path.as_ref()) && !done.contains(entry.raw_src.as_str()) {
+            remaining.push(json!({
+                "path": entry.raw_src,
+                "reason": error.unwrap_or_default(),
+                "kind": if error.is_some() { "failed" } else { "cancelled" }
+            }));
+        }
+    }
+    skipped.extend(remaining);
 }
 
 fn is_known_package_ext(path: &Path) -> bool {
@@ -1077,6 +1111,7 @@ impl ImportProgressTracker {
         &self,
         processed: usize,
         imported_ids: Vec<String>,
+        imported_sources: Vec<String>,
         folders_created: usize,
         skipped_dup: usize,
         skipped_unsup: usize,
@@ -1097,6 +1132,7 @@ impl ImportProgressTracker {
             g.skipped_unsupported = skipped_unsup;
             g.failed = failed;
             g.ids = imported_ids;
+            g.imported_sources = imported_sources;
             g.created_folders = created_folders;
             g.skipped = skipped;
             g.notes = notes;
@@ -1520,8 +1556,9 @@ fn run_pipeline(
     }
 
     if tracker.is_cancelled() {
+        append_unfinished(&entries, &[], &mut skipped_list, None);
         tracker.finalize(
-            0, Vec::new(), 0, skipped_dup, skipped_unsup, failed_cnt, Vec::new(), skipped_list,
+            0, Vec::new(), Vec::new(), 0, skipped_dup, skipped_unsup, failed_cnt, Vec::new(), skipped_list,
             Vec::new(), None, None, true,
         );
         return;
@@ -1529,7 +1566,7 @@ fn run_pipeline(
 
     if entries.is_empty() && folder_paths.is_empty() {
         tracker.finalize(
-            0, Vec::new(), 0, skipped_dup, skipped_unsup, failed_cnt, Vec::new(), skipped_list,
+            0, Vec::new(), Vec::new(), 0, skipped_dup, skipped_unsup, failed_cnt, Vec::new(), skipped_list,
             Vec::new(), None, None, false,
         );
         return;
@@ -1659,6 +1696,7 @@ fn run_pipeline(
     let mut used_ids = preflight.existing_ids;
     let mut mtime = load_mtime_map(&lib_path);
     let mut imported_ids: Vec<String> = Vec::new();
+    let mut imported_sources = Vec::new();
     let mut pending_move_removals: Vec<PathBuf> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut meta_pending_sync = any_folder_created;
@@ -1799,6 +1837,7 @@ fn run_pipeline(
                         notes.push(format!("{last_file_name} 已移入（原文件从原位置移走）"));
                     }
                     mtime.insert(item.iid.clone(), json!(t));
+                    imported_sources.push(item.src_path.to_string_lossy().into_owned());
                     imported_ids.push(item.iid);
                     chunk_records.push(item.record);
                 }
@@ -1879,9 +1918,17 @@ fn run_pipeline(
         }
     }
 
+    if was_cancelled || final_err.is_some() {
+        let before = skipped_list.len();
+        append_unfinished(&entries, &imported_sources, &mut skipped_list, final_err.as_deref());
+        if final_err.is_some() {
+            failed_cnt += skipped_list.len() - before;
+        }
+    }
     tracker.finalize(
         processed,
         imported_ids,
+        imported_sources,
         new_folders_count,
         skipped_dup,
         skipped_unsup,
@@ -1967,6 +2014,7 @@ fn run_managed_v1_import(
 
     let media_root = lib_path.join("media");
     let mut imported_ids: Vec<String> = Vec::new();
+    let mut imported_sources = Vec::new();
     let mut accum_asset_undo: Vec<UndoOp> = Vec::new();
     let mut accum_asset_redo: Vec<UndoOp> = Vec::new();
     let mut pending_move_removals: Vec<PathBuf> = Vec::new();
@@ -2125,6 +2173,7 @@ fn run_managed_v1_import(
                         mtime_ms: item.src_mtime_ms,
                         hint: item.compound_hint,
                     });
+                    imported_sources.push(item.src_path.to_string_lossy().into_owned());
                     imported_ids.push(item.iid);
                     chunk_upserts.push(item.upsert);
                     chunk_records.push(item.record);
@@ -2154,6 +2203,10 @@ fn run_managed_v1_import(
                     rev
                 }
                 Err(e) => {
+                    // The staged ids have not been committed. Only prior chunks succeeded.
+                    let committed = imported_ids.len().saturating_sub(chunk_upserts.len());
+                    imported_ids.truncate(committed);
+                    imported_sources.truncate(committed);
                     final_err = Some(e);
                     break;
                 }
@@ -2244,9 +2297,17 @@ fn run_managed_v1_import(
         }
     }
 
+    if was_cancelled || final_err.is_some() {
+        let before = skipped_list.len();
+        append_unfinished(&entries, &imported_sources, &mut skipped_list, final_err.as_deref());
+        if final_err.is_some() {
+            failed_cnt += skipped_list.len() - before;
+        }
+    }
     tracker.finalize(
         processed,
         imported_ids,
+        imported_sources,
         new_folders_count,
         skipped_dup,
         skipped_unsup,
@@ -2310,6 +2371,7 @@ fn run_inplace_import(
 
     let t = now_ms();
     let mut imported_ids: Vec<String> = Vec::new();
+    let mut imported_sources = Vec::new();
     let mut copied_paths: Vec<PathBuf> = Vec::new();
     let mut accum_asset_undo: Vec<UndoOp> = Vec::new();
     let mut accum_asset_redo: Vec<UndoOp> = Vec::new();
@@ -2493,6 +2555,7 @@ fn run_inplace_import(
                 notes.push(format!("{last_file_name} 已移入原位目录（原文件从原位置移走）"));
             }
             copied_paths.push(dst);
+            imported_sources.push(entry.src_path.to_string_lossy().into_owned());
             imported_ids.push(iid);
             chunk_upserts.push(upsert);
             chunk_records.push(rec);
@@ -2510,6 +2573,10 @@ fn run_inplace_import(
                     rev
                 }
                 Err(e) => {
+                    // The staged ids have not been committed. Only prior chunks succeeded.
+                    let committed = imported_ids.len().saturating_sub(chunk_upserts.len());
+                    imported_ids.truncate(committed);
+                    imported_sources.truncate(committed);
                     final_err = Some(e);
                     break;
                 }
@@ -2571,9 +2638,17 @@ fn run_inplace_import(
         }
     }
 
+    if was_cancelled || final_err.is_some() {
+        let before = skipped_list.len();
+        append_unfinished(&entries, &imported_sources, &mut skipped_list, final_err.as_deref());
+        if final_err.is_some() {
+            failed_cnt += skipped_list.len() - before;
+        }
+    }
     tracker.finalize(
         processed,
         imported_ids,
+        imported_sources,
         0,
         skipped_dup,
         skipped_unsup,
@@ -2691,6 +2766,29 @@ mod tests {
     }
 
     #[test]
+    fn unfinished_excludes_successes_and_previous_errors() {
+        let entries: Vec<_> = ["a.png", "b.png", "c.png"]
+            .into_iter()
+            .map(|name| DiscoveredEntry {
+                raw_src: name.to_owned(),
+                src_path: PathBuf::from(name),
+                rel_folder: None,
+                is_package_dir: false,
+                size_bytes: 123,
+            })
+            .collect();
+        let mut skipped = vec![json!({"path":"b.png", "kind":"failed"})];
+        append_unfinished(&entries, &["a.png".to_owned()], &mut skipped, None);
+        assert_eq!(skipped.len(), 2);
+        assert_eq!(skipped[1]["path"], "c.png");
+        assert_eq!(skipped[1]["kind"], "cancelled");
+        skipped.truncate(1);
+        append_unfinished(&entries, &["a.png".to_owned()], &mut skipped, Some("commit failed"));
+        assert_eq!(skipped[1]["kind"], "failed");
+        assert_eq!(skipped[1]["reason"], "commit failed");
+    }
+
+    #[test]
     fn streaming_mixed_tree_import_dedup_package_and_single_undo() {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -2739,6 +2837,8 @@ mod tests {
         assert!(snap.done);
         // a.svg + Sub/b.svg + Sub/Bundle.sketch = 3 imported; a_dup.svg = 1 dup skipped; lib_dir = 1 failed
         assert_eq!(snap.imported, 3, "{snap:?}");
+        assert_eq!(snap.imported_sources.len(), snap.ids.len());
+        assert!(snap.imported_sources.iter().all(|source| !source.is_empty()));
         assert_eq!(snap.skipped_duplicates, 1, "{snap:?}");
         assert_eq!(snap.failed, 1, "{snap:?}");
         // Folders created: DragTree + Sub (Bundle.sketch NOT expanded as folder!)
@@ -2884,6 +2984,8 @@ mod tests {
         let snap = job.status_snapshot();
         assert_eq!(snap.phase, "completed", "{snap:?}");
         assert_eq!(snap.imported, 3, "{snap:?}");
+        assert_eq!(snap.imported_sources.len(), snap.ids.len());
+        assert!(snap.imported_sources.iter().all(|source| !source.is_empty()));
         assert_eq!(snap.skipped_duplicates, 1, "{snap:?}");
         assert_eq!(snap.failed, 1, "{snap:?}");
         assert_eq!(snap.folders_created, 2, "{snap:?}");
@@ -2911,7 +3013,7 @@ mod tests {
         {
             let mut l = lib.write().unwrap();
             let (u_res, _) = trove_write::store_ops::undo_managed(&lib_dir, Some(&l), false).unwrap();
-            l.sync_from_store_delta(&u_res.touched_asset_ids, true, Some(u_res.history));
+            l.sync_from_store_delta(&u_res.touched_asset_ids, true, Some(u_res.history)).unwrap();
             assert_eq!(l.records.len(), 0);
             assert_eq!(l.flat_folders.len(), 0);
             assert!(l.history_state.can_redo);
@@ -2921,7 +3023,7 @@ mod tests {
         {
             let mut l = lib.write().unwrap();
             let (r_res, _) = trove_write::store_ops::redo_managed(&lib_dir, Some(&l), false).unwrap();
-            l.sync_from_store_delta(&r_res.touched_asset_ids, true, Some(r_res.history));
+            l.sync_from_store_delta(&r_res.touched_asset_ids, true, Some(r_res.history)).unwrap();
             assert_eq!(l.records.len(), 3);
             assert_eq!(l.flat_folders.len(), 2);
         }
@@ -2979,6 +3081,8 @@ mod tests {
         let snap = job.status_snapshot();
         assert_eq!(snap.phase, "completed", "{snap:?}");
         assert_eq!(snap.imported, 1, "{snap:?}");
+        assert_eq!(snap.imported_sources.len(), snap.ids.len());
+        assert!(snap.imported_sources.iter().all(|source| !source.is_empty()));
         assert!(root.join("hero.png").is_file(), "copied file must live cleanly in In-Place root");
         // IRON LAW: ZERO Trove/Eagle private metadata files inside user root!
         assert!(!root.join("images").exists(), "MUST NEVER create images/*.info in In-Place dir");
@@ -3058,6 +3162,8 @@ mod tests {
         let snap = job.status_snapshot();
         assert_eq!(snap.phase, "completed", "{snap:?}");
         assert_eq!(snap.imported, 6, "{snap:?}");
+        assert_eq!(snap.imported_sources.len(), snap.ids.len());
+        assert!(snap.imported_sources.iter().all(|source| !source.is_empty()));
 
         // Verify Schema v3 content-sniffed metadata & P2/P6 bundles persisted in catalog.sqlite!
         let l = lib.read().unwrap();
@@ -3207,6 +3313,8 @@ mod tests {
         let snap = job.status_snapshot();
         assert_eq!(snap.phase, "completed", "{snap:?}");
         assert_eq!(snap.imported, 9, "{snap:?}");
+        assert_eq!(snap.imported_sources.len(), snap.ids.len());
+        assert!(snap.imported_sources.iter().all(|source| !source.is_empty()));
 
         let l = lib.read().unwrap();
         let s = l.store.as_ref().unwrap().lock().unwrap();

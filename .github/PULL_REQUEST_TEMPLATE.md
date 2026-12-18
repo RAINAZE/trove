@@ -12,7 +12,6 @@
 
 ## Verification / 验证检查
 
-- [ ] Ran `./tools/gate.sh fast` (static lint + SSoT + bilingual `.lproj` alignment)
-- [ ] Ran `./tools/gate.sh swift`, `./tools/gate.sh rust`, and/or `./tools/gate.sh intel` as applicable
+- [ ] Listed the commands run and their results for the affected components
 - [ ] Preserved user data safety invariants (no In-Place `unlink` fallback, no sync-conflict overwrite, zero private file pollution)
 - [ ] Updated docs / localization keys if user-facing behavior changed

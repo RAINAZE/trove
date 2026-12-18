@@ -288,9 +288,9 @@ struct VideoContactPeekSheet: View {
                 hoveredSlotId = nil
             }
         }
-        .help(TroveL10n.f("video.peek.jump_hint", fallback: "点击跳转至 %@", timeLabel))
+        .help(TroveL10n.f("video.peek.jump_hint", fallback: "点按跳转至 %@", timeLabel))
         .accessibilityLabel(TroveL10n.f("video.peek.frame_a11y", fallback: "画面 #%d，时间点 %@", frame.id + 1, timeLabel))
-        .accessibilityHint(TroveL10n.t("video.peek.frame_a11y_hint", fallback: "点击在灯箱中跳转至此时间点"))
+        .accessibilityHint(TroveL10n.t("video.peek.frame_a11y_hint", fallback: "点按在灯箱中跳转至此时间点"))
     }
 
     private func skeletonTile(slotIdx: Int, estimatedTime: Double?) -> some View {
@@ -329,7 +329,7 @@ struct VideoContactPeekSheet: View {
             Image(systemName: "cursorarrow.click")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(TroveL10n.t("video.peek.footer_hint", fallback: "点击任意关键画面可直接跳转至灯箱对应时间点"))
+            Text(TroveL10n.t("video.peek.footer_hint", fallback: "点按任意关键画面可直接跳转至灯箱对应时间点"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

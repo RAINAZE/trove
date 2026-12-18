@@ -282,648 +282,256 @@ struct LayoutSectionHeader: Sendable, Identifiable {
     }
 }
 
-final class TroveLayoutHandle: @unchecked Sendable {
-    /// Non-nil for legacy V3 layouts (used by `computeLayoutV3` and Verify); nil for pure V4 layouts.
-    let ptr: UnsafeMutablePointer<TroveLayoutResult>?
-
-    /// High-precision V4 backing storage (`f64` Y coordinates, `u64 item_uid`, `ext_code`, `focal_x/y`, `media_flags`).
-    private let v4RectsStorage: [TroveCardRectV4]?
-    private let v4TotalHeight: Double
-    private let v4Cols: Int
-    private let v4BucketH: Double
-    private let v4BucketOffsets: [UInt32]
-    private let v4BucketIndices: [UInt32]
-    private let v4ItemToRectPos: [UInt32]
-
-    private let sectionsLock = NSLock()
-    private var cachedSections: [LayoutSectionHeader]?
-    private var cachedLegacyRects: [TroveCardRect]?
-
-    var isV4: Bool { v4RectsStorage != nil }
-
-    init(ptr: UnsafeMutablePointer<TroveLayoutResult>) {
-        self.ptr = ptr
-        self.v4RectsStorage = nil
-        self.v4TotalHeight = Double(ptr.pointee.total_height)
-        self.v4Cols = Int(ptr.pointee.cols)
-        self.v4BucketH = Double(max(1.0, ptr.pointee.bucket_h))
-        self.v4BucketOffsets = []
-        self.v4BucketIndices = []
-        self.v4ItemToRectPos = []
+extension Array where Element == LayoutSectionHeader {
+    // The same sorted headers serve document hit testing and projected overlay drawing.
+    func firstSectionIndex(skipping: (LayoutSectionHeader) -> Bool) -> Int {
+        var low = 0
+        var high = count
+        while low < high {
+            let mid = (low + high) / 2
+            if skipping(self[mid]) { low = mid + 1 } else { high = mid }
+        }
+        return low
     }
+}
+
+final class TroveLayoutHandle: @unchecked Sendable {
+    /// High-precision V4 backing storage (`f64` Y coordinates, `u64 item_uid`, `ext_code`, `focal_x/y`, `media_flags`).
+    private let v4RectsStorage: [TroveCardRectV4]
+    let totalHeight64: Double
+    let cols: Int
+    let sections: [LayoutSectionHeader]
+    let terrainBuckets: [TroveTerrainBucketV4]
+
+    private enum RectPositions {
+        case query(TroveQueryHandle)
+        case dense([UInt32])
+        case sparse([UInt32: UInt32])
+    }
+    private let positions: RectPositions
+
+    // In masonry the next column is picked by a normalized score. Actual Y can
+    // decrease between adjacent cards, so binary search on the cards is unsafe.
+    private static let blockSize = 16
+    private struct VerticalBounds {
+        var minY: Double
+        var maxY: Double
+    }
+    private let masonryBounds: [VerticalBounds]
+
+    var isV4: Bool { true }
 
     init(
         v4Rects: [TroveCardRectV4],
         totalHeight64: Double,
         cols: Int,
-        captionHeight: Float,
         modeRaw: UInt8,
-        itemCapacity: Int,
-        sections: [LayoutSectionHeader] = []
+        alignedQuery: TroveQueryHandle? = nil,
+        sections: [LayoutSectionHeader] = [],
+        terrainBuckets: [TroveTerrainBucketV4] = []
     ) {
-        self.ptr = nil
         self.v4RectsStorage = v4Rects
-        self.v4TotalHeight = max(0.0, totalHeight64)
-        self.v4Cols = max(1, cols)
+        self.totalHeight64 = max(0, totalHeight64)
+        self.cols = max(1, cols)
+        self.sections = sections
+        self.terrainBuckets = terrainBuckets
+        self.masonryBounds = modeRaw == WallLayoutMode.masonry.rawValue
+            ? Self.buildMasonryBounds(v4Rects) : []
 
-        let built = Self.buildSpatialBucketsV4(
-            rects: v4Rects,
-            totalHeight64: totalHeight64,
-            captionHeight: captionHeight,
-            modeRaw: modeRaw,
-            cols: max(1, cols)
-        )
-        self.v4BucketH = built.bucketH
-        self.v4BucketOffsets = built.offsets
-        self.v4BucketIndices = built.indices
-
-        var maxIdx = max(0, itemCapacity - 1)
-        for r in v4Rects {
-            let idx = Int(r.item_idx)
-            if idx > maxIdx { maxIdx = idx }
+        // All zoom rungs in flat, unfiltered layout order share one Rust reverse index.
+        if let alignedQuery {
+            positions = .query(alignedQuery)
+            return
         }
-        var rev = [UInt32](repeating: UInt32.max, count: v4Rects.isEmpty ? 0 : (maxIdx + 1))
-        for (pos, r) in v4Rects.enumerated() {
-            let idx = Int(r.item_idx)
-            if idx < rev.count {
-                rev[idx] = UInt32(pos)
-            }
-        }
-        self.v4ItemToRectPos = rev
-        self.cachedSections = sections
-    }
-
-    deinit {
-        if let ptr {
-            trove_layout_free(ptr)
+        // Grouping can repeat an item. Retain the last occurrence in paint order.
+        let span = v4Rects.reduce(0) { max($0, Int($1.item_idx) + 1) }
+        if span <= v4Rects.count * 3 {
+            var index = [UInt32](repeating: .max, count: span)
+            for i in v4Rects.indices { index[Int(v4Rects[i].item_idx)] = UInt32(i) }
+            positions = .dense(index)
+        } else {
+            var index = [UInt32: UInt32](minimumCapacity: v4Rects.count)
+            for i in v4Rects.indices { index[v4Rects[i].item_idx] = UInt32(i) }
+            positions = .sparse(index)
         }
     }
 
-    private static func buildSpatialBucketsV4(
-        rects: [TroveCardRectV4],
-        totalHeight64: Double,
-        captionHeight: Float,
-        modeRaw: UInt8,
-        cols: Int
-    ) -> (offsets: [UInt32], indices: [UInt32], bucketH: Double) {
-        guard !rects.isEmpty else {
-            return ([0], [], 512.0)
-        }
-        let extraH = modeRaw == 3 ? 0.0 : Double(max(0.0, captionHeight))
-        var maxY = max(0.0, totalHeight64)
-        for r in rects {
-            let end = r.y + Double(r.h) + extraH
-            if end > maxY { maxY = end }
-        }
-        if !maxY.isFinite { maxY = 0.0 }
-        let avgRows = max(1.0, Double(rects.count) / Double(max(1, cols)))
-        let avgRowH = max(16.0, maxY / avgRows)
-        var bucketH = min(512.0, max(96.0, avgRowH * 3.0))
-        if maxY / bucketH > 65530.0 {
-            bucketH = max(1.0, ceil(maxY / 65530.0))
-        }
-        let invBucketH = 1.0 / bucketH
-        let bucketCount = min(65536, max(1, Int(maxY * invBucketH) + 1))
-        let lastB = bucketCount - 1
-
-        var counts = [UInt32](repeating: 0, count: bucketCount)
-        counts.withUnsafeMutableBufferPointer { cBuf in
-            guard let cPtr = cBuf.baseAddress else { return }
-            rects.withUnsafeBufferPointer { rBuf in
-                guard let rPtr = rBuf.baseAddress else { return }
-                for i in 0..<rBuf.count {
-                    let r = rPtr[i]
-                    let y0 = max(0.0, r.y)
-                    let y1 = max(y0, r.y + Double(r.h) + extraH)
-                    let b0 = min(lastB, Int(y0 * invBucketH))
-                    let b1 = min(lastB, Int(y1 * invBucketH))
-                    if b0 == b1 {
-                        cPtr[b0] &+= 1
-                    } else {
-                        for b in b0...b1 {
-                            cPtr[b] &+= 1
-                        }
-                    }
+    /// A prefix maximum of bottoms and a suffix minimum of tops enclose every
+    /// possible overlap, including cards crossing any number of blocks.
+    private static func buildMasonryBounds(_ rects: [TroveCardRectV4]) -> [VerticalBounds] {
+        var bounds: [VerticalBounds] = []
+        bounds.reserveCapacity((rects.count + blockSize - 1) / blockSize)
+        rects.withUnsafeBufferPointer { buffer in
+            var bottom = -Double.infinity
+            var i = 0
+            while i < buffer.count {
+                let end = min(i + blockSize, buffer.count)
+                var top = Double.infinity
+                while i < end {
+                    let y = buffer[i].y
+                    let maxY = y + Double(buffer[i].h)
+                    if y < top { top = y }
+                    if maxY > bottom { bottom = maxY }
+                    i += 1
                 }
+                bounds.append(VerticalBounds(minY: top, maxY: bottom))
             }
         }
-
-        var offsets = [UInt32](repeating: 0, count: bucketCount + 1)
-        var running: UInt32 = 0
-        for b in 0..<bucketCount {
-            offsets[b] = running
-            running = running &+ counts[b]
+        var top = Double.infinity
+        for i in bounds.indices.reversed() {
+            top = min(top, bounds[i].minY)
+            bounds[i].minY = top
         }
-        offsets[bucketCount] = running
-
-        var cursor = Array(offsets.prefix(bucketCount))
-        var indices = [UInt32](repeating: 0, count: Int(running))
-        indices.withUnsafeMutableBufferPointer { iBuf in
-            cursor.withUnsafeMutableBufferPointer { curBuf in
-                rects.withUnsafeBufferPointer { rBuf in
-                    guard let iPtr = iBuf.baseAddress,
-                          let curPtr = curBuf.baseAddress,
-                          let rPtr = rBuf.baseAddress
-                    else { return }
-                    let iLen = iBuf.count
-                    for ri in 0..<rBuf.count {
-                        let r = rPtr[ri]
-                        let y0 = max(0.0, r.y)
-                        let y1 = max(y0, r.y + Double(r.h) + extraH)
-                        let b0 = min(lastB, Int(y0 * invBucketH))
-                        let b1 = min(lastB, Int(y1 * invBucketH))
-                        let riU32 = UInt32(ri)
-                        if b0 == b1 {
-                            let pos = Int(curPtr[b0])
-                            if pos < iLen {
-                                iPtr[pos] = riU32
-                                curPtr[b0] = UInt32(pos + 1)
-                            }
-                        } else {
-                            for b in b0...b1 {
-                                let pos = Int(curPtr[b])
-                                if pos < iLen {
-                                    iPtr[pos] = riU32
-                                    curPtr[b] = UInt32(pos + 1)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return (offsets, indices, bucketH)
+        return bounds
     }
 
-    var totalHeight64: Double {
-        if v4RectsStorage != nil {
-            return v4TotalHeight
+    /// Rows in the other wall modes already have ordered tops and bottoms.
+    /// Find the first interval that can touch the viewport, in either index.
+    private func firstCandidate(at y: Double) -> Int {
+        let rows = masonryBounds.isEmpty
+        var low = 0
+        var high = rows ? count : masonryBounds.count
+        while low < high {
+            let mid = (low + high) / 2
+            let bottom = rows ? v4RectsStorage[mid].y + Double(v4RectsStorage[mid].h) : masonryBounds[mid].maxY
+            if bottom < y { low = mid + 1 } else { high = mid }
         }
-        return Double(ptr?.pointee.total_height ?? 0.0)
+        return rows ? low : low * Self.blockSize
     }
 
-    var totalHeight: Float {
-        Float(totalHeight64)
-    }
+    var totalHeight: Float { Float(totalHeight64) }
 
-    var cols: Int {
-        if v4RectsStorage != nil {
-            return v4Cols
-        }
-        return Int(ptr?.pointee.cols ?? 1)
-    }
+    var count: Int { v4RectsStorage.count }
 
-    var count: Int {
-        if let v4 = v4RectsStorage {
-            return v4.count
-        }
-        return Int(ptr?.pointee.len ?? 0)
-    }
-
-    var firstItemIdx: UInt32? {
-        if let v4 = v4RectsStorage {
-            return v4.first?.item_idx
-        }
-        return withRects { $0.first?.item_idx }
-    }
+    var firstItemIdx: UInt32? { v4RectsStorage.first?.item_idx }
 
     func itemIdx(at pos: Int) -> UInt32? {
-        guard pos >= 0 else { return nil }
-        if let v4 = v4RectsStorage {
-            return pos < v4.count ? v4[pos].item_idx : nil
-        }
-        return withRects { rs in
-            pos < rs.count ? rs[pos].item_idx : nil
-        }
+        guard pos >= 0 && pos < v4RectsStorage.count else { return nil }
+        return v4RectsStorage[pos].item_idx
     }
 
-    var bucketH: Float {
-        Float(bucketH64)
-    }
-
-    var bucketH64: Double {
-        if v4RectsStorage != nil {
-            return max(1.0, v4BucketH)
-        }
-        return Double(max(1.0, ptr?.pointee.bucket_h ?? 512.0))
-    }
-
-    var bucketCount: Int {
-        if v4RectsStorage != nil {
-            return max(0, v4BucketOffsets.count - 1)
-        }
-        return Int(ptr?.pointee.bucket_count ?? 0)
-    }
-
-    /// Zero-copy view into V4 rects (empty when created from legacy V3 `ptr`).
+    /// Zero-copy view into V4 rects.
     func withRectsV4<R>(_ body: (UnsafeBufferPointer<TroveCardRectV4>) throws -> R) rethrows -> R {
-        if let v4 = v4RectsStorage {
-            return try v4.withUnsafeBufferPointer(body)
-        }
-        return try body(UnsafeBufferPointer(start: nil, count: 0))
+        try v4RectsStorage.withUnsafeBufferPointer(body)
     }
 
-    /// Scoped zero-copy view into Rust-owned V3 layout rects (or lazily adapted buffer for V4 handles).
-    /// Replaces the old escaping `rects` property to guarantee buffer lifetime safety.
-    func withRects<R>(_ body: (UnsafeBufferPointer<TroveCardRect>) throws -> R) rethrows -> R {
-        if let ptr {
-            return try withExtendedLifetime(self) {
-                try body(UnsafeBufferPointer(start: ptr.pointee.rects, count: Int(ptr.pointee.len)))
-            }
-        }
-        let arr: [TroveCardRect] = sectionsLock.withLock {
-            if let existing = cachedLegacyRects { return existing }
-            let built = v4RectsStorage?.map { $0.toLegacyRect() } ?? []
-            cachedLegacyRects = built
-            return built
-        }
-        return try arr.withUnsafeBufferPointer(body)
-    }
-
-    var sections: [LayoutSectionHeader] {
-        if v4RectsStorage != nil {
-            return sectionsLock.withLock { cachedSections ?? [] }
-        }
-        guard let ptr else { return [] }
-        let cnt = Int(ptr.pointee.section_count)
-        guard cnt > 0, let base = ptr.pointee.sections else { return [] }
-        return sectionsLock.withLock {
-            if let cachedSections { return cachedSections }
-            var out: [LayoutSectionHeader] = []
-            out.reserveCapacity(cnt)
-            for i in 0..<cnt {
-                let s = base[i]
-                let key = s.key_ptr.map { String(cString: $0) } ?? ""
-                let label = s.label_ptr.map { String(cString: $0) } ?? key
-                out.append(LayoutSectionHeader(
-                    key: key,
-                    label: label,
-                    y64: Double(s.y),
-                    h: s.h,
-                    itemCount: Int(s.item_count),
-                    firstRectIdx: Int(s.first_rect_idx),
-                    collapsed: s.collapsed != 0
-                ))
-            }
-            cachedSections = out
-            return out
-        }
-    }
-
-    /// O(1) lookup from `item_idx` to index inside `rects` / `v4Rects`.
+    /// O(1) lookup from `item_idx` to index inside `v4Rects`.
     func rectPosition(for itemIdx: UInt32) -> Int? {
-        if v4RectsStorage != nil {
+        switch positions {
+        case .query(let query):
+            return query.pos(for: itemIdx)
+        case .dense(let index):
             let idx = Int(itemIdx)
-            guard idx >= 0 && idx < v4ItemToRectPos.count else { return nil }
-            let p = v4ItemToRectPos[idx]
-            guard p != UInt32.max else { return nil }
-            let pos = Int(p)
-            return pos < count ? pos : nil
+            guard idx < index.count, index[idx] != .max else { return nil }
+            return Int(index[idx])
+        case .sparse(let index):
+            return index[itemIdx].map(Int.init)
         }
-        guard let ptr, let mapPtr = ptr.pointee.item_to_rect_pos else { return nil }
-        let idx = Int(itemIdx)
-        guard idx >= 0 && idx < ptr.pointee.item_to_rect_len else { return nil }
-        let p = mapPtr[idx]
-        guard p != UInt32.max else { return nil }
-        let pos = Int(p)
-        return pos < count ? pos : nil
     }
 
     func rectV4(at pos: Int) -> TroveCardRectV4? {
-        guard pos >= 0 && pos < count else { return nil }
-        if let v4 = v4RectsStorage {
-            return v4[pos]
-        }
-        if let ptr, let base = ptr.pointee.rects {
-            return TroveCardRectV4.fromLegacy(base[pos])
-        }
-        return nil
+        guard pos >= 0 && pos < v4RectsStorage.count else { return nil }
+        return v4RectsStorage[pos]
     }
 
     func rectV4(for itemIdx: UInt32) -> TroveCardRectV4? {
         guard let pos = rectPosition(for: itemIdx) else { return nil }
-        return rectV4(at: pos)
+        return v4RectsStorage[pos]
     }
 
     func rect(for itemIdx: UInt32) -> TroveCardRect? {
         guard let pos = rectPosition(for: itemIdx) else { return nil }
-        if let v4 = v4RectsStorage {
-            return v4[pos].toLegacyRect()
-        }
-        if let ptr, let base = ptr.pointee.rects {
-            return base[pos]
-        }
-        return nil
+        return v4RectsStorage[pos].toLegacyRect()
     }
 
-    var bucketOffsets: UnsafeBufferPointer<UInt32> {
-        guard let ptr else { return UnsafeBufferPointer(start: nil, count: 0) }
-        let cnt = Int(ptr.pointee.bucket_count)
-        guard cnt > 0, let p = ptr.pointee.bucket_offsets else {
-            return UnsafeBufferPointer(start: nil, count: 0)
+    /// Visit exact overlaps once in paint order. Return false to stop early.
+    func visitVisibleRectsV4(
+        minY: Double,
+        maxY: Double,
+        _ visit: (Int, TroveCardRectV4) -> Bool
+    ) {
+        var i = firstCandidate(at: minY)
+        let rows = masonryBounds.isEmpty
+        while i < count {
+            if !rows && masonryBounds[i / Self.blockSize].minY > maxY { break }
+            let end = rows ? count : min(i + Self.blockSize, count)
+            while i < end {
+                let rect = v4RectsStorage[i]
+                if rows && rect.y > maxY { return }
+                if rect.y <= maxY && rect.y + Double(rect.h) >= minY && !visit(i, rect) { return }
+                i += 1
+            }
         }
-        return UnsafeBufferPointer(start: p, count: cnt + 1)
     }
 
-    var bucketIndices: UnsafeBufferPointer<UInt32> {
-        guard let ptr else { return UnsafeBufferPointer(start: nil, count: 0) }
-        let cnt = Int(ptr.pointee.bucket_indices_len)
-        guard cnt > 0, let p = ptr.pointee.bucket_indices else {
-            return UnsafeBufferPointer(start: nil, count: 0)
-        }
-        return UnsafeBufferPointer(start: p, count: cnt)
-    }
-
-    /// Visits every V4 layout rect overlapping `[minY, maxY]` (64-bit `Double` Y precision) once using CSR spatial buckets.
     func forEachVisibleRectV4(
         minY: Double,
         maxY: Double,
-        stamp: inout [UInt32],
-        stampGen: inout UInt32,
         _ body: (Int, TroveCardRectV4) -> Void
     ) {
-        if let v4 = v4RectsStorage {
-            let n = v4.count
-            guard n > 0 else { return }
-            let bCount = max(0, v4BucketOffsets.count - 1)
-            guard bCount > 0, !v4BucketIndices.isEmpty else {
-                for i in 0..<n {
-                    let r = v4[i]
-                    if r.y + Double(r.h) >= minY && r.y <= maxY {
-                        body(i, r)
-                    }
-                }
-                return
-            }
-
-            if stamp.count < n {
-                stamp = [UInt32](repeating: 0, count: n)
-            }
-            stampGen &+= 1
-            if stampGen == 0 {
-                for i in 0..<stamp.count { stamp[i] = 0 }
-                stampGen = 1
-            }
-            let curStamp = stampGen
-
-            let bh = max(1.0, v4BucketH)
-            let b0 = max(0, min(bCount - 1, Int(floor(max(0.0, minY) / bh))))
-            let b1 = max(b0, min(bCount - 1, Int(floor(max(0.0, maxY) / bh))))
-
-            stamp.withUnsafeMutableBufferPointer { stampBuf in
-                v4.withUnsafeBufferPointer { rBuf in
-                    v4BucketOffsets.withUnsafeBufferPointer { offBuf in
-                        v4BucketIndices.withUnsafeBufferPointer { idxBuf in
-                            guard let stampPtr = stampBuf.baseAddress,
-                                  let rPtr = rBuf.baseAddress,
-                                  let offPtr = offBuf.baseAddress,
-                                  let idxPtr = idxBuf.baseAddress
-                            else { return }
-                            for b in b0...b1 {
-                                let s0 = Int(offPtr[b])
-                                let s1 = Int(offPtr[b + 1])
-                                if s0 >= s1 { continue }
-                                for k in s0..<s1 {
-                                    let ri = Int(idxPtr[k])
-                                    if stampPtr[ri] == curStamp { continue }
-                                    stampPtr[ri] = curStamp
-                                    let r = rPtr[ri]
-                                    if r.y + Double(r.h) >= minY && r.y <= maxY {
-                                        body(ri, r)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            return
-        }
-
-        // Legacy V3 handle adapter
-        forEachVisibleRect(
-            minY: Float(minY),
-            maxY: Float(maxY),
-            stamp: &stamp,
-            stampGen: &stampGen
-        ) { ri, r in
-            body(ri, TroveCardRectV4.fromLegacy(r))
+        visitVisibleRectsV4(minY: minY, maxY: maxY) { pos, rect in
+            body(pos, rect)
+            return true
         }
     }
 
-    /// Visits every layout rect overlapping `[minY, maxY]` once using the CSR spatial Y-bucket index.
     func forEachVisibleRect(
         minY: Float,
         maxY: Float,
-        stamp: inout [UInt32],
-        stampGen: inout UInt32,
         _ body: (Int, TroveCardRect) -> Void
     ) {
-        if v4RectsStorage != nil {
-            forEachVisibleRectV4(
-                minY: Double(minY),
-                maxY: Double(maxY),
-                stamp: &stamp,
-                stampGen: &stampGen
-            ) { ri, r4 in
-                body(ri, r4.toLegacyRect())
-            }
-            return
-        }
-
-        withRects { rs in
-            let n = rs.count
-            guard n > 0 else { return }
-
-            let bCount = bucketCount
-            let offsets = bucketOffsets
-            let indices = bucketIndices
-            guard bCount > 0, offsets.count > bCount, !indices.isEmpty else {
-                for i in 0..<n {
-                    let r = rs[i]
-                    if r.y + r.h >= minY && r.y <= maxY {
-                        body(i, r)
-                    }
-                }
-                return
-            }
-
-            if stamp.count < n {
-                stamp = [UInt32](repeating: 0, count: n)
-            }
-            stampGen &+= 1
-            if stampGen == 0 {
-                for i in 0..<stamp.count { stamp[i] = 0 }
-                stampGen = 1
-            }
-            let curStamp = stampGen
-
-            let bh = bucketH
-            let b0 = max(0, min(bCount - 1, Int(floor(max(0.0, minY) / bh))))
-            let b1 = max(b0, min(bCount - 1, Int(floor(max(0.0, maxY) / bh))))
-
-            stamp.withUnsafeMutableBufferPointer { stampBuf in
-                guard let stampPtr = stampBuf.baseAddress else { return }
-                for b in b0...b1 {
-                    let s0 = Int(offsets[b])
-                    let s1 = Int(offsets[b + 1])
-                    if s0 >= s1 { continue }
-                    for k in s0..<s1 {
-                        let ri = Int(indices[k])
-                        if stampPtr[ri] == curStamp { continue }
-                        stampPtr[ri] = curStamp
-                        let r = rs[ri]
-                        if r.y + r.h >= minY && r.y <= maxY {
-                            body(ri, r)
-                        }
-                    }
-                }
-            }
+        forEachVisibleRectV4(minY: Double(minY), maxY: Double(maxY)) { pos, rect in
+            body(pos, rect.toLegacyRect())
         }
     }
 
-    /// O(1) spatial hit-test in 64-bit content coordinates.
+    func section(at y: Double) -> LayoutSectionHeader? {
+        let i = sections.firstSectionIndex { $0.y64 + Double($0.h) < y }
+        return i < sections.count && sections[i].y64 <= y ? sections[i] : nil
+    }
+
+    typealias CardHit = (position: Int, rect: TroveCardRectV4)
+
+    /// The last card painted at the pointer is the topmost one. One item can
+    /// appear in multiple groups, so preserve the occurrence, too.
+    func hitTestCard(x: Float, y: Double) -> CardHit? {
+        var hit: CardHit?
+        forEachVisibleRectV4(minY: y, maxY: y) { pos, rect in
+            if x >= rect.x && x <= rect.x + rect.w { hit = (pos, rect) }
+        }
+        return hit
+    }
+
     func hitTestItem(x: Float, y: Double) -> UInt32? {
-        guard y >= 0 else { return nil }
-        if let v4 = v4RectsStorage {
-            guard !v4.isEmpty else { return nil }
-            let bCount = max(0, v4BucketOffsets.count - 1)
-            if bCount > 0, !v4BucketIndices.isEmpty {
-                let b = Int(floor(y / max(1.0, v4BucketH)))
-                guard b >= 0 && b < bCount else { return nil }
-                let s0 = Int(v4BucketOffsets[b])
-                let s1 = Int(v4BucketOffsets[b + 1])
-                if s0 >= s1 { return nil }
-                for k in stride(from: s1 - 1, through: s0, by: -1) {
-                    let r = v4[Int(v4BucketIndices[k])]
-                    if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + Double(r.h) {
-                        return r.item_idx
-                    }
-                }
-                return nil
-            }
-            for i in (0..<v4.count).reversed() {
-                let r = v4[i]
-                if x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + Double(r.h) {
-                    return r.item_idx
-                }
-            }
-            return nil
-        }
-
-        return withRects { rs in
-            let yf = Float(y)
-            guard !rs.isEmpty else { return nil }
-            let bCount = bucketCount
-            let offsets = bucketOffsets
-            let indices = bucketIndices
-
-            if bCount > 0, offsets.count > bCount, !indices.isEmpty {
-                let b = Int(floor(yf / bucketH))
-                guard b >= 0 && b < bCount else { return nil }
-                let s0 = Int(offsets[b])
-                let s1 = Int(offsets[b + 1])
-                if s0 >= s1 { return nil }
-                for k in stride(from: s1 - 1, through: s0, by: -1) {
-                    let r = rs[Int(indices[k])]
-                    if x >= r.x && x <= r.x + r.w && yf >= r.y && yf <= r.y + r.h {
-                        return r.item_idx
-                    }
-                }
-                return nil
-            }
-
-            for i in (0..<rs.count).reversed() {
-                let r = rs[i]
-                if x >= r.x && x <= r.x + r.w && yf >= r.y && yf <= r.y + r.h {
-                    return r.item_idx
-                }
-            }
-            return nil
-        }
+        hitTestCard(x: x, y: y)?.rect.item_idx
     }
 
-    /// Legacy Float convenience overload.
-    func hitTestItem(x: Float, y: Float) -> UInt32? {
-        hitTestItem(x: x, y: Double(y))
+    func focalCard(x: Float, y: Double) -> CardHit? {
+        if let hit = hitTestCard(x: x, y: y) { return hit }
+        var nearest: CardHit?
+        var best = Double.greatestFiniteMagnitude
+        forEachVisibleRectV4(minY: y - 320, maxY: y + 320) { pos, r in
+            let dx = max(0.0, max(Double(r.x - x), Double(x - (r.x + r.w))))
+            let dy = max(0.0, max(r.y - y, y - (r.y + Double(r.h))))
+            let distance = dx * dx + dy * dy
+            if distance < best {
+                best = distance
+                nearest = (pos, r)
+            }
+        }
+        return nearest
     }
 
-    /// O(K) spatial marquee box query returning item indices overlapping `rect` in content coordinates.
+    /// Spatial marquee box query returning item indices overlapping `rect` in content coordinates.
     func itemsIntersecting(rect: CGRect) -> [UInt32] {
         let minX = Float(rect.minX)
         let maxX = Float(rect.maxX)
-        let minY64 = Double(rect.minY)
-        let maxY64 = Double(rect.maxY)
-
-        if let v4 = v4RectsStorage {
-            guard !v4.isEmpty else { return [] }
-            let bCount = max(0, v4BucketOffsets.count - 1)
-            var out: [UInt32] = []
-            if bCount > 0, !v4BucketIndices.isEmpty {
-                let bh = max(1.0, v4BucketH)
-                let b0 = max(0, min(bCount - 1, Int(floor(max(0.0, minY64) / bh))))
-                let b1 = max(b0, min(bCount - 1, Int(floor(max(0.0, maxY64) / bh))))
-                var seen = Set<Int>()
-                for b in b0...b1 {
-                    let s0 = Int(v4BucketOffsets[b])
-                    let s1 = Int(v4BucketOffsets[b + 1])
-                    if s0 >= s1 { continue }
-                    for k in s0..<s1 {
-                        let ri = Int(v4BucketIndices[k])
-                        if !seen.insert(ri).inserted { continue }
-                        let r = v4[ri]
-                        if r.x + r.w >= minX && r.x <= maxX && r.y + Double(r.h) >= minY64 && r.y <= maxY64 {
-                            out.append(r.item_idx)
-                        }
-                    }
-                }
-                return out
+        var out: [UInt32] = []
+        forEachVisibleRectV4(minY: rect.minY, maxY: rect.maxY) { _, r in
+            if r.x + r.w >= minX && r.x <= maxX {
+                out.append(r.item_idx)
             }
-            for r in v4 {
-                if r.x + r.w >= minX && r.x <= maxX && r.y + Double(r.h) >= minY64 && r.y <= maxY64 {
-                    out.append(r.item_idx)
-                }
-            }
-            return out
         }
-
-        return withRects { rs in
-            guard !rs.isEmpty else { return [] }
-            let minY = Float(minY64)
-            let maxY = Float(maxY64)
-            let bCount = bucketCount
-            let offsets = bucketOffsets
-            let indices = bucketIndices
-
-            var out: [UInt32] = []
-            if bCount > 0, offsets.count > bCount, !indices.isEmpty {
-                let bh = bucketH
-                let b0 = max(0, min(bCount - 1, Int(floor(max(0.0, minY) / bh))))
-                let b1 = max(b0, min(bCount - 1, Int(floor(max(0.0, maxY) / bh))))
-                var seen = Set<Int>()
-                for b in b0...b1 {
-                    let s0 = Int(offsets[b])
-                    let s1 = Int(offsets[b + 1])
-                    if s0 >= s1 { continue }
-                    for k in s0..<s1 {
-                        let ri = Int(indices[k])
-                        if !seen.insert(ri).inserted { continue }
-                        let r = rs[ri]
-                        if r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY {
-                            out.append(r.item_idx)
-                        }
-                    }
-                }
-                return out
-            }
-
-            for i in 0..<rs.count {
-                let r = rs[i]
-                if r.x + r.w >= minX && r.x <= maxX && r.y + r.h >= minY && r.y <= maxY {
-                    out.append(r.item_idx)
-                }
-            }
-            return out
-        }
+        return out
     }
 }

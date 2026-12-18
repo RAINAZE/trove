@@ -1,0 +1,1802 @@
+{
+  "apple_photos.album.all_photos": {
+    "en": "All Photos",
+    "zh-Hans": "全部照片"
+  },
+  "apple_photos.album.favorites": {
+    "en": "Favorites",
+    "zh-Hans": "个人收藏"
+  },
+  "apple_photos.album.live_photos": {
+    "en": "Live Photos",
+    "zh-Hans": "实况照片"
+  },
+  "apple_photos.album.my_albums": {
+    "en": "Albums",
+    "zh-Hans": "相簿"
+  },
+  "apple_photos.album.panoramas": {
+    "en": "Panoramas",
+    "zh-Hans": "全景照片"
+  },
+  "apple_photos.album.portraits": {
+    "en": "Portraits",
+    "zh-Hans": "人像"
+  },
+  "apple_photos.album.screenshots": {
+    "en": "Screenshots",
+    "zh-Hans": "截屏"
+  },
+  "apple_photos.album.shared": {
+    "en": "Shared Album",
+    "zh-Hans": "共享相簿"
+  },
+  "apple_photos.album.slomo": {
+    "en": "Slo-mo",
+    "zh-Hans": "慢动作"
+  },
+  "apple_photos.album.smart_root": {
+    "en": "Smart Albums",
+    "zh-Hans": "系统相簿"
+  },
+  "apple_photos.album.timelapses": {
+    "en": "Time-lapse",
+    "zh-Hans": "延时摄影"
+  },
+  "apple_photos.album.untitled": {
+    "en": "Untitled Album",
+    "zh-Hans": "未命名相簿"
+  },
+  "apple_photos.album.untitled_folder": {
+    "en": "Untitled Folder",
+    "zh-Hans": "未命名文件夹"
+  },
+  "apple_photos.album.videos": {
+    "en": "Videos",
+    "zh-Hans": "视频"
+  },
+  "apple_photos.auth.authorized": {
+    "en": "Read-only access to Apple Photos granted",
+    "zh-Hans": "已获得系统「照片」只读访问权限"
+  },
+  "apple_photos.auth.denied": {
+    "en": "Access to Apple Photos was denied",
+    "zh-Hans": "「照片」访问权限已被拒绝"
+  },
+  "apple_photos.auth.limited": {
+    "en": "Limited access to Apple Photos granted",
+    "zh-Hans": "已获得部分「照片」访问权限"
+  },
+  "apple_photos.auth.not_determined": {
+    "en": "Photos permission not yet granted",
+    "zh-Hans": "尚未授权访问「照片」"
+  },
+  "apple_photos.auth.restricted": {
+    "en": "Photos access is restricted by system policy",
+    "zh-Hans": "系统策略限制访问「照片」"
+  },
+  "apple_photos.banner.a11y": {
+    "en": "Apple Photos permission alert",
+    "zh-Hans": "Apple 照片权限提示"
+  },
+  "apple_photos.banner.auth_denied": {
+    "en": "Apple Photos access is unavailable; thumbnails cannot be read",
+    "zh-Hans": "缺少系统「照片」访问权限，缩略图暂无法读取"
+  },
+  "apple_photos.banner.auth_help": {
+    "en": "After an app rebuild or revoked permission, macOS pauses Photos access. Click to re-authorize or enable Trove in System Settings → Privacy & Security → Photos, then return to reload thumbnails automatically.",
+    "zh-Hans": "应用重新签名或权限被撤销后，macOS 会暂停「照片」访问权限。点按按钮重新授权或前往「系统设置 → 隐私与安全性 → 照片」开启 Trove，返回后将自动加载缩略图。"
+  },
+  "apple_photos.banner.auth_needed": {
+    "en": "Photos library access is required to display thumbnails",
+    "zh-Hans": "需要系统「照片」访问权限以显示缩略图"
+  },
+  "apple_photos.banner.grant_btn": {
+    "en": "Grant Access",
+    "zh-Hans": "授权访问"
+  },
+  "apple_photos.banner.open_settings_btn": {
+    "en": "Open System Settings…",
+    "zh-Hans": "打开系统设置…"
+  },
+  "apple_photos.banner.recheck_help": {
+    "en": "Click after enabling Photos permission to reload thumbnails immediately",
+    "zh-Hans": "开启「照片」权限后点按重新检测以立即加载缩略图"
+  },
+  "apple_photos.default_name": {
+    "en": "Apple Photos",
+    "zh-Hans": "Apple 照片"
+  },
+  "apple_photos.del.readonly_desc": {
+    "en": "Trove never modifies or deletes items inside macOS Photos or iCloud Photos. To permanently delete photos, use the Photos app.",
+    "zh-Hans": "Trove 不会修改或删除 macOS「照片」及 iCloud 照片中的任何文件；若需彻底删除，请在系统「照片」App 中操作。"
+  },
+  "apple_photos.del.readonly_title": {
+    "en": "System Photos library is strictly read-only",
+    "zh-Hans": "系统「照片」原库受严格只读保护"
+  },
+  "apple_photos.delete.readonly_guard": {
+    "en": "Apple Photos in-place index is strictly read-only and never modifies or deletes from the system Photos library",
+    "zh-Hans": "Apple 照片原位索引严格只读，绝不改动或删除系统「照片」原库"
+  },
+  "apple_photos.err.cloud_only": {
+    "en": "Original is only in iCloud Photos and download was skipped by policy",
+    "zh-Hans": "原片仅在 iCloud 云端，已按策略跳过下载"
+  },
+  "apple_photos.err.no_resource": {
+    "en": "This photo has no readable media resource",
+    "zh-Hans": "该照片缺少可读取的媒体资源"
+  },
+  "apple_photos.err.not_found": {
+    "en": "Asset could not be found in Apple Photos",
+    "zh-Hans": "在系统「照片」中找不到该资源"
+  },
+  "apple_photos.err.permission_required": {
+    "en": "Grant Trove Photos access in System Settings -> Privacy & Security -> Photos",
+    "zh-Hans": "请在「系统设置 → 隐私与安全性 → 照片」中授予 Trove 访问权限"
+  },
+  "apple_photos.err.unauthorized": {
+    "en": "Access to Apple Photos has not been granted",
+    "zh-Hans": "尚未获得系统「照片」访问权限"
+  },
+  "apple_photos.err.write_batch": {
+    "en": "Failed to write Apple Photos asset batch",
+    "zh-Hans": "写入照片索引批次失败"
+  },
+  "apple_photos.err.write_catalog": {
+    "en": "Failed to write Apple Photos index catalog",
+    "zh-Hans": "写入 Apple 照片索引目录失败"
+  },
+  "apple_photos.export.preparing": {
+    "en": "Preparing Apple Photos export…",
+    "zh-Hans": "正在从 Apple 照片准备导出…"
+  },
+  "apple_photos.export.version_title": {
+    "en": "Apple Photos Version",
+    "zh-Hans": "Apple 照片导出版本"
+  },
+  "apple_photos.guarantee.cloud.desc": {
+    "en": "Cloud-only items display cached local previews on the wall with a Cloud badge and download full originals only when you open or export them.",
+    "zh-Hans": "仅在 iCloud 云端的照片直接以本地预览图上墙并标记「仅云端」，仅在你手动点按下载原片或导出时才按需拉取。"
+  },
+  "apple_photos.guarantee.cloud.title": {
+    "en": "Works with Optimize Mac Storage",
+    "zh-Hans": "兼容「优化 Mac 储存空间」"
+  },
+  "apple_photos.guarantee.readonly.desc": {
+    "en": "Tags, ratings, virtual collections, and hiding stay in Trove's out-of-library index without touching Photos. Edited versions show by default, with a toggle for originals.",
+    "zh-Hans": "Trove 内的标签、评分、虚拟合集与隐藏均保存在独立索引中，绝不改动或删除系统「照片」原库。默认展示修图后版本，灯箱与导出支持随时切换原片。"
+  },
+  "apple_photos.guarantee.readonly.title": {
+    "en": "Strict Read-Only Protection + Edited First",
+    "zh-Hans": "严格只读保护 + 已编辑版本优先"
+  },
+  "apple_photos.guarantee.zero_copy.desc": {
+    "en": "Reads local macOS Photos previews and albums directly while keeping a lightweight index in local storage—no file copies and no background download storms.",
+    "zh-Hans": "直接读取本机「照片」预览缓存与相簿结构，仅在本机应用支持目录建立轻量索引，不复制原片、不触发后台下载风暴。"
+  },
+  "apple_photos.guarantee.zero_copy.title": {
+    "en": "Zero Copy, Zero Redundant Downloads",
+    "zh-Hans": "零拷贝、零重复下载"
+  },
+  "apple_photos.hydrate.batch_start": {
+    "en": "Downloading %d originals from iCloud Photos on demand…",
+    "zh-Hans": "正在从 iCloud 照片按需下载 %d 项原片…"
+  },
+  "apple_photos.hydrate.failed": {
+    "en": "Failed to download original from iCloud Photos. Check your network connection.",
+    "zh-Hans": "从 iCloud 照片下载原片失败，请检查网络连接"
+  },
+  "apple_photos.import.allow_cloud": {
+    "en": "Allow on-demand download of cloud-only originals from iCloud",
+    "zh-Hans": "允许按需从 iCloud 下载尚未缓存到本机的原片"
+  },
+  "apple_photos.import.allow_cloud_off": {
+    "en": "Off by default: imports only originals already downloaded on this Mac and skips cloud-only items with zero network traffic.",
+    "zh-Hans": "默认关闭：仅导入本机已下载原片，严格跳过仅云端项，绝不触发重复下载。"
+  },
+  "apple_photos.import.allow_cloud_on": {
+    "en": "When enabled, cloud-only items in selected albums will be downloaded from iCloud and copied into this library.",
+    "zh-Hans": "开启后会从 iCloud 拉取选中相簿中的云端原片，可能产生流量与磁盘占用。"
+  },
+  "apple_photos.import.allow_reimport": {
+    "en": "Allow re-importing previously imported photos",
+    "zh-Hans": "允许重新导入已导入照片"
+  },
+  "apple_photos.import.allow_reimport_off": {
+    "en": "Off by default: skips photos already imported into this library to prevent duplicates.",
+    "zh-Hans": "默认关闭：自动跳过此前已导入当前库的重复照片，避免重复入库。"
+  },
+  "apple_photos.import.allow_reimport_on": {
+    "en": "When enabled, ignores import history and re-imports photos from the selected albums.",
+    "zh-Hans": "开启后将忽略历史去重记录，重新导入所选相簿中此前已导入过的照片。"
+  },
+  "apple_photos.import.cancel_btn": {
+    "en": "Cancel Import",
+    "zh-Hans": "取消导入"
+  },
+  "apple_photos.import.clear_ledger_btn": {
+    "en": "Clear Import History (%d)",
+    "zh-Hans": "清除去重记录 (%d)"
+  },
+  "apple_photos.import.clear_ledger_confirm_cta": {
+    "en": "Clear History",
+    "zh-Hans": "清除记录"
+  },
+  "apple_photos.import.clear_ledger_confirm_msg": {
+    "en": "This clears %d deduplication record(s) without removing any assets from your library. Future imports from the same albums will no longer skip previously imported photos.",
+    "zh-Hans": "将清除 %d 条历史导入去重记录，不会删除库中已有素材；后续重新导入相同相簿时将不再自动跳过此前已导入的照片。"
+  },
+  "apple_photos.import.clear_ledger_confirm_title": {
+    "en": "Clear Apple Photos Import History?",
+    "zh-Hans": "清除已导入去重记录？"
+  },
+  "apple_photos.import.clear_ledger_help": {
+    "en": "Clear deduplication history for this library so future imports include previously imported items",
+    "zh-Hans": "清除当前库的 Apple 照片去重记录，后续导入将不再跳过历史已导入项"
+  },
+  "apple_photos.import.cta": {
+    "en": "Import Selected Albums",
+    "zh-Hans": "开始导入所选相簿"
+  },
+  "apple_photos.import.done_toast": {
+    "en": "Imported %d items from Apple Photos (skipped %d cloud-only, %d duplicates)",
+    "zh-Hans": "已从 Apple 照片导入 %d 项（跳过云端 %d · 跳过重复 %d）"
+  },
+  "apple_photos.import.failed_count": {
+    "en": "%d items failed",
+    "zh-Hans": "失败 %d 项"
+  },
+  "apple_photos.import.loading_albums": {
+    "en": "Loading Apple Photos albums…",
+    "zh-Hans": "正在读取相簿列表…"
+  },
+  "apple_photos.import.need_managed": {
+    "en": "Open a native .trovelib library first before importing from Apple Photos",
+    "zh-Hans": "请先打开一个 .trovelib 原生库后再从 Apple 照片导入"
+  },
+  "apple_photos.import.no_albums": {
+    "en": "No albums available",
+    "zh-Hans": "未找到可选相簿"
+  },
+  "apple_photos.import.perm_desc": {
+    "en": "After granting read-only Photos access, pick specific albums to incrementally import locally downloaded photos into this .trovelib library.",
+    "zh-Hans": "授权只读访问后，可挑选特定相簿将本机已下载的照片增量导入当前 .trovelib 资源库。"
+  },
+  "apple_photos.import.progress": {
+    "en": "Importing %d / %d · %@",
+    "zh-Hans": "正在导入 %d / %d · %@"
+  },
+  "apple_photos.import.root_unfiled": {
+    "en": "Unfiled (Library Root)",
+    "zh-Hans": "未分类（根目录）"
+  },
+  "apple_photos.import.scanning": {
+    "en": "Reading selected albums…",
+    "zh-Hans": "正在读取所选相簿…"
+  },
+  "apple_photos.import.search_albums": {
+    "en": "Filter albums…",
+    "zh-Hans": "筛选相簿…"
+  },
+  "apple_photos.import.select_albums": {
+    "en": "Select Albums to Import",
+    "zh-Hans": "选择要导入的相簿"
+  },
+  "apple_photos.import.subtitle": {
+    "en": "Target library: %@ · Duplicates skipped automatically",
+    "zh-Hans": "目标原生库：%@ · 自动跳过已导入重复项"
+  },
+  "apple_photos.import.summary": {
+    "en": "Imported %d · Skipped %d cloud-only · Skipped %d already imported",
+    "zh-Hans": "已导入 %d 项 · 跳过仅云端 %d 项 · 跳过已导入 %d 项"
+  },
+  "apple_photos.import.target_folder": {
+    "en": "Target Folder",
+    "zh-Hans": "目标文件夹"
+  },
+  "apple_photos.import.title": {
+    "en": "Import Albums from Apple Photos",
+    "zh-Hans": "从 Apple 照片导入相簿到当前库"
+  },
+  "apple_photos.inspector.auth_required": {
+    "en": "Photos Access Required",
+    "zh-Hans": "需要「照片」访问权限"
+  },
+  "apple_photos.metric.albums": {
+    "en": "Albums",
+    "zh-Hans": "相簿"
+  },
+  "apple_photos.metric.cloud_only": {
+    "en": "Cloud Only",
+    "zh-Hans": "仅云端"
+  },
+  "apple_photos.metric.edited": {
+    "en": "Edited",
+    "zh-Hans": "已修图"
+  },
+  "apple_photos.metric.local": {
+    "en": "On This Mac",
+    "zh-Hans": "本机已有"
+  },
+  "apple_photos.metric.total": {
+    "en": "Total",
+    "zh-Hans": "总计"
+  },
+  "apple_photos.palette.all_ready": {
+    "en": "Color index for this Apple Photos library is up to date",
+    "zh-Hans": "当前 Apple 照片库色彩索引已全部就绪"
+  },
+  "apple_photos.palette.already_running": {
+    "en": "Extracting dominant colors for Apple Photos in the background…",
+    "zh-Hans": "正在后台提取 Apple 照片主色调…"
+  },
+  "apple_photos.palette.cloud_skipped": {
+    "en": "%d items have no local thumbnail yet and will be indexed automatically once previewed or downloaded",
+    "zh-Hans": "剩余 %d 项照片暂无本地缩略图，待系统生成预览或下载原片后将自动补全"
+  },
+  "apple_photos.palette.done_all": {
+    "en": "Indexed colors for %d Apple Photos items — color search is now ready",
+    "zh-Hans": "已完成 %d 项 Apple 照片色彩索引，现在可按颜色检索"
+  },
+  "apple_photos.palette.done_partial": {
+    "en": "Indexed colors for %d items (%d cloud-only items lack local thumbnails)",
+    "zh-Hans": "已提取 %d 项主色调（另有 %d 项仅云端暂无本地缩略图）"
+  },
+  "apple_photos.popover.auth_desc": {
+    "en": "Blank thumbnails are caused by missing macOS Photos permission (common after ad-hoc rebuilds), not a network issue. Re-enable Trove in System Settings → Privacy & Security → Photos and return to reload automatically.",
+    "zh-Hans": "缩略图空白并非网络故障，而是当前应用签名缺少「照片」权限。请在「系统设置 → 隐私与安全性 → 照片」中重新开启 Trove，返回后将自动恢复。"
+  },
+  "apple_photos.popover.auth_title": {
+    "en": "macOS Photos Access Required",
+    "zh-Hans": "尚未获得系统「照片」访问权限"
+  },
+  "apple_photos.popover.title": {
+    "en": "Apple Photos / iCloud Photos",
+    "zh-Hans": "Apple 照片 / iCloud 照片"
+  },
+  "apple_photos.reauth.open_settings_toast": {
+    "en": "Enable Trove under Privacy & Security → Photos; thumbnails will reload automatically when you return",
+    "zh-Hans": "请在「隐私与安全性 → 照片」中重新开启 Trove 权限，返回后将自动加载缩略图"
+  },
+  "apple_photos.reveal.opened_photos": {
+    "en": "Opened Apple Photos (read-only mode does not expose internal library bundles)",
+    "zh-Hans": "已打开系统「照片」App（原位只读模式不直接暴露图库内部目录）"
+  },
+  "apple_photos.sidebar.auth_required": {
+    "en": "Photos Access Needed",
+    "zh-Hans": "照片权限未开启"
+  },
+  "apple_photos.sync.auth_required": {
+    "en": "Photos Access Required",
+    "zh-Hans": "需要「照片」访问权限"
+  },
+  "apple_photos.sync.done_toast": {
+    "en": "Synced %d Apple Photos items (%d local, %d cloud-only in %@s, zero downloads)",
+    "zh-Hans": "已同步 Apple 照片 %d 项（本机 %d · 仅云端 %d · %@s，零重复下载）"
+  },
+  "apple_photos.sync.scanning": {
+    "en": "Scanning Apple Photos metadata (zero network downloads)…",
+    "zh-Hans": "正在读取 Apple 照片元数据（零网络下载）…"
+  },
+  "apple_photos.sync.writing_albums": {
+    "en": "Syncing album hierarchy…",
+    "zh-Hans": "正在同步相簿结构…"
+  },
+  "apple_photos.sync.writing_batch": {
+    "en": "Indexing %d / %d…",
+    "zh-Hans": "正在写入索引 %d / %d…"
+  },
+  "apple_photos.version.edited": {
+    "en": "Edited",
+    "zh-Hans": "已编辑"
+  },
+  "apple_photos.version.edited_desc": {
+    "en": "Show the current edited version with adjustments and crops from Apple Photos",
+    "zh-Hans": "显示在 Apple「照片」中裁剪、调色或修图后的当前版本"
+  },
+  "apple_photos.version.original": {
+    "en": "Original",
+    "zh-Hans": "原片"
+  },
+  "apple_photos.version.original_desc": {
+    "en": "View or export the unadjusted original file from Apple Photos",
+    "zh-Hans": "查看或导出未经过「照片」非破坏性编辑的原始拍摄文件"
+  },
+  "apple_photos.wizard.done_stats": {
+    "en": "Indexed %d photos/videos across %d albums (zero file copies)",
+    "zh-Hans": "已索引 %d 项照片/视频 · %d 个相簿（零原片复制）"
+  },
+  "apple_photos.wizard.done_title": {
+    "en": "Apple Photos In-Place Index Ready",
+    "zh-Hans": "Apple 照片原位索引已就绪"
+  },
+  "apple_photos.wizard.grant_btn": {
+    "en": "Grant Photos Access…",
+    "zh-Hans": "请求「照片」权限…"
+  },
+  "apple_photos.wizard.mount_cta": {
+    "en": "Connect Apple Photos",
+    "zh-Hans": "直连 Apple 照片"
+  },
+  "apple_photos.wizard.mounting": {
+    "en": "Building Apple Photos in-place index…",
+    "zh-Hans": "正在建立 Apple 照片原位索引…"
+  },
+  "apple_photos.wizard.open_settings": {
+    "en": "Open System Settings…",
+    "zh-Hans": "打开系统设置…"
+  },
+  "apple_photos.wizard.probing": {
+    "en": "Reading local Photos metadata (zero network traffic)…",
+    "zh-Hans": "正在读取本地照片元数据（零网络流量）…"
+  },
+  "apple_photos.wizard.refresh_preflight": {
+    "en": "Refresh Photos summary",
+    "zh-Hans": "重新读取照片库统计"
+  },
+  "apple_photos.wizard.title": {
+    "en": "Connect Local Apple Photos / iCloud Photos",
+    "zh-Hans": "接入本机 Apple 照片 / iCloud 照片"
+  },
+  "day0.cloud.header": {
+    "en": "Libraries in Cloud Drives",
+    "zh-Hans": "云盘中的资源库"
+  },
+  "day0.recent.in_provider": {
+    "en": "Located in %@",
+    "zh-Hans": "位于 %@"
+  },
+  "icloud.action.download_original": {
+    "en": "Download Original",
+    "zh-Hans": "下载原文件"
+  },
+  "icloud.action.keep_downloaded": {
+    "en": "Keep Downloaded",
+    "zh-Hans": "保留本地副本"
+  },
+  "icloud.action.move_to_icloud": {
+    "en": "Move Library to iCloud Drive…",
+    "zh-Hans": "移至 iCloud Drive…"
+  },
+  "icloud.action.move_to_local": {
+    "en": "Move Library to Local Disk…",
+    "zh-Hans": "移回本地磁盘…"
+  },
+  "icloud.action.remove_download": {
+    "en": "Remove Download (Free Space)",
+    "zh-Hans": "移除本地下载（释放空间）"
+  },
+  "icloud.action.resolve_conflict": {
+    "en": "Inspect & Resolve Conflicts…",
+    "zh-Hans": "检视并解决冲突…"
+  },
+  "icloud.action.sync_settings": {
+    "en": "iCloud & Sync Settings…",
+    "zh-Hans": "iCloud 与同步设置…"
+  },
+  "icloud.action.take_over_lease": {
+    "en": "Take Over Editing",
+    "zh-Hans": "接管写入"
+  },
+  "icloud.badge.toggle": {
+    "en": "Cloud Status Badge",
+    "zh-Hans": "云端状态角标"
+  },
+  "icloud.dataless.stub_notice": {
+    "en": "This file is currently stored only in iCloud. Download the original file first.",
+    "zh-Hans": "此文件目前仅存储在 iCloud 云端，请先下载原文件后再使用"
+  },
+  "icloud.move.a11y.close": {
+    "en": "Close Library Migration Window",
+    "zh-Hans": "关闭资源库迁移窗口"
+  },
+  "icloud.move.action.cancel_migration": {
+    "en": "Cancel Move",
+    "zh-Hans": "取消迁移"
+  },
+  "icloud.move.action.choose_dir": {
+    "en": "Choose Folder…",
+    "zh-Hans": "选择目录…"
+  },
+  "icloud.move.badge.in_icloud": {
+    "en": "In iCloud",
+    "zh-Hans": "已在 iCloud"
+  },
+  "icloud.move.badge.recommended": {
+    "en": "Recommended",
+    "zh-Hans": "推荐"
+  },
+  "icloud.move.badge.verified": {
+    "en": "Verified",
+    "zh-Hans": "校验通过"
+  },
+  "icloud.move.cta.to_cloud": {
+    "en": "Move to %@",
+    "zh-Hans": "开始迁移至 %@"
+  },
+  "icloud.move.cta.to_icloud": {
+    "en": "Move to iCloud Drive",
+    "zh-Hans": "开始迁移至 iCloud Drive"
+  },
+  "icloud.move.cta.to_local": {
+    "en": "Move to This Mac",
+    "zh-Hans": "开始迁回本地"
+  },
+  "icloud.move.dir.to_cloud": {
+    "en": "Move to Cloud Drive",
+    "zh-Hans": "移至云盘"
+  },
+  "icloud.move.dir.to_icloud": {
+    "en": "Move to iCloud Drive",
+    "zh-Hans": "移至 iCloud Drive"
+  },
+  "icloud.move.dir.to_local": {
+    "en": "Move to Local Disk",
+    "zh-Hans": "移回本地磁盘"
+  },
+  "icloud.move.direction": {
+    "en": "Destination",
+    "zh-Hans": "迁移方向"
+  },
+  "icloud.move.done.items_fmt": {
+    "en": "%@ items",
+    "zh-Hans": "%@ 项素材"
+  },
+  "icloud.move.done.kept_backup": {
+    "en": "Original Kept as Backup",
+    "zh-Hans": "原库已保留备份"
+  },
+  "icloud.move.done.local_fast": {
+    "en": "Fast Local Mode",
+    "zh-Hans": "本地高速模式"
+  },
+  "icloud.move.done.sync_safe": {
+    "en": "Sync-Safe Mode",
+    "zh-Hans": "云同步安全模式"
+  },
+  "icloud.move.done.to_cloud": {
+    "en": "Moved to %@ and switched automatically",
+    "zh-Hans": "已迁移至 %@ 并自动切换"
+  },
+  "icloud.move.done.to_icloud": {
+    "en": "Moved to iCloud Drive and Switched",
+    "zh-Hans": "已迁移至 iCloud Drive 并自动切换"
+  },
+  "icloud.move.done.to_local": {
+    "en": "Moved to Local Disk and Switched",
+    "zh-Hans": "已迁回本地磁盘并自动切换"
+  },
+  "icloud.move.done.trashed_source": {
+    "en": "Original Moved to Trash",
+    "zh-Hans": "原库已移至废纸篓"
+  },
+  "icloud.move.err.exists": {
+    "en": "A library named “%@” already exists at this destination. Choose another folder.",
+    "zh-Hans": "目标位置已存在同名资源库「%@」，请更换目标目录。"
+  },
+  "icloud.move.err.has_conflict": {
+    "en": "Resolve active cloud sync conflicts before moving this library.",
+    "zh-Hans": "当前资源库存在未解决的云同步冲突，请先完成冲突恢复后再执行迁移。"
+  },
+  "icloud.move.err.nested_path": {
+    "en": "The destination cannot be inside or a parent of the current library.",
+    "zh-Hans": "目标目录不能位于源资源库内部或祖先目录。"
+  },
+  "icloud.move.err.no_drive": {
+    "en": "iCloud Drive is unavailable. Sign in to your Apple Account and enable iCloud Drive in System Settings.",
+    "zh-Hans": "未检测到可用的 iCloud Drive 目录，请先在 macOS 系统设置中登录 Apple 账户并开启 iCloud Drive。"
+  },
+  "icloud.move.err.no_library": {
+    "en": "No library is currently open.",
+    "zh-Hans": "当前未打开资源库。"
+  },
+  "icloud.move.err.not_managed": {
+    "en": "Only Trove managed libraries (.trovelib) can be moved directly. Migrate Eagle libraries first, or move In-Place folders in Finder.",
+    "zh-Hans": "仅 Trove 原生托管库（.trovelib）支持一键迁入/迁出 iCloud Drive；Eagle 库请先无损迁移为 .trovelib，原位文件夹请直接在 Finder 移动目录。"
+  },
+  "icloud.move.err.same_path": {
+    "en": "The destination is the same as the current library location. Choose another folder.",
+    "zh-Hans": "目标位置与当前资源库位置相同，请选择其他目录。"
+  },
+  "icloud.move.footer.idle": {
+    "en": "Pending changes are saved automatically; your original library stays read-only during the move.",
+    "zh-Hans": "迁移前自动保存未提交更改，原库全程只读保护"
+  },
+  "icloud.move.footer.running": {
+    "en": "You can close this window—the move will continue safely in the background.",
+    "zh-Hans": "可随时关闭窗口，迁移将在后台安全继续"
+  },
+  "icloud.move.header.subtitle": {
+    "en": "Safe copy with integrity verification. Local thumbnails and AI indexes stay linked automatically.",
+    "zh-Hans": "安全复制并校验完整性 · 自动衔接本地缩略图与 AI 索引，无需重建"
+  },
+  "icloud.move.header.to_cloud": {
+    "en": "Safely Move Library to %@",
+    "zh-Hans": "将资源库安全迁移至 %@"
+  },
+  "icloud.move.header.to_icloud": {
+    "en": "Move Library to iCloud Drive",
+    "zh-Hans": "将资源库安全迁移至 iCloud Drive"
+  },
+  "icloud.move.header.to_local": {
+    "en": "Move Library to Local Disk",
+    "zh-Hans": "将资源库迁回本地磁盘"
+  },
+  "icloud.move.item_stats_fmt": {
+    "en": "%@ items · %@",
+    "zh-Hans": "%@ 项有效素材 · %@"
+  },
+  "icloud.move.keep_backup.sub": {
+    "en": "When unchecked, the original library is moved to the macOS Trash only after full verification—never force-deleted.",
+    "zh-Hans": "关闭此项仅会在完整性校验通过后将原库移入 macOS 系统废纸篓，绝不强制删除。"
+  },
+  "icloud.move.keep_backup.title": {
+    "en": "Keep original copy as a safety backup",
+    "zh-Hans": "迁移后保留原位置副本作为安全备份"
+  },
+  "icloud.move.panel.message": {
+    "en": "Choose a destination folder for your .trovelib library",
+    "zh-Hans": "选择迁移后 .trovelib 资源库的存放目录"
+  },
+  "icloud.move.panel.prompt": {
+    "en": "Choose Folder",
+    "zh-Hans": "选择目录"
+  },
+  "icloud.move.row.dest_parent": {
+    "en": "Destination",
+    "zh-Hans": "目标父目录"
+  },
+  "icloud.move.row.final_path": {
+    "en": "New Path",
+    "zh-Hans": "迁移后路径"
+  },
+  "icloud.move.row.target_cloud": {
+    "en": "Target Cloud",
+    "zh-Hans": "目标云盘"
+  },
+  "icloud.move.running.note": {
+    "en": "You can close this window anytime while the move runs in the background. Canceling leaves your original library untouched.",
+    "zh-Hans": "可随时关闭此窗口，迁移将在后台安全继续；取消操作不会影响原资源库。"
+  },
+  "icloud.move.safety.to_icloud_body": {
+    "en": "Automatically switches to single-file cloud sync before copying to prevent multi-Mac conflicts. Local thumbnails, AI indexes, and triage caches stay on this Mac and are excluded from cloud backup.",
+    "zh-Hans": "迁移前会自动切换为单文件安全同步模式以防多机冲突；缩略图、AI 索引与审片缓存保留在本机并自动排除云备份。"
+  },
+  "icloud.move.safety.to_icloud_title": {
+    "en": "Enables Sync-Safe Mode and Multi-Mac Protection",
+    "zh-Hans": "自动启用单文件云同步安全模式与多机保护"
+  },
+  "icloud.move.safety.to_local_body": {
+    "en": "You can use fast local mode once back on local disk. Thumbnails, semantic search indexes, and triage state stay linked automatically with no rebuild needed.",
+    "zh-Hans": "迁回本地磁盘后可使用本地高速模式；缩略图、语义检索与审片状态自动衔接，无需重建。"
+  },
+  "icloud.move.safety.to_local_title": {
+    "en": "Local Thumbnails and AI Indexes Stay Linked",
+    "zh-Hans": "本地缩略图与 AI 索引自动保留"
+  },
+  "icloud.provisioning.drive_only": {
+    "en": "Native iCloud Drive sync, on-demand downloads, and conflict protection are active. Share preferences across Macs using a portable file.",
+    "zh-Hans": "已启用原生 iCloud Drive 文件同步、按需下载与冲突保护；跨设备偏好配置可通过便携文件在 iCloud Drive 间同步。"
+  },
+  "icloud.provisioning.tier_b": {
+    "en": "iCloud Drive library sync and automatic cross-Mac preference sync are active.",
+    "zh-Hans": "已启用 iCloud Drive 文件同步与跨设备偏好自动同步。"
+  },
+  "icloud.scope.cloud_only": {
+    "en": "Cloud Only",
+    "zh-Hans": "仅云端"
+  },
+  "icloud.settings.action.check_now": {
+    "en": "Check Sync Now",
+    "zh-Hans": "立即同步检查"
+  },
+  "icloud.settings.action.evict_uploaded": {
+    "en": "Free Space for Uploaded Files",
+    "zh-Hans": "释放已上传原文件空间"
+  },
+  "icloud.settings.action.export_diag": {
+    "en": "Export Sync Diagnostics…",
+    "zh-Hans": "导出同步诊断…"
+  },
+  "icloud.settings.action.export_prefs": {
+    "en": "Export Portable Preferences to iCloud…",
+    "zh-Hans": "导出便携偏好到 iCloud…"
+  },
+  "icloud.settings.action.import_prefs": {
+    "en": "Import Portable Preferences…",
+    "zh-Hans": "导入便携偏好…"
+  },
+  "icloud.settings.action.keep_all_local": {
+    "en": "Keep All Downloaded (%@)",
+    "zh-Hans": "全部保留本地副本 (%@)"
+  },
+  "icloud.settings.action.open_finder": {
+    "en": "Open in Finder",
+    "zh-Hans": "在 Finder 打开"
+  },
+  "icloud.settings.action.pause_check": {
+    "en": "Pause Sync Checks",
+    "zh-Hans": "暂停同步检查"
+  },
+  "icloud.settings.action.pull_prefs": {
+    "en": "Pull Preferences from iCloud",
+    "zh-Hans": "从 iCloud 拉取偏好"
+  },
+  "icloud.settings.action.push_prefs": {
+    "en": "Push Preferences to iCloud",
+    "zh-Hans": "推送偏好到 iCloud"
+  },
+  "icloud.settings.action.resume_check": {
+    "en": "Resume Background Checks",
+    "zh-Hans": "继续后台检查"
+  },
+  "icloud.settings.action.reverify": {
+    "en": "Reverify",
+    "zh-Hans": "重新验证"
+  },
+  "icloud.settings.apple_photos_note": {
+    "en": "Note: Storage optimization for Apple Photos is managed by the Photos app. Turn on “Optimize Mac Storage” in Photos Settings.",
+    "zh-Hans": "说明：Apple 照片的本地空间优化由系统「照片」应用统一管理，请在系统照片设置中开启「优化 Mac 储存空间」。"
+  },
+  "icloud.settings.auto_sync_safe": {
+    "en": "Automatically turn on Sync-Safe for .trovelib libraries in iCloud Drive",
+    "zh-Hans": "在 iCloud Drive 新建或打开 .trovelib 时自动开启安全模式"
+  },
+  "icloud.settings.backup.verified_fail": {
+    "en": "Couldn’t set backup exclusion on some local cache folders. Check file permissions.",
+    "zh-Hans": "部分本地缓存目录未能写入排除备份标记，请检查文件系统权限"
+  },
+  "icloud.settings.backup.verified_ok": {
+    "en": "Verified that local thumbnails, AI models, and index caches are excluded from iCloud and Time Machine backups",
+    "zh-Hans": "已确认本地缩略图、AI 模型与索引缓存均已排除于 iCloud 与时间机器备份之外"
+  },
+  "icloud.settings.badge.backup_excluded": {
+    "en": "Excluded from Backups",
+    "zh-Hans": "已排除云备份"
+  },
+  "icloud.settings.badge.backup_needs_refresh": {
+    "en": "Refresh Needed",
+    "zh-Hans": "需刷新标记"
+  },
+  "icloud.settings.badge.enabled": {
+    "en": "On",
+    "zh-Hans": "已开启"
+  },
+  "icloud.settings.badge.enabled_active": {
+    "en": "Active",
+    "zh-Hans": "已启用"
+  },
+  "icloud.settings.badge.recommended": {
+    "en": "Recommended",
+    "zh-Hans": "建议开启"
+  },
+  "icloud.settings.conflict.notice": {
+    "en": "%d sync conflicts detected. Read-only protection is active.",
+    "zh-Hans": "检测到 %d 处同步冲突，已锁定只读保护。"
+  },
+  "icloud.settings.evict_all.banner_ok": {
+    "en": "Requested removal of local copies for all uploaded original files",
+    "zh-Hans": "已发起释放全部已上传原文件的本地副本请求"
+  },
+  "icloud.settings.evict_all.banner_pkg": {
+    "en": "Removal requested. If macOS restricts per-item removal inside a .trovelib package, Control-click the package in Finder and choose “Remove Download”.",
+    "zh-Hans": "已发起释放请求；若系统限制 .trovelib 包内逐项移除，请在 Finder 右键资源库包选择「移除下载项」。"
+  },
+  "icloud.settings.evict_all.confirm": {
+    "en": "Remove Local Copies",
+    "zh-Hans": "释放本地副本"
+  },
+  "icloud.settings.evict_all.msg_inplace": {
+    "en": "Only local copies of original files fully uploaded to iCloud will be removed. Cloud copies stay intact and download on demand whenever you view or export them.",
+    "zh-Hans": "仅会释放已完整上传到 iCloud 的原文件本地副本，云端文件保持完整，后续查看或导出时可随时按需重新下载。"
+  },
+  "icloud.settings.evict_all.msg_pkg": {
+    "en": "Only local copies of media originals fully uploaded to iCloud will be removed (the core library index is never removed). Files download on demand when viewed. Note: macOS may restrict removing individual files inside a .trovelib package.",
+    "zh-Hans": "仅会释放已完整上传到 iCloud 的媒体原文件本地副本（核心库索引永不被移除），后续查看时可随时按需重新下载。注：macOS 系统可能限制对 .trovelib 资源库包内单个文件执行逐项移除。"
+  },
+  "icloud.settings.evict_all.title": {
+    "en": "Free local space for all uploaded originals?",
+    "zh-Hans": "释放全部已上传原文件的本地空间？"
+  },
+  "icloud.settings.inplace_note": {
+    "en": "In-Place folders never write private files into your source directory. The library index stays in local storage, media syncs on demand via iCloud Drive, and optional XMP files can share metadata.",
+    "zh-Hans": "原位文件夹不会向源目录写入私有文件，库索引独立保存在本机应用支持目录。媒体文件随 iCloud Drive 自动同步与按需下载，可选开启 XMP 元数据文件互通。"
+  },
+  "icloud.settings.lease.held_local": {
+    "en": "Editing active on this Mac (%@)",
+    "zh-Hans": "本机持有写入保护（%@）"
+  },
+  "icloud.settings.lease.peer_editing": {
+    "en": "Multi-Mac protection: “%@” is currently editing. This Mac is temporarily read-only to prevent sync conflicts.",
+    "zh-Hans": "多机写入保护：「%@」正在编辑。为防止并发写入产生冲突，本机已暂切只读。"
+  },
+  "icloud.settings.lease.readonly": {
+    "en": "Read-only protection active",
+    "zh-Hans": "只读保护中（未持有写入权限）"
+  },
+  "icloud.settings.lease.row": {
+    "en": "Multi-Mac Write Protection",
+    "zh-Hans": "多设备写入保护"
+  },
+  "icloud.settings.logs.disclosure": {
+    "en": "Recent Sync Activity (%d)",
+    "zh-Hans": "近期同步记录 (%d)"
+  },
+  "icloud.settings.logs.empty": {
+    "en": "No recent cloud sync activity.",
+    "zh-Hans": "暂无近期云同步活动记录。"
+  },
+  "icloud.settings.no_library_hint": {
+    "en": "No library is currently open. Create or open a .trovelib package or In-Place folder in iCloud Drive to use cloud sync.",
+    "zh-Hans": "当前未打开资源库。新建或打开位于 iCloud Drive 的 .trovelib 或原位文件夹即可自动启用云同步协同。"
+  },
+  "icloud.settings.panel.export_prefs_title": {
+    "en": "Export Portable Trove Preferences",
+    "zh-Hans": "导出 Trove 便携偏好配置"
+  },
+  "icloud.settings.panel.import_prefs_title": {
+    "en": "Import Portable Trove Preferences",
+    "zh-Hans": "导入 Trove 便携偏好配置"
+  },
+  "icloud.settings.pkg_evict_note": {
+    "en": "Note: macOS restricts removing individual downloads inside a .trovelib package. To free space for the entire library, Control-click the .trovelib package in Finder and choose “Remove Download”.",
+    "zh-Hans": "说明：macOS 系统限制对 .trovelib 软件包内的单个文件执行按项移除下载。如需释放整个资源库的本地空间，可在 Finder 右键该 .trovelib 文件选择「移除下载项」。"
+  },
+  "icloud.settings.row.backup_exclusion": {
+    "en": "Local Cache Backup Exclusion",
+    "zh-Hans": "本地缓存备份排除"
+  },
+  "icloud.settings.row.capabilities": {
+    "en": "Sync Capabilities",
+    "zh-Hans": "同步能力"
+  },
+  "icloud.settings.row.cloud_providers": {
+    "en": "CloudStorage File Providers",
+    "zh-Hans": "已发现的云盘（File Provider）"
+  },
+  "icloud.settings.row.current_library": {
+    "en": "Current Library",
+    "zh-Hans": "当前资源库"
+  },
+  "icloud.settings.row.drive_path": {
+    "en": "iCloud Drive Path",
+    "zh-Hans": "云盘路径"
+  },
+  "icloud.settings.row.drive_status": {
+    "en": "iCloud Drive Status",
+    "zh-Hans": "iCloud Drive 状态"
+  },
+  "icloud.settings.row.kvs_auto": {
+    "en": "Automatic iCloud Preferences Sync",
+    "zh-Hans": "iCloud 偏好自动同步"
+  },
+  "icloud.settings.row.local_free_space": {
+    "en": "Available Local Space",
+    "zh-Hans": "本地可用空间"
+  },
+  "icloud.settings.sec.account": {
+    "en": "iCloud Account & Capabilities",
+    "zh-Hans": "iCloud 账户与能力状态"
+  },
+  "icloud.settings.sec.health": {
+    "en": "Sync Activity & Diagnostics",
+    "zh-Hans": "同步活动与诊断"
+  },
+  "icloud.settings.sec.library_sync": {
+    "en": "Current Library Sync & Protection",
+    "zh-Hans": "当前资源库同步模式与保护"
+  },
+  "icloud.settings.sec.library_sync_footer": {
+    "en": "Sync-Safe switches the library index to single-file safe writes to avoid sync conflicts or corruption during asynchronous cloud uploads.",
+    "zh-Hans": "云同步安全模式将库索引切为单文件安全写入，避免多文件异步上传导致同步冲突或索引损坏。"
+  },
+  "icloud.settings.sec.prefs_sync": {
+    "en": "Cross-Mac Preferences Sync",
+    "zh-Hans": "跨 Mac 偏好配置同步"
+  },
+  "icloud.settings.sec.prefs_sync_footer": {
+    "en": "Store portable preferences in iCloud Drive to keep appearance, language, canvas options, preview actions, and sync policies consistent across Macs.",
+    "zh-Hans": "便携偏好文件可存放于 iCloud Drive，可在多台 Mac 之间同步外观、语言、画布选项、预览方式与云同步策略。"
+  },
+  "icloud.settings.sec.storage": {
+    "en": "Optimize Mac Storage & On-Demand Downloads",
+    "zh-Hans": "优化 Mac 储存空间与按需下载"
+  },
+  "icloud.settings.sec.storage_footer": {
+    "en": "Trove verifies files are completely uploaded to iCloud before freeing local space. The core library index is never removed.",
+    "zh-Hans": "释放本地空间前会校验文件已完整上传至 iCloud，核心库索引永不被移除。"
+  },
+  "icloud.settings.status.diag_exported": {
+    "en": "Exported sync diagnostics: %@",
+    "zh-Hans": "已导出同步诊断日志：%@"
+  },
+  "icloud.settings.status.export_prefs_fail": {
+    "en": "Export failed: %@",
+    "zh-Hans": "导出失败：%@"
+  },
+  "icloud.settings.status.export_prefs_ok": {
+    "en": "Exported portable preferences: %@",
+    "zh-Hans": "已导出便携偏好：%@"
+  },
+  "icloud.settings.status.exporting_prefs": {
+    "en": "Saving portable preferences…",
+    "zh-Hans": "正在保存便携偏好…"
+  },
+  "icloud.settings.status.import_prefs_fail": {
+    "en": "Import failed: %@",
+    "zh-Hans": "导入失败：%@"
+  },
+  "icloud.settings.status.import_prefs_ok": {
+    "en": "Imported and applied preferences: %@",
+    "zh-Hans": "已导入并应用偏好配置：%@"
+  },
+  "icloud.settings.status.importing_prefs": {
+    "en": "Reading portable preferences…",
+    "zh-Hans": "正在读取便携偏好…"
+  },
+  "icloud.settings.status.not_signed_in": {
+    "en": "Not Signed In or Off",
+    "zh-Hans": "未登录或未开启"
+  },
+  "icloud.settings.status.pull_empty": {
+    "en": "No saved preferences found in iCloud",
+    "zh-Hans": "云端暂无可应用的偏好配置"
+  },
+  "icloud.settings.status.pull_ok": {
+    "en": "Applied preferences from iCloud",
+    "zh-Hans": "已应用来自 iCloud 的偏好配置"
+  },
+  "icloud.settings.status.push_fail": {
+    "en": "Couldn’t push preferences to iCloud",
+    "zh-Hans": "推送偏好失败"
+  },
+  "icloud.settings.status.push_ok": {
+    "en": "Pushed current interface and browsing preferences to iCloud",
+    "zh-Hans": "已推送当前界面与浏览偏好到 iCloud"
+  },
+  "icloud.settings.status.ready": {
+    "en": "Ready",
+    "zh-Hans": "已就绪"
+  },
+  "icloud.settings.status.refreshed": {
+    "en": "Refreshed iCloud status and cloud-only counts",
+    "zh-Hans": "已刷新 iCloud 状态与云端占位统计"
+  },
+  "icloud.settings.sync_safe.help": {
+    "en": "Switch between single-file cloud-safe mode and high-performance local mode",
+    "zh-Hans": "切换单文件云同步安全模式或本地高性能模式"
+  },
+  "icloud.settings.sync_safe.title": {
+    "en": "Cloud Sync-Safe Mode",
+    "zh-Hans": "云同步安全模式（Sync-Safe）"
+  },
+  "icloud.settings.toggle.auto_hydrate_lightbox": {
+    "en": "Automatically download originals when opening cloud-only assets in Lightbox",
+    "zh-Hans": "在灯箱打开仅云端素材时自动下载原文件"
+  },
+  "icloud.settings.toggle.skip_ai_cloud_only": {
+    "en": "Skip cloud-only assets during background AI indexing",
+    "zh-Hans": "后台 AI 索引自动跳过仅云端素材"
+  },
+  "icloud.settings.toggle.skip_ai_cloud_only_sub": {
+    "en": "Prevents background indexing from triggering bulk iCloud downloads",
+    "zh-Hans": "避免后台批量索引触发大量 iCloud 下载"
+  },
+  "icloud.settings.toggle.skip_neighbor_preload": {
+    "en": "Skip cloud-only originals when preloading adjacent Lightbox items",
+    "zh-Hans": "灯箱相邻预加载跳过仅云端原图"
+  },
+  "icloud.settings.toggle.sync_previews": {
+    "en": "Sync lightweight preview thumbnails across Macs",
+    "zh-Hans": "跨 Mac 同步轻量预览缩略图"
+  },
+  "icloud.settings.toggle.sync_previews_sub": {
+    "en": "Synced with the library package so other Macs can browse without downloading originals",
+    "zh-Hans": "随资源库包同步，其他 Mac 无需下载原图即可浏览"
+  },
+  "icloud.status.local": {
+    "en": "Local Library",
+    "zh-Hans": "本地资源库"
+  },
+  "icloud.status.paused": {
+    "en": "Sync Paused",
+    "zh-Hans": "同步已暂停"
+  },
+  "icloud.status.synced": {
+    "en": "iCloud Synced",
+    "zh-Hans": "iCloud 已同步"
+  },
+  "icloud.svc.s2.err.catalog_eviction_forbidden": {
+    "en": "For data safety, evicting the local copy of core catalog file “%@” is not allowed.",
+    "zh-Hans": "出于数据安全保护，禁止释放核心索引文件「%@」的本地副本。"
+  },
+  "icloud.svc.s2.err.cloud_unavailable": {
+    "en": "iCloud Drive is unavailable: %@",
+    "zh-Hans": "iCloud Drive 当前不可用：%@"
+  },
+  "icloud.svc.s2.err.conflict_resolution_failed": {
+    "en": "Cloud sync conflict recovery failed: %@",
+    "zh-Hans": "云同步冲突恢复失败：%@"
+  },
+  "icloud.svc.s2.err.download_failed": {
+    "en": "Failed to download from iCloud: %@",
+    "zh-Hans": "从 iCloud 下载失败：%@"
+  },
+  "icloud.svc.s2.err.evict_failed": {
+    "en": "Failed to remove local download (%@): %@",
+    "zh-Hans": "释放本地副本失败（%@）：%@"
+  },
+  "icloud.svc.s2.err.migration_failed": {
+    "en": "Library migration failed: %@",
+    "zh-Hans": "资源库迁移失败：%@"
+  },
+  "icloud.svc.s2.err.not_in_cloud_provider": {
+    "en": "\"%@\" is not inside a cloud sync directory that supports on-demand eviction",
+    "zh-Hans": "「%@」不在支持按需释放的云盘同步目录中"
+  },
+  "icloud.svc.s2.err.not_in_icloud_drive": {
+    "en": "“%@” is not inside an iCloud Drive folder",
+    "zh-Hans": "「%@」不在 iCloud Drive 同步目录中"
+  },
+  "icloud.svc.s2.err.not_uploaded_yet": {
+    "en": "“%@” has not finished uploading to iCloud yet; local copy cannot be evicted to prevent data loss.",
+    "zh-Hans": "「%@」尚未完成上传到 iCloud，暂不允许释放本地副本，以防数据丢失。"
+  },
+  "icloud.svc.s2.err.package_eviction_restricted": {
+    "en": "macOS iCloud restricts removing individual downloads (“%@”) inside a .trovelib package; use Finder's “Remove Download” on the package or use an In-Place folder to reclaim space.",
+    "zh-Hans": "macOS iCloud 限制对 .trovelib 资源库包内的单个文件「%@」逐项释放；请在 Finder 右键资源库包选择「移除下载项」，或使用原位文件夹模式。"
+  },
+  "icloud.svc.s2.filter.all": {
+    "en": "All Statuses",
+    "zh-Hans": "全部状态"
+  },
+  "icloud.svc.s2.filter.cloud_only": {
+    "en": "Cloud Only",
+    "zh-Hans": "仅云端占位"
+  },
+  "icloud.svc.s2.filter.conflicted": {
+    "en": "Conflicted",
+    "zh-Hans": "存在冲突"
+  },
+  "icloud.svc.s2.filter.downloading": {
+    "en": "Downloading",
+    "zh-Hans": "下载中"
+  },
+  "icloud.svc.s2.filter.local_only": {
+    "en": "Downloaded",
+    "zh-Hans": "已下载到本地"
+  },
+  "icloud.svc.s2.item.cloud_only": {
+    "en": "In iCloud Only",
+    "zh-Hans": "仅在 iCloud"
+  },
+  "icloud.svc.s2.item.cloud_only_size": {
+    "en": "In iCloud Only (%@)",
+    "zh-Hans": "仅在 iCloud（%@）"
+  },
+  "icloud.svc.s2.item.conflicted": {
+    "en": "Cloud Sync Conflict",
+    "zh-Hans": "存在云同步冲突版本"
+  },
+  "icloud.svc.s2.item.downloaded_synced": {
+    "en": "Downloaded & Synced",
+    "zh-Hans": "已在本地且已同步"
+  },
+  "icloud.svc.s2.item.downloading": {
+    "en": "Downloading from iCloud…",
+    "zh-Hans": "正在从 iCloud 下载…"
+  },
+  "icloud.svc.s2.item.downloading_pct": {
+    "en": "Downloading from iCloud (%lld%%)",
+    "zh-Hans": "正在从 iCloud 下载（%lld%%）"
+  },
+  "icloud.svc.s2.item.error_detail": {
+    "en": "iCloud Error: %@",
+    "zh-Hans": "iCloud 错误：%@"
+  },
+  "icloud.svc.s2.item.local_only": {
+    "en": "Local File",
+    "zh-Hans": "本地文件"
+  },
+  "icloud.svc.s2.item.sync_error": {
+    "en": "iCloud Sync Error",
+    "zh-Hans": "iCloud 同步错误"
+  },
+  "icloud.svc.s2.item.uploading": {
+    "en": "Uploading to iCloud…",
+    "zh-Hans": "正在上传到 iCloud…"
+  },
+  "icloud.svc.s2.migrate.detail.checkpoint_icloud": {
+    "en": "Enabling Sync-Safe mode and saving pending changes…",
+    "zh-Hans": "正在开启云同步安全模式并保存待提交更改…"
+  },
+  "icloud.svc.s2.migrate.detail.checkpoint_local": {
+    "en": "Saving pending changes and pausing library editing…",
+    "zh-Hans": "正在保存待提交更改并暂停库编辑…"
+  },
+  "icloud.svc.s2.migrate.detail.copying_file": {
+    "en": "Copying %lld / %lld · %@",
+    "zh-Hans": "正在复制 %lld / %lld · %@"
+  },
+  "icloud.svc.s2.migrate.detail.preflight": {
+    "en": "Checking path boundaries, conflicts, and free disk space…",
+    "zh-Hans": "检查目录边界、冲突状态与可用空间…"
+  },
+  "icloud.svc.s2.migrate.detail.switching": {
+    "en": "Switching to new location while preserving index and thumbnail caches…",
+    "zh-Hans": "正在切换至新位置并保持索引与缩略图缓存绑定…"
+  },
+  "icloud.svc.s2.migrate.detail.verifying": {
+    "en": "Verifying destination library index and manifest integrity…",
+    "zh-Hans": "正在校验目标资源库索引与清单完整性…"
+  },
+  "icloud.svc.s2.migrate.err.commit_failed": {
+    "en": "Failed to commit destination path: %@",
+    "zh-Hans": "提交目标路径失败：%@"
+  },
+  "icloud.svc.s2.migrate.err.coord_commit_failed": {
+    "en": "Coordinated file commit failed: %@",
+    "zh-Hans": "文件协调提交失败：%@"
+  },
+  "icloud.svc.s2.migrate.err.copy_file_failed": {
+    "en": "Failed to copy %@: %@",
+    "zh-Hans": "复制 %@ 失败：%@"
+  },
+  "icloud.svc.s2.migrate.err.create_dest_dir": {
+    "en": "Unable to create destination folder: %@",
+    "zh-Hans": "无法创建目标目录：%@"
+  },
+  "icloud.svc.s2.migrate.err.create_staging_dir": {
+    "en": "Unable to create staging folder: %@",
+    "zh-Hans": "无法创建暂存目录：%@"
+  },
+  "icloud.svc.s2.migrate.err.dest_exists": {
+    "en": "A library named “%@” already exists at the destination",
+    "zh-Hans": "目标位置已存在同名资源库「%@」"
+  },
+  "icloud.svc.s2.migrate.err.insufficient_space": {
+    "en": "Insufficient disk space at destination (requires ~%@, %@ available)",
+    "zh-Hans": "目标磁盘可用空间不足（需要约 %@，可用 %@）"
+  },
+  "icloud.svc.s2.migrate.err.item_count_mismatch": {
+    "en": "Destination item count mismatch (expected %lld, found %lld); migration aborted",
+    "zh-Hans": "目标条目数不一致（期望 %lld，实际 %lld），已中止迁移"
+  },
+  "icloud.svc.s2.migrate.err.native_only": {
+    "en": "One-click migration is only supported for native .trovelib libraries (convert Eagle libraries to .trovelib first)",
+    "zh-Hans": "仅原生 .trovelib 资源库支持一键迁移（Eagle 库请先转换为 .trovelib）"
+  },
+  "icloud.svc.s2.migrate.err.nested_path": {
+    "en": "Destination cannot be inside or an ancestor of the source library",
+    "zh-Hans": "目标位置不能位于源资源库内部或祖先目录"
+  },
+  "icloud.svc.s2.migrate.err.prepare_failed": {
+    "en": "Unable to safely flush and suspend the source library database",
+    "zh-Hans": "无法安全刷新并挂起源资源库数据库"
+  },
+  "icloud.svc.s2.migrate.err.same_path": {
+    "en": "Source and destination paths are identical",
+    "zh-Hans": "源路径与目标路径相同"
+  },
+  "icloud.svc.s2.migrate.err.user_cancelled": {
+    "en": "Migration canceled by user",
+    "zh-Hans": "用户取消迁移"
+  },
+  "icloud.svc.s2.migrate.err.verify_failed": {
+    "en": "Destination integrity check failed (probe did not recognize a valid .trovelib)",
+    "zh-Hans": "目标资源库完整性校验失败（probe 未识别为有效 .trovelib）"
+  },
+  "icloud.svc.s2.migrate.phase.cancelled": {
+    "en": "Migration Canceled",
+    "zh-Hans": "已取消迁移"
+  },
+  "icloud.svc.s2.migrate.phase.checkpointing": {
+    "en": "Saving pending changes and preparing safe move…",
+    "zh-Hans": "正在保存更改并准备安全迁移…"
+  },
+  "icloud.svc.s2.migrate.phase.completed": {
+    "en": "Library Migration Complete",
+    "zh-Hans": "资源库迁移完成"
+  },
+  "icloud.svc.s2.migrate.phase.copying": {
+    "en": "Copying library files…",
+    "zh-Hans": "正在复制资源库文件…"
+  },
+  "icloud.svc.s2.migrate.phase.failed": {
+    "en": "Migration Failed: %@",
+    "zh-Hans": "迁移失败：%@"
+  },
+  "icloud.svc.s2.migrate.phase.idle": {
+    "en": "Ready",
+    "zh-Hans": "就绪"
+  },
+  "icloud.svc.s2.migrate.phase.preflight": {
+    "en": "Checking disk space and library status…",
+    "zh-Hans": "检查磁盘空间与资源库状态…"
+  },
+  "icloud.svc.s2.migrate.phase.switching": {
+    "en": "Switching to new location and preserving cache bindings…",
+    "zh-Hans": "切换至新位置并保持缓存绑定…"
+  },
+  "icloud.svc.s2.migrate.phase.verifying": {
+    "en": "Verifying destination library integrity and item count…",
+    "zh-Hans": "正在校验目标资源库完整性与条目数…"
+  },
+  "icloud.svc.s2.sync.conflicted_count": {
+    "en": "%lld cloud sync conflicts detected",
+    "zh-Hans": "检测到 %lld 处云同步冲突"
+  },
+  "icloud.svc.s2.sync.downloading_items": {
+    "en": "Downloading %lld items…",
+    "zh-Hans": "正在下载 %lld 项素材…"
+  },
+  "icloud.svc.s2.sync.hydrating": {
+    "en": "Fetching library catalog from iCloud…",
+    "zh-Hans": "正在从 iCloud 获取资源库索引…"
+  },
+  "icloud.svc.s2.sync.hydrating_pct": {
+    "en": "Downloading library catalog (%lld%%)",
+    "zh-Hans": "正在下载资源库索引（%lld%%）"
+  },
+  "icloud.svc.s2.sync.idle_synced": {
+    "en": "iCloud Synced",
+    "zh-Hans": "iCloud 已同步"
+  },
+  "icloud.svc.s2.sync.lease_contended": {
+    "en": "%@ is writing to this library (Read-Only Protection)",
+    "zh-Hans": "%@ 正在写入此资源库（只读保护）"
+  },
+  "icloud.svc.s2.sync.local": {
+    "en": "Local Library",
+    "zh-Hans": "本地资源库"
+  },
+  "icloud.svc.s2.sync.paused": {
+    "en": "iCloud Sync Paused",
+    "zh-Hans": "iCloud 同步已暂停"
+  },
+  "icloud.svc.s2.sync.remote_reloading": {
+    "en": "Applying updates from another Mac…",
+    "zh-Hans": "正在应用来自其他 Mac 的更新…"
+  },
+  "icloud.svc.s2.sync.transferring_both": {
+    "en": "Syncing (%lld downloading · %lld uploading)",
+    "zh-Hans": "正在同步（下载 %lld · 上传 %lld）"
+  },
+  "icloud.svc.s2.sync.uploading_items": {
+    "en": "Uploading %lld changes…",
+    "zh-Hans": "正在上传 %lld 项更改…"
+  },
+  "icloud.tier.docs_prefs": {
+    "en": "iCloud Documents & Preferences",
+    "zh-Hans": "iCloud 云文档与偏好同步"
+  },
+  "icloud.tier.drive_native": {
+    "en": "Native iCloud Drive Sync",
+    "zh-Hans": "iCloud Drive 原生同步"
+  },
+  "icloud.tier.full": {
+    "en": "Full iCloud Sync",
+    "zh-Hans": "iCloud 完整云同步"
+  },
+  "icloud.ui.s2.a11y.icloud_status": {
+    "en": "iCloud sync status: %@",
+    "zh-Hans": "iCloud 同步状态：%@"
+  },
+  "icloud.ui.s2.a11y.provider_status": {
+    "en": "%@ sync status: %@",
+    "zh-Hans": "%@ 同步状态：%@"
+  },
+  "icloud.ui.s2.badge.conflict_count": {
+    "en": "Conflict %lld",
+    "zh-Hans": "冲突 %lld"
+  },
+  "icloud.ui.s2.badge.hydrating": {
+    "en": "Fetching Index",
+    "zh-Hans": "获取索引"
+  },
+  "icloud.ui.s2.badge.other_mac": {
+    "en": "In Use",
+    "zh-Hans": "他机编辑"
+  },
+  "icloud.ui.s2.badge.reloading": {
+    "en": "Updating",
+    "zh-Hans": "更新中"
+  },
+  "icloud.ui.s2.badge.sync_safe": {
+    "en": "Sync-Safe",
+    "zh-Hans": "安全模式"
+  },
+  "icloud.ui.s2.badge.syncing": {
+    "en": "Syncing",
+    "zh-Hans": "同步中"
+  },
+  "icloud.ui.s2.badge.syncing_count": {
+    "en": "Syncing %lld",
+    "zh-Hans": "同步 %lld"
+  },
+  "icloud.ui.s2.btn.cancel": {
+    "en": "Cancel",
+    "zh-Hans": "取消"
+  },
+  "icloud.ui.s2.btn.enable_sync_safe": {
+    "en": "Enable Sync-Safe Mode",
+    "zh-Hans": "开启云同步安全模式"
+  },
+  "icloud.ui.s2.btn.enable_sync_safe_help": {
+    "en": "Switch to safe single-file sync mode for %@",
+    "zh-Hans": "切换为单文件安全同步模式以适配 %@"
+  },
+  "icloud.ui.s2.btn.free_space": {
+    "en": "Free Space",
+    "zh-Hans": "释放空间"
+  },
+  "icloud.ui.s2.btn.free_space_help": {
+    "en": "Remove local original copy to save disk space (keeps iCloud copy)",
+    "zh-Hans": "移除本地原文件副本以节省磁盘空间（保留 iCloud 云端副本）"
+  },
+  "icloud.ui.s2.btn.pause": {
+    "en": "Pause",
+    "zh-Hans": "暂停"
+  },
+  "icloud.ui.s2.btn.recheck": {
+    "en": "Recheck",
+    "zh-Hans": "重新检测"
+  },
+  "icloud.ui.s2.btn.refresh_latest": {
+    "en": "Refresh",
+    "zh-Hans": "刷新最新"
+  },
+  "icloud.ui.s2.btn.resolve": {
+    "en": "Resolve…",
+    "zh-Hans": "解决…"
+  },
+  "icloud.ui.s2.btn.resolve_conflict": {
+    "en": "Resolve Conflict…",
+    "zh-Hans": "解决冲突…"
+  },
+  "icloud.ui.s2.btn.resume": {
+    "en": "Resume",
+    "zh-Hans": "继续"
+  },
+  "icloud.ui.s2.btn.sync_now": {
+    "en": "Sync Now",
+    "zh-Hans": "立即同步"
+  },
+  "icloud.ui.s2.btn.sync_settings": {
+    "en": "Sync Settings…",
+    "zh-Hans": "同步设置…"
+  },
+  "icloud.ui.s2.menu.all_local_tip": {
+    "en": "All selected items are already stored locally",
+    "zh-Hans": "所选素材均已保留在本地磁盘"
+  },
+  "icloud.ui.s2.menu.evict_only_synced_tip": {
+    "en": "Only local copies fully uploaded to iCloud can be safely evicted",
+    "zh-Hans": "仅已完整上传到 iCloud 的本地副本可安全移除下载"
+  },
+  "icloud.ui.s2.menu.keep_downloaded_count": {
+    "en": "Keep Downloaded (Download %lld)",
+    "zh-Hans": "保留本地副本（下载 %lld 项）"
+  },
+  "icloud.ui.s2.menu.keep_downloaded_count_bytes": {
+    "en": "Keep Downloaded (Download %lld · %@)",
+    "zh-Hans": "保留本地副本（下载 %lld 项 · %@）"
+  },
+  "icloud.ui.s2.menu.remove_download_count": {
+    "en": "Remove Download (Free Space) (%lld)",
+    "zh-Hans": "移除本地下载（释放空间）（%lld 项）"
+  },
+  "icloud.ui.s2.menu.root_title": {
+    "en": "iCloud Storage",
+    "zh-Hans": "iCloud 云端存储"
+  },
+  "icloud.ui.s2.popover.conflict_banner": {
+    "en": "%lld conflict(s) detected — Read-Only protection active",
+    "zh-Hans": "检测到 %lld 处冲突，已只读保护"
+  },
+  "icloud.ui.s2.popover.downloading_file": {
+    "en": "Downloading: %@",
+    "zh-Hans": "正在下载：%@"
+  },
+  "icloud.ui.s2.popover.last_writer": {
+    "en": "Last edited by: %@",
+    "zh-Hans": "最近写入：%@"
+  },
+  "icloud.ui.s2.popover.peer_editing": {
+    "en": "\"%@\" is currently editing this library",
+    "zh-Hans": "「%@」正在编辑此资源库"
+  },
+  "icloud.ui.s2.popover.sub_conflict": {
+    "en": "%lld sync conflict(s) detected (Read-Only)",
+    "zh-Hans": "检测到 %lld 处云同步冲突（已只读保护）"
+  },
+  "icloud.ui.s2.popover.sub_inplace": {
+    "en": "In-Place mode · Local index, zero folder pollution",
+    "zh-Hans": "原位文件夹模式 · 索引存于本机，零目录污染"
+  },
+  "icloud.ui.s2.popover.sub_sync_safe": {
+    "en": "Sync-Safe enabled (safe single-file sync)",
+    "zh-Hans": "已开启云同步安全模式（单文件安全同步）"
+  },
+  "icloud.ui.s2.popover.sub_third_party": {
+    "en": "Cloud-synced folder · Migrate to .trovelib with Sync-Safe",
+    "zh-Hans": "第三方云盘路径 · 建议迁移为 .trovelib 并开启安全模式"
+  },
+  "icloud.ui.s2.popover.sub_wal_warn": {
+    "en": "Local fast mode · Sync-Safe recommended",
+    "zh-Hans": "当前为本地高速模式 · 建议开启云同步安全模式"
+  },
+  "icloud.ui.s2.popover.title_icloud": {
+    "en": "iCloud Drive Sync",
+    "zh-Hans": "iCloud Drive 同步"
+  },
+  "icloud.ui.s2.popover.title_provider": {
+    "en": "%@ Cloud Status",
+    "zh-Hans": "%@ 云盘状态"
+  },
+  "icloud.ui.s2.provider_fallback": {
+    "en": "Cloud Drive",
+    "zh-Hans": "第三方云盘"
+  },
+  "icloud.ui.s2.storage.cloud_summary": {
+    "en": "Cloud-Only %@ · %@",
+    "zh-Hans": "仅云端 %@ 项 · %@"
+  },
+  "icloud.ui.s2.storage.local_summary": {
+    "en": "Local %@ · %@",
+    "zh-Hans": "本地 %@ 项 · %@"
+  },
+  "icloud.ui.s2.storage.title": {
+    "en": "Storage Distribution",
+    "zh-Hans": "储存空间分布"
+  },
+  "icloud.ui.s2.storage.total": {
+    "en": "Total %@",
+    "zh-Hans": "共 %@"
+  },
+  "icloud.ui.s2.strip.cloud_only_count": {
+    "en": "iCloud · %@ cloud-only",
+    "zh-Hans": "iCloud · %@ 项仅云端"
+  },
+  "icloud.ui.s2.strip.conflict": {
+    "en": "Sync conflict (%lld) · Click to resolve",
+    "zh-Hans": "云同步冲突 (%lld) · 点按处理"
+  },
+  "icloud.ui.s2.strip.downloading": {
+    "en": "Downloading %lld items…",
+    "zh-Hans": "正在下载 %lld 项…"
+  },
+  "icloud.ui.s2.strip.downloading_pct": {
+    "en": "Downloading %lld items (%lld%%)",
+    "zh-Hans": "正在下载 %lld 项 (%lld%%)"
+  },
+  "icloud.ui.s2.strip.help_icloud": {
+    "en": "View iCloud sync health and storage breakdown",
+    "zh-Hans": "查看 iCloud 同步健康状态与储存空间分布"
+  },
+  "icloud.ui.s2.strip.help_provider": {
+    "en": "View %@ cloud sync safety status",
+    "zh-Hans": "查看 %@ 云盘同步安全状态"
+  },
+  "icloud.ui.s2.strip.icloud_synced": {
+    "en": "iCloud Synced",
+    "zh-Hans": "iCloud 已同步"
+  },
+  "icloud.ui.s2.strip.icloud_synced_safe": {
+    "en": "iCloud Synced · Sync-Safe",
+    "zh-Hans": "iCloud 已同步 · 安全模式"
+  },
+  "icloud.ui.s2.strip.paused": {
+    "en": "iCloud Sync Paused",
+    "zh-Hans": "iCloud 同步已暂停"
+  },
+  "icloud.ui.s2.strip.peer_editing": {
+    "en": "%@ editing · Read-Only",
+    "zh-Hans": "%@ 编辑中 · 只读"
+  },
+  "icloud.ui.s2.strip.provider_cloud_only": {
+    "en": "%@ · %@ cloud-only",
+    "zh-Hans": "%@ · %@ 项仅云端"
+  },
+  "icloud.ui.s2.strip.provider_paused": {
+    "en": "%@ sync paused",
+    "zh-Hans": "%@ 同步已暂停"
+  },
+  "icloud.ui.s2.strip.provider_safe": {
+    "en": "%@ · Sync-Safe",
+    "zh-Hans": "%@ · 安全模式"
+  },
+  "icloud.ui.s2.strip.provider_suggest_safe": {
+    "en": "%@ · Sync-Safe Recommended",
+    "zh-Hans": "%@ · 建议安全模式"
+  },
+  "icloud.ui.s2.suggest_sync_safe": {
+    "en": "Sync-Safe Recommended",
+    "zh-Hans": "建议开启安全模式"
+  },
+  "icloud.ui.s2.third_party.eagle_desc": {
+    "en": "This Eagle library is inside %@. Migrate losslessly to a native .trovelib library to enable Sync-Safe protection.",
+    "zh-Hans": "当前 Eagle 兼容库位于 %@ 目录中，建议无损迁移为 .trovelib 原生库以启用 Sync-Safe 安全保护。"
+  },
+  "icloud.ui.s2.third_party.inplace_desc": {
+    "en": "In-Place folder is inside %@: the index database stays local in Application Support with zero private files written to the synced folder.",
+    "zh-Hans": "原位文件夹位于 %@ 目录中：索引数据库独立存放在本机 Application Support，绝不向同步目录写入私有文件。"
+  },
+  "icloud.ui.s2.third_party.safe_desc": {
+    "en": "Sync-Safe single-file journal is active for %@. The %@ client handles file transfers while Trove monitors for conflict copies.",
+    "zh-Hans": "已为 %@ 启用 Sync-Safe 单文件日志保护；云端文件传输由 %@ 客户端负责，Trove 将持续守卫冲突副本。"
+  },
+  "icloud.ui.s2.third_party.wal_desc": {
+    "en": "This library is inside a %@ synced folder. Enable Sync-Safe Mode to switch to single-file writes and prevent cloud upload conflicts.",
+    "zh-Hans": "检测到资源库位于 %@ 同步目录。开启「云同步安全模式」可将库索引切为单文件安全写入，避免异步上传引发同步冲突。"
+  },
+  "sync.conflict.a11y.close": {
+    "en": "Close Conflict Recovery Window",
+    "zh-Hans": "关闭冲突恢复窗口"
+  },
+  "sync.conflict.action.open_archive": {
+    "en": "Open Backup Archive Folder",
+    "zh-Hans": "打开归档备份目录"
+  },
+  "sync.conflict.action.resolve": {
+    "en": "Recover Safely",
+    "zh-Hans": "执行安全恢复"
+  },
+  "sync.conflict.action.resolving": {
+    "en": "Recovering…",
+    "zh-Hans": "正在安全恢复…"
+  },
+  "sync.conflict.action.reveal_files": {
+    "en": "Reveal Conflict Files in Finder",
+    "zh-Hans": "在 Finder 定位冲突文件"
+  },
+  "sync.conflict.another_mac": {
+    "en": "Another Mac",
+    "zh-Hans": "另一台 Mac"
+  },
+  "sync.conflict.archive_path_title": {
+    "en": "External Backup Archive Path",
+    "zh-Hans": "库外归档备份路径"
+  },
+  "sync.conflict.badge.db_conflict": {
+    "en": "Index Conflict",
+    "zh-Hans": "库索引冲突"
+  },
+  "sync.conflict.badge.icloud_version": {
+    "en": "iCloud Version",
+    "zh-Hans": "iCloud 版本"
+  },
+  "sync.conflict.badge.pkg_conflict": {
+    "en": "Package Conflict",
+    "zh-Hans": "资源库包冲突"
+  },
+  "sync.conflict.cta.keep_both": {
+    "en": "Keep Both & Archive",
+    "zh-Hans": "保留两者并归档"
+  },
+  "sync.conflict.cta.keep_conflict": {
+    "en": "Use Conflict Version",
+    "zh-Hans": "采用冲突版本"
+  },
+  "sync.conflict.cta.keep_primary": {
+    "en": "Keep This Mac's Version",
+    "zh-Hans": "保留本机版本"
+  },
+  "sync.conflict.cta.merge": {
+    "en": "Merge Latest Changes",
+    "zh-Hans": "合并最新更改"
+  },
+  "sync.conflict.diff.conflict_count": {
+    "en": "Conflict copy: %@ items",
+    "zh-Hans": "冲突副本 %@ 条"
+  },
+  "sync.conflict.diff.conflict_newer": {
+    "en": "Newer in conflict %d",
+    "zh-Hans": "副本较新 %d"
+  },
+  "sync.conflict.diff.identical": {
+    "en": "Identical entries",
+    "zh-Hans": "内容条目一致"
+  },
+  "sync.conflict.diff.modified": {
+    "en": "Modified %@",
+    "zh-Hans": "修改 %@"
+  },
+  "sync.conflict.diff.modified_both": {
+    "en": "Changed on both %d",
+    "zh-Hans": "双端均改 %d"
+  },
+  "sync.conflict.diff.only_conflict": {
+    "en": "Conflict only +%d",
+    "zh-Hans": "仅副本 +%d"
+  },
+  "sync.conflict.diff.only_primary": {
+    "en": "Primary only +%d",
+    "zh-Hans": "仅主库 +%d"
+  },
+  "sync.conflict.diff.primary_count": {
+    "en": "Primary: %@ items",
+    "zh-Hans": "主库 %@ 条"
+  },
+  "sync.conflict.diff.read_note": {
+    "en": "Read note: %@",
+    "zh-Hans": "读取提示：%@"
+  },
+  "sync.conflict.header.done_readonly": {
+    "en": "Conflicts Resolved (Library Still Read-Only)",
+    "zh-Hans": "冲突处理已完成（资源库当前仍只读）"
+  },
+  "sync.conflict.header.recovered": {
+    "en": "Cloud Sync Conflicts Resolved",
+    "zh-Hans": "云同步冲突已安全恢复"
+  },
+  "sync.conflict.header.subtitle": {
+    "en": "All replaced or moved index copies are archived to a local backup folder outside the library and are never silently deleted.",
+    "zh-Hans": "所有被替换或移出的库索引副本都会先归档至库外本地备份目录，不会静默删除。"
+  },
+  "sync.conflict.header.title": {
+    "en": "Cloud Sync Conflict Inspection & Recovery",
+    "zh-Hans": "云同步冲突检视与恢复"
+  },
+  "sync.conflict.inspect_failed": {
+    "en": "Couldn’t inspect conflicts. Click “Reveal Conflict Files in Finder” to check manually.",
+    "zh-Hans": "冲突检视失败，请点按「在 Finder 定位冲突文件」手动检查"
+  },
+  "sync.conflict.label.icloud_generic": {
+    "en": "iCloud Conflict Version",
+    "zh-Hans": "iCloud 云端冲突版本"
+  },
+  "sync.conflict.label.version_device": {
+    "en": "Cloud Conflict Version #%d · %@",
+    "zh-Hans": "云端冲突版本 #%d · %@"
+  },
+  "sync.conflict.label.version_device_date": {
+    "en": "Cloud Conflict Version #%d · %@ · %@",
+    "zh-Hans": "云端冲突版本 #%d · %@ · %@"
+  },
+  "sync.conflict.label.version_n": {
+    "en": "Cloud Conflict Version #%d",
+    "zh-Hans": "云端冲突版本 #%d"
+  },
+  "sync.conflict.loading": {
+    "en": "Comparing primary library, cloud conflict copies, and iCloud versions…",
+    "zh-Hans": "正在分析主库、云盘冲突副本与 iCloud 版本差异…"
+  },
+  "sync.conflict.meta.modified": {
+    "en": "Modified: %@",
+    "zh-Hans": "修改：%@"
+  },
+  "sync.conflict.meta.size": {
+    "en": "Size: %@",
+    "zh-Hans": "大小：%@"
+  },
+  "sync.conflict.metric.archived": {
+    "en": "Archived Copies",
+    "zh-Hans": "已归档副本"
+  },
+  "sync.conflict.metric.inserted": {
+    "en": "Merged Added",
+    "zh-Hans": "合并新增"
+  },
+  "sync.conflict.metric.remaining": {
+    "en": "Remaining Conflicts",
+    "zh-Hans": "剩余冲突"
+  },
+  "sync.conflict.metric.updated": {
+    "en": "Merged Updated",
+    "zh-Hans": "合并更新"
+  },
+  "sync.conflict.none_active": {
+    "en": "No active sync conflict copies found. Click “Recheck” to restore write access.",
+    "zh-Hans": "未检测到活跃云同步冲突副本，点按「重新检测」即可恢复写入权限。"
+  },
+  "sync.conflict.reassure.body": {
+    "en": "Two devices updated the library index at the same time, so Trove paused editing to protect your data. Choose a version and recovery option below—previous indexes are always backed up first.",
+    "zh-Hans": "多台设备在短时间内同时修改了资源库索引，Trove 已自动切为只读以防覆盖。选取下方版本与恢复方式即可恢复编辑，替换前的索引会自动备份。"
+  },
+  "sync.conflict.reassure.title": {
+    "en": "Your Original Media Files Are Safe",
+    "zh-Hans": "你的原始素材文件均安全无损"
+  },
+  "sync.conflict.remote_device": {
+    "en": "Remote iCloud Device",
+    "zh-Hans": "iCloud 远端设备"
+  },
+  "sync.conflict.sec.diffs": {
+    "en": "Library Index Differences",
+    "zh-Hans": "库索引差异对比"
+  },
+  "sync.conflict.sec.diffs_sub": {
+    "en": "Click to choose the copy to merge or adopt",
+    "zh-Hans": "点按选择要合并或采用的目标副本"
+  },
+  "sync.conflict.sec.file_list": {
+    "en": "Conflict Files",
+    "zh-Hans": "冲突文件列表"
+  },
+  "sync.conflict.sec.files_detected": {
+    "en": "%d Conflict Copy Files Detected",
+    "zh-Hans": "检测到 %d 个冲突副本文件"
+  },
+  "sync.conflict.sec.icloud_versions": {
+    "en": "iCloud Drive Conflict Versions",
+    "zh-Hans": "iCloud Drive 冲突版本"
+  },
+  "sync.conflict.sec.icloud_versions_sub": {
+    "en": "%d unresolved versions · Click to choose a target version",
+    "zh-Hans": "%d 个未解决版本 · 点按选择目标版本"
+  },
+  "sync.conflict.sec.strategy": {
+    "en": "Choose a Safe Recovery Strategy",
+    "zh-Hans": "选择安全恢复策略"
+  },
+  "sync.conflict.sec.strategy_sub": {
+    "en": "Original files are backed up outside the library for rollback",
+    "zh-Hans": "原文件自动备份至库外，可随时回溯"
+  },
+  "sync.conflict.sec.unified": {
+    "en": "Detected Conflict Versions",
+    "zh-Hans": "检测到的冲突版本"
+  },
+  "sync.conflict.sec.unified_sub": {
+    "en": "%d conflict copy(s) · choose the version to merge or apply",
+    "zh-Hans": "%d 处冲突副本 · 点按选取要合并或采用的目标版本"
+  },
+  "sync.conflict.strategy.keep_both.badge": {
+    "en": "Keep Both",
+    "zh-Hans": "双份保留"
+  },
+  "sync.conflict.strategy.keep_both.sub": {
+    "en": "Keep this Mac’s library, export the conflict version as a separate backup and reveal it in Finder for comparison, then unlock editing.",
+    "zh-Hans": "保留本机主库，同时将冲突版本完整导出为独立备份并在 Finder 中定位供人工比对，随后解除只读保护。"
+  },
+  "sync.conflict.strategy.keep_both.title": {
+    "en": "Keep Both & Archive Backup",
+    "zh-Hans": "保留两者并归档备份"
+  },
+  "sync.conflict.strategy.keep_conflict.sub": {
+    "en": "Replace the primary library with the selected cloud or conflict copy. The previous primary library is archived externally first so nothing is lost.",
+    "zh-Hans": "以选中的云端或冲突副本替换当前主库，原主库将先完整备份至库外归档区，不会丢失数据。"
+  },
+  "sync.conflict.strategy.keep_conflict.title": {
+    "en": "Use Cloud / Conflict Version",
+    "zh-Hans": "采用云端 / 冲突版本"
+  },
+  "sync.conflict.strategy.keep_primary.sub": {
+    "en": "Keep this Mac’s current primary index, move all conflict copies to the external backup archive, and mark cloud conflicts resolved.",
+    "zh-Hans": "保留本机当前主索引，将所有冲突副本移入库外备份区并标记云端冲突已解决。"
+  },
+  "sync.conflict.strategy.keep_primary.title": {
+    "en": "Keep This Mac’s Version",
+    "zh-Hans": "保留本机当前版本"
+  },
+  "sync.conflict.strategy.merge_latest.badge": {
+    "en": "Recommended · Lossless",
+    "zh-Hans": "推荐 · 无损"
+  },
+  "sync.conflict.strategy.merge_latest.sub": {
+    "en": "Merge added and updated records (including ratings, tags, and metadata) by modification timestamp, and archive all original copies outside the library.",
+    "zh-Hans": "按条目修改时间戳合并主库与冲突副本的新增及更新记录（含评分、标签与元数据）。原始副本全部安全归档至库外。"
+  },
+  "sync.conflict.strategy.merge_latest.title": {
+    "en": "Smart Merge Latest Changes (Recommended)",
+    "zh-Hans": "智能合并最新更改（推荐）"
+  },
+  "sync.conflict.summary.recovered": {
+    "en": "Write access restored (Strategy: %@)",
+    "zh-Hans": "已恢复写入权限（策略：%@）"
+  },
+  "sync.conflict.summary.reloaded": {
+    "en": "Primary library index verified and reloaded.",
+    "zh-Hans": "主库索引已通过校验并完成重新加载。"
+  },
+  "sync.conflict.summary.remaining": {
+    "en": "Recovery ran, with %d conflicts remaining (Strategy: %@)",
+    "zh-Hans": "冲突恢复已执行，但仍有 %d 处未解决冲突（策略：%@）"
+  },
+  "sync.conflict.summary.still_readonly": {
+    "en": "Conflicts handled, but the library is still read-only (Strategy: %@)",
+    "zh-Hans": "冲突已处理，资源库当前仍为只读状态（策略：%@）"
+  }
+}

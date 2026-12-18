@@ -12,6 +12,8 @@ struct ApplePhotosSyncOutcome: Sendable {
     let evictedItemIds: Set<String>
     let adjustedItemIds: Set<String>
     let itemSizesById: [String: Int64]
+    let insertedOrUpdatedItemIds: [String]
+    let removedItemIds: [String]
     let elapsedMs: Double
     let errorMessage: String?
 }
@@ -77,6 +79,7 @@ final class ApplePhotosSyncCoordinator: ObservableObject {
             totalAssets: 0, localCount: 0, cloudOnlyCount: 0,
             adjustedCount: 0, albumCount: 0, evictedItemIds: [],
             adjustedItemIds: [], itemSizesById: [:],
+            insertedOrUpdatedItemIds: [], removedItemIds: [],
             elapsedMs: elapsedMs,
             errorMessage: "已取消同步"
         )
@@ -94,6 +97,7 @@ final class ApplePhotosSyncCoordinator: ObservableObject {
             totalAssets: totalAssets, localCount: 0, cloudOnlyCount: 0,
             adjustedCount: 0, albumCount: albumCount, evictedItemIds: [],
             adjustedItemIds: [], itemSizesById: [:],
+            insertedOrUpdatedItemIds: [], removedItemIds: [],
             elapsedMs: elapsedMs,
             errorMessage: message
         )
@@ -235,6 +239,7 @@ final class ApplePhotosSyncCoordinator: ObservableObject {
                         totalAssets: 0, localCount: 0, cloudOnlyCount: 0,
                         adjustedCount: 0, albumCount: 0, evictedItemIds: [],
                         adjustedItemIds: [], itemSizesById: [:],
+                        insertedOrUpdatedItemIds: [], removedItemIds: [],
                         elapsedMs: (CFAbsoluteTimeGetCurrent() - t0) * 1000.0,
                         errorMessage: nil
                     )
@@ -478,6 +483,8 @@ final class ApplePhotosSyncCoordinator: ObservableObject {
                         evictedItemIds: [],
                         adjustedItemIds: [],
                         itemSizesById: [:],
+                        insertedOrUpdatedItemIds: scannedAssets.map(\.id),
+                        removedItemIds: removedAssetIds,
                         elapsedMs: (CFAbsoluteTimeGetCurrent() - t0) * 1000.0,
                         errorMessage: nil
                     )
@@ -500,6 +507,12 @@ final class ApplePhotosSyncCoordinator: ObservableObject {
             }
 
             // Full metadata-only sync path (first mount, missing/expired token, or manual "立即同步").
+            // Snapshot pre-sync item IDs so manual full re-sync / expired-token fallback can still
+            // identify newly imported photos for O(Δ) incremental AI indexing without re-queueing the whole library.
+            let preSyncItemIds: Set<String> = await Task.detached(priority: .utility) {
+                Set(lib.allItemIds())
+            }.value
+
             // 1. Scan PhotoKit metadata off the main thread (strictly local DB, zero network I/O)
             let snapshot: ApplePhotosScanSnapshot? = await Task.detached(priority: .userInitiated) {
                 ApplePhotosBridge.shared.scanLibrarySnapshot { done, total in
@@ -678,6 +691,14 @@ final class ApplePhotosSyncCoordinator: ObservableObject {
                 if item.sizeBytes > 0 { sizesById[item.id] = item.sizeBytes }
             }
 
+            let activeIdSet = Set(activeIds)
+            let newlyAddedIds: [String] = preSyncItemIds.isEmpty
+                ? []
+                : activeIds.filter { !preSyncItemIds.contains($0) }
+            let removedFromFullSync: [String] = preSyncItemIds.isEmpty
+                ? []
+                : Array(preSyncItemIds.subtracting(activeIdSet))
+
             return ApplePhotosSyncOutcome(
                 ok: true, didChange: true, wasIncremental: false,
                 totalAssets: snapshot.summary.totalAssets,
@@ -688,6 +709,8 @@ final class ApplePhotosSyncCoordinator: ObservableObject {
                 evictedItemIds: evictedSet,
                 adjustedItemIds: adjustedSet,
                 itemSizesById: sizesById,
+                insertedOrUpdatedItemIds: newlyAddedIds.count <= 2_000 ? newlyAddedIds : [],
+                removedItemIds: removedFromFullSync,
                 elapsedMs: (CFAbsoluteTimeGetCurrent() - t0) * 1000.0,
                 errorMessage: nil
             )

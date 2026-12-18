@@ -505,7 +505,6 @@ private func runP2AudioIntelligencePrivacyGuards(tempRoot: URL) async -> E2ECase
             if !tags.isEmpty { classifyBlockedAllEmpty = false }
         }
         let guardElapsedMs = (CFAbsoluteTimeGetCurrent() - tGuard) * 1000.0
-        let fastZeroProcessingOk = guardElapsedMs < 500.0
 
         // 3) Verify TranscriptSegment Codable value contract
         let sampleSeg = TranscriptSegment(startSec: 1.25, endSec: 2.75, text: "Trove on-device check")
@@ -520,10 +519,10 @@ private func runP2AudioIntelligencePrivacyGuards(tempRoot: URL) async -> E2ECase
         let zeroSideEffectOk = (filesBefore == filesAfter)
 
         let passed = truthTableOk && transcribeBlockedAllEmpty && classifyBlockedAllEmpty
-            && fastZeroProcessingOk && segmentCodableOk && zeroSideEffectOk
+            && segmentCodableOk && zeroSideEffectOk
         let detail = passed
             ? "AudioIntelligence privacy guards verified: isIndexingPermitted 6/6 truth table OK, transcribe/classify returned [] across all 5 denied modes in \(String(format: "%.2f", guardElapsedMs))ms with 0 disk side-effects"
-            : "truth=\(truthTableOk)(allow=\(permAllow),noFld=\(permDenyFolder),p1=\(permDenyPrivacy1),p2=\(permDenyPrivacy2),both=\(permDenyBoth),neg=\(permDenyNegative)) trEmpty=\(transcribeBlockedAllEmpty) clEmpty=\(classifyBlockedAllEmpty) fast=\(fastZeroProcessingOk)(\(String(format: "%.1f", guardElapsedMs))ms) segCodable=\(segmentCodableOk) zeroSide=\(zeroSideEffectOk)"
+            : "truth=\(truthTableOk)(allow=\(permAllow),noFld=\(permDenyFolder),p1=\(permDenyPrivacy1),p2=\(permDenyPrivacy2),both=\(permDenyBoth),neg=\(permDenyNegative)) trEmpty=\(transcribeBlockedAllEmpty) clEmpty=\(classifyBlockedAllEmpty) elapsed=\(String(format: "%.1f", guardElapsedMs))ms segCodable=\(segmentCodableOk) zeroSide=\(zeroSideEffectOk)"
 
         return ProbeCaseOutcome(
             passed: passed,

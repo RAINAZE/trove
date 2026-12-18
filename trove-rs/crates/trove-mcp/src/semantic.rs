@@ -2,8 +2,8 @@
 //! - Tier 1 (Direct Vector / Similar-Item / Hybrid RRF): mounts existing `STATE_DIR/semantic/`
 //!   (pure-Rust `VecIndex` or Swift `index.json + embs.bin`) strictly read-only, pre-filtering
 //!   `NO_MCP` and out-of-scope items BEFORE ranking (zero existence oracle / zero leak).
-//! - Tier 2 (Live Native GUI SigLIP 2 Bridge): for natural-language text queries (`query` / `q`),
-//!   connects strictly over loopback to the running `TroveNative.app` (`--gui-url` or
+//! - Tier 2 (Live Native GUI Semantic Bridge): for natural-language text queries (`query` / `q`),
+//!   connects strictly over loopback to the running `Trove.app` (`--gui-url` or
 //!   `STATE_DIR/ingest-runtime.json`) and enforces a SECOND mandatory Rust-side `mcp_context = true`
 //!   + scope (`folder`/`tag`/`ext`/`min_score`) privacy barrier before returning hits.
 //! - Tier 3 (Graceful Offline Fallback): when GUI is not running and no `negative_query` is set,
@@ -16,7 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use trove_core::platform::{legacy_library_key, same_path, stable_library_key_in};
-use trove_core::vec_index::{VecIndex, VecSearchOptions};
+use trove_core::vec_dpp::{DppConfig, DppMode};
+use trove_core::vec_index::{VecIndex, VecSearchOptions, VecSearchV2Options};
 use trove_core::{valid_id, Library, QueryParams};
 
 use crate::semantic_client::{
@@ -150,7 +151,23 @@ enum MountedSemanticIndex {
     SwiftMatrix(SwiftSemanticMatrix, PathBuf),
 }
 
-fn candidate_semantic_dirs(lib: &Library, state_dir: &Path) -> Vec<PathBuf> {
+// Swift atomically publishes an immutable generation name only after its
+// vector files and metadata have been committed. Never follow arbitrary paths.
+fn current_image_index(root: PathBuf) -> PathBuf {
+    if let Ok(name) = fs::read_to_string(root.join("active-index")) {
+        let valid = name.strip_prefix("index-").is_some_and(|uuid| {
+            uuid.len() == 36 && uuid.bytes().enumerate().all(|(i, b)| {
+                if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() }
+            })
+        });
+        if valid {
+            return root.join(name);
+        }
+    }
+    root
+}
+
+pub(crate) fn candidate_semantic_dirs(lib: &Library, state_dir: &Path) -> Vec<PathBuf> {
     let mut keys: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut push = |k: String| {
@@ -164,16 +181,25 @@ fn candidate_semantic_dirs(lib: &Library, state_dir: &Path) -> Vec<PathBuf> {
     push(stable_library_key_in(state_dir, &lib.path));
     push(legacy_library_key(&lib.path, 40));
 
+    let root = state_dir.join("semantic");
+    let active = fs::read_to_string(root.join("active-model")).unwrap_or_default();
+    // New model spaces never fall through to the legacy SigLIP index.
+    if matches!(active.trim(), "wemm-embedding-4b-q4" | "wemm-embedding-2b-q4") {
+        return keys
+            .into_iter()
+            .map(|k| current_image_index(root.join(k).join(active.trim())))
+            .collect();
+    }
     let mut dirs = Vec::new();
     for k in keys {
-        dirs.push(state_dir.join("semantic").join(&k));
+        dirs.push(current_image_index(root.join(&k)));
         dirs.push(state_dir.join("semantic").join(&k).join("vec"));
         dirs.push(state_dir.join("vec").join(&k));
     }
     dirs
 }
 
-fn try_open_vec_index_readonly(dir: &Path) -> Option<VecIndex> {
+pub(crate) fn try_open_vec_index_readonly(dir: &Path) -> Option<VecIndex> {
     let hdr_path = dir.join("header.bin");
     if !hdr_path.is_file() {
         return None;
@@ -237,6 +263,7 @@ fn format_scored_brief(
     cosine: Option<f32>,
     vec_rank: Option<usize>,
     fts_rank: Option<usize>,
+    dpp_role: Option<&str>,
 ) -> Value {
     let mut brief = rec.brief_value();
     if let Some(o) = brief.as_object_mut() {
@@ -249,6 +276,9 @@ fn format_scored_brief(
         }
         if let Some(fr) = fts_rank {
             o.insert("ftsRank".into(), json!(fr));
+        }
+        if let Some(role) = dpp_role {
+            o.insert("dppRole".into(), json!(role));
         }
     }
     brief
@@ -325,6 +355,23 @@ pub fn run_semantic_search(
         .and_then(|v| v.as_f64())
         .map(|v| (v as f32).max(0.0))
         .unwrap_or(1.0);
+    let dpp_mode_raw = args
+        .get("dpp_mode")
+        .or_else(|| args.get("dppMode"))
+        .and_then(|v| v.as_str());
+    let dpp_mode = DppMode::from_str_opt(dpp_mode_raw);
+    let dpp_beta = args
+        .get("dpp_beta")
+        .or_else(|| args.get("dppBeta"))
+        .and_then(|v| v.as_f64())
+        .map(|v| (v as f32).clamp(0.0, 20.0))
+        .unwrap_or(2.0);
+    let dpp_sigma_sq = args
+        .get("dpp_sigma_sq")
+        .or_else(|| args.get("dppSigmaSq"))
+        .and_then(|v| v.as_f64())
+        .map(|v| (v as f32).clamp(0.05, 4.0))
+        .unwrap_or(0.5);
 
     let similar_to_id = args
         .get("similar_to_id")
@@ -481,7 +528,22 @@ pub fn run_semantic_search(
                     vec_weight,
                     fts_weight,
                 };
-                let hits = vidx.search_scoped_rrf(qvec, &opts)?;
+                let hits = if let Some(mode) = dpp_mode {
+                    let v2_opts = VecSearchV2Options {
+                        base: opts,
+                        dpp: Some(DppConfig {
+                            mode,
+                            k: limit,
+                            beta: dpp_beta,
+                            sigma_sq: dpp_sigma_sq,
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    };
+                    vidx.search_v2(qvec, &v2_opts)?
+                } else {
+                    vidx.search_scoped_rrf(qvec, &opts)?
+                };
                 let mut items = Vec::with_capacity(hits.len());
                 for h in hits {
                     if h.score < min_score {
@@ -500,9 +562,16 @@ pub fn run_semantic_search(
                         h.cosine,
                         h.vec_rank,
                         h.fts_rank,
+                        h.dpp_role.as_deref(),
                     ));
                 }
-                let mode = if !fts_ranked.is_empty() {
+                let mode = if dpp_mode.is_some() {
+                    if !fts_ranked.is_empty() {
+                        "hybrid_rrf_dpp"
+                    } else {
+                        "vector_dpp"
+                    }
+                } else if !fts_ranked.is_empty() {
                     "hybrid_rrf"
                 } else {
                     "vector"
@@ -524,7 +593,14 @@ pub fn run_semantic_search(
                         if lib.is_rec_mcp_hidden(rec) || rec.is_deleted {
                             continue;
                         }
-                        items.push(format_scored_brief(rec, cos as f64, Some(cos), Some(rank), None));
+                        items.push(format_scored_brief(
+                            rec,
+                            cos as f64,
+                            Some(cos),
+                            Some(rank),
+                            None,
+                            None,
+                        ));
                     }
                     return Ok(vector_ok_response("vector", "swift_embs", mat.dim, dir, items));
                 } else {
@@ -561,7 +637,7 @@ pub fn run_semantic_search(
                         if lib.is_rec_mcp_hidden(rec) || rec.is_deleted {
                             continue;
                         }
-                        items.push(format_scored_brief(rec, score as f64, cos, vr, fr));
+                        items.push(format_scored_brief(rec, score as f64, cos, vr, fr, None));
                     }
                     return Ok(vector_ok_response(
                         "hybrid_rrf",
@@ -575,7 +651,7 @@ pub fn run_semantic_search(
         }
     }
 
-    // Tier 2: Live Native GUI Loopback SigLIP 2 Bridge (when text `q`/`query` is provided).
+    // Tier 2: Live Native GUI Loopback Semantic Bridge (when text `q`/`query` is provided).
     if let Some(q_str) = q {
         let explicit_gui = bridge.gui_url.is_some();
         let bridge_target: Option<(String, u16, Option<String>)> = if let Some(url) = bridge.gui_url
@@ -595,10 +671,10 @@ pub fn run_semantic_search(
                         "total": 0,
                         "returned": 0,
                         "message": format!(
-                            "运行中的 TroveNative.app 当前打开的资源库（{gui_lib}）与本 MCP 会话（{}）不一致。",
+                            "运行中的 Trove.app 当前打开的资源库（{gui_lib}）与本 MCP 会话（{}）不一致。",
                             lib.path.display()
                         ),
-                        "hint": "请在 TroveNative.app 中切换到同一资源库，或将 MCP 启动参数 --lib 指向同一路径。",
+                        "hint": "请在 Trove.app 中切换到同一资源库，或将 MCP 启动参数 --lib 指向同一路径。",
                     }));
                 }
             }
@@ -643,12 +719,23 @@ pub fn run_semantic_search(
                         if lib.is_rec_mcp_hidden(rec) || rec.is_deleted {
                             continue;
                         }
-                        out_items.push(format_scored_brief(rec, hit.score, None, None, None));
+                        out_items.push(format_scored_brief(
+                            rec,
+                            hit.score,
+                            None,
+                            None,
+                            None,
+                            None,
+                        ));
                     }
                     return Ok(json!({
                         "available": true,
                         "mode": "gui_bridge",
-                        "engine": "siglip2_bridge",
+                        "engine": if success.model.as_deref().is_some_and(|id| id.starts_with("wemm-")) {
+                            "wemm_bridge"
+                        } else {
+                            "siglip2_bridge"
+                        },
                         "vectorIndexAvailable": mounted.is_some(),
                         "query": q_str,
                         "negativeQuery": neg_query,
@@ -697,8 +784,8 @@ pub fn run_semantic_search(
                 "total": 0,
                 "returned": 0,
                 "items": [],
-                "message": "语义搜索需要运行中的 TroveNative.app 本机 ANE 引擎（未找到 STATE_DIR/ingest-runtime.json）。",
-                "hint": "请启动 TroveNative.app 并打开当前资源库，在「设置 → 智能中心」安装 SigLIP 2 模型并完成索引；或使用无需 GUI 的 ocr_search / color_similar / search_items。",
+                "message": "语义搜索需要运行中的 Trove.app 本地语义引擎（未找到 STATE_DIR/ingest-runtime.json）。",
+                "hint": "请启动 Trove.app 并打开当前资源库，在「设置 → 智能中心」安装本地语义模型并完成索引；或使用无需 GUI 的 ocr_search / color_similar / search_items。",
             }));
         }
 
@@ -714,6 +801,7 @@ pub fn run_semantic_search(
                     None,
                     None,
                     Some(rank + 1),
+                    None,
                 )
             })
             .collect();
@@ -725,10 +813,10 @@ pub fn run_semantic_search(
             "vectorIndexAvailable": mounted.is_some(),
             "query": q_str,
             "negativeQuery": Value::Null,
-            "message": "语义搜索未检测到运行中的 TroveNative.app 本机 ANE 引擎（STATE_DIR/ingest-runtime.json 缺失），已自动回退到 FTS5/OCR/Prompt 混合检索。",
-            "hint": "请启动 TroveNative.app 并打开当前资源库，在「设置 → 智能中心」安装 SigLIP 2 模型并完成索引；也可使用 ocr_search / color_similar / search_items。",
+            "message": "语义搜索未检测到运行中的 Trove.app 本地语义引擎（STATE_DIR/ingest-runtime.json 缺失），已自动回退到 FTS5/OCR/Prompt 混合检索。",
+            "hint": "请启动 Trove.app 并打开当前资源库，在「设置 → 智能中心」安装本地语义模型并完成索引；也可使用 ocr_search / color_similar / search_items。",
             "note": if mounted.is_some() {
-                "纯文本查询已走 FTS5/OCR/Prompt/标签混合检索（如需向量精排可启动 TroveNative.app 语义桥接，或传 vector / similar_to_id）"
+                "纯文本查询已走 FTS5/OCR/Prompt/标签混合检索（如需向量精排可启动 Trove.app 语义桥接，或传 vector / similar_to_id）"
             } else {
                 "当前库尚未挂载本地语义向量索引，已自动回退到 FTS5/OCR/AI Prompt/标签混合检索"
             },
@@ -739,4 +827,24 @@ pub fn run_semantic_search(
     }
 
     Err("未找到可用的本地语义向量索引（STATE_DIR/semantic/）".into())
+}
+
+#[cfg(test)]
+mod generation_tests {
+    use super::current_image_index;
+    use std::fs;
+
+    #[test]
+    fn only_follow_a_published_generation_name() {
+        let root = std::env::temp_dir().join(format!("trove-mcp-generation-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let pointer = root.join("active-index");
+        assert_eq!(current_image_index(root.clone()), root);
+        fs::write(&pointer, "index-../../outside").unwrap();
+        assert_eq!(current_image_index(root.clone()), root);
+        let name = "index-12345678-abcd-4321-8910-000000000000";
+        fs::write(&pointer, name).unwrap();
+        assert_eq!(current_image_index(root.clone()), root.join(name));
+        fs::remove_dir_all(root).unwrap();
+    }
 }

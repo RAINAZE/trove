@@ -199,7 +199,7 @@ struct ApplePhotosMountWizardView: View {
                     symbol: "icloud.and.arrow.down",
                     tint: Color.accentColor,
                     title: TroveL10n.t("apple_photos.guarantee.cloud.title", fallback: "兼容「优化 Mac 储存空间」"),
-                    desc: TroveL10n.t("apple_photos.guarantee.cloud.desc", fallback: "仅在 iCloud 云端的照片直接以本地预览图上墙并标记「仅云端」，仅在你手动点击下载原片或导出时才按需拉取。")
+                    desc: TroveL10n.t("apple_photos.guarantee.cloud.desc", fallback: "仅在 iCloud 云端的照片直接以本地预览图上墙并标记「仅云端」，仅在你手动点按下载原片或导出时才按需拉取。")
                 )
                 AISurfaceDivider()
                 guaranteeRow(
@@ -364,6 +364,7 @@ struct ApplePhotosImportSheet: View {
     @ViewState private var allowReimportDuplicates: Bool = false
     @ViewState private var importedLedgerCount: Int = 0
     @ViewState private var isLoadingAlbums: Bool = false
+    @ViewState private var showClearLedgerConfirm: Bool = false
 
     private var isImporting: Bool { libraryOps.isImportingApplePhotos }
     private var progressDone: Int { libraryOps.applePhotosImportDone }
@@ -417,6 +418,23 @@ struct ApplePhotosImportSheet: View {
             if !importing {
                 importedLedgerCount = appState.applePhotosImportedLedgerCount()
             }
+        }
+        .alert(
+            TroveL10n.t("apple_photos.import.clear_ledger_confirm_title", fallback: "清除已导入去重记录？"),
+            isPresented: $showClearLedgerConfirm
+        ) {
+            Button(TroveL10n.t("common.cancel", fallback: "取消"), role: .cancel) {}
+            Button(TroveL10n.t("apple_photos.import.clear_ledger_confirm_cta", fallback: "清除记录"), role: .destructive) {
+                if appState.resetApplePhotosImportLedger() {
+                    importedLedgerCount = appState.applePhotosImportedLedgerCount()
+                }
+            }
+        } message: {
+            Text(TroveL10n.f(
+                "apple_photos.import.clear_ledger_confirm_msg",
+                fallback: "将清除 %d 条历史导入去重记录，不会删除库中已有素材；后续重新导入相同相簿时将不再自动跳过此前已导入的照片。",
+                importedLedgerCount
+            ))
         }
     }
 
@@ -622,7 +640,7 @@ struct ApplePhotosImportSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Toggle(
-                            "允许重新导入已导入照片",
+                            TroveL10n.t("apple_photos.import.allow_reimport", fallback: "允许重新导入已导入照片"),
                             isOn: $allowReimportDuplicates
                         )
                         .disabled(isImporting)
@@ -630,23 +648,21 @@ struct ApplePhotosImportSheet: View {
                         Spacer(minLength: 8)
 
                         if importedLedgerCount > 0 {
-                            Button("清除去重记录（\(importedLedgerCount)）") {
-                                if appState.resetApplePhotosImportLedger() {
-                                    importedLedgerCount = appState.applePhotosImportedLedgerCount()
-                                }
+                            Button(TroveL10n.f("apple_photos.import.clear_ledger_btn", fallback: "清除去重记录 (%d)", importedLedgerCount)) {
+                                showClearLedgerConfirm = true
                             }
                             .buttonStyle(.borderless)
                             .controlSize(.small)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .disabled(isImporting)
-                            .help("清除当前库的 Apple 照片去重记录，后续导入将不再跳过历史已导入项")
+                            .help(TroveL10n.t("apple_photos.import.clear_ledger_help", fallback: "清除当前库的 Apple 照片去重记录，后续导入将不再跳过历史已导入项"))
                         }
                     }
                     Text(
                         allowReimportDuplicates
-                            ? "开启后将忽略历史去重记录，重新导入所选相簿中此前已导入过的照片。"
-                            : "默认关闭：自动跳过此前已导入当前库的重复照片，避免重复入库。"
+                            ? TroveL10n.t("apple_photos.import.allow_reimport_on", fallback: "开启后将忽略历史去重记录，重新导入所选相簿中此前已导入过的照片。")
+                            : TroveL10n.t("apple_photos.import.allow_reimport_off", fallback: "默认关闭：自动跳过此前已导入当前库的重复照片，避免重复入库。")
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)

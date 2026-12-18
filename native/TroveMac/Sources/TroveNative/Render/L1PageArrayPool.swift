@@ -16,10 +16,12 @@ struct L1SlotInfo {
 }
 
 /// Manages bounded GPU-resident Display P3 `type2DArray` pages of `256x256` mipmapped tiles (`2048x2048` per slice, 64 slots/slice)
-/// with lazy startup allocation (`2–4` slices = `44–88 MiB`), O(1) free-list / clock-LRU reclamation,
+/// with first-upload allocation (`2–4` slices = `42–84 MiB`), O(1) free-list / clock-LRU reclamation,
 /// frame-fenced safety, and memory-pressure shrinkage.
 /// Tiles are rasterized in Display P3 (sRGB transfer curve) and sampled via `.bgra8Unorm_srgb` straight into Linear Display P3.
 final class L1PageArrayPool {
+    private static let bytesPerTile = (256 * 256 + 128 * 128 + 64 * 64) * 4
+    static let bytesPerSlice = bytesPerTile * 64
     let device: MTLDevice
     let pageSize: Int = 2048
     let cellPx: Int = 256
@@ -71,10 +73,6 @@ final class L1PageArrayPool {
         let safeInit = max(2, min(16, initialSlices))
         self.minSlices = safeInit
         self.maxSlices = max(safeInit, min(256, maxSlices))
-        growTextureLocked(toSlices: safeInit)
-    }
-
-    deinit {
     }
 
     private func makeArrayTexture(slices: Int) -> MTLTexture? {
@@ -179,9 +177,15 @@ final class L1PageArrayPool {
         lock.unlock()
     }
 
-    func touch(itemId: String, currentFrame: UInt64) {
+    /// Read once per batch while the decode pipeline holds its worker lock.
+    var pendingItemIndices: [String: Int] {
+        lock.withLock { pendingIndexByItemId }
+    }
+
+    func touch(_ touches: [(slot: Int, generation: UInt64)], currentFrame: UInt64) {
+        guard !touches.isEmpty else { return }
         lock.lock()
-        if let slot = itemIdToSlot[itemId], slot < slots.count {
+        for (slot, generation) in touches where slot < slots.count && slots[slot].generation == generation {
             slots[slot].lastUsedFrame = currentFrame
         }
         lock.unlock()
@@ -249,16 +253,62 @@ final class L1PageArrayPool {
         pendingUploads.removeAll(keepingCapacity: true)
         pendingIndexByItemId.removeAll(keepingCapacity: true)
         itemIdToSlot.removeAll(keepingCapacity: true)
-        freeSlots.removeAll(keepingCapacity: true)
-        freeSlots.reserveCapacity(slots.count)
-        for i in stride(from: slots.count - 1, through: 0, by: -1) {
-            slots[i].itemId = nil
-            slots[i].info = nil
-            slots[i].lastUsedFrame = 0
-            freeSlots.append(i)
-        }
+        freeSlots.removeAll()
+        slots.removeAll()
+        arrayTexture = nil
+        sliceCapacity = 0
+        retiredTextures.removeAll()
+        stagingBuffers = [nil, nil, nil]
+        stagingCapacities = [0, 0, 0]
+        retiredStagingBuffers.removeAll()
+        pendingStagingTrim = false
         lruCursor = 0
         lock.unlock()
+    }
+
+    /// P0-03: Evicts Private Vault items from the volatile L1 GPU pool and scrubs the backing texture if any matched.
+    func evictItems(_ itemIds: Set<String>, currentFrame: UInt64 = 0) -> [String] {
+        guard !itemIds.isEmpty else { return [] }
+        lock.lock()
+        defer { lock.unlock() }
+
+        var evicted: [String] = []
+        var anyResident = false
+        for iid in itemIds {
+            if let slot = itemIdToSlot.removeValue(forKey: iid), slot < slots.count {
+                slots[slot].itemId = nil
+                slots[slot].info = nil
+                slots[slot].lastUsedFrame = 0
+                freeSlots.append(slot)
+                evicted.append(iid)
+                anyResident = true
+            }
+        }
+        if !pendingUploads.isEmpty {
+            let prevCount = pendingUploads.count
+            pendingUploads.removeAll { itemIds.contains($0.itemId) }
+            if pendingUploads.count != prevCount {
+                pendingIndexByItemId.removeAll(keepingCapacity: true)
+                for (idx, tile) in pendingUploads.enumerated() {
+                    pendingIndexByItemId[tile.itemId] = idx
+                }
+            }
+        }
+        if anyResident, let old = arrayTexture {
+            retiredTextures.append((tex: old, expireAfterFrame: currentFrame + 2))
+            let targetSlices = max(minSlices, sliceCapacity)
+            if let fresh = makeArrayTexture(slices: targetSlices) {
+                arrayTexture = fresh
+                for (iid, _) in itemIdToSlot {
+                    evicted.append(iid)
+                }
+                itemIdToSlot.removeAll(keepingCapacity: true)
+                slots = Array(repeating: SlotRecord(), count: targetSlices * tilesPerSlice)
+                freeSlots = Array((0..<(targetSlices * tilesPerSlice)).reversed())
+                lruCursor = 0
+            }
+        }
+        return evicted
     }
 
     private func makeL1SlotInfo(slot: Int, cw: Int, ch: Int, boxX: Int, boxY: Int, hasAlpha: Bool, gen: UInt64) -> L1SlotInfo {
@@ -387,9 +437,8 @@ final class L1PageArrayPool {
         guard expectedCount > 0 else { return ([], []) }
 
         // Acquire staging buffer and blit encoder BEFORE mutating slot/LRU tables!
-        let bytesPerTileMips = 344_064 // (256*256 + 128*128 + 64*64)*4
         let slotRing = ((ringSlot % 3) + 3) % 3
-        let neededBytes = max(1024, expectedCount * bytesPerTileMips)
+        let neededBytes = expectedCount * Self.bytesPerTile
         if stagingBuffers[slotRing] == nil || stagingCapacities[slotRing] < neededBytes {
             let allocBytes = max(neededBytes, 8 * 1024 * 1024)
             guard let buf = device.makeBuffer(length: allocBytes, options: .storageModeShared) else {
@@ -435,10 +484,10 @@ final class L1PageArrayPool {
                 if let freeIdx = freeSlots.popLast() {
                     targetSlot = freeIdx
                 } else if sliceCapacity < maxSlices {
-                    // Grow lazily in +4 slice increments (88 MiB steps) when working set expands
+                    // Allocate the first pages only when a tile is ready for this blit.
                     let oldTex = arrayTexture
                     let oldSlices = sliceCapacity
-                    growTextureLocked(toSlices: min(maxSlices, sliceCapacity + 4), currentFrame: currentFrame)
+                    growTextureLocked(toSlices: oldSlices == 0 ? minSlices : oldSlices + 4, currentFrame: currentFrame)
                     if oldTex !== arrayTexture {
                         oldTexToPreserve = oldTexToPreserve ?? oldTex
                         oldSlicesToPreserve = oldSlicesToPreserve == 0 ? oldSlices : oldSlicesToPreserve
@@ -552,10 +601,7 @@ final class L1PageArrayPool {
     }
 
     var gpuBytes: Int {
-        lock.lock()
-        let slices = sliceCapacity
-        lock.unlock()
-        return slices * tilesPerSlice * 344_064
+        lock.withLock { arrayTexture?.allocatedSize ?? 0 }
     }
 
     var hasPendingUploads: Bool {

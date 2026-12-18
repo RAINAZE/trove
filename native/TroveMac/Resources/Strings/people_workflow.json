@@ -1,0 +1,154 @@
+{
+  "people.find.all": {
+    "en": "All together",
+    "zh-Hans": "全部同框"
+  },
+  "people.find.any": {
+    "en": "Any of them",
+    "zh-Hans": "任意一人"
+  },
+  "people.find.except": {
+    "en": "Exclude others",
+    "zh-Hans": "排除其余"
+  },
+  "people.find.unrestricted": {
+    "en": "Any number",
+    "zh-Hans": "不限"
+  },
+  "people.find.single": {
+    "en": "One person",
+    "zh-Hans": "单人照"
+  },
+  "people.find.pair": {
+    "en": "Two people",
+    "zh-Hans": "双人照"
+  },
+  "people.find.group": {
+    "en": "Three or more",
+    "zh-Hans": "三人及以上"
+  },
+  "people.find.title": {
+    "en": "Find photos",
+    "zh-Hans": "查找合影"
+  },
+  "people.find.unavailable": {
+    "en": "Person or model unavailable",
+    "zh-Hans": "人物或模型已不可用"
+  },
+  "people.find.match": {
+    "en": "Match",
+    "zh-Hans": "条件"
+  },
+  "people.find.keep": {
+    "en": "Include",
+    "zh-Hans": "保留人物"
+  },
+  "people.find.count": {
+    "en": "People in photo",
+    "zh-Hans": "照片人数"
+  },
+  "people.find.hint": {
+    "en": "Counts use recognized people. Save these filters as a local query from the workspace menu.",
+    "zh-Hans": "人数按识别到的不同人物统计。可在工作区菜单中将结果保存为本机动态查询。"
+  },
+  "people.find.peers": {
+    "en": "Often together",
+    "zh-Hans": "经常同框"
+  },
+  "people.find.dates": {
+    "en": "By year and day · File creation date when capture date is unavailable",
+    "zh-Hans": "按年份和拍摄日浏览 · 缺少拍摄时间时使用文件创建日期"
+  },
+  "people.find.wholeDay": {
+    "en": "All assets that day",
+    "zh-Hans": "查看当天全部素材"
+  },
+  "people.edit.manual": {
+    "en": "Manually assigned",
+    "zh-Hans": "人工确认"
+  },
+  "people.edit.automatic": {
+    "en": "Assigned automatically",
+    "zh-Hans": "自动识别"
+  },
+  "people.edit.recent": {
+    "en": "Recent edits this session",
+    "zh-Hans": "本次打开后的修改"
+  },
+  "people.edit.confirm": {
+    "en": "Confirm identity",
+    "zh-Hans": "确认归属"
+  },
+  "people.edit.uncertain": {
+    "en": "Select unconfirmed faces below the quality or similarity threshold",
+    "zh-Hans": "选中清晰度或相似度低于阈值的未确认人脸"
+  },
+  "people.edit.noUncertain": {
+    "en": "No unconfirmed faces below the thresholds.",
+    "zh-Hans": "没有低于阈值的未确认人脸。"
+  },
+  "people.edit.stale": {
+    "en": "Face data changed. Review the latest results.",
+    "zh-Hans": "人脸数据已变化，请核对最新结果。"
+  },
+  "people.edit.busy": {
+    "en": "Face data is updating. Try again when it finishes.",
+    "zh-Hans": "人脸数据正在更新，请稍后重试。"
+  },
+  "people.edit.rename": {
+    "en": "Rename",
+    "zh-Hans": "更改姓名"
+  },
+  "people.edit.merge": {
+    "en": "Merge people",
+    "zh-Hans": "合并人物"
+  },
+  "people.edit.split": {
+    "en": "Split person",
+    "zh-Hans": "拆分人物"
+  },
+  "people.edit.move": {
+    "en": "Move faces",
+    "zh-Hans": "移动人脸"
+  },
+  "people.edit.ignore": {
+    "en": "Ignore faces",
+    "zh-Hans": "忽略人脸"
+  },
+  "people.edit.restore": {
+    "en": "Restore faces",
+    "zh-Hans": "恢复人脸"
+  },
+  "people.edit.cover": {
+    "en": "Change cover",
+    "zh-Hans": "更改封面"
+  },
+  "people.edit.undo": {
+    "en": "Undo last merge",
+    "zh-Hans": "撤销上次合并"
+  },
+  "people.edit.transfer": {
+    "en": "Transfer identities",
+    "zh-Hans": "迁移人物信息"
+  },
+  "people.transfer.open": {
+    "en": "Import identities from another model…",
+    "zh-Hans": "从其他模型迁移人物信息…"
+  },
+  "people.transfer.hint": {
+    "en": "Review one-to-one matches based on overlapping faces in unchanged photos. Select identities to copy names and manual assignments. The original index stays intact.",
+    "zh-Hans": "根据同一原图中的人脸位置推荐一对一匹配。勾选后将沿用姓名和匹配到的人工归属，原模型的索引保留不变。"
+  },
+  "people.transfer.empty": {
+    "en": "No one-to-one matches to import. Both models need a face index for this library.",
+    "zh-Hans": "没有可迁移的一对一匹配。请先用两个模型分别扫描当前资源库。"
+  },
+  "people.transfer.pins": {
+    "en": "%d manual assignments available",
+    "zh-Hans": "可沿用 %d 条人工归属"
+  },
+  "people.transfer.apply": {
+    "en": "Apply selected matches",
+    "zh-Hans": "应用所选匹配"
+  }
+}
